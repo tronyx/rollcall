@@ -2022,7 +2022,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The photos of a spool, a filament or a piece of equipment */
+        /** The photos of a spool, a filament, a piece of equipment, a print, a printer or a dryer */
         get: operations["photos_list"];
         put?: never;
         /** Add a photo */
@@ -3855,6 +3855,11 @@ export interface components {
             name: string;
             notes: string | null;
             /**
+             * @description Your own picture of it, at `/api/photos/{id}/file`. None: the app
+             *     shows a drawing of its model.
+             */
+            photo_url: string | null;
+            /**
              * Format: int32
              * @description How many spools it takes at once, 1 to 32.
              */
@@ -5449,12 +5454,17 @@ export interface components {
              */
             surcharge_pct: number;
         };
-        /** @description A photo you uploaded. Exactly one of the four owner ids is set. */
+        /** @description A photo you uploaded. Exactly one of the owner ids is set. */
         Photo: {
             caption: string | null;
             content_type: string;
             /** Format: date-time */
             created_at: string;
+            /**
+             * Format: uuid
+             * @description The picture of a dryer: it has at most one.
+             */
+            dryer_id: string | null;
             /** Format: uuid */
             equipment_id: string | null;
             /** Format: uuid */
@@ -5467,6 +5477,11 @@ export interface components {
              * @description A photo of how a print came out.
              */
             print_id: string | null;
+            /**
+             * Format: uuid
+             * @description The picture of a printer: it has at most one.
+             */
+            printer_id: string | null;
             /** Format: int32 */
             size_bytes: number;
             /** Format: uuid */
@@ -5757,6 +5772,11 @@ export interface components {
             notes: string | null;
             /** Format: double */
             nozzle_diameter_mm: number;
+            /**
+             * @description Your own picture of it, at `/api/photos/{id}/file`. None: the app
+             *     shows a drawing of its model.
+             */
+            photo_url: string | null;
             /**
              * Format: int32
              * @description What it draws while printing, in watts, for the power a print costs.
@@ -11160,6 +11180,8 @@ export interface operations {
                 filament_id?: string;
                 equipment_id?: string;
                 print_id?: string;
+                printer_id?: string;
+                dryer_id?: string;
             };
             header?: never;
             path?: never;
@@ -11186,11 +11208,16 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description One of `spool_id`, `filament_id`, `equipment_id` or `print_id`, a `file` (JPEG, PNG, WebP, GIF or AVIF, at most 20 MB) and an optional `caption`. */
+        /** @description One of `spool_id`, `filament_id`, `equipment_id`, `print_id`, `printer_id` or `dryer_id`, a `file` (JPEG, PNG, WebP, GIF or AVIF, at most 20 MB) and an optional `caption`. A printer or dryer has one picture: a new one replaces the old, row and file. */
         requestBody: {
             content: {
                 "multipart/form-data": {
                     caption?: string | null;
+                    /**
+                     * Format: uuid
+                     * @description A dryer's picture: it replaces the one the dryer had.
+                     */
+                    dryer_id?: string | null;
                     /** Format: uuid */
                     equipment_id?: string | null;
                     /** Format: uuid */
@@ -11202,6 +11229,11 @@ export interface operations {
                     file: string;
                     /** Format: uuid */
                     print_id?: string | null;
+                    /**
+                     * Format: uuid
+                     * @description A printer's picture: it replaces the one the printer had.
+                     */
+                    printer_id?: string | null;
                     /** Format: uuid */
                     spool_id?: string | null;
                 };

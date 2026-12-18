@@ -40,7 +40,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
 #[utoipa::path(
     get,
     path = "/photos",
-    summary = "The photos of a spool, a filament or a piece of equipment",
+    summary = "The photos of a spool, a filament, a piece of equipment, a print, a printer or a dryer",
     params(PhotoOwner),
     responses((status = 200, body = [Photo])),
 )]
@@ -82,17 +82,22 @@ struct PhotoUpload {
     filament_id: Option<Uuid>,
     equipment_id: Option<Uuid>,
     print_id: Option<Uuid>,
+    /// A printer's picture: it replaces the one the printer had.
+    printer_id: Option<Uuid>,
+    /// A dryer's picture: it replaces the one the dryer had.
+    dryer_id: Option<Uuid>,
     caption: Option<String>,
 }
 
 /// `POST /api/photos` as `multipart/form-data`: one of `spool_id`,
-/// `filament_id`, `equipment_id` or `print_id`, a `file`, and an optional
-/// `caption`.
+/// `filament_id`, `equipment_id`, `print_id`, `printer_id` or `dryer_id`, a
+/// `file`, and an optional `caption`. A printer or dryer has one picture: a
+/// new one replaces the old.
 #[utoipa::path(
     post,
     path = "/photos",
     summary = "Add a photo",
-    request_body(content = inline(PhotoUpload), content_type = "multipart/form-data", description = "One of `spool_id`, `filament_id`, `equipment_id` or `print_id`, a `file` (JPEG, PNG, WebP, GIF or AVIF, at most 20 MB) and an optional `caption`."),
+    request_body(content = inline(PhotoUpload), content_type = "multipart/form-data", description = "One of `spool_id`, `filament_id`, `equipment_id`, `print_id`, `printer_id` or `dryer_id`, a `file` (JPEG, PNG, WebP, GIF or AVIF, at most 20 MB) and an optional `caption`. A printer or dryer has one picture: a new one replaces the old, row and file."),
     responses((status = 201, body = Photo)),
 )]
 async fn upload(
@@ -120,13 +125,16 @@ async fn upload(
                     .map_err(|e| bad(format!("could not read the file: {e}")))?;
                 file = Some((bytes.to_vec(), original));
             }
-            "spool_id" | "filament_id" | "equipment_id" | "print_id" => {
+            "spool_id" | "filament_id" | "equipment_id" | "print_id" | "printer_id"
+            | "dryer_id" => {
                 let value = field.text().await.map_err(|e| bad(e.to_string()))?;
                 let parsed = Some(id(value)?);
                 match name.as_str() {
                     "spool_id" => owner.spool_id = parsed,
                     "filament_id" => owner.filament_id = parsed,
                     "print_id" => owner.print_id = parsed,
+                    "printer_id" => owner.printer_id = parsed,
+                    "dryer_id" => owner.dryer_id = parsed,
                     _ => owner.equipment_id = parsed,
                 }
             }

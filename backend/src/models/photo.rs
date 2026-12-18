@@ -2,7 +2,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-/// A photo you uploaded. Exactly one of the four owner ids is set.
+/// A photo you uploaded. Exactly one of the owner ids is set.
 #[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct Photo {
     pub id: Uuid,
@@ -11,6 +11,10 @@ pub struct Photo {
     pub equipment_id: Option<Uuid>,
     /// A photo of how a print came out.
     pub print_id: Option<Uuid>,
+    /// The picture of a printer: it has at most one.
+    pub printer_id: Option<Uuid>,
+    /// The picture of a dryer: it has at most one.
+    pub dryer_id: Option<Uuid>,
     pub content_type: String,
     pub size_bytes: i32,
     pub original_name: Option<String>,
@@ -28,6 +32,8 @@ pub struct PhotoOwner {
     pub filament_id: Option<Uuid>,
     pub equipment_id: Option<Uuid>,
     pub print_id: Option<Uuid>,
+    pub printer_id: Option<Uuid>,
+    pub dryer_id: Option<Uuid>,
 }
 
 impl PhotoOwner {
@@ -37,10 +43,17 @@ impl PhotoOwner {
             self.filament_id,
             self.equipment_id,
             self.print_id,
+            self.printer_id,
+            self.dryer_id,
         ]
         .iter()
         .filter(|o| o.is_some())
         .count()
+    }
+
+    /// A printer or dryer: it has at most one picture, which a new one replaces.
+    pub fn is_machine(&self) -> bool {
+        self.printer_id.is_some() || self.dryer_id.is_some()
     }
 }
 
@@ -92,13 +105,16 @@ impl Photo {
         self
     }
 
-    /// The spool, filament, equipment or print this photo belongs to.
+    /// The spool, filament, equipment, print, printer or dryer this photo
+    /// belongs to.
     pub fn owner(&self) -> PhotoOwner {
         PhotoOwner {
             spool_id: self.spool_id,
             filament_id: self.filament_id,
             equipment_id: self.equipment_id,
             print_id: self.print_id,
+            printer_id: self.printer_id,
+            dryer_id: self.dryer_id,
         }
     }
 }

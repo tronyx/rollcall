@@ -1829,6 +1829,13 @@
               "null"
             ]
           },
+          "photo_url": {
+            "description": "Your own picture of it, at `/api/photos/{id}/file`. None: the app\nshows a drawing of its model.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "slots": {
             "description": "How many spools it takes at once, 1 to 32.",
             "format": "int32",
@@ -1841,6 +1848,7 @@
           "model",
           "name",
           "notes",
+          "photo_url",
           "slots"
         ],
         "type": "object"
@@ -6266,7 +6274,7 @@
         "type": "object"
       },
       "Photo": {
-        "description": "A photo you uploaded. Exactly one of the four owner ids is set.",
+        "description": "A photo you uploaded. Exactly one of the owner ids is set.",
         "properties": {
           "caption": {
             "type": [
@@ -6280,6 +6288,14 @@
           "created_at": {
             "format": "date-time",
             "type": "string"
+          },
+          "dryer_id": {
+            "description": "The picture of a dryer: it has at most one.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "equipment_id": {
             "format": "uuid",
@@ -6313,6 +6329,14 @@
               "null"
             ]
           },
+          "printer_id": {
+            "description": "The picture of a printer: it has at most one.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "size_bytes": {
             "format": "int32",
             "type": "integer"
@@ -6333,11 +6357,13 @@
           "caption",
           "content_type",
           "created_at",
+          "dryer_id",
           "equipment_id",
           "filament_id",
           "id",
           "original_name",
           "print_id",
+          "printer_id",
           "size_bytes",
           "spool_id",
           "url"
@@ -7007,6 +7033,13 @@
             "format": "double",
             "type": "number"
           },
+          "photo_url": {
+            "description": "Your own picture of it, at `/api/photos/{id}/file`. None: the app\nshows a drawing of its model.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "power_w": {
             "description": "What it draws while printing, in watts, for the power a print costs.",
             "format": "int32",
@@ -7030,6 +7063,7 @@
           "name",
           "notes",
           "nozzle_diameter_mm",
+          "photo_url",
           "power_w"
         ],
         "type": "object"
@@ -18434,6 +18468,24 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "printer_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dryer_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -18466,7 +18518,7 @@
             ]
           }
         ],
-        "summary": "The photos of a spool, a filament or a piece of equipment",
+        "summary": "The photos of a spool, a filament, a piece of equipment, a print, a printer or a dryer",
         "tags": [
           "Photos"
         ]
@@ -18480,6 +18532,14 @@
                 "description": "The form `POST /api/photos` takes, for the API's description: the\nhandler reads the fields as they arrive.",
                 "properties": {
                   "caption": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "dryer_id": {
+                    "description": "A dryer's picture: it replaces the one the dryer had.",
+                    "format": "uuid",
                     "type": [
                       "string",
                       "null"
@@ -18511,6 +18571,14 @@
                       "null"
                     ]
                   },
+                  "printer_id": {
+                    "description": "A printer's picture: it replaces the one the printer had.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "spool_id": {
                     "format": "uuid",
                     "type": [
@@ -18526,7 +18594,7 @@
               }
             }
           },
-          "description": "One of `spool_id`, `filament_id`, `equipment_id` or `print_id`, a `file` (JPEG, PNG, WebP, GIF or AVIF, at most 20 MB) and an optional `caption`.",
+          "description": "One of `spool_id`, `filament_id`, `equipment_id`, `print_id`, `printer_id` or `dryer_id`, a `file` (JPEG, PNG, WebP, GIF or AVIF, at most 20 MB) and an optional `caption`. A printer or dryer has one picture: a new one replaces the old, row and file.",
           "required": true
         },
         "responses": {
