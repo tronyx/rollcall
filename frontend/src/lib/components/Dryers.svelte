@@ -5,7 +5,9 @@
 	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import DryingDialog from '#lib/components/DryingDialog.svelte';
+	import MachinePicture from '#lib/components/MachinePicture.svelte';
 	import SpoolPicker from '#lib/components/SpoolPicker.svelte';
+	import { suggestions } from '#lib/drawings/catalog.ts';
 	import { resolve } from '$app/paths';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Dryer, NewDryer, Spool } from '#lib/api/types.ts';
@@ -181,7 +183,11 @@
 				bind:value={form.model}
 				placeholder="Sunlu FilaDryer S4"
 				class="field w-full mt-1"
+				list="{uid}-dryer-models"
 			/>
+			<datalist id="{uid}-dryer-models">
+				{#each suggestions('dryer') as m (m)}<option value={m}></option>{/each}
+			</datalist>
 		</label>
 		<div>
 			<span class="flex items-center gap-1">
@@ -262,12 +268,17 @@
 							picking = null;
 						}}
 					>
-						<span class="block truncate text-lg leading-snug font-semibold">{d.name}</span>
-						{#if d.model}
-							<span class="block truncate text-sm text-slate-600 dark:text-slate-300">
-								{d.model}
+						<span class="flex items-start gap-3">
+							<MachinePicture kind="dryer" model={d.model} name={d.name} />
+							<span class="min-w-0 flex-1">
+								<span class="block truncate text-lg leading-snug font-semibold">{d.name}</span>
+								{#if d.model}
+									<span class="block truncate text-sm text-slate-600 dark:text-slate-300">
+										{d.model}
+									</span>
+								{/if}
 							</span>
-						{/if}
+						</span>
 						<span class="mt-2 block text-xs text-slate-600 dark:text-slate-400">
 							{inUseLine(d)}{d.notes ? ` · ${d.notes}` : ''}
 						</span>
@@ -312,7 +323,10 @@
 
 {#if shown}
 	<div class="mt-4 border-t border-slate-200 pt-4 dark:border-slate-800">
-		<h3 class="mb-2 font-semibold">What's drying in {shown.name}</h3>
+		<div class="mb-2 flex items-center gap-3">
+			<MachinePicture kind="dryer" model={shown.model} name={shown.name} size={96} />
+			<h3 class="min-w-0 font-semibold">What's drying in {shown.name}</h3>
+		</div>
 		<ul class="divide-y divide-slate-100 dark:divide-slate-800">
 			{#each slotRows as { slot, session } (slot)}
 				{@const spool = session ? byId.get(session.spool_id) : undefined}

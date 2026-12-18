@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="60" y="16" width="80" height="166" rx="14" fill="var(--pic-body, #e7eaee)"/>
+  <path d="M60 40v-10c0-8 6-14 14-14h52c8 0 14 6 14 14v10z" fill="var(--pic-dark, #4b5563)"/>
+  <rect x="68" y="44" width="64" height="104" rx="4" fill="var(--pic-glass, #bfd7ea)"/>
+  <path d="M72 48l24 44M128 48l-24 44M84 48l14 44M116 48l-14 44" stroke-width="2"/>
+  <rect x="91" y="90" width="18" height="8" rx="2" fill="var(--pic-dark, #4b5563)"/>
+  <path d="M100 98v5" stroke-width="2"/>
+  <rect x="76" y="134" width="48" height="6" rx="3" fill="var(--pic-dark, #4b5563)"/>
+  <path d="M60 152h80v16c0 8-6 14-14 14h-52c-8 0-14-6-14-14z" fill="var(--pic-dark, #4b5563)"/>
+  <rect x="82" y="158" width="36" height="4" rx="2" fill="var(--pic-accent, #ea580c)" stroke="none"/>
+  <rect x="136" y="54" width="14" height="30" rx="3" fill="var(--pic-screen, #1f2937)"/>
+  <rect x="140" y="142" width="14" height="30" rx="3" fill="var(--pic-body, #e7eaee)"/>
+  <path d="M143 157h8" stroke-width="1.5"/>
+  <path d="M72 182v4M128 182v4"/>
+</svg>

@@ -2,7 +2,9 @@
 	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
+	import MachinePicture from '#lib/components/MachinePicture.svelte';
 	import ToolNozzles from '#lib/components/ToolNozzles.svelte';
+	import { suggestions } from '#lib/drawings/catalog.ts';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { NewPrinter, Printer, ToolNozzle } from '#lib/api/types.ts';
 	import Help from './Help.svelte';
@@ -181,7 +183,11 @@
 				bind:value={form.model}
 				placeholder="Bambu Lab X1 Carbon"
 				class="field w-full mt-1"
+				list="{uid}-printer-models"
 			/>
+			<datalist id="{uid}-printer-models">
+				{#each suggestions('printer') as m (m)}<option value={m}></option>{/each}
+			</datalist>
 		</label>
 		<div>
 			<span class="flex items-center gap-1">
@@ -359,6 +365,7 @@
 						onclick={() => (selected = selected === p.id ? '' : p.id)}
 					>
 						<span class="flex items-start gap-2.5">
+							<MachinePicture kind="printer" model={p.model} name={p.name} />
 							<span
 								class="mt-2 size-2.5 shrink-0 rounded-full ring-4 {dotOf(p.id)}"
 								aria-hidden="true"
