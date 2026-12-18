@@ -270,6 +270,7 @@ Only the spool's owner sees the links. Turn them off for your account under **Se
 A spool is either **in a printer** or **on the shelf**. On the shelf means in no printer slot, wherever it is: sealed boxes and opened spools in a dry box alike. Filament only comes off a spool that's in a printer, so a print or a quick deduct never takes from a box of sealed spools.
 
 - **Add spool** puts a new spool on your **Shelf**, a location of the shelf kind that Rollcall makes the first time you add one (`POST /api/locations/shelf`). Pick another location in the form if you like. Make your dry boxes locations inside the Shelf to keep them together.
+- **Printer slot**, in **Add spool**, loads a new spool straight into one of your printers' slots, and sets it to **Open**. As with **Load into printer**, it says which spool a taken slot already holds; that one goes back to the shelf.
 - **Load into printer**, on a spool's card in place of the −10g and Log print buttons, and on a spool's page, picks a printer and its slot. When the slot already holds a spool, it says which one (that one goes back to the shelf) and the button reads **Swap it in**. From an entry of several spools, one goes in as its own entry and the rest stay on the shelf. **Weigh** beside it opens the weigh form on the spool's page.
 - On the Printers page, select a printer to see **What's loaded**: each of its slots with the spool in it, which you can change right there. A connected printer reports its own slots (its AMS trays and external spool). For one that isn't connected, set **Filament slots** when you edit the printer (4 for an AMS, 5 for an MMU); without it, a printer has one slot for each tool.
 - A spool in a printer shows the printer's name on its card, where a spool on the shelf shows its location. Hover over it for the slot.
@@ -286,6 +287,8 @@ Updating from an older Rollcall splits up an entry of several spools left in a p
 ## 📍 Locations and status
 
 A spool can have a storage location, such as a dry box or an AMS slot, and a status: `sealed`, `active`, `drying`, `empty`, or `archived`. Choosing **Drying** in the status list on a spool's page opens the [Dry dialog](filament-care.md#-drying), to pick the dryer and slot; cancel it and the status stays as it was.
+
+In **Add spool**, choosing **Drying** asks for the dryer and its slot (the next free one unless you pick another). Drying starts once the spool is saved, at the drying temperature and for the drying time in the form; one left empty comes from the filament, or its material. When drying can't start, the spool is still saved and the dialog says why; start it from the spool's page. A new spool can only be loaded into a printer or dried when you add one spool, since each takes a slot of its own.
 
 A location can sit inside another, such as a dry box on a shelf in the garage, and can say how many spools it holds. Pickers then show the whole path (`Garage › Top rack › Dry box A`) and how many spots are free, or **full**. Each roll counts, and empty and archived spools don't take a spot. Filtering the dashboard by a location includes the locations inside it.
 

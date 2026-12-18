@@ -4,6 +4,12 @@ The notable changes to Rollcall, newest first.
 
 Rollcall uses [semantic versioning](https://semver.org). Each release is a merge of `develop` into `main`, with its own [GitHub release](https://github.com/tronyx/rollcall/releases) and Docker image tag (such as `:0.1.0`). Versions before 1.0 are betas: things can still change between them. Changes waiting on `develop` are listed under **Unreleased**.
 
+## 0.7.2 (beta), 2026-12-17
+
+### Added
+
+- **Add spool**: a new spool can go straight into a dryer or a printer. Choosing **Drying** under **Status** asks for the dryer and slot, and drying starts once the spool is saved, at the drying temperature and time in the form (the filament's, or its material's, where those are empty). A dryer with no free slot is caught before saving. **Printer slot** loads it into one of your printers' slots and sets it to **Open**, saying which spool a taken slot holds. Both are offered when you add one spool. Dry boxes and other places are still picked under **Location**. The status list now says **Open**, as elsewhere, instead of **Active**.
+
 ## 0.7.1 (beta), 2026-12-17
 
 ### Fixed
