@@ -41,7 +41,7 @@ A new picture replaces the old one. A new printer or dryer gets its picture afte
 
 **Dryers** is its own section on the page, after Printers. Select **+ Add dryer** and give it a name, optionally the model, how many **slots** it has (1 to 32, one for each spool it holds), and notes. Typing a name or kind such as "filament dryer" in the equipment form shows a hint to use **+ Add dryer** instead.
 
-Each dryer card lists the spools drying in it, with their colours, as a printer card lists what's loaded. Select a dryer to see **What's drying**, slot by slot. A full slot shows the spool, the temperature, a live countdown, and **End now**. An empty slot has **Dry a spool here**: pick a spool, and the Dry dialog opens with that dryer and slot. See [Drying](filament-care.md#-drying).
+Each dryer card lists the spools drying in it, with their colours, as a printer card lists what's loaded. Select a dryer to see **What's drying**, slot by slot. Select it again, or click beside the cards, to put it away. A full slot shows the spool, the temperature, a live countdown, and **End now**. An empty slot has **Dry a spool here**: pick a spool, and the Dry dialog opens with that dryer and slot. See [Drying](filament-care.md#-drying).
 
 ![A dryer with four slots under Dryers: two spools drying, each with its temperature, the time left and End now, and two empty slots with Dry a spool here](images/dryers.png)
 

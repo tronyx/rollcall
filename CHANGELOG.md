@@ -14,6 +14,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 - **Settings › About** looks for updates as soon as an admin opens it, and says **Checking for updates…** meanwhile. **Check for updates** still looks again. Rollcall asks GitHub at most once a minute however often About opens.
 - **Dryer cards** list the spools drying in them, with their colours, as printer cards list what's loaded.
+- **Dryers**: a click beside the dryer cards puts the selected dryer away.
 
 ## 0.7.2 (beta), 2026-12-17
 
