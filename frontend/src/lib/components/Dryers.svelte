@@ -345,16 +345,18 @@
 {#if error}<p class="mt-2 text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>{/if}
 
 {#if shown}
-	<div class="mt-4 border-t border-slate-200 pt-4 dark:border-slate-800">
-		<div class="mb-2 flex items-center gap-3">
+	<div class="@container mt-4 border-t border-slate-200 pt-4 dark:border-slate-800">
+		<!-- The drawing at the top right, as on the cards, with the slots full width below. -->
+		<div class="mb-2 flex items-center justify-between gap-4">
+			<h3 class="min-w-0 font-semibold">What's drying in {shown.name}</h3>
 			<MachinePicture
 				kind="dryer"
 				model={shown.model}
 				name={shown.name}
 				photoUrl={shown.photo_url}
-				size={96}
+				size={112}
+				sizeClass="size-20 @sm:size-24 @xl:size-28"
 			/>
-			<h3 class="min-w-0 font-semibold">What's drying in {shown.name}</h3>
 		</div>
 		<ul class="divide-y divide-slate-100 dark:divide-slate-800">
 			{#each slotRows as { slot, session } (slot)}
