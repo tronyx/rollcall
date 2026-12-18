@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="20" y="160" width="156" height="24" rx="5" fill="var(--pic-body, #e7eaee)"/>
+  <rect x="28" y="151" width="120" height="7" rx="2" fill="var(--pic-dark, #4b5563)"/>
+  <path d="M88 158v2" stroke-width="2"/>
+  <path d="M40 96l10 62M160 96l-10 62" stroke="var(--pic-dark, #4b5563)" stroke-width="5"/>
+  <rect x="26" y="34" width="11" height="126" rx="2" fill="var(--pic-body, #e7eaee)"/>
+  <rect x="163" y="34" width="11" height="126" rx="2" fill="var(--pic-body, #e7eaee)"/>
+  <rect x="26" y="28" width="148" height="10" rx="2" fill="var(--pic-body, #e7eaee)"/>
+  <path d="M26 28h13v10h-13zM161 28h13v10h-13z" fill="var(--pic-dark, #4b5563)" stroke-width="2"/>
+  <rect x="20" y="68" width="158" height="8" rx="2" fill="var(--pic-dark, #4b5563)"/>
+  <rect x="13" y="71" width="8" height="13" rx="2" fill="var(--pic-dark, #4b5563)"/>
+  <path d="M101 48V40c0-28 80-28 80 6v40c0 30 0 54-6 76" stroke="var(--pic-accent, #ea580c)" stroke-width="2"/>
+  <rect x="172" y="63" width="16" height="16" rx="3" fill="var(--pic-body, #e7eaee)"/>
+  <rect x="96" y="48" width="10" height="10" rx="2" fill="var(--pic-body, #e7eaee)"/>
+  <rect x="90" y="56" width="22" height="30" rx="4" fill="var(--pic-body, #e7eaee)"/>
+  <path d="M101 86v6" stroke-width="2"/>
+  <rect x="90" y="141" width="22" height="10" rx="2" fill="var(--pic-accent, #ea580c)" stroke="none"/>
+  <rect x="146" y="164" width="24" height="13" rx="2" fill="var(--pic-screen, #1f2937)"/>
+</svg>

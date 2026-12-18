@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="27" y="18" width="146" height="164" rx="8" fill="var(--pic-body, #e7eaee)"/>
+  <rect x="33" y="23" width="134" height="154" rx="5" fill="var(--pic-dark, #4b5563)"/>
+  <rect x="39" y="28" width="22" height="14" rx="2" fill="var(--pic-screen, #1f2937)" stroke="var(--pic-body, #e7eaee)" stroke-width="1.5"/>
+  <rect x="39" y="47" width="122" height="124" rx="3" fill="var(--pic-glass, #bfd7ea)"/>
+  <path d="M43 72h114" stroke-width="2"/>
+  <rect x="84" y="64" width="32" height="20" rx="3" fill="var(--pic-body, #e7eaee)"/>
+  <path d="M92 84v8M108 84v3" stroke-width="2.5"/>
+  <rect x="87" y="140" width="26" height="10" rx="2" fill="var(--pic-accent, #ea580c)" stroke="none"/>
+  <rect x="52" y="150" width="96" height="6" rx="2" fill="var(--pic-dark, #4b5563)"/>
+  <rect x="155" y="100" width="4" height="18" rx="2" fill="var(--pic-body, #e7eaee)" stroke-width="1.5"/>
+  <path d="M40 182v4M160 182v4"/>
+</svg>

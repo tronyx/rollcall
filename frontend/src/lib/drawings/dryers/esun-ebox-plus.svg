@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M32 138V116a18 18 0 0 1 18 -18H158a18 18 0 0 1 18 18V138Z" fill="var(--pic-glass, #bfd7ea)"/>
+  <path d="M47.5 109.3h17v41.4h-17zM79.5 109.3h17v41.4h-17zM111.5 109.3h17v41.4h-17zM143.5 109.3h17v41.4h-17z" fill="var(--pic-accent, #ea580c)" stroke="none"/>
+  <path d="M43.5 102h4v56h-4zM64.5 102h4v56h-4zM75.5 102h4v56h-4zM96.5 102h4v56h-4zM107.5 102h4v56h-4zM128.5 102h4v56h-4zM139.5 102h4v56h-4zM160.5 102h4v56h-4z" fill="var(--pic-dark, #4b5563)" stroke-width="2"/>
+  <rect x="30" y="134" width="148" height="50" rx="6" fill="var(--pic-dark, #4b5563)"/>
+  <rect x="92" y="131" width="16" height="6" rx="2" fill="var(--pic-body, #e7eaee)" stroke-width="2"/>
+  <rect x="18" y="140" width="28" height="24" rx="3" fill="var(--pic-dark, #4b5563)"/>
+  <rect x="21" y="143" width="22" height="18" rx="2" fill="var(--pic-screen, #1f2937)" stroke-width="2"/>
+</svg>
