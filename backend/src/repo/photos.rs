@@ -284,6 +284,17 @@ pub async fn add(
     Ok(fetch(pool, id).await?.0)
 }
 
+/// A printer or dryer of yours, the one `owner` names: a 400 for any other
+/// owner or for both, a 404 for someone else's.
+pub async fn check_machine(pool: &Db, me: Uuid, owner: &PhotoOwner) -> AppResult<()> {
+    if !owner.is_machine() || owner.count() != 1 {
+        return Err(AppError::BadRequest(
+            "give a printer_id or a dryer_id".into(),
+        ));
+    }
+    require_edit(pool, me, owner).await
+}
+
 /// Saves the picture of a printer or dryer (`owner` names exactly one of
 /// your printers or dryers), replacing the one it had: in one transaction
 /// the old row goes and the new one comes, with the printer or dryer locked

@@ -6381,6 +6381,35 @@
         },
         "type": "object"
       },
+      "PhotoFromUrl": {
+        "description": "`POST /api/photos/from-url`: a printer's or dryer's picture from a link.",
+        "properties": {
+          "dryer_id": {
+            "description": "Give this or `printer_id`.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "printer_id": {
+            "description": "Give this or `dryer_id`.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "description": "A link to a picture, or to a product page with one (`og:image`,\n`twitter:image` or schema.org `Product.image`).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "type": "object"
+      },
       "PlanFilament": {
         "description": "One line of `PUT /api/projects/{id}/filaments`.",
         "properties": {
@@ -18625,6 +18654,53 @@
           }
         ],
         "summary": "Add a photo",
+        "tags": [
+          "Photos"
+        ]
+      }
+    },
+    "/api/photos/from-url": {
+      "post": {
+        "description": "`url` is a picture (JPEG, PNG, WebP, GIF or AVIF, at most 20 MB) or a product page: the page's `og:image`, `twitter:image` or schema.org `Product.image` is fetched. Give one of `printer_id` or `dryer_id`. The link follows the link parser's address rules (http or https, no private addresses unless the server allows them). The picture is fetched once and kept; it replaces the old one, row and file. A link that isn't allowed, a blocked page, a page with no picture, or a picture of another type or over 20 MB is a 400 with a plain message, and the old picture stays.",
+        "operationId": "photos_from_url",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhotoFromUrl"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Photo"
+                }
+              }
+            },
+            "description": "Created."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Give a printer or dryer a picture from a link",
         "tags": [
           "Photos"
         ]
