@@ -602,6 +602,13 @@ html[data-width='full'] {
 	--line-soft: var(--color-slate-100);
 	--line: var(--color-slate-200);
 	--line-strong: var(--color-slate-300);
+
+	/* The colors the printer and dryer drawings use (src/lib/drawings). */
+	--pic-body: #e7eaee;
+	--pic-dark: #4b5563;
+	--pic-glass: #bfd7ea;
+	--pic-accent: #ea580c;
+	--pic-screen: #1f2937;
 }
 
 /* Dark pages, in every theme: greys with only a breath of the theme's hue
@@ -636,6 +643,12 @@ html[data-width='full'] {
 	/* Around a control, such as a button or a field: 3:1 against the card and
 	   against a raised surface. */
 	--line-strong: oklch(57% 0.016 var(--h));
+
+	--pic-body: #334155;
+	--pic-dark: #94a3b8;
+	--pic-glass: #1e3a5f;
+	--pic-accent: #fb923c;
+	--pic-screen: #020617;
 }
 
 /* The pages write their dark lines with the same grey steps as their dark

@@ -1,0 +1,46 @@
+<script lang="ts">
+	// The picture of a printer or dryer: the photo someone attached, or else our
+	// own drawing of its model. The drawings are files bundled with the app, not
+	// user input, so they go in as markup and take their colors from the theme.
+	import { drawingFor, type Kind } from '#lib/drawings/catalog.ts';
+
+	let {
+		kind,
+		model = null,
+		photoUrl = null,
+		name = '',
+		size = 64
+	}: {
+		kind: Kind;
+		model?: string | null;
+		/** The attached picture, if any. It replaces the drawing. */
+		photoUrl?: string | null;
+		/** The machine's name, for the photo's description. */
+		name?: string;
+		/** Width and height in pixels. */
+		size?: number;
+	} = $props();
+
+	const label = $derived(`Drawing of ${model?.trim() || `a ${kind}`}`);
+</script>
+
+{#if photoUrl}
+	<img
+		src={photoUrl}
+		alt="Picture of {name || model || `a ${kind}`}"
+		width={size}
+		height={size}
+		class="shrink-0 rounded-lg object-contain"
+		style="width: {size}px; height: {size}px"
+	/>
+{:else}
+	<span
+		role="img"
+		aria-label={label}
+		class="block shrink-0 text-slate-700 dark:text-slate-300 [&>svg]:size-full"
+		style="width: {size}px; height: {size}px"
+	>
+		<!-- eslint-disable-next-line svelte/no-at-html-tags -->
+		{@html drawingFor(kind, model)}
+	</span>
+{/if}
