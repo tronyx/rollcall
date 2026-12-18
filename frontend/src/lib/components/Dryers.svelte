@@ -157,6 +157,23 @@
 		dialog = true;
 	}
 
+	let grid = $state<HTMLUListElement>();
+	let panel = $state<HTMLDivElement>();
+
+	/**
+	 * A click in the box around the dryers, but off the cards, the slots panel
+	 * and any control, puts the selected dryer away.
+	 */
+	function offCards(e: MouseEvent) {
+		if (!selected || !grid || !(e.target instanceof Element)) return;
+		const box = grid.parentElement;
+		const t = e.target;
+		if (!box?.contains(t) || panel?.contains(t)) return;
+		if (t.closest('li, button, a, input, select, textarea, label, dialog, form')) return;
+		selected = '';
+		picking = null;
+	}
+
 	async function started() {
 		picking = null;
 		going = null;
@@ -164,6 +181,8 @@
 		onchange?.();
 	}
 </script>
+
+<svelte:window onclick={offCards} />
 
 {#snippet editor()}
 	<form onsubmit={save} class="grid grid-cols-2 gap-3 py-3">
@@ -254,7 +273,7 @@
 {#if dryers.length === 0 && editingId !== 'new'}
 	<p class="py-2 text-sm text-slate-500 dark:text-slate-400">No dryers yet.</p>
 {/if}
-<ul class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+<ul bind:this={grid} class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
 	{#each dryers as d (d.id)}
 		<li class={editingId === d.id ? 'col-span-full' : 'min-w-0'}>
 			{#if editingId === d.id}
@@ -345,7 +364,10 @@
 {#if error}<p class="mt-2 text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>{/if}
 
 {#if shown}
-	<div class="@container mt-4 border-t border-slate-200 pt-4 dark:border-slate-800">
+	<div
+		bind:this={panel}
+		class="@container mt-4 border-t border-slate-200 pt-4 dark:border-slate-800"
+	>
 		<!-- The drawing at the top right, as on the cards, with the slots full width below. -->
 		<div class="mb-2 flex items-center justify-between gap-4">
 			<h3 class="min-w-0 font-semibold">What's drying in {shown.name}</h3>
