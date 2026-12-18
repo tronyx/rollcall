@@ -52,6 +52,16 @@ fn image_of(v: Option<&Value>) -> Option<String> {
     }
 }
 
+/// The `image` of every schema.org `Product` in the page's JSON-LD, in
+/// order: a link, the first of a list, or an `ImageObject`'s `url`.
+pub fn product_images(doc: &Html) -> impl Iterator<Item = String> + '_ {
+    doc.select(&LD_JSON).filter_map(|script| {
+        let raw = script.text().collect::<String>();
+        let value = serde_json::from_str::<Value>(raw.trim()).ok()?;
+        image_of(find_product(&value)?.get("image"))
+    })
+}
+
 fn decimal_of(v: &Value) -> Option<Decimal> {
     match v {
         Value::String(s) => s.trim().parse().ok(),

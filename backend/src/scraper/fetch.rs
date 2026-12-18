@@ -87,22 +87,65 @@ pub async fn validate_target(url: &Url, allow_private: bool) -> Result<Target> {
     Ok(Target::Ok)
 }
 
+/// A download kept as bytes, for pictures as well as pages.
+pub struct FetchedBytes {
+    pub final_url: Url,
+    pub status: StatusCode,
+    /// The `Content-Type` without its parameters, lowercased (`image/png`).
+    pub content_type: Option<String>,
+    pub body: Vec<u8>,
+    /// The answer was longer than the limit: `body` holds its first part.
+    pub truncated: bool,
+}
+
 pub async fn get(client: &Client, url: &Url, max_bytes: usize) -> Result<Fetched> {
+    let page = get_bytes(client, url, max_bytes).await?;
+    Ok(Fetched {
+        final_url: page.final_url,
+        status: page.status,
+        body: String::from_utf8_lossy(&page.body).into_owned(),
+    })
+}
+
+/// Downloads `url` with the parser's client (its address rules, redirects
+/// and timeout), keeping at most `max_bytes` of the answer.
+pub async fn get_bytes(client: &Client, url: &Url, max_bytes: usize) -> Result<FetchedBytes> {
+    get_bytes_by_type(client, url, |_| max_bytes).await
+}
+
+/// As [`get_bytes`], with the limit chosen from the answer's content type
+/// once its headers are in (a page and a picture have different limits).
+pub async fn get_bytes_by_type(
+    client: &Client,
+    url: &Url,
+    max_bytes: impl FnOnce(Option<&str>) -> usize,
+) -> Result<FetchedBytes> {
     let mut resp = client.get(url.clone()).send().await?;
     let status = resp.status();
     let final_url = resp.url().clone();
-    let mut buf = Vec::new();
-    while let Some(chunk) = resp.chunk().await? {
-        buf.extend_from_slice(&chunk);
-        if buf.len() > max_bytes {
-            buf.truncate(max_bytes);
-            break;
+    let content_type = resp
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(';').next())
+        .map(|v| v.trim().to_ascii_lowercase())
+        .filter(|v| !v.is_empty());
+    let max_bytes = max_bytes(content_type.as_deref());
+    let mut truncated = false;
+    let mut body = Vec::new();
+    while !truncated && let Some(chunk) = resp.chunk().await? {
+        body.extend_from_slice(&chunk);
+        if body.len() > max_bytes {
+            body.truncate(max_bytes);
+            truncated = true;
         }
     }
-    Ok(Fetched {
+    Ok(FetchedBytes {
         final_url,
         status,
-        body: String::from_utf8_lossy(&buf).into_owned(),
+        content_type,
+        body,
+        truncated,
     })
 }
 

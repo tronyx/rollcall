@@ -2033,6 +2033,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/photos/from-url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give a printer or dryer a picture from a link
+         * @description `url` is a picture (JPEG, PNG, WebP, GIF or AVIF, at most 20 MB) or a product page: the page's `og:image`, `twitter:image` or schema.org `Product.image` is fetched. Give one of `printer_id` or `dryer_id`. The link follows the link parser's address rules (http or https, no private addresses unless the server allows them). The picture is fetched once and kept; it replaces the old one, row and file. A link that isn't allowed, a blocked page, a page with no picture, or a picture of another type or over 20 MB is a 400 with a plain message, and the old picture stays.
+         */
+        post: operations["photos_from_url"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/photos/{id}": {
         parameters: {
             query?: never;
@@ -5491,6 +5511,24 @@ export interface components {
         };
         PhotoCaption: {
             caption?: string | null;
+        };
+        /** @description `POST /api/photos/from-url`: a printer's or dryer's picture from a link. */
+        PhotoFromUrl: {
+            /**
+             * Format: uuid
+             * @description Give this or `printer_id`.
+             */
+            dryer_id?: string | null;
+            /**
+             * Format: uuid
+             * @description Give this or `dryer_id`.
+             */
+            printer_id?: string | null;
+            /**
+             * @description A link to a picture, or to a product page with one (`og:image`,
+             *     `twitter:image` or schema.org `Product.image`).
+             */
+            url: string;
         };
         /** @description One line of `PUT /api/projects/{id}/filaments`. */
         PlanFilament: {
@@ -11237,6 +11275,31 @@ export interface operations {
                     /** Format: uuid */
                     spool_id?: string | null;
                 };
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Photo"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    photos_from_url: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PhotoFromUrl"];
             };
         };
         responses: {

@@ -566,3 +566,236 @@ async fn pictures_of_printers_and_dryers() {
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
     std::fs::remove_dir_all(dir).ok();
 }
+
+/// A shop for `POST /api/photos/from-url` to fetch from, on this machine.
+async fn fake_shop() -> String {
+    use axum::{
+        response::{IntoResponse, Redirect},
+        routing::get,
+    };
+    let jpg: &[u8] = b"\xFF\xD8\xFF\xE0\0\x10JFIF fake jpeg body";
+    let page = |head: &'static str| {
+        move || async move {
+            (
+                [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
+                format!("<html><head>{head}<title>X1C</title></head><body>X1C</body></html>"),
+            )
+        }
+    };
+    let too_big = {
+        let mut b = PNG.to_vec();
+        b.resize(20 * 1024 * 1024 + 1, 0);
+        b
+    };
+    let app = Router::new()
+        .route("/x.png", get(|| async { ([(header::CONTENT_TYPE, "image/png")], PNG) }))
+        .route(
+            "/img/p.jpg",
+            get(move || async move { ([(header::CONTENT_TYPE, "image/jpeg")], jpg) }),
+        )
+        .route(
+            "/shop/x1c",
+            get(page(r#"<meta property="og:image" content="/img/p.jpg">"#)),
+        )
+        .route("/moved", get(|| async { Redirect::temporary("/shop/x1c") }))
+        .route("/plain", get(page("")))
+        .route(
+            "/broken-image",
+            get(page(r#"<meta property="og:image" content="/text.png">"#)),
+        )
+        .route(
+            "/text.png",
+            get(|| async { ([(header::CONTENT_TYPE, "text/plain")], PNG) }),
+        )
+        .route(
+            "/x.svg",
+            get(|| async { ([(header::CONTENT_TYPE, "image/svg+xml")], "<svg/>") }),
+        )
+        .route(
+            "/big.png",
+            get(move || {
+                let b = too_big.clone();
+                async move { ([(header::CONTENT_TYPE, "image/png")], b) }
+            }),
+        )
+        .route(
+            "/blocked",
+            get(|| async {
+                (
+                    StatusCode::FORBIDDEN,
+                    [(header::CONTENT_TYPE, "text/html")],
+                    "<title>Access Denied</title>",
+                )
+                    .into_response()
+            }),
+        )
+        .route(
+            "/captcha",
+            get(page(
+                r#"<meta property="og:image" content="/img/p.jpg"><script src="/cdn-cgi/challenge-platform/x.js"></script>"#,
+            )),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    format!("http://{addr}")
+}
+
+/// A picture for a printer or dryer from a link: an image, or a product
+/// page's own picture. Anything else is refused and the old picture stays.
+#[tokio::test]
+async fn picture_from_a_link() {
+    let pool = test_db().await;
+    let dir = test_upload_dir();
+    let mut st = state(pool.clone());
+    st.uploads = Arc::new(dir.clone());
+    // The shop is on this machine: the test lets the fetcher reach it.
+    st.scraper = Arc::new(
+        ScraperService::new(
+            &ScraperConfig {
+                allow_private_hosts: true,
+                ..Default::default()
+            },
+            None,
+            Arc::new(NoText),
+        )
+        .unwrap(),
+    );
+    let app = signed_in(st.clone()).await;
+    let (other, _) = as_user_in(st.clone(), "other").await;
+    let shop = fake_shop().await;
+    let files = || std::fs::read_dir(&dir).unwrap().count();
+    let from = |app: &Router, body: Value| {
+        let app = app.clone();
+        async move { call(&app, Method::POST, "/photos/from-url", Some(body)).await }
+    };
+
+    let (_, printer) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({ "name": "Bambu Lab X1C" })),
+    )
+    .await;
+    let printer_id = printer["id"].as_str().unwrap().to_string();
+    let (_, dryer) = call(
+        &app,
+        Method::POST,
+        "/dryers",
+        Some(json!({ "name": "Sunlu S4", "slots": 4 })),
+    )
+    .await;
+    let dryer_id = dryer["id"].as_str().unwrap().to_string();
+
+    // A link to an image: stored as it is.
+    let (status, direct) = from(
+        &app,
+        json!({ "url": format!("{shop}/x.png"), "printer_id": printer_id }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{direct}");
+    assert_eq!(direct["printer_id"], printer_id.as_str());
+    assert_eq!(direct["content_type"], "image/png");
+    assert_eq!(direct["size_bytes"], PNG.len());
+    assert_eq!(direct["original_name"], "x.png");
+    assert_eq!(files(), 1);
+
+    // A product page (after a redirect): its og:image, resolved against
+    // the page's final address, replaces the picture.
+    let (status, paged) = from(
+        &app,
+        json!({ "url": format!("{shop}/moved"), "printer_id": printer_id }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{paged}");
+    assert_eq!(paged["content_type"], "image/jpeg");
+    assert_eq!(paged["original_name"], "p.jpg");
+    assert_eq!(files(), 1);
+    let paged_id = paged["id"].as_str().unwrap();
+    let kept = format!("/api/photos/{paged_id}/file");
+    assert_eq!(photo_url_of(&app, "/printers", &printer_id).await, kept);
+
+    // A dryer takes one the same way.
+    let (status, dried) = from(
+        &app,
+        json!({ "url": format!("{shop}/shop/x1c"), "dryer_id": dryer_id }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{dried}");
+    assert_eq!(dried["dryer_id"], dryer_id.as_str());
+    assert_eq!(files(), 2);
+
+    // Refused, with a plain message, and the old picture stays.
+    for (path, says) in [
+        ("/plain", "no picture"),
+        ("/text.png", "isn't a picture"),
+        ("/broken-image", "isn't a picture"),
+        ("/x.svg", "JPEG, PNG, WebP, GIF or AVIF"),
+        ("/big.png", "20 MB"),
+        ("/blocked", "blocked"),
+        ("/captcha", "blocked"),
+    ] {
+        let (status, body) = from(
+            &app,
+            json!({ "url": format!("{shop}{path}"), "printer_id": printer_id }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{path}: {body}");
+        let message = body["error"]["message"].as_str().unwrap_or_default();
+        assert!(message.contains(says), "{path}: {body}");
+        assert_eq!(
+            photo_url_of(&app, "/printers", &printer_id).await,
+            kept,
+            "{path}"
+        );
+        assert_eq!(files(), 2, "{path}");
+    }
+    for url in ["ftp://example.com/x.png", "not a link"] {
+        let (status, body) = from(&app, json!({ "url": url, "printer_id": printer_id })).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{url}: {body}");
+    }
+
+    // Exactly one printer_id or dryer_id, and it must be yours.
+    let (status, _) = from(&app, json!({ "url": format!("{shop}/x.png") })).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = from(
+        &app,
+        json!({ "url": format!("{shop}/x.png"), "printer_id": printer_id, "dryer_id": dryer_id }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = from(
+        &other,
+        json!({ "url": format!("{shop}/x.png"), "printer_id": printer_id }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(photo_url_of(&app, "/printers", &printer_id).await, kept);
+    assert_eq!(files(), 2);
+
+    // With private hosts off (the default), this machine is out of reach.
+    let mut st = state(pool.clone());
+    st.uploads = Arc::new(dir.clone());
+    let (closed, _) = as_user_in(st, "closed").await;
+    let (_, theirs) = call(
+        &closed,
+        Method::POST,
+        "/printers",
+        Some(json!({ "name": "A1" })),
+    )
+    .await;
+    let (status, body) = from(
+        &closed,
+        json!({ "url": format!("{shop}/x.png"), "printer_id": theirs["id"] }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("local address")),
+        "{body}"
+    );
+    assert_eq!(files(), 2);
+    std::fs::remove_dir_all(dir).ok();
+}
