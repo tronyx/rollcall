@@ -25,6 +25,20 @@ describe('Printers pictures', () => {
 		expect(screen.getByRole('img', { name: 'Drawing of Bambu Lab P2S' })).toBeTruthy();
 	});
 
+	it('shows your own picture on the card in place of the drawing', () => {
+		render(Printers, { printers: [{ ...printer, photo_url: '/api/photos/ph/file' }] });
+		const img = screen.getByRole('img', { name: 'Picture of X1C' });
+		expect(img.getAttribute('src')).toBe('/api/photos/ph/file');
+		expect(screen.queryByRole('img', { name: /Drawing of/ })).toBeNull();
+	});
+
+	it('has the picture controls in the edit form', async () => {
+		render(Printers, { printers: [printer] });
+		(await screen.findByRole('button', { name: 'Edit X1C' })).click();
+		expect(await screen.findByLabelText('Upload')).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'From a link' })).toBeTruthy();
+	});
+
 	it('offers known models in the Model field', async () => {
 		const { container } = render(Printers, { printers: [] });
 		(await screen.findByRole('button', { name: '+ Add printer' })).click();
@@ -39,6 +53,15 @@ describe('Dryers pictures', () => {
 	it('shows a picture on the card and in the selected dryer panel', () => {
 		render(Dryers, { dryers: [dryer], selected: 'd1', spools: [] });
 		expect(screen.getAllByRole('img', { name: /Drawing of Sunlu/ }).length).toBe(2);
+	});
+
+	it('shows your own picture on the card and in the panel', () => {
+		render(Dryers, {
+			dryers: [{ ...dryer, photo_url: '/api/photos/dp/file' }],
+			selected: 'd1',
+			spools: []
+		});
+		expect(screen.getAllByRole('img', { name: 'Picture of Dry' }).length).toBe(2);
 	});
 
 	it('offers dryer models in the Model field', async () => {

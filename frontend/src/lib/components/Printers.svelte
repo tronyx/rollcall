@@ -3,6 +3,7 @@
 	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import MachinePicture from '#lib/components/MachinePicture.svelte';
+	import MachinePictureField from '#lib/components/MachinePictureField.svelte';
 	import ToolNozzles from '#lib/components/ToolNozzles.svelte';
 	import { suggestions } from '#lib/drawings/catalog.ts';
 	import { api, ApiError } from '#lib/api/client.ts';
@@ -132,6 +133,15 @@
 		}
 	}
 
+	/** Reads the printers again after a picture changes, so the cards show it. */
+	async function reloadPictures() {
+		try {
+			printers = await api.printers();
+		} catch {
+			// The card shows the change once the page loads again.
+		}
+	}
+
 	async function remove(id: string) {
 		busy = true;
 		error = null;
@@ -166,6 +176,14 @@
 
 {#snippet editor()}
 	<form onsubmit={save} class="grid grid-cols-2 gap-3 py-3">
+		<MachinePictureField
+			kind="printer"
+			id={editingId === 'new' ? null : editingId}
+			model={form.model}
+			name={form.name}
+			photoUrl={printers.find((p) => p.id === editingId)?.photo_url ?? null}
+			onchange={reloadPictures}
+		/>
 		<label>
 			<span class="field-label">Name *</span>
 			<input
@@ -365,7 +383,7 @@
 						onclick={() => (selected = selected === p.id ? '' : p.id)}
 					>
 						<span class="flex items-start gap-2.5">
-							<MachinePicture kind="printer" model={p.model} name={p.name} />
+							<MachinePicture kind="printer" model={p.model} name={p.name} photoUrl={p.photo_url} />
 							<span
 								class="mt-2 size-2.5 shrink-0 rounded-full ring-4 {dotOf(p.id)}"
 								aria-hidden="true"

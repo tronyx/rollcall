@@ -6,6 +6,7 @@
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import DryingDialog from '#lib/components/DryingDialog.svelte';
 	import MachinePicture from '#lib/components/MachinePicture.svelte';
+	import MachinePictureField from '#lib/components/MachinePictureField.svelte';
 	import SpoolPicker from '#lib/components/SpoolPicker.svelte';
 	import { suggestions } from '#lib/drawings/catalog.ts';
 	import { resolve } from '$app/paths';
@@ -166,6 +167,14 @@
 
 {#snippet editor()}
 	<form onsubmit={save} class="grid grid-cols-2 gap-3 py-3">
+		<MachinePictureField
+			kind="dryer"
+			id={editingId === 'new' ? null : editingId}
+			model={form.model}
+			name={form.name}
+			photoUrl={dryers.find((d) => d.id === editingId)?.photo_url ?? null}
+			onchange={reload}
+		/>
 		<label>
 			<span class="field-label">Name *</span>
 			<input
@@ -269,7 +278,7 @@
 						}}
 					>
 						<span class="flex items-start gap-3">
-							<MachinePicture kind="dryer" model={d.model} name={d.name} />
+							<MachinePicture kind="dryer" model={d.model} name={d.name} photoUrl={d.photo_url} />
 							<span class="min-w-0 flex-1">
 								<span class="block truncate text-lg leading-snug font-semibold">{d.name}</span>
 								{#if d.model}
@@ -324,7 +333,13 @@
 {#if shown}
 	<div class="mt-4 border-t border-slate-200 pt-4 dark:border-slate-800">
 		<div class="mb-2 flex items-center gap-3">
-			<MachinePicture kind="dryer" model={shown.model} name={shown.name} size={96} />
+			<MachinePicture
+				kind="dryer"
+				model={shown.model}
+				name={shown.name}
+				photoUrl={shown.photo_url}
+				size={96}
+			/>
 			<h3 class="min-w-0 font-semibold">What's drying in {shown.name}</h3>
 		</div>
 		<ul class="divide-y divide-slate-100 dark:divide-slate-800">

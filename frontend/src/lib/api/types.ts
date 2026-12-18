@@ -250,7 +250,14 @@ export type LibraryScan = S['LibraryScan'];
 
 /** Whose photo it is: exactly one of these. */
 export type PhotoOwner =
-	{ spool_id: string } | { filament_id: string } | { equipment_id: string } | { print_id: string };
+	| { spool_id: string }
+	| { filament_id: string }
+	| { equipment_id: string }
+	| { print_id: string }
+	| MachineOwner;
+
+/** Whose picture it is: a printer or a dryer has one at most. */
+export type MachineOwner = { printer_id: string } | { dryer_id: string };
 
 /** Amounts by currency code, e.g. `{ USD: 12.5 }`. */
 export type Costs = Record<string, number>;
