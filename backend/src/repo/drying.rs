@@ -14,9 +14,12 @@ use super::{dryers, spools};
 use crate::{
     db::{Db, Tx, new_id, now, q},
     error::{AppError, AppResult},
-    models::{SpoolStatus, SpoolView, UpdateSpool, trim_opt},
+    models::{
+        ExtraColors, Finish, MultiColor, SpoolStatus, SpoolView, UpdateSpool, color_list, trim_opt,
+    },
 };
 use chrono::{DateTime, Utc};
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
@@ -64,8 +67,21 @@ pub struct DryingSession {
     product_name: Option<String>,
     #[serde(skip)]
     material_code: String,
+    /// The spool's filament color, for its swatch: as on a spool.
+    pub color_name: String,
+    pub color_hex: Option<String>,
+    pub color_hex_secondary: Option<String>,
+    /// Every color in order, the two above included. Computed.
+    #[sqlx(skip)]
+    pub color_hexes: Vec<String>,
     #[serde(skip)]
-    color_name: String,
+    #[sqlx(try_from = "Option<String>")]
+    extra_color_hexes: ExtraColors,
+    pub multi_color: Option<MultiColor>,
+    pub finish: Option<Finish>,
+    /// HueForge transmission distance (mm), which says how see-through it is.
+    #[sqlx(try_from = "crate::db::OptDec")]
+    pub td_value: Option<Decimal>,
     #[serde(skip)]
     label_code: Option<String>,
 }
@@ -77,6 +93,11 @@ impl DryingSession {
         if let Some(code) = &self.label_code {
             self.spool_name.push_str(&format!(" ({code})"));
         }
+        self.color_hexes = color_list(
+            self.color_hex.as_ref(),
+            self.color_hex_secondary.as_ref(),
+            &self.extra_color_hexes,
+        );
         self.ends_at = self
             .planned_min
             .map(|m| self.started_at + chrono::Duration::minutes(m.into()));
@@ -153,7 +174,8 @@ const SELECT: &str = r#"
     SELECT d.id, d.spool_id, d.batch_id, d.dryer_id, coalesce(dr.name, d.dryer_name) AS dryer_name,
            d.slot, d.temperature_c, d.planned_min, d.started_at, d.ended_at, d.ended_by, d.note,
            s.owner_id, dr.owner_id AS dryer_owner_id, b.name AS brand_name, f.product_name,
-           m.code AS material_code, f.color_name, s.label_code
+           m.code AS material_code, f.color_name, f.color_hex, f.color_hex_secondary,
+           f.extra_color_hexes, f.multi_color, f.finish, f.td_value, s.label_code
     FROM drying_sessions d
     JOIN spools s ON s.id = d.spool_id
     JOIN filaments f ON f.id = s.filament_id

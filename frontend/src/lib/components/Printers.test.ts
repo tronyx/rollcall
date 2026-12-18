@@ -2,7 +2,6 @@
 import { render, screen, waitFor } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
 import type { Dryer, Printer } from '#lib/api/types.ts';
-import { makeSpool } from '#lib/testing/fixtures.ts';
 import Dryers from './Dryers.svelte';
 import Printers from './Printers.svelte';
 
@@ -55,28 +54,33 @@ describe('Printers pictures', () => {
 });
 
 describe('Dryer cards', () => {
+	const run = (slot: number, spool_id: string, spool_name: string, color_hex: string) =>
+		({
+			id: `s${slot}`,
+			slot,
+			spool_id,
+			spool_name,
+			color_hex,
+			color_hexes: [color_hex],
+			ends_at: null
+		}) as unknown as Dryer['drying'][number];
+
+	// The page reads the spools only once a dryer is picked: the colours
+	// come with what is drying.
 	it("list what is drying, slot by slot, with each spool's colour", () => {
-		const run = (slot: number, spool_id: string, spool_name: string) =>
-			({
-				id: `s${slot}`,
-				slot,
-				spool_id,
-				spool_name,
-				ends_at: null
-			}) as unknown as Dryer['drying'][number];
 		const { container } = render(Dryers, {
 			dryers: [
 				{
 					...dryer,
 					slots: 4,
-					drying: [run(3, 'b', 'SUNLU TPU Black'), run(1, 'a', 'Polymaker PETG Blue')]
+					drying: [
+						run(3, 'b', 'SUNLU TPU Black', '#000000'),
+						run(1, 'a', 'Polymaker PETG Blue', '#1E3A8A')
+					]
 				},
 				{ ...dryer, id: 'd2', name: 'Idle' }
 			],
-			spools: [
-				makeSpool({ id: 'a', color_hex: '1E3A8A' }),
-				makeSpool({ id: 'b', color_hex: '000000' })
-			]
+			spools: []
 		});
 		const cards = [...container.querySelectorAll('ul > li')];
 		const chips = [...cards[0].querySelectorAll('[data-drying]')].map((c) => c.textContent?.trim());
@@ -85,6 +89,17 @@ describe('Dryer cards', () => {
 		expect(cards[0].querySelectorAll('[data-drying] [style*="--sw"]').length).toBe(2);
 		// A dryer with nothing in it says so, with no list.
 		expect(cards[1].textContent).not.toContain('Drying:');
+	});
+
+	it("show each slot's colour in What's drying before the spools load", () => {
+		const { container } = render(Dryers, {
+			dryers: [{ ...dryer, slots: 2, drying: [run(1, 'a', 'Polymaker PETG Blue', '#1E3A8A')] }],
+			selected: 'd1',
+			spools: []
+		});
+		// The slots are the last list, after the cards.
+		const slots = [...container.querySelectorAll('ul')].at(-1)!;
+		expect(slots.querySelectorAll('li [style*="--sw"]').length).toBe(1);
 	});
 });
 
