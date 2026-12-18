@@ -130,12 +130,7 @@ async fn delete_printer(
     Path(id): Path<Uuid>,
 ) -> AppResult<StatusCode> {
     // Its picture goes with it: the row by the cascade, the file here.
-    let owner = crate::models::PhotoOwner {
-        printer_id: Some(id),
-        ..Default::default()
-    };
-    let files = crate::repo::photos::file_names(&s.pool, &owner).await?;
-    settings::delete_printer(&s.pool, me.id, id).await?;
+    let files = settings::delete_printer(&s.pool, me.id, id).await?;
     crate::repo::photos::remove_files(&s.uploads, &files).await;
     s.printers.stop(id).await;
     Ok(StatusCode::NO_CONTENT)

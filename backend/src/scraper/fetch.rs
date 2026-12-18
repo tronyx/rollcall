@@ -206,6 +206,59 @@ mod tests {
         ));
     }
 
+    /// A server on 127.0.0.1: `/start` redirects to `to` (with `{port}` its
+    /// own port), and anything else answers 200 "secret", so a followed
+    /// redirect succeeds.
+    async fn redirecting_to(to: &'static str) -> Url {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = listener.accept().await {
+                let mut buf = [0u8; 2048];
+                let n = sock.read(&mut buf).await.unwrap_or(0);
+                let reply = if buf[..n].starts_with(b"GET /start ") {
+                    let to = to.replace("{port}", &port.to_string());
+                    format!(
+                        "HTTP/1.1 302 Found\r\nLocation: {to}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    )
+                } else {
+                    "HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\nsecret"
+                        .to_string()
+                };
+                let _ = sock.write_all(reply.as_bytes()).await;
+            }
+        });
+        Url::parse(&format!("http://127.0.0.1:{port}/start")).unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_redirect_to_a_private_address_is_refused() {
+        // The first address is checked before the fetch; this is the check
+        // on each later step, which a public page could otherwise use.
+        let client = build_client(&ScraperConfig::default()).unwrap();
+        for to in [
+            "http://127.0.0.1:{port}/secret",
+            "http://localhost:{port}/secret",
+        ] {
+            let start = redirecting_to(to).await;
+            let got = get_bytes(&client, &start, 1024).await;
+            assert!(got.is_err(), "followed a redirect to {to}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_redirect_is_followed_when_private_hosts_are_allowed() {
+        let cfg = ScraperConfig {
+            allow_private_hosts: true,
+            ..ScraperConfig::default()
+        };
+        let client = build_client(&cfg).unwrap();
+        let start = redirecting_to("http://127.0.0.1:{port}/secret").await;
+        let got = get_bytes(&client, &start, 1024).await.unwrap();
+        assert_eq!(got.body, b"secret");
+    }
+
     #[test]
     fn block_detection() {
         assert!(looks_blocked(StatusCode::FORBIDDEN, ""));
