@@ -376,95 +376,105 @@
 				>
 					<button
 						type="button"
-						class="min-w-0 flex-1 rounded-t-2xl p-4 text-left {selected === p.id
+						class="@container flex min-w-0 flex-1 flex-col rounded-t-2xl p-4 text-left {selected ===
+						p.id
 							? 'bg-orange-50 dark:bg-orange-950/40'
 							: 'hover:bg-slate-50 dark:hover:bg-slate-800/60'}"
 						aria-pressed={selected === p.id}
 						onclick={() => (selected = selected === p.id ? '' : p.id)}
 					>
-						<span class="flex items-start gap-2.5">
-							<MachinePicture
-								kind="printer"
-								model={p.model}
-								name={p.name}
-								photoUrl={p.photo_url}
-								decorative
-							/>
-							<span
-								class="mt-2 size-2.5 shrink-0 rounded-full ring-4 {dotOf(p.id)}"
-								aria-hidden="true"
-							></span>
-							<span class="min-w-0 flex-1">
-								<span class="block truncate text-lg leading-snug font-semibold">{p.name}</span>
-								{#if p.model}
-									<span class="block truncate text-sm text-slate-600 dark:text-slate-300">
-										{p.model}
+						<span class="block">
+							<!-- At the top right, the text flowing around it; it grows with the card. -->
+							<span class="float-right mb-2 ml-3">
+								<MachinePicture
+									kind="printer"
+									model={p.model}
+									name={p.name}
+									photoUrl={p.photo_url}
+									size={112}
+									sizeClass="size-20 @xs:size-24 @sm:size-28"
+									decorative
+								/>
+							</span>
+							<span class="flex items-start gap-2.5">
+								<span
+									class="mt-2 size-2.5 shrink-0 rounded-full ring-4 {dotOf(p.id)}"
+									aria-hidden="true"
+								></span>
+								<span class="min-w-0 flex-1">
+									<span class="block truncate text-lg leading-snug font-semibold">{p.name}</span>
+									{#if p.model}
+										<span class="block truncate text-sm text-slate-600 dark:text-slate-300">
+											{p.model}
+										</span>
+									{/if}
+								</span>
+							</span>
+							<span class="mt-2 flex flex-wrap gap-1.5">
+								<span
+									class="inline-block rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap {linked[
+										p.id
+									] === 'online'
+										? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200'
+										: linked[p.id]
+											? 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200'
+											: 'text-slate-600 ring-1 ring-slate-300 dark:text-slate-300 dark:ring-slate-600'}"
+								>
+									{linked[p.id] === 'online'
+										? 'connected'
+										: linked[p.id] === 'offline'
+											? 'offline'
+											: linked[p.id]
+												? 'connecting'
+												: 'not connected'}
+								</span>
+								{#if p.id in printing}
+									<span
+										class="inline-block rounded-full bg-sky-100 px-2 py-0.5 text-xs font-medium whitespace-nowrap text-sky-800 dark:bg-sky-900/60 dark:text-sky-200"
+									>
+										printing{printing[p.id] != null ? ` ${printing[p.id]}%` : ''}
+									</span>
+								{/if}
+								{#if p.is_default}
+									<span
+										class="inline-block rounded-full bg-orange-100 px-2 py-0.5 text-xs font-medium whitespace-nowrap text-orange-800 dark:bg-orange-900/60 dark:text-orange-200"
+									>
+										default
 									</span>
 								{/if}
 							</span>
-						</span>
-						<span class="mt-2 flex flex-wrap gap-1.5">
-							<span
-								class="inline-block rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap {linked[
-									p.id
-								] === 'online'
-									? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200'
-									: linked[p.id]
-										? 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200'
-										: 'text-slate-600 ring-1 ring-slate-300 dark:text-slate-300 dark:ring-slate-600'}"
-							>
-								{linked[p.id] === 'online'
-									? 'connected'
-									: linked[p.id] === 'offline'
-										? 'offline'
-										: linked[p.id]
-											? 'connecting'
-											: 'not connected'}
+							<span class="mt-3 block text-xs text-slate-600 dark:text-slate-400">
+								<span class="font-mono tabular-nums">{nozzlesOf(p)} mm</span>{p.hardened_nozzle
+									? ' hardened'
+									: ''}
+								{p.extra_nozzles?.length ? 'nozzles' : 'nozzle'}{#if p.power_w}
+									· <span class="font-mono tabular-nums">{p.power_w} W</span>{/if} ·
+								<span class="whitespace-nowrap">
+									<span class="font-mono tabular-nums">{itemCounts[p.id] ?? 0}</span>
+									{(itemCounts[p.id] ?? 0) === 1 ? 'item' : 'items'}
+								</span>{p.notes ? ` · ${p.notes}` : ''}
 							</span>
-							{#if p.id in printing}
-								<span
-									class="inline-block rounded-full bg-sky-100 px-2 py-0.5 text-xs font-medium whitespace-nowrap text-sky-800 dark:bg-sky-900/60 dark:text-sky-200"
-								>
-									printing{printing[p.id] != null ? ` ${printing[p.id]}%` : ''}
+							{#if fitted[p.id]?.length}
+								<span class="mt-1 block text-xs text-slate-600 dark:text-slate-300">
+									On it now: {fitted[p.id].join(', ')}
 								</span>
 							{/if}
-							{#if p.is_default}
-								<span
-									class="inline-block rounded-full bg-orange-100 px-2 py-0.5 text-xs font-medium whitespace-nowrap text-orange-800 dark:bg-orange-900/60 dark:text-orange-200"
-								>
-									default
+							{#if p.loaded?.length}
+								<span class="mt-3 block">
+									<span class="stat-label">Loaded:</span>
+									<span class="mt-1 flex flex-wrap gap-1.5">
+										{#each p.loaded as l (l.slot)}
+											<span
+												class="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full bg-slate-100 py-0.5 pr-2 pl-1 text-xs text-slate-700 dark:bg-slate-800 dark:text-slate-200"
+											>
+												{#if l.color_hex}<ColorSwatch hex={l.color_hex} size="xs" />{/if}
+												<span class="truncate">{l.name}</span>
+											</span>
+										{/each}
+									</span>
 								</span>
 							{/if}
 						</span>
-						<span class="mt-3 block text-xs text-slate-600 dark:text-slate-400">
-							<span class="font-mono tabular-nums">{nozzlesOf(p)} mm</span>{p.hardened_nozzle
-								? ' hardened'
-								: ''}
-							{p.extra_nozzles?.length ? 'nozzles' : 'nozzle'}{#if p.power_w}
-								· <span class="font-mono tabular-nums">{p.power_w} W</span>{/if} ·
-							<span class="font-mono tabular-nums">{itemCounts[p.id] ?? 0}</span>
-							{(itemCounts[p.id] ?? 0) === 1 ? 'item' : 'items'}{p.notes ? ` · ${p.notes}` : ''}
-						</span>
-						{#if fitted[p.id]?.length}
-							<span class="mt-1 block text-xs text-slate-600 dark:text-slate-300">
-								On it now: {fitted[p.id].join(', ')}
-							</span>
-						{/if}
-						{#if p.loaded?.length}
-							<span class="mt-3 block">
-								<span class="stat-label">Loaded:</span>
-								<span class="mt-1 flex flex-wrap gap-1.5">
-									{#each p.loaded as l (l.slot)}
-										<span
-											class="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full bg-slate-100 py-0.5 pr-2 pl-1 text-xs text-slate-700 dark:bg-slate-800 dark:text-slate-200"
-										>
-											{#if l.color_hex}<ColorSwatch hex={l.color_hex} size="xs" />{/if}
-											<span class="truncate">{l.name}</span>
-										</span>
-									{/each}
-								</span>
-							</span>
-						{/if}
 					</button>
 					<div
 						class="flex flex-wrap items-center justify-end gap-1 border-t border-slate-100 px-2 py-1 dark:border-slate-800"
