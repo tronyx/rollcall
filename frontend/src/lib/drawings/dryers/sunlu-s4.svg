@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="18" y="72" width="164" height="112" rx="8" fill="var(--pic-dark, #4b5563)"/>
+  <path d="M22 82h156" fill="none" stroke-width="1.5"/>
+  <rect x="32" y="86" width="136" height="78" rx="5" fill="var(--pic-glass, #bfd7ea)"/>
+  <circle cx="66" cy="122" r="31" fill="var(--pic-dark, #4b5563)" stroke-width="2"/>
+  <circle cx="134" cy="122" r="31" fill="var(--pic-dark, #4b5563)" stroke-width="2"/>
+  <path d="M44.9 122a21.1 21.1 0 1 0 42.2 0a21.1 21.1 0 1 0 -42.2 0M112.9 122a21.1 21.1 0 1 0 42.2 0a21.1 21.1 0 1 0 -42.2 0" fill="var(--pic-accent, #ea580c)" stroke="none"/>
+  <circle cx="66" cy="122" r="7.4" fill="var(--pic-body, #e7eaee)" stroke-width="1.5"/>
+  <circle cx="134" cy="122" r="7.4" fill="var(--pic-body, #e7eaee)" stroke-width="1.5"/>
+  <rect x="87" y="150" width="26" height="22" rx="2" fill="var(--pic-screen, #1f2937)" stroke-width="2"/>
+  <path d="M24 120l4-6M24 130l4-6M24 140l4-6M172 120l4-6M172 130l4-6M172 140l4-6" fill="none" stroke-width="2"/>
+</svg>

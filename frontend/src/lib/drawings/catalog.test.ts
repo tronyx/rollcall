@@ -1,0 +1,112 @@
+import { describe, expect, it } from 'vitest';
+import { drawingFor, known, suggestions } from './catalog';
+
+const raw = import.meta.glob('./{printers,dryers}/*.svg', {
+	query: '?raw',
+	import: 'default',
+	eager: true
+}) as Record<string, string>;
+const file = (kind: string, stem: string) => raw[`./${kind}/${stem}.svg`];
+const norm = (s: string) =>
+	s
+		.toLowerCase()
+		.replace(/\+/g, 'plus')
+		.replace(/[^a-z0-9]/g, '');
+
+describe('printer drawings', () => {
+	const x1 = file('printers', 'bambu-lab-x1-carbon');
+	const core = file('printers', 'prusa-core-one-plus');
+
+	it('finds a model however it is typed', () => {
+		expect(x1).toBeTruthy();
+		for (const name of ['Bambu Lab X1 Carbon', 'bambu x1c', 'X1-Carbon', '  x1  carbon ']) {
+			expect(drawingFor('printer', name)).toBe(x1);
+		}
+	});
+
+	it('reads + as plus', () => {
+		expect(core).toBeTruthy();
+		for (const name of ['Prusa CORE One+', 'core one plus', 'Prusa Core One Plus']) {
+			expect(drawingFor('printer', name)).toBe(core);
+		}
+	});
+
+	it('falls back to a shape for models it does not know', () => {
+		expect(drawingFor('printer', 'Voron 2.4')).toBe(file('printers', 'shape-open-corexy'));
+		expect(drawingFor('printer', 'Ender 3 S1')).toBe(file('printers', 'shape-open-bedslinger'));
+		expect(drawingFor('printer', 'Some IDEX thing')).toBe(file('printers', 'shape-multi-head'));
+		expect(drawingFor('printer', 'Bambu Lab X1E Pro 2')).toBe(
+			file('printers', 'shape-enclosed-box')
+		);
+	});
+
+	it('gives the generic printer for an unknown name or none', () => {
+		const generic = file('printers', 'shape-printer');
+		expect(drawingFor('printer', 'Totally Unknown 9000')).toBe(generic);
+		expect(drawingFor('printer', null)).toBe(generic);
+		expect(drawingFor('printer', '   ')).toBe(generic);
+	});
+});
+
+describe('dryer drawings', () => {
+	it('finds a model however it is typed', () => {
+		const s1 = drawingFor('dryer', 'Sunlu S1 Plus');
+		expect(s1).toBe(file('dryers', 'sunlu-s1-plus'));
+		expect(drawingFor('dryer', 'sunlu s1+')).toBe(s1);
+		expect(drawingFor('dryer', 'Comgrow SH02')).toBe(file('dryers', 'comgrow-sh02'));
+		expect(drawingFor('dryer', 'Sovol SH02')).toBe(file('dryers', 'sovol-sh02'));
+		expect(drawingFor('dryer', 'SH02')).toBe(file('dryers', 'sovol-sh02'));
+	});
+
+	it('falls back to a shape, then the generic dryer', () => {
+		expect(drawingFor('dryer', 'Acme Dry Box 5')).toBe(file('dryers', 'shape-dryer-storage-box'));
+		expect(drawingFor('dryer', 'Kitchen oven')).toBe(file('dryers', 'shape-dryer-oven'));
+		const generic = file('dryers', 'shape-dryer');
+		expect(drawingFor('dryer', 'Totally Unknown 9000')).toBe(generic);
+		expect(drawingFor('dryer', null)).toBe(generic);
+	});
+});
+
+describe('catalog data', () => {
+	it('has a drawing file for every entry', () => {
+		for (const kind of ['printer', 'dryer'] as const) {
+			const list = known(kind);
+			expect(list.length).toBeGreaterThan(10);
+			for (const k of list) {
+				expect(k.kind).toBe(kind);
+				expect(file(`${kind}s`, k.drawing), `${k.maker} ${k.model}`).toBeTruthy();
+			}
+		}
+	});
+
+	it('has no two entries claiming the same maker and alias', () => {
+		for (const kind of ['printer', 'dryer'] as const) {
+			const claimed = new Map<string, string>();
+			for (const k of known(kind)) {
+				for (const name of [k.model, ...k.aliases]) {
+					const key = norm(k.maker) + '/' + norm(name);
+					expect(claimed.get(key), `${k.maker} ${name}`).toBeUndefined();
+					claimed.set(key, k.drawing);
+				}
+			}
+		}
+	});
+
+	it('lists "Maker Model" suggestions, sorted', () => {
+		const list = suggestions('printer');
+		expect(list).toContain('Bambu Lab X1 Carbon');
+		expect(list).toEqual([...list].sort((a, b) => a.localeCompare(b)));
+		expect(suggestions('dryer')).toContain('Sunlu S1 Plus');
+	});
+
+	it('uses only currentColor and the --pic-* variables for color', () => {
+		const vars = ['body', 'dark', 'glass', 'accent', 'screen'].map((v) => `--pic-${v}`);
+		for (const [path, svg] of Object.entries(raw)) {
+			// A variable may carry a fallback hex; nothing else may be a hex color.
+			expect(svg.replace(/var\((--[a-z-]+), #[0-9a-fA-F]{3,8}\)/g, 'var($1)'), path).not.toMatch(
+				/#[0-9a-fA-F]{3,8}\b/
+			);
+			for (const [, name] of svg.matchAll(/var\((--[a-z-]+)/g)) expect(vars, path).toContain(name);
+		}
+	});
+});
