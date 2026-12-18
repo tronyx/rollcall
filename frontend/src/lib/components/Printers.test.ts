@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen } from '@testing-library/svelte';
+import { render, screen, waitFor } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
 import type { Dryer, Printer } from '#lib/api/types.ts';
 import Dryers from './Dryers.svelte';
@@ -20,15 +20,19 @@ const dryer = {
 } as unknown as Dryer;
 
 describe('Printers pictures', () => {
-	it('shows a picture on the printer card', () => {
-		render(Printers, { printers: [printer] });
-		expect(screen.getByRole('img', { name: 'Drawing of Bambu Lab P2S' })).toBeTruthy();
+	it('shows a picture on the printer card, hidden from screen readers', async () => {
+		const { container } = render(Printers, { printers: [printer] });
+		// The card already says the printer's name and model.
+		await waitFor(() => expect(container.querySelector('[aria-hidden="true"] svg')).not.toBeNull());
+		expect(screen.queryByRole('img', { name: /Drawing of/ })).toBeNull();
 	});
 
 	it('shows your own picture on the card in place of the drawing', () => {
-		render(Printers, { printers: [{ ...printer, photo_url: '/api/photos/ph/file' }] });
-		const img = screen.getByRole('img', { name: 'Picture of X1C' });
-		expect(img.getAttribute('src')).toBe('/api/photos/ph/file');
+		const { container } = render(Printers, {
+			printers: [{ ...printer, photo_url: '/api/photos/ph/file' }]
+		});
+		const img = container.querySelector('img[src="/api/photos/ph/file"]');
+		expect(img?.getAttribute('alt')).toBe('');
 		expect(screen.queryByRole('img', { name: /Drawing of/ })).toBeNull();
 	});
 
@@ -50,9 +54,11 @@ describe('Printers pictures', () => {
 });
 
 describe('Dryers pictures', () => {
-	it('shows a picture on the card and in the selected dryer panel', () => {
-		render(Dryers, { dryers: [dryer], selected: 'd1', spools: [] });
-		expect(screen.getAllByRole('img', { name: /Drawing of Sunlu/ }).length).toBe(2);
+	it('shows a picture on the card and in the selected dryer panel', async () => {
+		const { container } = render(Dryers, { dryers: [dryer], selected: 'd1', spools: [] });
+		// The panel's is described; the card's sits beside the name.
+		expect(screen.getAllByRole('img', { name: /Drawing of Sunlu/ }).length).toBe(1);
+		await waitFor(() => expect(container.querySelectorAll('svg').length).toBeGreaterThanOrEqual(2));
 	});
 
 	it('shows your own picture on the card and in the panel', () => {
@@ -61,7 +67,8 @@ describe('Dryers pictures', () => {
 			selected: 'd1',
 			spools: []
 		});
-		expect(screen.getAllByRole('img', { name: 'Picture of Dry' }).length).toBe(2);
+		expect(screen.getAllByRole('img', { name: 'Picture of Dry' }).length).toBe(1);
+		expect(document.querySelectorAll('img[src="/api/photos/dp/file"]').length).toBe(2);
 	});
 
 	it('offers dryer models in the Model field', async () => {

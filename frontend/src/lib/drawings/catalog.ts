@@ -15,13 +15,30 @@ export interface Known {
 	kind: Kind;
 }
 
-const raw = import.meta.glob('./{printers,dryers}/*.svg', {
+// Each drawing is its own small file, fetched the first time a page shows it,
+// so the app doesn't load all of them up front.
+const files = import.meta.glob('./{printers,dryers}/*.svg', {
 	query: '?raw',
-	import: 'default',
-	eager: true
-}) as Record<string, string>;
+	import: 'default'
+}) as Record<string, () => Promise<string>>;
+const loaded = new Map<string, string>();
 
-const svg = (kind: Kind, stem: string): string => raw[`./${kind}s/${stem}.svg`] ?? '';
+const path = (kind: Kind, stem: string) => `./${kind}s/${stem}.svg`;
+
+/** A drawing's markup if it has been loaded already, so a page can show it at once. */
+export function loadedDrawing(kind: Kind, stem: string): string | undefined {
+	return loaded.get(path(kind, stem));
+}
+
+/** A drawing's markup, from its file name without .svg. Empty if there is no such drawing. */
+export async function loadDrawing(kind: Kind, stem: string): Promise<string> {
+	const key = path(kind, stem);
+	const have = loaded.get(key);
+	if (have !== undefined) return have;
+	const markup = files[key] ? await files[key]() : '';
+	loaded.set(key, markup);
+	return markup;
+}
 
 const PRINTERS: Omit<Known, 'kind'>[] = [
 	{ maker: 'Bambu Lab', model: 'P2S', aliases: [], drawing: 'bambu-lab-p2s' },
@@ -320,9 +337,15 @@ export function known(kind: Kind): Known[] {
 	return LISTS[kind];
 }
 
-/** "Maker Model" for each known model, sorted, for a list of suggestions. */
+/** "Maker Model" for each known model, sorted, for a list of suggestions. A
+ * model whose name already says its maker ("Prusa CORE One+") stands alone. */
 export function suggestions(kind: Kind): string[] {
-	return LISTS[kind].map((k) => `${k.maker} ${k.model}`).sort((a, b) => a.localeCompare(b));
+	return LISTS[kind]
+		.map((k) => {
+			const first = k.maker.split(/\s+/)[0].toLowerCase();
+			return k.model.toLowerCase().split(/\s+/).includes(first) ? k.model : `${k.maker} ${k.model}`;
+		})
+		.sort((a, b) => a.localeCompare(b));
 }
 
 /** Lowercase, letters and digits only, with + read as "plus". */
@@ -409,11 +432,12 @@ const SHAPES: Record<Kind, [stem: string, words: RegExp][]> = {
 const GENERIC: Record<Kind, string> = { printer: 'shape-printer', dryer: 'shape-dryer' };
 
 /**
- * The SVG for a printer or dryer model. Tries, in order: the maker and model
- * together, the model or an alias alone, a shape picked from words in the name,
- * and last the generic drawing. It never gives nothing.
+ * The drawing for a printer or dryer model, as its file name without .svg.
+ * Tries, in order: the maker and model together, the model or an alias alone, a
+ * shape picked from words in the name, and last the generic drawing. It never
+ * gives nothing.
  */
-export function drawingFor(kind: Kind, model: string | null): string {
+export function drawingStem(kind: Kind, model: string | null): string {
 	const name = (model ?? '').trim();
 	const key = norm(name);
 	if (key) {
@@ -421,11 +445,11 @@ export function drawingFor(kind: Kind, model: string | null): string {
 		// Prusa's own names start with "Original", which the index drops.
 		const short = key.replace(/^original/, '');
 		const hit = qualified.get(key) ?? bare.get(key) ?? qualified.get(short) ?? bare.get(short);
-		if (hit) return svg(kind, hit.drawing);
+		if (hit) return hit.drawing;
 		const words = name.toLowerCase().replace(/[^a-z0-9]+/g, ' ');
 		for (const [stem, re] of SHAPES[kind]) {
-			if (re.test(words)) return svg(kind, stem);
+			if (re.test(words)) return stem;
 		}
 	}
-	return svg(kind, GENERIC[kind]);
+	return GENERIC[kind];
 }

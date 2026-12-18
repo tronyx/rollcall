@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
-import { render, screen } from '@testing-library/svelte';
+import { render, screen, waitFor } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
 import MachinePicture from './MachinePicture.svelte';
 
 describe('MachinePicture', () => {
-	it('draws a known model', () => {
+	it('draws a known model', async () => {
 		render(MachinePicture, { kind: 'printer', model: 'Bambu Lab P2S' });
-		const pic = screen.getByRole('img', { name: 'Drawing of Bambu Lab P2S' });
-		expect(pic.querySelector('svg')).not.toBeNull();
+		const pic = await screen.findByRole('img', { name: 'Drawing of Bambu Lab P2S' });
+		await waitFor(() => expect(pic.querySelector('svg')).not.toBeNull());
 	});
 
 	it('shows the photo when there is a photoUrl', () => {
@@ -23,15 +23,36 @@ describe('MachinePicture', () => {
 		expect(screen.queryByRole('img', { name: /Drawing of/ })).toBeNull();
 	});
 
-	it('falls back to a drawing for an unknown model', () => {
+	it('falls back to a drawing for an unknown model', async () => {
 		render(MachinePicture, { kind: 'dryer', model: 'Nothing Like It' });
-		const pic = screen.getByRole('img', { name: 'Drawing of Nothing Like It' });
-		expect(pic.querySelector('svg')).not.toBeNull();
+		const pic = await screen.findByRole('img', { name: 'Drawing of Nothing Like It' });
+		await waitFor(() => expect(pic.querySelector('svg')).not.toBeNull());
 	});
 
-	it('draws a generic one with no model', () => {
+	it('draws a generic one with no model', async () => {
 		render(MachinePicture, { kind: 'printer', model: null });
-		const pic = screen.getByRole('img', { name: 'Drawing of a printer' });
-		expect(pic.querySelector('svg')).not.toBeNull();
+		const pic = await screen.findByRole('img', { name: 'Drawing of a printer' });
+		await waitFor(() => expect(pic.querySelector('svg')).not.toBeNull());
+	});
+
+	it('hides a decorative drawing or photo from screen readers', async () => {
+		const { container } = render(MachinePicture, {
+			kind: 'printer',
+			model: 'Bambu Lab P2S',
+			decorative: true
+		});
+		await waitFor(() => expect(container.querySelector('svg')).not.toBeNull());
+		expect(screen.queryByRole('img')).toBeNull();
+		expect(container.firstElementChild?.getAttribute('aria-hidden')).toBe('true');
+	});
+
+	it('gives a decorative photo an empty description', () => {
+		const { container } = render(MachinePicture, {
+			kind: 'printer',
+			photoUrl: '/api/photos/1/file',
+			name: 'X1C',
+			decorative: true
+		});
+		expect(container.querySelector('img')?.getAttribute('alt')).toBe('');
 	});
 });

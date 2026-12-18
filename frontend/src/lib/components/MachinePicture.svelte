@@ -2,7 +2,7 @@
 	// The picture of a printer or dryer: the photo someone attached, or else our
 	// own drawing of its model. The drawings are files bundled with the app, not
 	// user input, so they go in as markup and take their colors from the theme.
-	import { drawingFor, type Kind } from '#lib/drawings/catalog.ts';
+	import { drawingStem, loadDrawing, loadedDrawing, type Kind } from '#lib/drawings/catalog.ts';
 	import { serverUrl } from '#lib/api/client.ts';
 
 	let {
@@ -10,7 +10,8 @@
 		model = null,
 		photoUrl = null,
 		name = '',
-		size = 64
+		size = 64,
+		decorative = false
 	}: {
 		kind: Kind;
 		model?: string | null;
@@ -20,15 +21,37 @@
 		name?: string;
 		/** Width and height in pixels. */
 		size?: number;
+		/** Hidden from screen readers, for a picture beside text that already names the machine. */
+		decorative?: boolean;
 	} = $props();
 
 	const label = $derived(`Drawing of ${model?.trim() || `a ${kind}`}`);
+	const stem = $derived(drawingStem(kind, model));
+	// Shown at once when another card already loaded it; else fetched, with the
+	// box keeping its size meanwhile.
+	let markup = $state('');
+	$effect(() => {
+		const k = kind;
+		const s = stem;
+		const have = loadedDrawing(k, s);
+		if (have !== undefined) {
+			markup = have;
+			return;
+		}
+		let current = true;
+		loadDrawing(k, s).then((m) => {
+			if (current) markup = m;
+		});
+		return () => {
+			current = false;
+		};
+	});
 </script>
 
 {#if photoUrl}
 	<img
 		src={serverUrl(photoUrl)}
-		alt="Picture of {name || model || `a ${kind}`}"
+		alt={decorative ? '' : `Picture of ${name || model || `a ${kind}`}`}
 		width={size}
 		height={size}
 		class="shrink-0 rounded-lg object-contain"
@@ -36,12 +59,13 @@
 	/>
 {:else}
 	<span
-		role="img"
-		aria-label={label}
+		role={decorative ? undefined : 'img'}
+		aria-label={decorative ? undefined : label}
+		aria-hidden={decorative ? 'true' : undefined}
 		class="block shrink-0 text-slate-700 dark:text-slate-300 [&>svg]:size-full"
 		style="width: {size}px; height: {size}px"
 	>
 		<!-- eslint-disable-next-line svelte/no-at-html-tags -->
-		{@html drawingFor(kind, model)}
+		{@html markup}
 	</span>
 {/if}

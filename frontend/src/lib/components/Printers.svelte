@@ -383,7 +383,13 @@
 						onclick={() => (selected = selected === p.id ? '' : p.id)}
 					>
 						<span class="flex items-start gap-2.5">
-							<MachinePicture kind="printer" model={p.model} name={p.name} photoUrl={p.photo_url} />
+							<MachinePicture
+								kind="printer"
+								model={p.model}
+								name={p.name}
+								photoUrl={p.photo_url}
+								decorative
+							/>
 							<span
 								class="mt-2 size-2.5 shrink-0 rounded-full ring-4 {dotOf(p.id)}"
 								aria-hidden="true"
