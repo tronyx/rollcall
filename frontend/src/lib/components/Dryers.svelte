@@ -160,16 +160,30 @@
 	let grid = $state<HTMLUListElement>();
 	let panel = $state<HTMLDivElement>();
 
+	/** Whether a click or press on `t` is off the cards, the slots panel and any control. */
+	function isOff(t: EventTarget | null) {
+		if (!grid || !(t instanceof Element)) return false;
+		const box = grid.parentElement;
+		if (!box?.contains(t) || panel?.contains(t)) return false;
+		return !t.closest('li, button, a, input, select, textarea, label, dialog, form');
+	}
+
+	// Where the last press went, judged as it happened: picking a spool
+	// takes the list away on the press, and the click that follows then
+	// lands on what holds the cards and the panel.
+	let pressedOff = true;
+	function pressed(e: PointerEvent) {
+		pressedOff = isOff(e.target);
+	}
+
 	/**
 	 * A click in the box around the dryers, but off the cards, the slots panel
-	 * and any control, puts the selected dryer away.
+	 * and any control, puts the selected dryer away, when the press was off them too.
 	 */
 	function offCards(e: MouseEvent) {
-		if (!selected || !grid || !(e.target instanceof Element)) return;
-		const box = grid.parentElement;
-		const t = e.target;
-		if (!box?.contains(t) || panel?.contains(t)) return;
-		if (t.closest('li, button, a, input, select, textarea, label, dialog, form')) return;
+		const off = pressedOff;
+		pressedOff = true;
+		if (!selected || !off || !isOff(e.target)) return;
 		selected = '';
 		picking = null;
 	}
@@ -182,7 +196,7 @@
 	}
 </script>
 
-<svelte:window onclick={offCards} />
+<svelte:window onpointerdowncapture={pressed} onclick={offCards} />
 
 {#snippet editor()}
 	<form onsubmit={save} class="grid grid-cols-2 gap-3 py-3">
