@@ -329,12 +329,11 @@
 									<span class="stat-label">Drying:</span>
 									<span class="mt-1 flex flex-wrap gap-1.5">
 										{#each [...d.drying].sort((a, b) => (a.slot ?? 0) - (b.slot ?? 0)) as run (run.id)}
-											{@const spool = byId.get(run.spool_id)}
 											<span
 												data-drying
 												class="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full bg-slate-100 py-0.5 pr-2 pl-1 text-xs text-slate-700 dark:bg-slate-800 dark:text-slate-200"
 											>
-												{#if spool}<ColorSwatch of={spool} size="xs" />{/if}
+												<ColorSwatch of={run} size="xs" />
 												<span class="truncate">{run.spool_name}</span>
 											</span>
 										{/each}
@@ -400,11 +399,10 @@
 		</div>
 		<ul class="divide-y divide-slate-100 dark:divide-slate-800">
 			{#each slotRows as { slot, session } (slot)}
-				{@const spool = session ? byId.get(session.spool_id) : undefined}
 				<li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
 					<span class="w-14 shrink-0 text-xs text-slate-500 dark:text-slate-400">Slot {slot}</span>
 					{#if session}
-						{#if spool}<ColorSwatch of={spool} size="sm" />{/if}
+						<ColorSwatch of={session} size="sm" />
 						<span class="min-w-0 flex-1">
 							<a
 								href={resolve('/spools/[id]', { id: session.spool_id })}

@@ -1861,6 +1861,29 @@
             "format": "uuid",
             "type": "string"
           },
+          "color_hex": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "color_hex_secondary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "color_hexes": {
+            "description": "Every color in order, the two above included. Computed.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "color_name": {
+            "description": "The spool's filament color, for its swatch: as on a spool.",
+            "type": "string"
+          },
           "dryer_id": {
             "format": "uuid",
             "type": [
@@ -1897,9 +1920,29 @@
               "null"
             ]
           },
+          "finish": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Finish"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "format": "uuid",
             "type": "string"
+          },
+          "multi_color": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MultiColor"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "note": {
             "type": [
@@ -1935,6 +1978,14 @@
             "format": "date-time",
             "type": "string"
           },
+          "td_value": {
+            "description": "HueForge transmission distance (mm), which says how see-through it is.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "temperature_c": {
             "format": "int32",
             "type": [
@@ -1945,18 +1996,25 @@
         },
         "required": [
           "batch_id",
+          "color_hex",
+          "color_hex_secondary",
+          "color_hexes",
+          "color_name",
           "dryer_id",
           "dryer_name",
           "ended_at",
           "ended_by",
           "ends_at",
+          "finish",
           "id",
+          "multi_color",
           "note",
           "planned_min",
           "slot",
           "spool_id",
           "spool_name",
           "started_at",
+          "td_value",
           "temperature_c"
         ],
         "type": "object"

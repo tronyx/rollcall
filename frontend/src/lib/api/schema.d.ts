@@ -3892,6 +3892,12 @@ export interface components {
              * @description The same for the spools that went in together.
              */
             batch_id: string;
+            color_hex: string | null;
+            color_hex_secondary: string | null;
+            /** @description Every color in order, the two above included. Computed. */
+            color_hexes: string[];
+            /** @description The spool's filament color, for its swatch: as on a spool. */
+            color_name: string;
             /** Format: uuid */
             dryer_id: string | null;
             dryer_name: string | null;
@@ -3910,8 +3916,10 @@ export interface components {
              * @description When the planned time is up. Computed.
              */
             ends_at: string | null;
+            finish: components["schemas"]["Finish"] | null;
             /** Format: uuid */
             id: string;
+            multi_color: components["schemas"]["MultiColor"] | null;
             note: string | null;
             /**
              * Format: int32
@@ -3929,6 +3937,11 @@ export interface components {
             spool_name: string;
             /** Format: date-time */
             started_at: string;
+            /**
+             * Format: double
+             * @description HueForge transmission distance (mm), which says how see-through it is.
+             */
+            td_value: number | null;
             /** Format: int32 */
             temperature_c: number | null;
         };
