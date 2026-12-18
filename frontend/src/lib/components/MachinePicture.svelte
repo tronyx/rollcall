@@ -3,6 +3,7 @@
 	// own drawing of its model. The drawings are files bundled with the app, not
 	// user input, so they go in as markup and take their colors from the theme.
 	import { drawingFor, type Kind } from '#lib/drawings/catalog.ts';
+	import { serverUrl } from '#lib/api/client.ts';
 
 	let {
 		kind,
@@ -13,7 +14,7 @@
 	}: {
 		kind: Kind;
 		model?: string | null;
-		/** The attached picture, if any. It replaces the drawing. */
+		/** The attached picture's server path (`/api/photos/{id}/file`), if any. It replaces the drawing. */
 		photoUrl?: string | null;
 		/** The machine's name, for the photo's description. */
 		name?: string;
@@ -26,7 +27,7 @@
 
 {#if photoUrl}
 	<img
-		src={photoUrl}
+		src={serverUrl(photoUrl)}
 		alt="Picture of {name || model || `a ${kind}`}"
 		width={size}
 		height={size}

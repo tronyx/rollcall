@@ -96,6 +96,7 @@ import type {
 	AssignSlot,
 	SlicerProfile,
 	PhotoOwner,
+	MachineOwner,
 	ParseResult,
 	ScanResult,
 	OrderItem,
@@ -828,6 +829,9 @@ export const api = {
 	setPhotoCaption: (id: string, caption: string | null) =>
 		request<Photo>('PATCH', `/photos/${id}`, { caption }),
 	deletePhoto: (id: string) => request<void>('DELETE', `/photos/${id}`),
+	/** A printer's or dryer's picture from a link to an image or a product page; replaces the old one. */
+	photoFromUrl: (owner: MachineOwner, url: string) =>
+		request<Photo>('POST', '/photos/from-url', { url, ...owner }),
 	prints: (
 		filter: { pending?: boolean; project_id?: string; model_id?: string; limit?: number } = {}
 	) => request<Print[]>('GET', `/prints${toQuery(filter)}`),

@@ -389,11 +389,11 @@ const SHAPES: Record<Kind, [stem: string, words: RegExp][]> = {
 		],
 		[
 			'shape-open-bedslinger',
-			/\b(ender|neptune|kobra|mk[2-3]|mk ?3|i3|cr ?-?10|bed ?slinger|sidewinder|genius|artillery|mini|a1)/
+			/\b(ender|neptune|kobra|mk ?[2-4]|i3|cr ?-?10|bed ?slinger|sidewinder|genius|artillery|mini|a1)/
 		],
 		[
 			'shape-enclosed-box',
-			/\b(enclosed|enclosure|x1|x2|k1|k2|p1|p2|h2|q1|q2|carbon|centauri|creator|core ?one|mk4|adventurer|plus ?4|max ?[34])/
+			/\b(enclosed|enclosure|x1|x2|k1|k2|p1|p2|h2|q1|q2|carbon|centauri|creator|core ?one|adventurer|plus ?4|max ?[34])/
 		]
 	],
 	dryer: [
@@ -418,7 +418,9 @@ export function drawingFor(kind: Kind, model: string | null): string {
 	const key = norm(name);
 	if (key) {
 		const { qualified, bare } = INDEX[kind];
-		const hit = qualified.get(key) ?? bare.get(key);
+		// Prusa's own names start with "Original", which the index drops.
+		const short = key.replace(/^original/, '');
+		const hit = qualified.get(key) ?? bare.get(key) ?? qualified.get(short) ?? bare.get(short);
 		if (hit) return svg(kind, hit.drawing);
 		const words = name.toLowerCase().replace(/[^a-z0-9]+/g, ' ');
 		for (const [stem, re] of SHAPES[kind]) {

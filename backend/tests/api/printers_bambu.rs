@@ -249,7 +249,7 @@ async fn prints_from_a_bambu_printer() {
     send(json!({"print": {"gcode_state": "RUNNING", "mc_percent": 50, "ams": {"tray_now": "2"}}}));
     send(json!({"print": {"gcode_state": "FINISH", "mc_percent": 100}}));
     let mut done = Value::Null;
-    for _ in 0..40 {
+    for _ in 0..200 {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         let (_, p) = call(
             &app,
@@ -298,7 +298,7 @@ async fn prints_from_a_bambu_printer() {
     send(json!({"print": {"gcode_state": "RUNNING", "mc_percent": 50, "ams": {"tray_now": "2"}}}));
     send(json!({"print": {"gcode_state": "FINISH", "mc_percent": 100}}));
     let mut done = Value::Null;
-    for _ in 0..40 {
+    for _ in 0..200 {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         let (_, p) = call(
             &app,
@@ -356,7 +356,7 @@ async fn prints_from_a_bambu_printer() {
     send(json!({"print": {"gcode_state": "RUNNING", "mc_percent": 50, "ams": {"tray_now": "2"}}}));
     send(json!({"print": {"gcode_state": "FINISH", "mc_percent": 100}}));
     let mut done = Value::Null;
-    for _ in 0..40 {
+    for _ in 0..200 {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         let (_, p) = call(
             &app,

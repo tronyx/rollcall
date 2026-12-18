@@ -25,6 +25,18 @@ Filter the list with the **All**, **Equipment**, and **Accessories** tabs, by br
 
 When something wears out or you give it away, edit it and tick **Retired**. Retired items are hidden unless you tick **Show retired**.
 
+### 🖼️ Pictures of printers and dryers
+
+Each printer and dryer card shows a picture. Rollcall has its own drawings of many printers and dryers. When you type in **Model**, the list offers the models it has drawings for, such as Bambu Lab, Prusa, Creality, Elegoo, Anycubic, Flashforge, QIDI, Sovol and Snapmaker printers, and Sunlu, Creality, Comgrow, Elegoo, Flashforge, Sovol, Polymaker and eSUN dryers. A model it doesn't know gets a general drawing, by its kind where the name says one, such as IDEX or dry box.
+
+To use your own picture, edit the printer or dryer. Under **Picture**:
+
+- **Upload** takes a JPEG, PNG, WebP, GIF or AVIF file of up to 20 MB.
+- **From a link** takes a link to a picture, or to a product page that has one. Rollcall fetches the picture once and keeps it. If the page is blocked or has no picture, it says so, and the old picture stays.
+- **Remove** deletes your picture, and the drawing shows again.
+
+A new picture replaces the old one. A new printer or dryer gets its picture after you save it. Deleting a printer or dryer deletes its picture.
+
 ### 🔥 Dryers
 
 **Dryers** is its own section on the page, after Printers. Select **+ Add dryer** and give it a name, optionally the model, how many **slots** it has (1 to 32, one for each spool it holds), and notes. Typing a name or kind such as "filament dryer" in the equipment form shows a hint to use **+ Add dryer** instead.

@@ -31,6 +31,22 @@ describe('printer drawings', () => {
 		}
 	});
 
+	it('finds Prusa models by their "Original Prusa" names', () => {
+		const mk4s = file('printers', 'prusa-mk4s');
+		expect(mk4s).toBeTruthy();
+		for (const name of ['Original Prusa MK4', 'Original Prusa MK4S', 'original prusa mk4']) {
+			expect(drawingFor('printer', name)).toBe(mk4s);
+		}
+		expect(drawingFor('printer', 'Original Prusa MK3S')).toBe(file('printers', 'prusa-mk3s-plus'));
+		expect(drawingFor('printer', 'Original Prusa MINI')).toBe(file('printers', 'prusa-mini-plus'));
+	});
+
+	it('draws an unknown MK4 variant as a bed slinger', () => {
+		expect(drawingFor('printer', 'Prusa MK4 clone')).toBe(
+			file('printers', 'shape-open-bedslinger')
+		);
+	});
+
 	it('falls back to a shape for models it does not know', () => {
 		expect(drawingFor('printer', 'Voron 2.4')).toBe(file('printers', 'shape-open-corexy'));
 		expect(drawingFor('printer', 'Ender 3 S1')).toBe(file('printers', 'shape-open-bedslinger'));
