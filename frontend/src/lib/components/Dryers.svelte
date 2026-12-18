@@ -278,7 +278,13 @@
 						}}
 					>
 						<span class="flex items-start gap-3">
-							<MachinePicture kind="dryer" model={d.model} name={d.name} photoUrl={d.photo_url} />
+							<MachinePicture
+								kind="dryer"
+								model={d.model}
+								name={d.name}
+								photoUrl={d.photo_url}
+								decorative
+							/>
 							<span class="min-w-0 flex-1">
 								<span class="block truncate text-lg leading-snug font-semibold">{d.name}</span>
 								{#if d.model}
