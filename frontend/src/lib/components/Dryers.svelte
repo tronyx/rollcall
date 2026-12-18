@@ -323,6 +323,24 @@
 							<span class="mt-2 block text-xs text-slate-600 dark:text-slate-400">
 								{inUseLine(d)}{d.notes ? ` · ${d.notes}` : ''}
 							</span>
+							{#if d.drying.length}
+								<!-- What's in it, as the printer cards list what's loaded. -->
+								<span class="mt-3 block">
+									<span class="stat-label">Drying:</span>
+									<span class="mt-1 flex flex-wrap gap-1.5">
+										{#each [...d.drying].sort((a, b) => (a.slot ?? 0) - (b.slot ?? 0)) as run (run.id)}
+											{@const spool = byId.get(run.spool_id)}
+											<span
+												data-drying
+												class="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full bg-slate-100 py-0.5 pr-2 pl-1 text-xs text-slate-700 dark:bg-slate-800 dark:text-slate-200"
+											>
+												{#if spool}<ColorSwatch of={spool} size="xs" />{/if}
+												<span class="truncate">{run.spool_name}</span>
+											</span>
+										{/each}
+									</span>
+								</span>
+							{/if}
 						</span>
 					</button>
 					<div
