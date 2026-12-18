@@ -512,6 +512,49 @@ pub async fn file_names(pool: &Db, owner: &PhotoOwner) -> AppResult<Vec<String>>
         .await?)
 }
 
+/// Deletes your printer or dryer and gives back its picture's file names,
+/// for the caller to remove. It holds the row the way
+/// [`replace_machine_photo`] does, so a picture saved at the same moment is
+/// either in the list or never saved; none is left behind.
+pub async fn delete_machine(
+    pool: &Db,
+    me: Uuid,
+    machine: Machine,
+    id: Uuid,
+) -> AppResult<Vec<String>> {
+    let table = machine.table();
+    let column = machine.column();
+    let mut tx = pool.begin_write().await?;
+    tx.run(
+        q(format!(
+            "UPDATE {table} SET updated_at = updated_at WHERE id = $1 AND owner_id = $2"
+        ))
+        .bind(id)
+        .bind(me),
+    )
+    .await?;
+    let files: Vec<String> = tx
+        .column(q(format!("SELECT file_name FROM photos WHERE {column} = $1")).bind(id))
+        .await?;
+    let n = tx
+        .run(
+            q(format!(
+                "DELETE FROM {table} WHERE id = $1 AND owner_id = $2"
+            ))
+            .bind(id)
+            .bind(me),
+        )
+        .await?;
+    if n == 0 {
+        return Err(AppError::NotFound(match machine {
+            Machine::Printer => "printer",
+            Machine::Dryer => "dryer",
+        }));
+    }
+    tx.commit().await?;
+    Ok(files)
+}
+
 /// Removes these files, ignoring any that are already gone.
 pub async fn remove_files(dir: &Path, names: &[String]) {
     for name in names {

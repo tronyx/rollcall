@@ -567,6 +567,45 @@ async fn pictures_of_printers_and_dryers() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+#[tokio::test]
+async fn deleting_a_printer_or_dryer_while_its_picture_changes_leaves_no_file() {
+    let pool = test_db().await;
+    let dir = test_upload_dir();
+    let mut st = state(pool.clone());
+    st.uploads = Arc::new(dir.clone());
+    let app = signed_in(st).await;
+    for (kind, list, body) in [
+        ("printer", "/printers", json!({ "name": "P1S" })),
+        ("dryer", "/dryers", json!({ "name": "S2", "slots": 1 })),
+    ] {
+        // Each round races a new picture against the delete; whichever
+        // goes first, no picture file may be left behind.
+        for _ in 0..15 {
+            let (_, machine) = call(&app, Method::POST, list, Some(body.clone())).await;
+            let id = machine["id"].as_str().unwrap();
+            let field = [(format!("{kind}_id"), id.to_string())];
+            let field: Vec<(&str, &str)> = field
+                .iter()
+                .map(|(k, v)| (k.as_str(), v.as_str()))
+                .collect();
+            let (first, _) = upload(&app, &field, Some(("a.png", PNG))).await;
+            assert_eq!(first, StatusCode::CREATED);
+            let path = format!("{list}/{id}");
+            let (_, (gone, _)) = tokio::join!(
+                upload(&app, &field, Some(("b.png", PNG))),
+                call(&app, Method::DELETE, &path, None),
+            );
+            assert_eq!(gone, StatusCode::NO_CONTENT);
+            assert_eq!(
+                std::fs::read_dir(&dir).unwrap().count(),
+                0,
+                "a {kind} picture outlived its {kind}"
+            );
+        }
+    }
+    std::fs::remove_dir_all(dir).ok();
+}
+
 /// A shop for `POST /api/photos/from-url` to fetch from, on this machine.
 async fn fake_shop() -> String {
     use axum::{
@@ -782,9 +821,20 @@ async fn picture_from_a_link() {
         );
         assert_eq!(files(), 2, "{path}");
     }
-    for url in ["ftp://example.com/x.png", "not a link"] {
+    // Each says what went wrong in words, not the network library's.
+    for (url, says) in [
+        ("ftp://example.com/x.png", "start with http:// or https://"),
+        ("not a link", "start with http:// or https://"),
+        ("http://127.0.0.1:9/x.png", "Couldn't reach"),
+    ] {
         let (status, body) = from(&app, json!({ "url": url, "printer_id": printer_id })).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{url}: {body}");
+        let message = body["error"]["message"].as_str().unwrap_or_default();
+        assert!(message.contains(says), "{url}: {body}");
+        assert!(
+            !message.contains("error sending") && !message.contains("os error"),
+            "{url}: {body}"
+        );
     }
 
     // Exactly one printer_id or dryer_id, and it must be yours.
@@ -825,9 +875,21 @@ async fn picture_from_a_link() {
     assert!(
         body["error"]["message"]
             .as_str()
-            .is_some_and(|m| m.contains("local address")),
+            .is_some_and(|m| m.contains("your own network")),
         "{body}"
     );
+    let (status, body) = from(
+        &closed,
+        json!({ "url": "https://no-such-host.invalid/x.png", "printer_id": theirs["id"] }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let message = body["error"]["message"].as_str().unwrap_or_default();
+    assert!(
+        message.contains("Couldn't find no-such-host.invalid"),
+        "{body}"
+    );
+    assert!(!message.contains("os error"), "{body}");
     assert_eq!(files(), 2);
     std::fs::remove_dir_all(dir).ok();
 }

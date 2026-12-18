@@ -158,7 +158,9 @@ pub async fn save(pool: &Db, me: Uuid, id: Option<Uuid>, input: NewDryer) -> App
 
 /// Deletes a dryer with nothing drying in it. Its finished sessions stay
 /// in the history, with the name they kept.
-pub async fn delete(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
+/// Deletes your dryer, unless spools are drying in it, and gives back its
+/// picture's file names, for the caller to remove.
+pub async fn delete(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Vec<String>> {
     mine(pool, me, id).await?;
     drying::close_stale(pool).await?;
     let busy: bool = pool
@@ -173,11 +175,5 @@ pub async fn delete(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
             "Spools are drying in it. Take them out first.".into(),
         ));
     }
-    pool.run(
-        q("DELETE FROM dryers WHERE id = $1 AND owner_id = $2")
-            .bind(id)
-            .bind(me),
-    )
-    .await?;
-    Ok(())
+    photos::delete_machine(pool, me, Machine::Dryer, id).await
 }

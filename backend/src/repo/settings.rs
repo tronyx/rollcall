@@ -354,18 +354,10 @@ pub async fn save_printer(
     Ok(printer)
 }
 
-pub async fn delete_printer(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
-    let n = pool
-        .run(
-            q("DELETE FROM printers WHERE id = $1 AND owner_id = $2")
-                .bind(id)
-                .bind(me),
-        )
-        .await?;
-    if n == 0 {
-        return Err(AppError::NotFound("printer"));
-    }
-    Ok(())
+/// Deletes your printer and gives back its picture's file names, for the
+/// caller to remove.
+pub async fn delete_printer(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Vec<String>> {
+    super::photos::delete_machine(pool, me, super::photos::Machine::Printer, id).await
 }
 
 /// Whether AI assistants may change things for this account (off by default).

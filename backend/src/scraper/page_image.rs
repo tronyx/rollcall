@@ -113,6 +113,29 @@ fn looks_like_html(body: &[u8]) -> bool {
     head.starts_with('<') && (head.contains("<html") || head.contains("<!doctype html"))
 }
 
+const NOT_A_LINK: &str =
+    "That isn't a link to a web page. It needs to start with http:// or https://.";
+const OWN_NETWORK: &str = "That link points to this computer or your own network. \
+     Rollcall only fetches pictures from the internet.";
+
+/// A failed download in words, from the network library's error.
+fn failed_download(what: &str, e: &anyhow::Error) -> String {
+    let http = e.chain().find_map(|c| c.downcast_ref::<reqwest::Error>());
+    let chain = format!("{e:#}");
+    if chain.contains("private address") {
+        OWN_NETWORK.to_string()
+    } else if chain.contains("too many redirects") {
+        format!("Couldn't download {what}: it redirects too many times.")
+    } else if http.is_some_and(reqwest::Error::is_timeout) {
+        format!(
+            "Couldn't download {what}: it took too long to answer. Try again, or save the \
+             picture and upload it."
+        )
+    } else {
+        format!("Couldn't reach {what}. Check the link, or save the picture and upload it.")
+    }
+}
+
 /// The last part of `url`'s path, if it looks like a file name.
 fn file_name(url: &Url) -> Option<String> {
     let last = url.path_segments()?.next_back()?;
@@ -135,8 +158,10 @@ impl ScraperService {
     /// limit; a picture may be up to `max_bytes`. Anything that isn't a
     /// picture, or a page with one, is a 400 with a plain message.
     pub async fn fetch_picture(&self, raw_url: &str, max_bytes: usize) -> AppResult<LinkedPicture> {
-        let url =
-            Url::parse(raw_url.trim()).map_err(|_| bad("that doesn't look like a valid URL"))?;
+        let url = Url::parse(raw_url.trim())
+            .ok()
+            .filter(|u| matches!(u.scheme(), "http" | "https") && u.host_str().is_some())
+            .ok_or_else(|| bad(NOT_A_LINK))?;
         let page_limit = self.cfg.max_body_bytes;
         let first = self
             .download(&url, "the page", |ct| {
@@ -201,18 +226,28 @@ impl ScraperService {
         what: &str,
         max_bytes: impl FnOnce(Option<&str>) -> usize,
     ) -> AppResult<fetch::FetchedBytes> {
-        match fetch::validate_target(url, self.cfg.allow_private_hosts)
-            .await
-            .map_err(|e| bad(e.to_string()))?
-        {
-            fetch::Target::Ok => {}
-            fetch::Target::Unresolvable(e) => {
-                return Err(bad(format!("Couldn't download {what} ({e}).")));
+        // The scheme and host were checked already, so a refusal here is
+        // about where the address points.
+        match fetch::validate_target(url, self.cfg.allow_private_hosts).await {
+            Ok(fetch::Target::Ok) => {}
+            Ok(fetch::Target::Unresolvable(e)) => {
+                tracing::info!("picture link: {e}");
+                let host = url.host_str().unwrap_or_default();
+                return Err(bad(format!(
+                    "Couldn't find {host}. Check the link for a typo."
+                )));
+            }
+            Err(e) => {
+                tracing::info!("picture link {url}: {e:#}");
+                return Err(bad(OWN_NETWORK));
             }
         }
         let got = fetch::get_bytes_by_type(&self.client, url, max_bytes)
             .await
-            .map_err(|e| bad(format!("Couldn't download {what} ({e:#}).")))?;
+            .map_err(|e| {
+                tracing::info!("picture link {url}: {e:#}");
+                bad(failed_download(what, &e))
+            })?;
         if fetch::looks_blocked(got.status, "") {
             return Err(bad(BLOCKED));
         }
@@ -236,6 +271,20 @@ mod tests {
 
     fn found(html: &str) -> Option<String> {
         page_image(html, &base()).map(|u| u.to_string())
+    }
+
+    #[test]
+    fn failed_downloads_in_words() {
+        let redirect = anyhow::anyhow!("redirect to a private address")
+            .context("error following redirect for url (https://shop.example.com/x)");
+        assert_eq!(failed_download("the page", &redirect), OWN_NETWORK);
+        let looping = anyhow::anyhow!("too many redirects");
+        assert_eq!(
+            failed_download("the picture", &looping),
+            "Couldn't download the picture: it redirects too many times."
+        );
+        let other = anyhow::anyhow!("connection reset");
+        assert!(failed_download("the page", &other).starts_with("Couldn't reach the page."));
     }
 
     #[test]
