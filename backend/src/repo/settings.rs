@@ -147,6 +147,11 @@ pub async fn list_printers(pool: &Db, me: Uuid) -> AppResult<Vec<Printer>> {
             });
         }
     }
+    let mut pictures =
+        super::photos::machine_photo_urls(pool, me, super::photos::Machine::Printer).await?;
+    for p in &mut printers {
+        p.photo_url = pictures.remove(&p.id);
+    }
     Ok(printers)
 }
 
@@ -339,6 +344,8 @@ pub async fn save_printer(
         )
         .await?;
     tx.commit().await?;
+    printer.photo_url =
+        super::photos::machine_photo_url(pool, super::photos::Machine::Printer, id).await?;
     if power_w.is_some() {
         // Prints that couldn't be priced for want of the printer's watts
         // can be now. Ones already priced keep the watts they were priced at.

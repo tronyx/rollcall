@@ -208,6 +208,10 @@ pub struct Printer {
     /// The spools loaded in its slots, by slot.
     #[sqlx(skip)]
     pub loaded: Vec<LoadedSpool>,
+    /// Your own picture of it, at `/api/photos/{id}/file`. None: the app
+    /// shows a drawing of its model.
+    #[sqlx(skip)]
+    pub photo_url: Option<String>,
 }
 
 /// A spool in one of a printer's slots, with what to call it.

@@ -428,3 +428,141 @@ async fn photos_of_a_print() {
     assert_eq!(status, StatusCode::NOT_FOUND);
     std::fs::remove_dir_all(dir).ok();
 }
+
+/// The picture of a printer or dryer, as `GET /api/printers` or `/api/dryers`
+/// gives it.
+async fn photo_url_of(app: &Router, list: &str, id: &str) -> Value {
+    let (status, all) = call(app, Method::GET, list, None).await;
+    assert_eq!(status, StatusCode::OK, "{all}");
+    all.as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["id"] == id)
+        .unwrap_or_else(|| panic!("{id} not in {list}"))["photo_url"]
+        .clone()
+}
+
+/// A printer or dryer has at most one picture: a new one replaces the old,
+/// row and file; removing it brings `photo_url` back to null; deleting the
+/// machine deletes its picture. Someone else can't add one.
+async fn one_picture(app: &Router, other: &Router, dir: &std::path::Path, kind: &str, list: &str) {
+    let files = || std::fs::read_dir(dir).unwrap().count();
+    let jpg: &[u8] = b"\xFF\xD8\xFF\xE0\0\x10JFIF fake jpeg body";
+    let field = format!("{kind}_id");
+    let body = if kind == "printer" {
+        json!({ "name": "Bambu Lab X1C" })
+    } else {
+        json!({ "name": "Sunlu S4", "slots": 4 })
+    };
+    let (status, machine) = call(app, Method::POST, list, Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{machine}");
+    let id = machine["id"].as_str().unwrap().to_string();
+    assert_eq!(machine["photo_url"], Value::Null, "{machine}");
+    assert_eq!(photo_url_of(app, list, &id).await, Value::Null);
+
+    let (status, first) = upload(app, &[(&field, &id)], Some(("a.png", PNG))).await;
+    assert_eq!(status, StatusCode::CREATED, "{first}");
+    assert_eq!(first[&field], id.as_str());
+    assert_eq!(files(), 1);
+    let (status, second) = upload(app, &[(&field, &id)], Some(("b.jpg", jpg))).await;
+    assert_eq!(status, StatusCode::CREATED, "{second}");
+    assert_eq!(files(), 1, "the new picture replaces the old file");
+    // It counts toward the account's storage, like any other photo.
+    let (_, usage) = call(app, Method::GET, "/storage", None).await;
+    assert_eq!(usage["used_bytes"], jpg.len(), "{usage}");
+    let (_, photos) = call(app, Method::GET, &format!("/photos?{field}={id}"), None).await;
+    assert_eq!(photos.as_array().unwrap().len(), 1, "{photos}");
+    assert_eq!(photos[0]["id"], second["id"]);
+    let second_id = second["id"].as_str().unwrap();
+    assert_eq!(
+        photo_url_of(app, list, &id).await,
+        format!("/api/photos/{second_id}/file")
+    );
+    let first_id = first["id"].as_str().unwrap();
+    let (status, _) = call(app, Method::GET, &format!("/photos/{first_id}"), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // Someone else's printer or dryer: not found.
+    let (status, _) = upload(other, &[(&field, &id)], Some(("x.png", PNG))).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = call(other, Method::GET, &format!("/photos?{field}={id}"), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(files(), 1);
+
+    // Remove brings the drawing back.
+    let (status, _) = call(app, Method::DELETE, &format!("/photos/{second_id}"), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(photo_url_of(app, list, &id).await, Value::Null);
+    assert_eq!(files(), 0);
+
+    // Deleting the printer or dryer deletes its picture and file.
+    let (status, third) = upload(app, &[(&field, &id)], Some(("c.png", PNG))).await;
+    assert_eq!(status, StatusCode::CREATED, "{third}");
+    assert_eq!(files(), 1);
+    let (status, _) = call(app, Method::DELETE, &format!("{list}/{id}"), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(files(), 0);
+    let third_id = third["id"].as_str().unwrap();
+    let (status, _) = call(app, Method::GET, &format!("/photos/{third_id}"), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn pictures_of_printers_and_dryers() {
+    let pool = test_db().await;
+    let dir = test_upload_dir();
+    let mut st = state(pool.clone());
+    st.uploads = Arc::new(dir.clone());
+    let app = signed_in(st.clone()).await;
+    let (other, _) = as_user_in(st, "other").await;
+
+    one_picture(&app, &other, &dir, "printer", "/printers").await;
+    one_picture(&app, &other, &dir, "dryer", "/dryers").await;
+
+    // Still one owner only.
+    let (_, printer) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({ "name": "P1S" })),
+    )
+    .await;
+    let (_, dryer) = call(
+        &app,
+        Method::POST,
+        "/dryers",
+        Some(json!({ "name": "S2", "slots": 1 })),
+    )
+    .await;
+    let (status, _) = upload(
+        &app,
+        &[
+            ("printer_id", printer["id"].as_str().unwrap()),
+            ("dryer_id", dryer["id"].as_str().unwrap()),
+        ],
+        Some(("both.png", PNG)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+
+    // Two pictures at once still leave one.
+    let printer_id = printer["id"].as_str().unwrap();
+    let field = [("printer_id", printer_id)];
+    let (a, b) = tokio::join!(
+        upload(&app, &field, Some(("a.png", PNG))),
+        upload(&app, &field, Some(("b.png", PNG))),
+    );
+    assert_eq!(a.0, StatusCode::CREATED, "{}", a.1);
+    assert_eq!(b.0, StatusCode::CREATED, "{}", b.1);
+    let (_, list) = call(
+        &app,
+        Method::GET,
+        &format!("/photos?printer_id={printer_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(list.as_array().unwrap().len(), 1, "{list}");
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+    std::fs::remove_dir_all(dir).ok();
+}
