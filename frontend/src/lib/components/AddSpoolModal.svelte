@@ -43,6 +43,10 @@
 	import { finishLabel, guessFinish, guessMultiColor, materialCode } from '#lib/util/finish.ts';
 	import { colorList } from '#lib/util/swatch.ts';
 	import Help from './Help.svelte';
+	import DryerSlotField from './DryerSlotField.svelte';
+	import PrinterSlotField from './PrinterSlotField.svelte';
+	import { loadPrinters } from '#lib/state/printers.svelte.ts';
+	import { untrack } from 'svelte';
 	const uid = $props.id();
 
 	let {
@@ -154,7 +158,16 @@
 		notes: ''
 	});
 
-	let step = $state<'url' | 'match' | 'review' | 'duplicate'>('url');
+	let step = $state<'url' | 'match' | 'review' | 'duplicate' | 'saved'>('url');
+	// Where a new spool goes besides its location: a dryer, to dry now, or a
+	// printer slot ("printerId:slot"). One spool only: each takes a slot.
+	let dryerId = $state('');
+	let dryerSlot = $state<number | null>(null);
+	// The dryer picked has no free slot.
+	let dryerFull = $state(false);
+	let printerSlot = $state('');
+	// What went wrong putting a saved spool in its dryer or printer.
+	let placeProblem = $state<string | null>(null);
 	// A saved spool that matches others, while we ask whether to merge.
 	let created = $state<Spool | null>(null);
 	let catalogOff = $state(false);
@@ -255,11 +268,15 @@
 		fromCatalog = null;
 		catalogCodes = [];
 		form = emptyForm();
+		dryerId = '';
+		dryerSlot = null;
+		printerSlot = '';
+		placeProblem = null;
 	}
 
 	function close() {
 		// Closed without choosing: the new spool stays its own entry.
-		if (step === 'duplicate' && created) onCreated(created);
+		if ((step === 'duplicate' || step === 'saved') && created) onCreated(created);
 		open = false;
 		reset();
 	}
@@ -438,13 +455,104 @@
 		v === null || v === undefined || Number.isNaN(v) ? null : v;
 	const text = (v: string) => (v.trim() ? v.trim() : null);
 	const several = $derived((num(form.spool_count) ?? 1) > 1);
+	// Several spools can't share one dryer or printer slot: they go on the shelf.
+	$effect(() => {
+		if (!several) return;
+		untrack(() => {
+			if (form.status === 'drying') form.status = 'sealed';
+			printerSlot = '';
+		});
+	});
+	// A spool loaded into a printer is open.
+	$effect(() => {
+		if (printerSlot && untrack(() => form.status) === 'sealed') form.status = 'active';
+	});
+
+	/** Where the spool goes once it's saved, as the form says when Save is pressed. */
+	interface Placement {
+		drying: boolean;
+		dryerId: string;
+		dryerSlot: number | null;
+		temperature: number | null;
+		minutes: number | null;
+		printerSlot: string;
+	}
+
+	/** The drying temperature and time from the form, or why they can't be used. */
+	function dryingValues(): { temperature: number | null; minutes: number | null } | string {
+		const t = num(form.drying_temp_c);
+		const h = num(form.drying_time_h);
+		if (t != null && !(t >= 20 && t <= 150))
+			return 'The drying temperature is between 20 and 150°C.';
+		const minutes = h != null && h > 0 ? Math.round(h * 60) : null;
+		if (minutes != null && minutes > 7 * 24 * 60)
+			return 'The drying time is at most a week (168 hours).';
+		return { temperature: t, minutes };
+	}
+
+	/**
+	 * Puts the saved spool in the dryer or printer slot picked. Returns what
+	 * went wrong, if anything: the spool is saved either way.
+	 */
+	async function place(spool: Spool, to: Placement): Promise<string | null> {
+		try {
+			if (to.drying) {
+				// The form's drying values, else the filament's (or its material's).
+				await api.startDrying({
+					spool_ids: [spool.id],
+					temperature_c: to.temperature,
+					planned_min: to.minutes,
+					dryer_id: to.dryerId || null,
+					slots:
+						to.dryerId && to.dryerSlot != null
+							? [{ spool_id: spool.id, slot: to.dryerSlot }]
+							: undefined,
+					note: null
+				});
+			} else if (to.printerSlot) {
+				const [printerId, slot] = to.printerSlot.split(':');
+				await api.setPrinterSlot(printerId, Number(slot), spool.id);
+				await loadPrinters(true);
+			}
+			return null;
+		} catch (err) {
+			const why = err instanceof Error ? err.message : '';
+			return to.drying
+				? `The spool is saved, but drying didn't start${why ? `: ${why}` : '.'} Start it from the spool's page.`
+				: `The spool is saved, but it couldn't be loaded into the printer${why ? `: ${why}` : '.'} Load it from the spool's page.`;
+		}
+	}
 
 	async function save(e: SubmitEvent) {
 		e.preventDefault();
 		if (!form.initial_weight_g) return;
 		const count = Math.max(1, Math.floor(num(form.spool_count) ?? 1));
-		saving = true;
 		error = null;
+		// Taken now: the dialog may be closed and reset while it saves.
+		const drying = form.status === 'drying';
+		const values = drying ? dryingValues() : { temperature: null, minutes: null };
+		if (typeof values === 'string') {
+			error = {
+				message: values,
+				next: 'Change it under Drying, or clear it to use the filament’s.'
+			};
+			return;
+		}
+		if (drying && dryerId && dryerFull) {
+			error = {
+				message: 'Every slot of that dryer is in use.',
+				next: 'Pick another dryer, or Not said, or end a run first.'
+			};
+			return;
+		}
+		const to: Placement = {
+			drying,
+			dryerId,
+			dryerSlot,
+			...values,
+			printerSlot: drying ? '' : printerSlot
+		};
+		saving = true;
 		// The scanned code, then the catalog size's: each linked to the new
 		// spool's filament unless you've linked it to another already.
 		// The catalog's codes only while it's still the filament picked: one
@@ -502,12 +610,32 @@
 				discounted: form.discounted,
 				discount_note: form.discounted ? text(form.discount_note) : null,
 				location_id: form.location_id || null,
-				status: form.status,
+				// Drying starts once it's saved, so it's saved open.
+				status: drying || to.printerSlot ? 'active' : form.status,
 				label_code: text(form.label_code),
 				lot_number: text(form.lot_number),
 				notes: text(form.notes),
 				...(codes.length ? { barcodes: codes } : {})
 			});
+			if (to.drying || to.printerSlot) {
+				const problem = await place(spool, to);
+				// A spool in a dryer or printer is one on its own: no merging it into another entry.
+				const now = await api.spool(spool.id).catch(() => spool);
+				// Closed while it saved: the list still hears of it.
+				if (!open) {
+					onCreated(now);
+					return;
+				}
+				if (problem) {
+					created = now;
+					placeProblem = problem;
+					step = 'saved';
+					return;
+				}
+				onCreated(now);
+				close();
+				return;
+			}
 			const dups = await api.spoolDuplicates(spool.id).catch(() => []);
 			if (dups.length > 0) {
 				created = spool;
@@ -579,7 +707,7 @@
 		? 'Add spool'
 		: step === 'match'
 			? 'Is it one of these?'
-			: step === 'duplicate'
+			: step === 'duplicate' || step === 'saved'
 				? 'Spool saved'
 				: 'Review and save'}
 	width="2xl"
@@ -751,6 +879,13 @@
 				>
 					Back
 				</button>
+			</div>
+		</div>
+	{:else if step === 'saved' && created}
+		<div class="space-y-4 p-4">
+			<Notice kind="error"><p>{placeProblem}</p></Notice>
+			<div class="flex justify-end">
+				<button type="button" class="btn-primary" onclick={close}>Done</button>
 			</div>
 		</div>
 	{:else if step === 'duplicate' && created}
@@ -1051,9 +1186,11 @@
 				<label>
 					<span class="field-label">Status</span>
 					<select bind:value={form.status} class="field mt-1 w-full">
-						<option value="sealed">Sealed</option>
-						<!-- Drying starts from the spool's page, where it asks how long. -->
-						<option value="active">Active</option>
+						<!-- A spool going into a printer is open. -->
+						{#if !printerSlot}<option value="sealed">Sealed</option>{/if}
+						<option value="active">Open</option>
+						<!-- One spool only: it takes a dryer slot. -->
+						{#if !several}<option value="drying">Drying</option>{/if}
 					</select>
 				</label>
 				<label>
@@ -1068,6 +1205,24 @@
 							</option>{/each}
 					</select>
 				</label>
+				{#if form.status === 'drying'}
+					<div class="col-span-2 space-y-2">
+						<DryerSlotField bind:dryerId bind:slot={dryerSlot} bind:full={dryerFull} />
+						<p class="text-xs text-slate-500 dark:text-slate-400">
+							{#if form.drying_temp_c != null || form.drying_time_h != null}
+								It dries at the drying temperature and for the drying time above, and starts once
+								it's saved.
+							{:else}
+								It dries at what the filament or its material says, and starts once it's saved. Fill
+								in Drying above to set your own.
+							{/if}
+						</p>
+					</div>
+				{:else if !several}
+					<div class="col-span-2">
+						<PrinterSlotField bind:value={printerSlot} />
+					</div>
+				{/if}
 				<div>
 					<span class="flex items-center gap-1">
 						<label for="{uid}-spool-labelCode" class="field-label">Label code</label>

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CatalogEntry, CatalogSize, ParseResult } from '#lib/api/types.ts';
 import { makeSpool } from '#lib/testing/fixtures.ts';
 import { fakeServer, refusal, type Asked } from '#lib/testing/server.ts';
+import { printerList } from '#lib/state/printers.svelte.ts';
 import AddSpoolModal from './AddSpoolModal.svelte';
 
 // jsdom can't decode pictures; the shrinking itself is tested on its own.
@@ -465,5 +466,188 @@ describe('importing a file', () => {
 		});
 		await fireEvent.click(screen.getByRole('button', { name: 'Import a file' }));
 		expect(onImportFile).toHaveBeenCalledOnce();
+	});
+});
+
+describe('where a new spool goes', () => {
+	const entry: CatalogEntry = {
+		id: 'ofd-jade',
+		source: 'ofd',
+		brand_name: 'Bambu Lab',
+		material_code: 'PLA',
+		product_name: 'PLA Basic',
+		color_name: 'Jade White',
+		color_hex: '#FFFFFF',
+		color_hexes: [],
+		finish: null,
+		multi_color: null,
+		td_value: null,
+		density_g_cm3: null,
+		nozzle_temp_min_c: null,
+		nozzle_temp_max_c: null,
+		bed_temp_min_c: null,
+		bed_temp_max_c: null,
+		print_speed_min_mm_s: null,
+		print_speed_max_mm_s: null,
+		drying_temp_c: 55,
+		drying_time_min: 480,
+		discontinued: false,
+		sizes: [
+			{
+				weight_g: 1000,
+				diameter_mm: 1.75,
+				tare_g: null,
+				discontinued: false,
+				from_id: null,
+				barcodes: []
+			}
+		]
+	};
+	const dryer = {
+		id: 'd1',
+		name: 'Sunlu S4',
+		model: null,
+		slots: 4,
+		notes: null,
+		drying: [{ slot: 1 }]
+	};
+	const printer = {
+		id: 'p1',
+		name: 'P1S',
+		model: null,
+		nozzle_diameter_mm: 0.4,
+		is_default: true,
+		notes: null,
+		hardened_nozzle: false,
+		power_w: null,
+		extra_nozzles: [],
+		filament_slots: 4,
+		build_x_mm: null,
+		build_y_mm: null,
+		build_z_mm: null,
+		loaded: [{ slot: 0, spool_id: 'other', name: 'Bambu Lab PLA Black', color_hex: null }]
+	};
+
+	function start(answer: (a: Asked) => unknown = () => undefined) {
+		const created = vi.fn();
+		const asked = fakeServer((a) => {
+			const got = answer(a);
+			if (got !== undefined) return got;
+			if (a.method === 'POST' && a.path === '/spools')
+				return { status: 201, body: makeSpool({ id: 'new' }) };
+			if (a.path === '/dryers') return [dryer];
+			if (a.method === 'POST' && a.path === '/spools/drying') return [];
+			if (a.method === 'PUT' && a.path.startsWith('/printers/')) return [];
+			if (a.path === '/spools/new')
+				return { status: 200, body: makeSpool({ id: 'new', status: 'drying' }) };
+			return [];
+		});
+		render(AddSpoolModal, {
+			open: true,
+			materials: [],
+			locations: [],
+			onCreated: created,
+			onMerged: () => {},
+			prefill: { entry, size: entry.sizes[0] }
+		});
+		return { asked, created };
+	}
+	const find = (asked: Asked[], method: string, path: string) =>
+		asked.find((a) => a.method === method && a.path === path);
+
+	afterEach(() => {
+		printerList.printers = [];
+	});
+
+	it('starts drying in the dryer and slot picked once it is saved', async () => {
+		const { asked, created } = start();
+		const status = (await screen.findByLabelText('Status')) as HTMLSelectElement;
+		await fireEvent.change(status, { target: { value: 'drying' } });
+		// One dryer: it's picked already, and its slot in use can't be.
+		const slot = (await screen.findByLabelText('Dryer slot')) as HTMLSelectElement;
+		expect((screen.getByLabelText('Dryer') as HTMLSelectElement).value).toBe('d1');
+		expect((slot.querySelector('option[value="1"]') as HTMLOptionElement).disabled).toBe(true);
+		await fireEvent.change(slot, { target: { value: '3' } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Save spool' }));
+
+		await waitFor(() => expect(created).toHaveBeenCalled());
+		expect((find(asked, 'POST', '/spools')!.body as { status: string }).status).toBe('active');
+		expect(find(asked, 'POST', '/spools/drying')!.body).toMatchObject({
+			spool_ids: ['new'],
+			dryer_id: 'd1',
+			slots: [{ spool_id: 'new', slot: 3 }],
+			// The form's drying values, filled in from the catalog.
+			temperature_c: 55,
+			planned_min: 480
+		});
+		// A spool in a dryer isn't offered for merging into another entry.
+		expect(asked.some((a) => a.path.includes('/duplicates'))).toBe(false);
+		expect(created.mock.calls[0][0].status).toBe('drying');
+	});
+
+	it('loads it into the printer slot picked, and opens it', async () => {
+		const { asked, created } = start();
+		printerList.printers = [printer];
+		const slot = (await screen.findByLabelText('Printer slot')) as HTMLSelectElement;
+		await fireEvent.change(slot, { target: { value: 'p1:0' } });
+		expect(screen.getByRole('status').textContent).toContain('Replaces Bambu Lab PLA Black');
+		await fireEvent.change(slot, { target: { value: 'p1:2' } });
+		const status = screen.getByLabelText('Status') as HTMLSelectElement;
+		expect(status.value).toBe('active');
+		// A spool going into a printer can't be saved sealed.
+		expect([...status.options].map((o) => o.value)).not.toContain('sealed');
+		await fireEvent.click(screen.getByRole('button', { name: 'Save spool' }));
+
+		await waitFor(() => expect(created).toHaveBeenCalled());
+		expect((find(asked, 'POST', '/spools')!.body as { status: string }).status).toBe('active');
+		expect(find(asked, 'PUT', '/printers/p1/slots/2')!.body).toEqual({ spool_id: 'new' });
+	});
+
+	it('uses drying values typed in the form', async () => {
+		const { asked, created } = start();
+		await fireEvent.change(await screen.findByLabelText('Status'), { target: { value: 'drying' } });
+		await screen.findByLabelText('Dryer slot');
+		await fireEvent.input(screen.getByLabelText('Drying temperature'), { target: { value: '65' } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Save spool' }));
+		await waitFor(() => expect(created).toHaveBeenCalled());
+		expect(find(asked, 'POST', '/spools/drying')!.body).toMatchObject({ temperature_c: 65 });
+	});
+
+	it('stops before saving when the dryer has no free slot', async () => {
+		const { asked } = start((a) =>
+			a.path === '/dryers' ? [{ ...dryer, slots: 1, drying: [{ slot: 1 }] }] : undefined
+		);
+		await fireEvent.change(await screen.findByLabelText('Status'), { target: { value: 'drying' } });
+		await screen.findByText(/Every slot of Sunlu S4 is in use/);
+		await fireEvent.click(screen.getByRole('button', { name: 'Save spool' }));
+		await screen.findByText('Every slot of that dryer is in use.');
+		expect(find(asked, 'POST', '/spools')).toBeUndefined();
+	});
+
+	it('keeps several spools to the shelf: no drying, no printer slot', async () => {
+		start();
+		printerList.printers = [printer];
+		await screen.findByLabelText('Printer slot');
+		await fireEvent.input(screen.getByLabelText('How many spools'), { target: { value: '3' } });
+		await waitFor(() => expect(screen.queryByLabelText('Printer slot')).toBeNull());
+		const status = screen.getByLabelText('Status') as HTMLSelectElement;
+		expect([...status.options].map((o) => o.value)).toEqual(['sealed', 'active']);
+	});
+
+	it('says the spool is saved when drying could not start', async () => {
+		const { created } = start((a) =>
+			a.method === 'POST' && a.path === '/spools/drying'
+				? refusal(400, 'bad_request', 'Sunlu S4 has slots 1 to 4.')
+				: undefined
+		);
+		await fireEvent.change(await screen.findByLabelText('Status'), { target: { value: 'drying' } });
+		await screen.findByLabelText('Dryer slot');
+		await fireEvent.click(screen.getByRole('button', { name: 'Save spool' }));
+
+		const notice = await screen.findByText(/The spool is saved, but drying didn't start/);
+		expect(notice.textContent).toContain('Sunlu S4 has slots 1 to 4.');
+		expect(created).not.toHaveBeenCalled();
+		await fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+		expect(created).toHaveBeenCalledTimes(1);
 	});
 });
