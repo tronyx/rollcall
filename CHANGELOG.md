@@ -10,6 +10,10 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 - **Printer and dryer pictures**: each printer and dryer card shows a drawing of its model, and the selected dryer shows a larger one. Rollcall has its own drawings of current Bambu Lab, Prusa, Creality, Elegoo, Anycubic, Flashforge, QIDI, Sovol and Snapmaker printers, and of Sunlu, Creality, Comgrow, Elegoo, Flashforge, Sovol, Polymaker and eSUN dryers; a model it doesn't know gets a general drawing. **Model** offers the models it has drawings for. To use your own picture, edit the printer or dryer and choose **Upload**, or **From a link** with a link to a picture or a product page. **Remove** brings the drawing back. A printer or dryer has one picture, and a new one replaces it. Printers and dryers have `photo_url` in the API, `POST /api/photos` takes `printer_id` and `dryer_id`, and `POST /api/photos/from-url` is new.
 
+### Changed
+
+- **Settings › About** looks for updates as soon as an admin opens it, and says **Checking for updates…** meanwhile. **Check for updates** still looks again. Rollcall asks GitHub at most once a minute however often About opens.
+
 ## 0.7.2 (beta), 2026-12-17
 
 ### Added
