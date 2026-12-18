@@ -11,6 +11,7 @@
 		photoUrl = null,
 		name = '',
 		size = 64,
+		sizeClass = '',
 		decorative = false
 	}: {
 		kind: Kind;
@@ -21,10 +22,13 @@
 		name?: string;
 		/** Width and height in pixels. */
 		size?: number;
+		/** Tailwind size classes in place of `size`, for a picture that grows with its card. */
+		sizeClass?: string;
 		/** Hidden from screen readers, for a picture beside text that already names the machine. */
 		decorative?: boolean;
 	} = $props();
 
+	const box = $derived(sizeClass ? undefined : `width: ${size}px; height: ${size}px`);
 	const label = $derived(`Drawing of ${model?.trim() || `a ${kind}`}`);
 	const stem = $derived(drawingStem(kind, model));
 	// Shown at once when another card already loaded it; else fetched, with the
@@ -54,16 +58,16 @@
 		alt={decorative ? '' : `Picture of ${name || model || `a ${kind}`}`}
 		width={size}
 		height={size}
-		class="shrink-0 rounded-lg object-contain"
-		style="width: {size}px; height: {size}px"
+		class="shrink-0 rounded-lg object-contain {sizeClass}"
+		style={box}
 	/>
 {:else}
 	<span
 		role={decorative ? undefined : 'img'}
 		aria-label={decorative ? undefined : label}
 		aria-hidden={decorative ? 'true' : undefined}
-		class="block shrink-0 text-slate-700 dark:text-slate-300 [&>svg]:size-full"
-		style="width: {size}px; height: {size}px"
+		class="block shrink-0 text-slate-700 dark:text-slate-300 [&>svg]:size-full {sizeClass}"
+		style={box}
 	>
 		<!-- eslint-disable-next-line svelte/no-at-html-tags -->
 		{@html markup}

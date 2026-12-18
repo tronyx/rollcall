@@ -55,4 +55,16 @@ describe('MachinePicture', () => {
 		});
 		expect(container.querySelector('img')?.getAttribute('alt')).toBe('');
 	});
+
+	it('takes its size from classes when given them, so it can grow with its card', async () => {
+		const { container } = render(MachinePicture, {
+			kind: 'printer',
+			model: 'Bambu Lab P2S',
+			sizeClass: 'size-20 @sm:size-28',
+			decorative: true
+		});
+		const box = container.firstElementChild as HTMLElement;
+		expect(box.className).toContain('@sm:size-28');
+		expect(box.getAttribute('style')).toBeNull();
+	});
 });

@@ -268,7 +268,8 @@
 				>
 					<button
 						type="button"
-						class="min-w-0 flex-1 rounded-t-2xl p-4 text-left {selected === d.id
+						class="@container flex min-w-0 flex-1 flex-col rounded-t-2xl p-4 text-left {selected ===
+						d.id
 							? 'bg-orange-50 dark:bg-orange-950/40'
 							: 'hover:bg-slate-50 dark:hover:bg-slate-800/60'}"
 						aria-pressed={selected === d.id}
@@ -277,25 +278,32 @@
 							picking = null;
 						}}
 					>
-						<span class="flex items-start gap-3">
-							<MachinePicture
-								kind="dryer"
-								model={d.model}
-								name={d.name}
-								photoUrl={d.photo_url}
-								decorative
-							/>
-							<span class="min-w-0 flex-1">
-								<span class="block truncate text-lg leading-snug font-semibold">{d.name}</span>
-								{#if d.model}
-									<span class="block truncate text-sm text-slate-600 dark:text-slate-300">
-										{d.model}
-									</span>
-								{/if}
+						<span class="block">
+							<!-- At the top right, the text flowing around it; it grows with the card. -->
+							<span class="float-right mb-2 ml-3">
+								<MachinePicture
+									kind="dryer"
+									model={d.model}
+									name={d.name}
+									photoUrl={d.photo_url}
+									size={112}
+									sizeClass="size-20 @xs:size-24 @sm:size-28"
+									decorative
+								/>
 							</span>
-						</span>
-						<span class="mt-2 block text-xs text-slate-600 dark:text-slate-400">
-							{inUseLine(d)}{d.notes ? ` · ${d.notes}` : ''}
+							<span class="flex items-start gap-3">
+								<span class="min-w-0 flex-1">
+									<span class="block truncate text-lg leading-snug font-semibold">{d.name}</span>
+									{#if d.model}
+										<span class="block truncate text-sm text-slate-600 dark:text-slate-300">
+											{d.model}
+										</span>
+									{/if}
+								</span>
+							</span>
+							<span class="mt-2 block text-xs text-slate-600 dark:text-slate-400">
+								{inUseLine(d)}{d.notes ? ` · ${d.notes}` : ''}
+							</span>
 						</span>
 					</button>
 					<div
