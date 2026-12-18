@@ -71,8 +71,46 @@ fn is_image(content_type: Option<&str>) -> bool {
     content_type.is_some_and(|c| c.starts_with("image/"))
 }
 
-fn is_page(content_type: Option<&str>) -> bool {
-    matches!(content_type, Some("text/html" | "application/xhtml+xml"))
+/// A type that says nothing about what the bytes are: some CDNs serve
+/// pictures this way, so the bytes decide.
+fn is_untyped(content_type: Option<&str>) -> bool {
+    matches!(
+        content_type,
+        None | Some("application/octet-stream" | "binary/octet-stream")
+    )
+}
+
+/// What an answer is.
+#[derive(Debug, PartialEq, Eq)]
+enum Kind {
+    Image,
+    Page,
+    Other,
+}
+
+/// From the declared type; an untyped answer is a picture if its bytes are
+/// one, a page if they look like HTML.
+fn kind_of(content_type: Option<&str>, body: &[u8]) -> Kind {
+    match content_type {
+        ct if is_image(ct) => Kind::Image,
+        Some("text/html" | "application/xhtml+xml") => Kind::Page,
+        ct if is_untyped(ct) => {
+            if crate::models::sniff_image(body).is_some() {
+                Kind::Image
+            } else if looks_like_html(body) {
+                Kind::Page
+            } else {
+                Kind::Other
+            }
+        }
+        _ => Kind::Other,
+    }
+}
+
+fn looks_like_html(body: &[u8]) -> bool {
+    let head = String::from_utf8_lossy(&body[..body.len().min(1024)]).to_ascii_lowercase();
+    let head = head.trim_start_matches('\u{feff}').trim_start();
+    head.starts_with('<') && (head.contains("<html") || head.contains("<!doctype html"))
 }
 
 /// The last part of `url`'s path, if it looks like a file name.
@@ -102,13 +140,20 @@ impl ScraperService {
         let page_limit = self.cfg.max_body_bytes;
         let first = self
             .download(&url, "the page", |ct| {
-                if is_image(ct) { max_bytes } else { page_limit }
+                if is_image(ct) || is_untyped(ct) {
+                    max_bytes
+                } else {
+                    page_limit
+                }
             })
             .await?;
-        let image = if is_image(first.content_type.as_deref()) {
+        let kind = kind_of(first.content_type.as_deref(), &first.body);
+        let image = if kind == Kind::Image {
             first
-        } else if is_page(first.content_type.as_deref()) {
-            let html = String::from_utf8_lossy(&first.body);
+        } else if kind == Kind::Page {
+            // An untyped page was read with the picture limit: a page keeps its own.
+            let body = &first.body[..first.body.len().min(page_limit)];
+            let html = String::from_utf8_lossy(body);
             let blocked = fetch::looks_blocked(first.status, &html)
                 || (super::sites::amazon::matches_host(
                     first.final_url.host_str().unwrap_or_default(),
@@ -123,7 +168,7 @@ impl ScraperService {
                 )
             })?;
             let image = self.download(&link, "the picture", |_| max_bytes).await?;
-            if !is_image(image.content_type.as_deref()) {
+            if kind_of(image.content_type.as_deref(), &image.body) != Kind::Image {
                 return Err(bad(
                     "The page names a picture, but its link isn't a picture. \
                      Try a link to the picture itself, or save it and upload it.",
@@ -282,6 +327,24 @@ mod tests {
             found(html).as_deref(),
             Some("https://shop.example.com/printers/b.jpg")
         );
+    }
+
+    #[test]
+    fn kinds() {
+        let png: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
+        let html: &[u8] = b"\n <!DOCTYPE html><html><head></head></html>";
+        assert_eq!(kind_of(Some("image/png"), b"not really"), Kind::Image);
+        assert_eq!(kind_of(Some("text/html"), b""), Kind::Page);
+        for ct in [
+            None,
+            Some("application/octet-stream"),
+            Some("binary/octet-stream"),
+        ] {
+            assert_eq!(kind_of(ct, png), Kind::Image);
+            assert_eq!(kind_of(ct, html), Kind::Page);
+            assert_eq!(kind_of(ct, b"%PDF-1.7"), Kind::Other);
+        }
+        assert_eq!(kind_of(Some("text/plain"), png), Kind::Other);
     }
 
     #[test]

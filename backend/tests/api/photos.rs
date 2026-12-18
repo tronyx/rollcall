@@ -607,6 +607,24 @@ async fn fake_shop() -> String {
             "/text.png",
             get(|| async { ([(header::CONTENT_TYPE, "text/plain")], PNG) }),
         )
+        // Some CDNs say nothing about what a picture is: the bytes decide.
+        .route(
+            "/octet.png",
+            get(|| async { ([(header::CONTENT_TYPE, "application/octet-stream")], PNG) }),
+        )
+        .route(
+            "/octet.bin",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "binary/octet-stream")],
+                    &b"%PDF-1.7 not a picture"[..],
+                )
+            }),
+        )
+        .route(
+            "/cdn-page",
+            get(page(r#"<meta property="og:image" content="/octet.png">"#)),
+        )
         .route(
             "/x.svg",
             get(|| async { ([(header::CONTENT_TYPE, "image/svg+xml")], "<svg/>") }),
@@ -700,6 +718,19 @@ async fn picture_from_a_link() {
     assert_eq!(direct["original_name"], "x.png");
     assert_eq!(files(), 1);
 
+    // An untyped picture is one if its bytes are, directly or from a page.
+    for path in ["/octet.png", "/cdn-page"] {
+        let (status, octet) = from(
+            &app,
+            json!({ "url": format!("{shop}{path}"), "printer_id": printer_id }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{path}: {octet}");
+        assert_eq!(octet["content_type"], "image/png", "{path}");
+        assert_eq!(octet["original_name"], "octet.png", "{path}");
+        assert_eq!(files(), 1);
+    }
+
     // A product page (after a redirect): its og:image, resolved against
     // the page's final address, replaces the picture.
     let (status, paged) = from(
@@ -731,6 +762,7 @@ async fn picture_from_a_link() {
         ("/text.png", "isn't a picture"),
         ("/broken-image", "isn't a picture"),
         ("/x.svg", "JPEG, PNG, WebP, GIF or AVIF"),
+        ("/octet.bin", "isn't a picture"),
         ("/big.png", "20 MB"),
         ("/blocked", "blocked"),
         ("/captcha", "blocked"),
