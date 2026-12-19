@@ -2,6 +2,7 @@
 //! dryer and which slot its spool is in.
 
 use super::drying::{self, DryingSession};
+use super::photos::{self, Machine};
 use crate::{
     db::{Db, new_id, now, q},
     error::{AppError, AppResult},
@@ -22,6 +23,10 @@ pub struct Dryer {
     /// The sessions running in it, by slot.
     #[sqlx(skip)]
     pub drying: Vec<DryingSession>,
+    /// Your own picture of it, at `/api/photos/{id}/file`. None: the app
+    /// shows a drawing of its model.
+    #[sqlx(skip)]
+    pub photo_url: Option<String>,
 }
 
 /// `POST /api/dryers` and `PUT /api/dryers/{id}`.
@@ -42,6 +47,13 @@ async fn with_drying(pool: &Db, mut dryer: Dryer) -> AppResult<Dryer> {
     Ok(dryer)
 }
 
+/// One dryer with what is drying in it and its picture.
+async fn complete(pool: &Db, dryer: Dryer) -> AppResult<Dryer> {
+    let mut dryer = with_drying(pool, dryer).await?;
+    dryer.photo_url = photos::machine_photo_url(pool, Machine::Dryer, dryer.id).await?;
+    Ok(dryer)
+}
+
 /// Your dryers, by name.
 pub async fn list(pool: &Db, me: Uuid) -> AppResult<Vec<Dryer>> {
     let dryers: Vec<Dryer> = pool
@@ -52,9 +64,12 @@ pub async fn list(pool: &Db, me: Uuid) -> AppResult<Vec<Dryer>> {
             .bind(me),
         )
         .await?;
+    let mut pictures = photos::machine_photo_urls(pool, me, Machine::Dryer).await?;
     let mut out = Vec::with_capacity(dryers.len());
     for dryer in dryers {
-        out.push(with_drying(pool, dryer).await?);
+        let mut dryer = with_drying(pool, dryer).await?;
+        dryer.photo_url = pictures.remove(&dryer.id);
+        out.push(dryer);
     }
     Ok(out)
 }
@@ -138,12 +153,14 @@ pub async fn save(pool: &Db, me: Uuid, id: Option<Uuid>, input: NewDryer) -> App
     let dryer: Dryer = pool
         .one(q(format!("SELECT {COLUMNS} FROM dryers WHERE id = $1")).bind(id))
         .await?;
-    with_drying(pool, dryer).await
+    complete(pool, dryer).await
 }
 
 /// Deletes a dryer with nothing drying in it. Its finished sessions stay
 /// in the history, with the name they kept.
-pub async fn delete(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
+/// Deletes your dryer, unless spools are drying in it, and gives back its
+/// picture's file names, for the caller to remove.
+pub async fn delete(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Vec<String>> {
     mine(pool, me, id).await?;
     drying::close_stale(pool).await?;
     let busy: bool = pool
@@ -158,11 +175,5 @@ pub async fn delete(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
             "Spools are drying in it. Take them out first.".into(),
         ));
     }
-    pool.run(
-        q("DELETE FROM dryers WHERE id = $1 AND owner_id = $2")
-            .bind(id)
-            .bind(me),
-    )
-    .await?;
-    Ok(())
+    photos::delete_machine(pool, me, Machine::Dryer, id).await
 }

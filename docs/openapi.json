@@ -1829,6 +1829,13 @@
               "null"
             ]
           },
+          "photo_url": {
+            "description": "Your own picture of it, at `/api/photos/{id}/file`. None: the app\nshows a drawing of its model.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "slots": {
             "description": "How many spools it takes at once, 1 to 32.",
             "format": "int32",
@@ -1841,6 +1848,7 @@
           "model",
           "name",
           "notes",
+          "photo_url",
           "slots"
         ],
         "type": "object"
@@ -1851,6 +1859,29 @@
           "batch_id": {
             "description": "The same for the spools that went in together.",
             "format": "uuid",
+            "type": "string"
+          },
+          "color_hex": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "color_hex_secondary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "color_hexes": {
+            "description": "Every color in order, the two above included. Computed.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "color_name": {
+            "description": "The spool's filament color, for its swatch: as on a spool.",
             "type": "string"
           },
           "dryer_id": {
@@ -1889,9 +1920,29 @@
               "null"
             ]
           },
+          "finish": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Finish"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "format": "uuid",
             "type": "string"
+          },
+          "multi_color": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MultiColor"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "note": {
             "type": [
@@ -1927,6 +1978,14 @@
             "format": "date-time",
             "type": "string"
           },
+          "td_value": {
+            "description": "HueForge transmission distance (mm), which says how see-through it is.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "temperature_c": {
             "format": "int32",
             "type": [
@@ -1937,18 +1996,25 @@
         },
         "required": [
           "batch_id",
+          "color_hex",
+          "color_hex_secondary",
+          "color_hexes",
+          "color_name",
           "dryer_id",
           "dryer_name",
           "ended_at",
           "ended_by",
           "ends_at",
+          "finish",
           "id",
+          "multi_color",
           "note",
           "planned_min",
           "slot",
           "spool_id",
           "spool_name",
           "started_at",
+          "td_value",
           "temperature_c"
         ],
         "type": "object"
@@ -6266,7 +6332,7 @@
         "type": "object"
       },
       "Photo": {
-        "description": "A photo you uploaded. Exactly one of the four owner ids is set.",
+        "description": "A photo you uploaded. Exactly one of the owner ids is set.",
         "properties": {
           "caption": {
             "type": [
@@ -6280,6 +6346,14 @@
           "created_at": {
             "format": "date-time",
             "type": "string"
+          },
+          "dryer_id": {
+            "description": "The picture of a dryer: it has at most one.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "equipment_id": {
             "format": "uuid",
@@ -6313,6 +6387,14 @@
               "null"
             ]
           },
+          "printer_id": {
+            "description": "The picture of a printer: it has at most one.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "size_bytes": {
             "format": "int32",
             "type": "integer"
@@ -6333,11 +6415,13 @@
           "caption",
           "content_type",
           "created_at",
+          "dryer_id",
           "equipment_id",
           "filament_id",
           "id",
           "original_name",
           "print_id",
+          "printer_id",
           "size_bytes",
           "spool_id",
           "url"
@@ -6353,6 +6437,35 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "PhotoFromUrl": {
+        "description": "`POST /api/photos/from-url`: a printer's or dryer's picture from a link.",
+        "properties": {
+          "dryer_id": {
+            "description": "Give this or `printer_id`.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "printer_id": {
+            "description": "Give this or `dryer_id`.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "description": "A link to a picture, or to a product page with one (`og:image`,\n`twitter:image` or schema.org `Product.image`).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
         "type": "object"
       },
       "PlanFilament": {
@@ -7007,6 +7120,13 @@
             "format": "double",
             "type": "number"
           },
+          "photo_url": {
+            "description": "Your own picture of it, at `/api/photos/{id}/file`. None: the app\nshows a drawing of its model.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "power_w": {
             "description": "What it draws while printing, in watts, for the power a print costs.",
             "format": "int32",
@@ -7030,6 +7150,7 @@
           "name",
           "notes",
           "nozzle_diameter_mm",
+          "photo_url",
           "power_w"
         ],
         "type": "object"
@@ -10775,7 +10896,7 @@
       "name": "AGPL-3.0-or-later"
     },
     "title": "Rollcall API",
-    "version": "0.7.2"
+    "version": "0.7.3"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -18434,6 +18555,24 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "printer_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dryer_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -18466,7 +18605,7 @@
             ]
           }
         ],
-        "summary": "The photos of a spool, a filament or a piece of equipment",
+        "summary": "The photos of a spool, a filament, a piece of equipment, a print, a printer or a dryer",
         "tags": [
           "Photos"
         ]
@@ -18480,6 +18619,14 @@
                 "description": "The form `POST /api/photos` takes, for the API's description: the\nhandler reads the fields as they arrive.",
                 "properties": {
                   "caption": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "dryer_id": {
+                    "description": "A dryer's picture: it replaces the one the dryer had.",
+                    "format": "uuid",
                     "type": [
                       "string",
                       "null"
@@ -18511,6 +18658,14 @@
                       "null"
                     ]
                   },
+                  "printer_id": {
+                    "description": "A printer's picture: it replaces the one the printer had.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "spool_id": {
                     "format": "uuid",
                     "type": [
@@ -18526,7 +18681,7 @@
               }
             }
           },
-          "description": "One of `spool_id`, `filament_id`, `equipment_id` or `print_id`, a `file` (JPEG, PNG, WebP, GIF or AVIF, at most 20 MB) and an optional `caption`.",
+          "description": "One of `spool_id`, `filament_id`, `equipment_id`, `print_id`, `printer_id` or `dryer_id`, a `file` (JPEG, PNG, WebP, GIF or AVIF, at most 20 MB) and an optional `caption`. A printer or dryer has one picture: a new one replaces the old, row and file.",
           "required": true
         },
         "responses": {
@@ -18557,6 +18712,53 @@
           }
         ],
         "summary": "Add a photo",
+        "tags": [
+          "Photos"
+        ]
+      }
+    },
+    "/api/photos/from-url": {
+      "post": {
+        "description": "`url` is a picture (JPEG, PNG, WebP, GIF or AVIF, at most 20 MB) or a product page: the page's `og:image`, `twitter:image` or schema.org `Product.image` is fetched. Give one of `printer_id` or `dryer_id`. The link follows the link parser's address rules (http or https, no private addresses unless the server allows them). The picture is fetched once and kept; it replaces the old one, row and file. A link that isn't allowed, a blocked page, a page with no picture, or a picture of another type or over 20 MB is a 400 with a plain message, and the old picture stays.",
+        "operationId": "photos_from_url",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhotoFromUrl"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Photo"
+                }
+              }
+            },
+            "description": "Created."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Give a printer or dryer a picture from a link",
         "tags": [
           "Photos"
         ]

@@ -3,10 +3,10 @@
 ![Rollcall logo](frontend/static/logo.svg)
 
 [![Tests](https://img.shields.io/github/actions/workflow/status/tronyx/rollcall/tests.yml?branch=develop&label=tests)](https://github.com/tronyx/rollcall/actions/workflows/tests.yml?query=branch%3Adevelop)
-[![Databases](https://img.shields.io/badge/database-PostgreSQL%20%7C%20SQLite%20%7C%20MySQL%2FMariaDB-blue)](docs/configuration.md#-the-database)
-[![Docker pulls](https://img.shields.io/docker/pulls/tronyx/rollcall?label=docker%20pulls)](https://hub.docker.com/r/tronyx/rollcall)
-[![amd64 image](https://img.shields.io/docker/image-size/tronyx/rollcall/latest?arch=amd64&label=amd64%20image)](https://hub.docker.com/r/tronyx/rollcall/tags?name=latest)
-[![arm64 image](https://img.shields.io/docker/image-size/tronyx/rollcall/latest?arch=arm64&label=arm64%20image)](https://hub.docker.com/r/tronyx/rollcall/tags?name=latest)
+[![Docker pulls](https://img.shields.io/docker/pulls/tronyx/rollcall?logo=docker&label=pulls)](https://hub.docker.com/r/tronyx/rollcall)
+[![Docker stars](https://img.shields.io/docker/stars/tronyx/rollcall?logo=docker&label=stars)](https://hub.docker.com/r/tronyx/rollcall)
+[![amd64 image](https://img.shields.io/docker/image-size/tronyx/rollcall/latest?arch=amd64&logo=docker&label=amd64%20image)](https://hub.docker.com/r/tronyx/rollcall/tags?name=latest)
+[![arm64 image](https://img.shields.io/docker/image-size/tronyx/rollcall/latest?arch=arm64&logo=docker&label=arm64%20image)](https://hub.docker.com/r/tronyx/rollcall/tags?name=latest)
 [![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE.md)
 
 🌐 [rollcallapp.dev](https://rollcallapp.dev) · 📖 [Documentation](https://docs.rollcallapp.dev/)

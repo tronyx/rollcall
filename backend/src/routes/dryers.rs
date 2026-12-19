@@ -3,7 +3,10 @@ use crate::{
     AppState,
     auth::CurrentUser,
     error::AppResult,
-    repo::dryers::{self, Dryer, NewDryer},
+    repo::{
+        dryers::{self, Dryer, NewDryer},
+        photos,
+    },
 };
 use axum::{
     Json,
@@ -78,6 +81,8 @@ async fn delete(
     CurrentUser(me): CurrentUser,
     Path(id): Path<Uuid>,
 ) -> AppResult<StatusCode> {
-    dryers::delete(&s.pool, me.id, id).await?;
+    // Its picture goes with it: the row by the cascade, the file here.
+    let files = dryers::delete(&s.pool, me.id, id).await?;
+    photos::remove_files(&s.uploads, &files).await;
     Ok(StatusCode::NO_CONTENT)
 }

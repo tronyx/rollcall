@@ -32,6 +32,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
                     // Room for the form fields around the file.
                     .layer(DefaultBodyLimit::max(MAX_PHOTO_BYTES + 64 * 1024)),
             )
+            .routes(routes!(from_url))
             .routes(routes!(show, caption, remove))
             .routes(routes!(file)),
     )
@@ -40,7 +41,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
 #[utoipa::path(
     get,
     path = "/photos",
-    summary = "The photos of a spool, a filament or a piece of equipment",
+    summary = "The photos of a spool, a filament, a piece of equipment, a print, a printer or a dryer",
     params(PhotoOwner),
     responses((status = 200, body = [Photo])),
 )]
@@ -82,17 +83,22 @@ struct PhotoUpload {
     filament_id: Option<Uuid>,
     equipment_id: Option<Uuid>,
     print_id: Option<Uuid>,
+    /// A printer's picture: it replaces the one the printer had.
+    printer_id: Option<Uuid>,
+    /// A dryer's picture: it replaces the one the dryer had.
+    dryer_id: Option<Uuid>,
     caption: Option<String>,
 }
 
 /// `POST /api/photos` as `multipart/form-data`: one of `spool_id`,
-/// `filament_id`, `equipment_id` or `print_id`, a `file`, and an optional
-/// `caption`.
+/// `filament_id`, `equipment_id`, `print_id`, `printer_id` or `dryer_id`, a
+/// `file`, and an optional `caption`. A printer or dryer has one picture: a
+/// new one replaces the old.
 #[utoipa::path(
     post,
     path = "/photos",
     summary = "Add a photo",
-    request_body(content = inline(PhotoUpload), content_type = "multipart/form-data", description = "One of `spool_id`, `filament_id`, `equipment_id` or `print_id`, a `file` (JPEG, PNG, WebP, GIF or AVIF, at most 20 MB) and an optional `caption`."),
+    request_body(content = inline(PhotoUpload), content_type = "multipart/form-data", description = "One of `spool_id`, `filament_id`, `equipment_id`, `print_id`, `printer_id` or `dryer_id`, a `file` (JPEG, PNG, WebP, GIF or AVIF, at most 20 MB) and an optional `caption`. A printer or dryer has one picture: a new one replaces the old, row and file."),
     responses((status = 201, body = Photo)),
 )]
 async fn upload(
@@ -120,13 +126,16 @@ async fn upload(
                     .map_err(|e| bad(format!("could not read the file: {e}")))?;
                 file = Some((bytes.to_vec(), original));
             }
-            "spool_id" | "filament_id" | "equipment_id" | "print_id" => {
+            "spool_id" | "filament_id" | "equipment_id" | "print_id" | "printer_id"
+            | "dryer_id" => {
                 let value = field.text().await.map_err(|e| bad(e.to_string()))?;
                 let parsed = Some(id(value)?);
                 match name.as_str() {
                     "spool_id" => owner.spool_id = parsed,
                     "filament_id" => owner.filament_id = parsed,
                     "print_id" => owner.print_id = parsed,
+                    "printer_id" => owner.printer_id = parsed,
+                    "dryer_id" => owner.dryer_id = parsed,
                     _ => owner.equipment_id = parsed,
                 }
             }
@@ -135,14 +144,7 @@ async fn upload(
         }
     }
     let (bytes, original) = file.ok_or_else(|| bad("no file was uploaded"))?;
-    if bytes.is_empty() {
-        return Err(bad("the file is empty"));
-    }
-    if bytes.len() > MAX_PHOTO_BYTES {
-        return Err(bad("photos can be up to 20 MB"));
-    }
-    let (content_type, ext) = sniff_image(&bytes)
-        .ok_or_else(|| bad("that isn't a JPEG, PNG, WebP, GIF or AVIF image"))?;
+    let (content_type, ext) = checked_image(&bytes)?;
     let photo = photos::add(
         &s.pool,
         me.id,
@@ -153,6 +155,71 @@ async fn upload(
         ext,
         original,
         caption,
+    )
+    .await?;
+    Ok((StatusCode::CREATED, Json(photo)))
+}
+
+/// A photo's type and file extension, from its bytes: it must be a JPEG,
+/// PNG, WebP, GIF or AVIF image of at most 20 MB.
+fn checked_image(bytes: &[u8]) -> AppResult<(&'static str, &'static str)> {
+    if bytes.is_empty() {
+        return Err(bad("the file is empty"));
+    }
+    if bytes.len() > MAX_PHOTO_BYTES {
+        return Err(bad("photos can be up to 20 MB"));
+    }
+    sniff_image(bytes).ok_or_else(|| bad("that isn't a JPEG, PNG, WebP, GIF or AVIF image"))
+}
+
+/// `POST /api/photos/from-url`: a printer's or dryer's picture from a link.
+#[derive(Deserialize, utoipa::ToSchema)]
+#[schema(as = PhotoFromUrl)]
+struct FromUrl {
+    /// A link to a picture, or to a product page with one (`og:image`,
+    /// `twitter:image` or schema.org `Product.image`).
+    url: String,
+    /// Give this or `dryer_id`.
+    printer_id: Option<Uuid>,
+    /// Give this or `printer_id`.
+    dryer_id: Option<Uuid>,
+}
+
+/// The picture is fetched once with the link parser's fetcher and its
+/// address rules, checked by its bytes like an upload, and stored as it
+/// is. It replaces the printer's or dryer's picture; on any error the old
+/// one stays.
+#[utoipa::path(
+    post,
+    path = "/photos/from-url",
+    summary = "Give a printer or dryer a picture from a link",
+    description = "`url` is a picture (JPEG, PNG, WebP, GIF or AVIF, at most 20 MB) or a product page: the page's `og:image`, `twitter:image` or schema.org `Product.image` is fetched. Give one of `printer_id` or `dryer_id`. The link follows the link parser's address rules (http or https, no private addresses unless the server allows them). The picture is fetched once and kept; it replaces the old one, row and file. A link that isn't allowed, a blocked page, a page with no picture, or a picture of another type or over 20 MB is a 400 with a plain message, and the old picture stays.",
+    responses((status = 201, body = Photo)),
+)]
+async fn from_url(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Json(body): Json<FromUrl>,
+) -> AppResult<(StatusCode, Json<Photo>)> {
+    let owner = PhotoOwner {
+        printer_id: body.printer_id,
+        dryer_id: body.dryer_id,
+        ..Default::default()
+    };
+    // Yours, before anything is fetched.
+    photos::check_machine(&s.pool, me.id, &owner).await?;
+    let picture = s.scraper.fetch_picture(&body.url, MAX_PHOTO_BYTES).await?;
+    let (content_type, ext) = checked_image(&picture.bytes)?;
+    let photo = photos::replace_machine_photo(
+        &s.pool,
+        me.id,
+        &s.uploads,
+        &owner,
+        &picture.bytes,
+        content_type,
+        ext,
+        picture.original_name,
+        None,
     )
     .await?;
     Ok((StatusCode::CREATED, Json(photo)))

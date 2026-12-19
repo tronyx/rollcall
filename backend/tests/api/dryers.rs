@@ -1219,3 +1219,23 @@ async fn merging_keeps_the_live_run_not_a_stale_one() {
     assert_eq!(merged["status"], "drying", "{merged}");
     assert_eq!(open_runs(&pool, &a).await, live);
 }
+
+/// A dryer's list of what is drying carries each spool's colours, so its
+/// card can draw them without reading every spool.
+#[tokio::test]
+async fn drying_runs_carry_the_spools_colours() {
+    let app = app(test_db().await).await;
+    let dryer = add_dryer(&app, 2).await;
+    let spool = add_spool(&app, "Green").await;
+    let (status, body) = dry(&app, json!({ "spool_ids": [spool], "dryer_id": dryer })).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body[0]["color_hexes"], json!(["#00FF00"]), "{body}");
+
+    let (_, list) = call(&app, Method::GET, "/dryers", None).await;
+    let run = &list[0]["drying"][0];
+    assert_eq!(run["color_hex"], "#00FF00", "{run}");
+    assert_eq!(run["color_hexes"], json!(["#00FF00"]), "{run}");
+    assert_eq!(run["color_name"], "Green", "{run}");
+    assert!(run.get("multi_color").is_some(), "{run}");
+    assert!(run.get("finish").is_some(), "{run}");
+}

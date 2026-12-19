@@ -87,22 +87,65 @@ pub async fn validate_target(url: &Url, allow_private: bool) -> Result<Target> {
     Ok(Target::Ok)
 }
 
+/// A download kept as bytes, for pictures as well as pages.
+pub struct FetchedBytes {
+    pub final_url: Url,
+    pub status: StatusCode,
+    /// The `Content-Type` without its parameters, lowercased (`image/png`).
+    pub content_type: Option<String>,
+    pub body: Vec<u8>,
+    /// The answer was longer than the limit: `body` holds its first part.
+    pub truncated: bool,
+}
+
 pub async fn get(client: &Client, url: &Url, max_bytes: usize) -> Result<Fetched> {
+    let page = get_bytes(client, url, max_bytes).await?;
+    Ok(Fetched {
+        final_url: page.final_url,
+        status: page.status,
+        body: String::from_utf8_lossy(&page.body).into_owned(),
+    })
+}
+
+/// Downloads `url` with the parser's client (its address rules, redirects
+/// and timeout), keeping at most `max_bytes` of the answer.
+pub async fn get_bytes(client: &Client, url: &Url, max_bytes: usize) -> Result<FetchedBytes> {
+    get_bytes_by_type(client, url, |_| max_bytes).await
+}
+
+/// As [`get_bytes`], with the limit chosen from the answer's content type
+/// once its headers are in (a page and a picture have different limits).
+pub async fn get_bytes_by_type(
+    client: &Client,
+    url: &Url,
+    max_bytes: impl FnOnce(Option<&str>) -> usize,
+) -> Result<FetchedBytes> {
     let mut resp = client.get(url.clone()).send().await?;
     let status = resp.status();
     let final_url = resp.url().clone();
-    let mut buf = Vec::new();
-    while let Some(chunk) = resp.chunk().await? {
-        buf.extend_from_slice(&chunk);
-        if buf.len() > max_bytes {
-            buf.truncate(max_bytes);
-            break;
+    let content_type = resp
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(';').next())
+        .map(|v| v.trim().to_ascii_lowercase())
+        .filter(|v| !v.is_empty());
+    let max_bytes = max_bytes(content_type.as_deref());
+    let mut truncated = false;
+    let mut body = Vec::new();
+    while !truncated && let Some(chunk) = resp.chunk().await? {
+        body.extend_from_slice(&chunk);
+        if body.len() > max_bytes {
+            body.truncate(max_bytes);
+            truncated = true;
         }
     }
-    Ok(Fetched {
+    Ok(FetchedBytes {
         final_url,
         status,
-        body: String::from_utf8_lossy(&buf).into_owned(),
+        content_type,
+        body,
+        truncated,
     })
 }
 
@@ -161,6 +204,59 @@ mod tests {
                 .unwrap(),
             Target::Unresolvable(_)
         ));
+    }
+
+    /// A server on 127.0.0.1: `/start` redirects to `to` (with `{port}` its
+    /// own port), and anything else answers 200 "secret", so a followed
+    /// redirect succeeds.
+    async fn redirecting_to(to: &'static str) -> Url {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = listener.accept().await {
+                let mut buf = [0u8; 2048];
+                let n = sock.read(&mut buf).await.unwrap_or(0);
+                let reply = if buf[..n].starts_with(b"GET /start ") {
+                    let to = to.replace("{port}", &port.to_string());
+                    format!(
+                        "HTTP/1.1 302 Found\r\nLocation: {to}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    )
+                } else {
+                    "HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\nsecret"
+                        .to_string()
+                };
+                let _ = sock.write_all(reply.as_bytes()).await;
+            }
+        });
+        Url::parse(&format!("http://127.0.0.1:{port}/start")).unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_redirect_to_a_private_address_is_refused() {
+        // The first address is checked before the fetch; this is the check
+        // on each later step, which a public page could otherwise use.
+        let client = build_client(&ScraperConfig::default()).unwrap();
+        for to in [
+            "http://127.0.0.1:{port}/secret",
+            "http://localhost:{port}/secret",
+        ] {
+            let start = redirecting_to(to).await;
+            let got = get_bytes(&client, &start, 1024).await;
+            assert!(got.is_err(), "followed a redirect to {to}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_redirect_is_followed_when_private_hosts_are_allowed() {
+        let cfg = ScraperConfig {
+            allow_private_hosts: true,
+            ..ScraperConfig::default()
+        };
+        let client = build_client(&cfg).unwrap();
+        let start = redirecting_to("http://127.0.0.1:{port}/secret").await;
+        let got = get_bytes(&client, &start, 1024).await.unwrap();
+        assert_eq!(got.body, b"secret");
     }
 
     #[test]

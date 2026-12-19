@@ -2022,11 +2022,31 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The photos of a spool, a filament or a piece of equipment */
+        /** The photos of a spool, a filament, a piece of equipment, a print, a printer or a dryer */
         get: operations["photos_list"];
         put?: never;
         /** Add a photo */
         post: operations["photos_upload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/photos/from-url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give a printer or dryer a picture from a link
+         * @description `url` is a picture (JPEG, PNG, WebP, GIF or AVIF, at most 20 MB) or a product page: the page's `og:image`, `twitter:image` or schema.org `Product.image` is fetched. Give one of `printer_id` or `dryer_id`. The link follows the link parser's address rules (http or https, no private addresses unless the server allows them). The picture is fetched once and kept; it replaces the old one, row and file. A link that isn't allowed, a blocked page, a page with no picture, or a picture of another type or over 20 MB is a 400 with a plain message, and the old picture stays.
+         */
+        post: operations["photos_from_url"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3855,6 +3875,11 @@ export interface components {
             name: string;
             notes: string | null;
             /**
+             * @description Your own picture of it, at `/api/photos/{id}/file`. None: the app
+             *     shows a drawing of its model.
+             */
+            photo_url: string | null;
+            /**
              * Format: int32
              * @description How many spools it takes at once, 1 to 32.
              */
@@ -3867,6 +3892,12 @@ export interface components {
              * @description The same for the spools that went in together.
              */
             batch_id: string;
+            color_hex: string | null;
+            color_hex_secondary: string | null;
+            /** @description Every color in order, the two above included. Computed. */
+            color_hexes: string[];
+            /** @description The spool's filament color, for its swatch: as on a spool. */
+            color_name: string;
             /** Format: uuid */
             dryer_id: string | null;
             dryer_name: string | null;
@@ -3885,8 +3916,10 @@ export interface components {
              * @description When the planned time is up. Computed.
              */
             ends_at: string | null;
+            finish: components["schemas"]["Finish"] | null;
             /** Format: uuid */
             id: string;
+            multi_color: components["schemas"]["MultiColor"] | null;
             note: string | null;
             /**
              * Format: int32
@@ -3904,6 +3937,11 @@ export interface components {
             spool_name: string;
             /** Format: date-time */
             started_at: string;
+            /**
+             * Format: double
+             * @description HueForge transmission distance (mm), which says how see-through it is.
+             */
+            td_value: number | null;
             /** Format: int32 */
             temperature_c: number | null;
         };
@@ -5449,12 +5487,17 @@ export interface components {
              */
             surcharge_pct: number;
         };
-        /** @description A photo you uploaded. Exactly one of the four owner ids is set. */
+        /** @description A photo you uploaded. Exactly one of the owner ids is set. */
         Photo: {
             caption: string | null;
             content_type: string;
             /** Format: date-time */
             created_at: string;
+            /**
+             * Format: uuid
+             * @description The picture of a dryer: it has at most one.
+             */
+            dryer_id: string | null;
             /** Format: uuid */
             equipment_id: string | null;
             /** Format: uuid */
@@ -5467,6 +5510,11 @@ export interface components {
              * @description A photo of how a print came out.
              */
             print_id: string | null;
+            /**
+             * Format: uuid
+             * @description The picture of a printer: it has at most one.
+             */
+            printer_id: string | null;
             /** Format: int32 */
             size_bytes: number;
             /** Format: uuid */
@@ -5476,6 +5524,24 @@ export interface components {
         };
         PhotoCaption: {
             caption?: string | null;
+        };
+        /** @description `POST /api/photos/from-url`: a printer's or dryer's picture from a link. */
+        PhotoFromUrl: {
+            /**
+             * Format: uuid
+             * @description Give this or `printer_id`.
+             */
+            dryer_id?: string | null;
+            /**
+             * Format: uuid
+             * @description Give this or `dryer_id`.
+             */
+            printer_id?: string | null;
+            /**
+             * @description A link to a picture, or to a product page with one (`og:image`,
+             *     `twitter:image` or schema.org `Product.image`).
+             */
+            url: string;
         };
         /** @description One line of `PUT /api/projects/{id}/filaments`. */
         PlanFilament: {
@@ -5757,6 +5823,11 @@ export interface components {
             notes: string | null;
             /** Format: double */
             nozzle_diameter_mm: number;
+            /**
+             * @description Your own picture of it, at `/api/photos/{id}/file`. None: the app
+             *     shows a drawing of its model.
+             */
+            photo_url: string | null;
             /**
              * Format: int32
              * @description What it draws while printing, in watts, for the power a print costs.
@@ -11160,6 +11231,8 @@ export interface operations {
                 filament_id?: string;
                 equipment_id?: string;
                 print_id?: string;
+                printer_id?: string;
+                dryer_id?: string;
             };
             header?: never;
             path?: never;
@@ -11186,11 +11259,16 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description One of `spool_id`, `filament_id`, `equipment_id` or `print_id`, a `file` (JPEG, PNG, WebP, GIF or AVIF, at most 20 MB) and an optional `caption`. */
+        /** @description One of `spool_id`, `filament_id`, `equipment_id`, `print_id`, `printer_id` or `dryer_id`, a `file` (JPEG, PNG, WebP, GIF or AVIF, at most 20 MB) and an optional `caption`. A printer or dryer has one picture: a new one replaces the old, row and file. */
         requestBody: {
             content: {
                 "multipart/form-data": {
                     caption?: string | null;
+                    /**
+                     * Format: uuid
+                     * @description A dryer's picture: it replaces the one the dryer had.
+                     */
+                    dryer_id?: string | null;
                     /** Format: uuid */
                     equipment_id?: string | null;
                     /** Format: uuid */
@@ -11202,9 +11280,39 @@ export interface operations {
                     file: string;
                     /** Format: uuid */
                     print_id?: string | null;
+                    /**
+                     * Format: uuid
+                     * @description A printer's picture: it replaces the one the printer had.
+                     */
+                    printer_id?: string | null;
                     /** Format: uuid */
                     spool_id?: string | null;
                 };
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Photo"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    photos_from_url: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PhotoFromUrl"];
             };
         };
         responses: {

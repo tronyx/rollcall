@@ -29,6 +29,7 @@ pub mod llm;
 pub mod local;
 pub mod ocr;
 pub mod order;
+pub mod page_image;
 pub mod sites;
 pub mod structured;
 

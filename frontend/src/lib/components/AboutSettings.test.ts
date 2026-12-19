@@ -109,14 +109,29 @@ describe('Settings › About', () => {
 			return status();
 		});
 		render(AboutSettings);
-		expect(await screen.findByText('This is the newest build.')).toBeTruthy();
+		// Opening About looks on its own, with no click.
+		expect(await screen.findByText(/A newer preview is out with 3 changes/)).toBeTruthy();
+		expect(asked.filter((a) => a.method === 'POST' && a.path === '/update/check')).toHaveLength(1);
 		expect(screen.getByText('PostgreSQL 18.1')).toBeTruthy();
 		expect(screen.getByText('1.94.0')).toBeTruthy();
 		expect(screen.getByText('Svelte')).toBeTruthy();
+		// The button still looks again.
 		await fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
 		await waitFor(() =>
-			expect(screen.getByText(/A newer preview is out with 3 changes/)).toBeTruthy()
+			expect(asked.filter((a) => a.method === 'POST' && a.path === '/update/check')).toHaveLength(2)
 		);
-		expect(asked.some((a) => a.method === 'POST' && a.path === '/update/check')).toBe(true);
+	});
+
+	it('keeps what was known when the check on opening fails', async () => {
+		session.user = makeUser('admin');
+		fakeServer((a) => {
+			if (a.path === '/about') return about();
+			if (a.method === 'POST') throw new Error('offline');
+			return status();
+		});
+		render(AboutSettings);
+		expect(await screen.findByText('This is the newest build.')).toBeTruthy();
+		expect(screen.queryByText(/could not be started/)).toBeNull();
+		expect(screen.getByRole('button', { name: 'Check for updates' })).toBeTruthy();
 	});
 });

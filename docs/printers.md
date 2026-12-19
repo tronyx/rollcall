@@ -6,7 +6,7 @@
 
 Select **Printers** in the bar at the top for your printers and everything else besides filament.
 
-**Printers** come first. Select **+ Add printer** and give it a name, and optionally the model, nozzle size, how many **filament slots** it has (4 with an AMS, 5 with an MMU, for loading spools when Rollcall isn't connected to it), its **Build volume** in mm (width, depth and height: all three or none, so a [model's page](models.md#-model-library) can say which printers it fits on), and notes. For a printer with a nozzle on each tool (an IDEX printer or a tool changer), **+ Add a nozzle for a second tool** adds one for T1, and so on; the first nozzle is then tool T0's. Pick one as the default. Each printer shows how many items it has. Select a printer to see only its items; **+ Add** then adds the new item for that printer. Select it again, **All printers**, or **× Show all** to see everything again. Deleting a printer keeps its items, which then count for any printer, and deletes its [tuned settings](filament-care.md#-tuned-settings). Each printer lists the spools loaded in it, and selecting it shows **What's loaded**, slot by slot, where you can load a spool or take one out (see [the shelf and the printers](spools.md#-the-shelf-and-the-printers)).
+**Printers** come first. Select **+ Add printer** and give it a name, and optionally the model, nozzle size, how many **filament slots** it has (4 with an AMS, 5 with an MMU, for loading spools when Rollcall isn't connected to it), its **Build volume** in mm (width, depth and height: all three or none, so a [model's page](models.md#-model-library) can say which printers it fits on), and notes. For a printer with a nozzle on each tool (an IDEX printer or a tool changer), **+ Add a nozzle for a second tool** adds one for T1, and so on; the first nozzle is then tool T0's. Pick one as the default. Each printer shows how many items it has. Select a printer to see only its items; **+ Add** then adds the new item for that printer. Select it again, **All printers**, **× Show all**, or click beside the printer cards to see everything again. Deleting a printer keeps its items, which then count for any printer, and deletes its [tuned settings](filament-care.md#-tuned-settings). Each printer lists the spools loaded in it, and selecting it shows **What's loaded**, slot by slot, where you can load a spool or take one out (see [the shelf and the printers](spools.md#-the-shelf-and-the-printers)).
 
 **Dryers** come after the printers, and are described [below](#-dryers).
 
@@ -25,11 +25,23 @@ Filter the list with the **All**, **Equipment**, and **Accessories** tabs, by br
 
 When something wears out or you give it away, edit it and tick **Retired**. Retired items are hidden unless you tick **Show retired**.
 
+### 🖼️ Pictures of printers and dryers
+
+Each printer and dryer card shows a picture. Rollcall has its own drawings of many printers and dryers. When you type in **Model**, the list offers the models it has drawings for, such as Bambu Lab, Prusa, Creality, Elegoo, Anycubic, Flashforge, QIDI, Sovol and Snapmaker printers, and Sunlu, Creality, Comgrow, Elegoo, Flashforge, Sovol, Polymaker and eSUN dryers. A model it doesn't know gets a general drawing, by its kind where the name says one, such as IDEX or dry box.
+
+To use your own picture, edit the printer or dryer. Under **Picture**:
+
+- **Upload** takes a JPEG, PNG, WebP, GIF or AVIF file of up to 20 MB.
+- **From a link** takes a link to a picture, or to a product page that has one. Rollcall fetches the picture once and keeps it. If the page is blocked or has no picture, it says so, and the old picture stays.
+- **Remove** deletes your picture, and the drawing shows again.
+
+A new picture replaces the old one. A new printer or dryer gets its picture after you save it. Deleting a printer or dryer deletes its picture.
+
 ### 🔥 Dryers
 
 **Dryers** is its own section on the page, after Printers. Select **+ Add dryer** and give it a name, optionally the model, how many **slots** it has (1 to 32, one for each spool it holds), and notes. Typing a name or kind such as "filament dryer" in the equipment form shows a hint to use **+ Add dryer** instead.
 
-Select a dryer to see **What's drying**, slot by slot. A full slot shows the spool, the temperature, a live countdown, and **End now**. An empty slot has **Dry a spool here**: pick a spool, and the Dry dialog opens with that dryer and slot. See [Drying](filament-care.md#-drying).
+Each dryer card lists the spools drying in it, with their colours, as a printer card lists what's loaded. Select a dryer to see **What's drying**, slot by slot. Select it again, or click beside the cards, to put it away. A full slot shows the spool, the temperature, a live countdown, and **End now**. An empty slot has **Dry a spool here**: pick a spool, and the Dry dialog opens with that dryer and slot. See [Drying](filament-care.md#-drying).
 
 ![A dryer with four slots under Dryers: two spools drying, each with its temperature, the time left and End now, and two empty slots with Dry a spool here](images/dryers.png)
 

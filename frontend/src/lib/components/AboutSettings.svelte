@@ -23,19 +23,23 @@
 				(e) => (failed = e instanceof ApiError ? e.message : 'Rollcall could not be reached.')
 			);
 		if (session.user?.is_admin) {
+			// Shows what is known at once, then looks again on its own. The
+			// server asks GitHub at most once a minute, however often About opens.
 			api
 				.updateStatus()
-				.then((u) => (updates = u))
+				.then((u) => (updates ??= u))
 				.catch(() => {});
+			checkNow(true);
 		}
 	});
 
-	async function checkNow() {
+	/** Looks for a newer Rollcall. On opening (`quiet`), a failed look keeps what was known. */
+	async function checkNow(quiet = false) {
 		checking = true;
 		try {
 			updates = await api.checkForUpdates();
 		} catch (e) {
-			failed = e instanceof ApiError ? e.message : 'The check could not be started.';
+			if (!quiet) failed = e instanceof ApiError ? e.message : 'The check could not be started.';
 		} finally {
 			checking = false;
 		}
@@ -43,6 +47,7 @@
 
 	// What the newest build or release means for this one, in a line.
 	const verdict = $derived.by(() => {
+		if (checking) return { kind: 'info' as const, text: 'Checking for updates…' };
 		if (!updates) return null;
 		if (!updates.checking)
 			return { kind: 'info' as const, text: 'Update checks are off (UPDATE_CHECK=false).' };
@@ -175,7 +180,7 @@
 			<button
 				type="button"
 				class="btn-outline mt-3"
-				onclick={checkNow}
+				onclick={() => checkNow()}
 				disabled={checking || !updates?.checking}
 			>
 				{checking ? 'Checking…' : 'Check for updates'}

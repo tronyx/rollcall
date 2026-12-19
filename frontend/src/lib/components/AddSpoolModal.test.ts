@@ -525,6 +525,7 @@ describe('where a new spool goes', () => {
 		build_x_mm: null,
 		build_y_mm: null,
 		build_z_mm: null,
+		photo_url: null,
 		loaded: [{ slot: 0, spool_id: 'other', name: 'Bambu Lab PLA Black', color_hex: null }]
 	};
 

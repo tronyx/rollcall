@@ -176,9 +176,33 @@ jobs:
         env:
           TEST_DATABASE_URL: mysql://root:rollcall@127.0.0.1:3307/
       - name: Test on MySQL
+        id: mysql-tests
         run: cargo test --locked --test api
         env:
           TEST_DATABASE_URL: mysql://root:rollcall@127.0.0.1:3308/
+      # Now and then a MySQL test fails with error 1615 ("Prepared statement
+      # needs to be re-prepared"). MySQL raises it when a table's definition
+      # leaves its caches while a statement still uses it, so this prints the
+      # cache sizes, how full they got, and the server's log, to show whether
+      # the caches are too small for the many test databases.
+      - name: Show the MySQL server's state
+        if: failure() && steps.mysql-tests.outcome == 'failure'
+        env:
+          MYSQL_ID: ${{ job.services.mysql.id }}
+        run: |
+          sql() { docker exec "$MYSQL_ID" mysql -uroot -prollcall --table -e "$1" 2>/dev/null; }
+          sql "SHOW GLOBAL VARIABLES WHERE Variable_name IN ('table_definition_cache',
+            'table_open_cache', 'table_open_cache_instances', 'open_files_limit',
+            'max_prepared_stmt_count', 'max_connections')"
+          sql "SHOW GLOBAL STATUS WHERE Variable_name IN ('Open_table_definitions',
+            'Opened_table_definitions', 'Open_tables', 'Opened_tables',
+            'Table_open_cache_hits', 'Table_open_cache_misses', 'Table_open_cache_overflows',
+            'Com_stmt_prepare', 'Com_stmt_reprepare', 'Prepared_stmt_count',
+            'Max_used_connections', 'Threads_connected')"
+          sql "SELECT COUNT(*) AS test_databases FROM information_schema.schemata
+            WHERE schema_name NOT IN ('mysql', 'information_schema', 'performance_schema', 'sys')"
+          echo "--- The server's log (last 200 lines)"
+          docker logs --tail 200 "$MYSQL_ID" 2>&1
 
   frontend:
     name: Frontend (SvelteKit)

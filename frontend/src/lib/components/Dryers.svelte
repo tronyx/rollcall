@@ -3,9 +3,13 @@
 	// them, and pick one to see what's drying in each of its slots.
 	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
+	import { clickOff } from '#lib/util/clickOff.ts';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import DryingDialog from '#lib/components/DryingDialog.svelte';
+	import MachinePicture from '#lib/components/MachinePicture.svelte';
+	import MachinePictureField from '#lib/components/MachinePictureField.svelte';
 	import SpoolPicker from '#lib/components/SpoolPicker.svelte';
+	import { suggestions } from '#lib/drawings/catalog.ts';
 	import { resolve } from '$app/paths';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Dryer, NewDryer, Spool } from '#lib/api/types.ts';
@@ -154,6 +158,19 @@
 		dialog = true;
 	}
 
+	let grid = $state<HTMLUListElement>();
+	let panel = $state<HTMLDivElement>();
+
+	// A click beside the cards puts the dryer away.
+	const away = clickOff(
+		() => ({ grid, panel }),
+		() => {
+			if (!selected) return;
+			selected = '';
+			picking = null;
+		}
+	);
+
 	async function started() {
 		picking = null;
 		going = null;
@@ -162,8 +179,18 @@
 	}
 </script>
 
+<svelte:window onpointerdowncapture={away.pressed} onclick={away.clicked} />
+
 {#snippet editor()}
 	<form onsubmit={save} class="grid grid-cols-2 gap-3 py-3">
+		<MachinePictureField
+			kind="dryer"
+			id={editingId === 'new' ? null : editingId}
+			model={form.model}
+			name={form.name}
+			photoUrl={dryers.find((d) => d.id === editingId)?.photo_url ?? null}
+			onchange={reload}
+		/>
 		<label>
 			<span class="field-label">Name *</span>
 			<input
@@ -181,7 +208,11 @@
 				bind:value={form.model}
 				placeholder="Sunlu FilaDryer S4"
 				class="field w-full mt-1"
+				list="{uid}-dryer-models"
 			/>
+			<datalist id="{uid}-dryer-models">
+				{#each suggestions('dryer') as m (m)}<option value={m}></option>{/each}
+			</datalist>
 		</label>
 		<div>
 			<span class="flex items-center gap-1">
@@ -239,7 +270,7 @@
 {#if dryers.length === 0 && editingId !== 'new'}
 	<p class="py-2 text-sm text-slate-500 dark:text-slate-400">No dryers yet.</p>
 {/if}
-<ul class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+<ul bind:this={grid} class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
 	{#each dryers as d (d.id)}
 		<li class={editingId === d.id ? 'col-span-full' : 'min-w-0'}>
 			{#if editingId === d.id}
@@ -253,7 +284,8 @@
 				>
 					<button
 						type="button"
-						class="min-w-0 flex-1 rounded-t-2xl p-4 text-left {selected === d.id
+						class="@container flex min-w-0 flex-1 flex-col rounded-t-2xl p-4 text-left {selected ===
+						d.id
 							? 'bg-orange-50 dark:bg-orange-950/40'
 							: 'hover:bg-slate-50 dark:hover:bg-slate-800/60'}"
 						aria-pressed={selected === d.id}
@@ -262,14 +294,49 @@
 							picking = null;
 						}}
 					>
-						<span class="block truncate text-lg leading-snug font-semibold">{d.name}</span>
-						{#if d.model}
-							<span class="block truncate text-sm text-slate-600 dark:text-slate-300">
-								{d.model}
+						<span class="block">
+							<!-- At the top right, the text flowing around it; it grows with the card. -->
+							<span class="float-right mb-2 ml-3">
+								<MachinePicture
+									kind="dryer"
+									model={d.model}
+									name={d.name}
+									photoUrl={d.photo_url}
+									size={112}
+									sizeClass="size-20 @xs:size-24 @sm:size-28"
+									decorative
+								/>
 							</span>
-						{/if}
-						<span class="mt-2 block text-xs text-slate-600 dark:text-slate-400">
-							{inUseLine(d)}{d.notes ? ` · ${d.notes}` : ''}
+							<span class="flex items-start gap-3">
+								<span class="min-w-0 flex-1">
+									<span class="block truncate text-lg leading-snug font-semibold">{d.name}</span>
+									{#if d.model}
+										<span class="block truncate text-sm text-slate-600 dark:text-slate-300">
+											{d.model}
+										</span>
+									{/if}
+								</span>
+							</span>
+							<span class="mt-2 block text-xs text-slate-600 dark:text-slate-400">
+								{inUseLine(d)}{d.notes ? ` · ${d.notes}` : ''}
+							</span>
+							{#if d.drying.length}
+								<!-- What's in it, as the printer cards list what's loaded. -->
+								<span class="mt-3 block">
+									<span class="stat-label">Drying:</span>
+									<span class="mt-1 flex flex-wrap gap-1.5">
+										{#each [...d.drying].sort((a, b) => (a.slot ?? 0) - (b.slot ?? 0)) as run (run.id)}
+											<span
+												data-drying
+												class="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full bg-slate-100 py-0.5 pr-2 pl-1 text-xs text-slate-700 dark:bg-slate-800 dark:text-slate-200"
+											>
+												<ColorSwatch of={run} size="xs" />
+												<span class="truncate">{run.spool_name}</span>
+											</span>
+										{/each}
+									</span>
+								</span>
+							{/if}
 						</span>
 					</button>
 					<div
@@ -311,15 +378,28 @@
 {#if error}<p class="mt-2 text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>{/if}
 
 {#if shown}
-	<div class="mt-4 border-t border-slate-200 pt-4 dark:border-slate-800">
-		<h3 class="mb-2 font-semibold">What's drying in {shown.name}</h3>
+	<div
+		bind:this={panel}
+		class="@container mt-4 border-t border-slate-200 pt-4 dark:border-slate-800"
+	>
+		<!-- The drawing at the top right, as on the cards, with the slots full width below. -->
+		<div class="mb-2 flex items-center justify-between gap-4">
+			<h3 class="min-w-0 font-semibold">What's drying in {shown.name}</h3>
+			<MachinePicture
+				kind="dryer"
+				model={shown.model}
+				name={shown.name}
+				photoUrl={shown.photo_url}
+				size={112}
+				sizeClass="size-20 @sm:size-24 @xl:size-28"
+			/>
+		</div>
 		<ul class="divide-y divide-slate-100 dark:divide-slate-800">
 			{#each slotRows as { slot, session } (slot)}
-				{@const spool = session ? byId.get(session.spool_id) : undefined}
 				<li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
 					<span class="w-14 shrink-0 text-xs text-slate-500 dark:text-slate-400">Slot {slot}</span>
 					{#if session}
-						{#if spool}<ColorSwatch of={spool} size="sm" />{/if}
+						<ColorSwatch of={session} size="sm" />
 						<span class="min-w-0 flex-1">
 							<a
 								href={resolve('/spools/[id]', { id: session.spool_id })}
