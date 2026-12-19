@@ -3,6 +3,7 @@
 	// them, and pick one to see what's drying in each of its slots.
 	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
+	import { clickOff } from '#lib/util/clickOff.ts';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import DryingDialog from '#lib/components/DryingDialog.svelte';
 	import MachinePicture from '#lib/components/MachinePicture.svelte';
@@ -160,33 +161,15 @@
 	let grid = $state<HTMLUListElement>();
 	let panel = $state<HTMLDivElement>();
 
-	/** Whether a click or press on `t` is off the cards, the slots panel and any control. */
-	function isOff(t: EventTarget | null) {
-		if (!grid || !(t instanceof Element)) return false;
-		const box = grid.parentElement;
-		if (!box?.contains(t) || panel?.contains(t)) return false;
-		return !t.closest('li, button, a, input, select, textarea, label, dialog, form');
-	}
-
-	// Where the last press went, judged as it happened: picking a spool
-	// takes the list away on the press, and the click that follows then
-	// lands on what holds the cards and the panel.
-	let pressedOff = true;
-	function pressed(e: PointerEvent) {
-		pressedOff = isOff(e.target);
-	}
-
-	/**
-	 * A click in the box around the dryers, but off the cards, the slots panel
-	 * and any control, puts the selected dryer away, when the press was off them too.
-	 */
-	function offCards(e: MouseEvent) {
-		const off = pressedOff;
-		pressedOff = true;
-		if (!selected || !off || !isOff(e.target)) return;
-		selected = '';
-		picking = null;
-	}
+	// A click beside the cards puts the dryer away.
+	const away = clickOff(
+		() => ({ grid, panel }),
+		() => {
+			if (!selected) return;
+			selected = '';
+			picking = null;
+		}
+	);
 
 	async function started() {
 		picking = null;
@@ -196,7 +179,7 @@
 	}
 </script>
 
-<svelte:window onpointerdowncapture={pressed} onclick={offCards} />
+<svelte:window onpointerdowncapture={away.pressed} onclick={away.clicked} />
 
 {#snippet editor()}
 	<form onsubmit={save} class="grid grid-cols-2 gap-3 py-3">
