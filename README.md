@@ -4,6 +4,7 @@
 
 [![Tests](https://img.shields.io/github/actions/workflow/status/tronyx/rollcall/tests.yml?branch=develop&label=tests)](https://github.com/tronyx/rollcall/actions/workflows/tests.yml?query=branch%3Adevelop)
 [![Docker pulls](https://img.shields.io/docker/pulls/tronyx/rollcall?logo=docker&label=pulls)](https://hub.docker.com/r/tronyx/rollcall)
+[![Docker stars](https://img.shields.io/docker/stars/tronyx/rollcall?logo=docker&label=stars)](https://hub.docker.com/r/tronyx/rollcall)
 [![amd64 image](https://img.shields.io/docker/image-size/tronyx/rollcall/latest?arch=amd64&logo=docker&label=amd64%20image)](https://hub.docker.com/r/tronyx/rollcall/tags?name=latest)
 [![arm64 image](https://img.shields.io/docker/image-size/tronyx/rollcall/latest?arch=arm64&logo=docker&label=arm64%20image)](https://hub.docker.com/r/tronyx/rollcall/tags?name=latest)
 [![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE.md)
