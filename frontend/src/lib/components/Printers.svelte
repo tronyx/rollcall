@@ -6,6 +6,7 @@
 	import MachinePictureField from '#lib/components/MachinePictureField.svelte';
 	import ToolNozzles from '#lib/components/ToolNozzles.svelte';
 	import { suggestions } from '#lib/drawings/catalog.ts';
+	import { clickOff } from '#lib/util/clickOff.ts';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { NewPrinter, Printer, ToolNozzle } from '#lib/api/types.ts';
 	import Help from './Help.svelte';
@@ -172,7 +173,19 @@
 
 	const nozzlesOf = (p: Printer) =>
 		[p.nozzle_diameter_mm, ...(p.extra_nozzles ?? []).map((n) => n.diameter_mm)].join(' + ');
+
+	// A click beside the cards shows every printer again. The printer's own
+	// panel is below, outside this box; "Not tied to a printer" stays.
+	let grid = $state<HTMLUListElement>();
+	const away = clickOff(
+		() => ({ grid }),
+		() => {
+			if (printers.some((p) => p.id === selected)) selected = '';
+		}
+	);
 </script>
+
+<svelte:window onpointerdowncapture={away.pressed} onclick={away.clicked} />
 
 {#snippet editor()}
 	<form onsubmit={save} class="grid grid-cols-2 gap-3 py-3">
@@ -344,7 +357,7 @@
 {#if printers.length === 0 && editingId !== 'new'}
 	<p class="py-2 text-sm text-slate-500 dark:text-slate-400">No printers yet.</p>
 {/if}
-<ul class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+<ul bind:this={grid} class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
 	{#if printers.length > 0}
 		<li class="text-sm">
 			<button
