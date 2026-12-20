@@ -33,6 +33,7 @@ pub use library::*;
 pub use lookups::*;
 pub use order::*;
 pub use photo::*;
+pub(crate) use print::present;
 pub use print::*;
 pub use queue::*;
 pub use spool::*;

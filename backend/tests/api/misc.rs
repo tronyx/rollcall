@@ -52,6 +52,7 @@ async fn serves_frontend_with_spa_fallback() {
             events: Default::default(),
             printers: rollcall::connect::Connections::new(pool.clone(), Default::default()),
             notify: rollcall::notify::Notifier::new(pool.clone(), None),
+            logging: rollcall::logging::Logging::detached(Default::default()),
         };
         let web = rollcall::web::WebApp::load(&dir, base).unwrap();
         let app = routes::router(state, &config, Some(web));

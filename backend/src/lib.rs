@@ -12,6 +12,7 @@ pub mod etsy;
 pub mod events;
 pub mod gcode;
 pub mod jobs;
+pub mod logging;
 pub mod mail;
 pub mod materials;
 pub mod mcp;
@@ -54,4 +55,6 @@ pub struct AppState {
     pub printers: std::sync::Arc<connect::Connections>,
     /// Notifications and the Home Assistant sensors.
     pub notify: Arc<notify::Notifier>,
+    /// The log's level and files, changeable from Settings › Logging.
+    pub logging: Arc<logging::Logging>,
 }

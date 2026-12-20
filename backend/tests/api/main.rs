@@ -30,6 +30,7 @@ mod import_export;
 mod jobs;
 mod library;
 mod locations;
+mod logging;
 mod misc;
 mod notifications;
 mod openapi;
@@ -142,6 +143,7 @@ pub(crate) fn state(pool: Db) -> AppState {
         events: Default::default(),
         printers: rollcall::connect::Connections::new(pool.clone(), Default::default()),
         notify: rollcall::notify::Notifier::new(pool.clone(), Some("http://rollcall.test".into())),
+        logging: rollcall::logging::Logging::detached(Default::default()),
     }
 }
 

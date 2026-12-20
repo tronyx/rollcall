@@ -14,6 +14,8 @@ import type {
 	BatchResult,
 	SpoolBatch,
 	SaveAiSettings,
+	LoggingSettings,
+	UpdateLoggingSettings,
 	UpdateStatus,
 	About,
 	BackupCheck,
@@ -572,6 +574,11 @@ export const api = {
 	backups: () => request<BackupOverview>('GET', '/admin/backups'),
 	aiSettings: () => request<AiSettings>('GET', '/admin/ai'),
 	saveAiSettings: (body: SaveAiSettings) => request<AiSettings>('PUT', '/admin/ai', body),
+	loggingSettings: () => request<LoggingSettings>('GET', '/admin/logging'),
+	saveLoggingSettings: (body: UpdateLoggingSettings) =>
+		request<LoggingSettings>('PUT', '/admin/logging', body),
+	/** Where the browser downloads the log files from, in one ZIP. */
+	logsUrl: () => serverUrl('/api/admin/logs.zip'),
 	/** Asks the chosen model to read a short sample. */
 	testAi: () => request<{ draft: ParseDraft }>('POST', '/admin/ai/test', undefined, AI),
 	updateBackupSettings: (body: BackupSettings) =>

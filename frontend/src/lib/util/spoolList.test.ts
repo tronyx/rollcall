@@ -4,7 +4,9 @@ import {
 	colorFamily,
 	filtering,
 	fromParams,
+	joinPlaces,
 	sameFilament,
+	splitPlaces,
 	sortSpools,
 	statusChoices,
 	toParams
@@ -53,6 +55,18 @@ describe('dashboard address', () => {
 	it('is empty with nothing set, and ignores unknown sorts', () => {
 		expect(toParams({ include_empty: false }, 'default')).toBe('');
 		expect(fromParams(new URLSearchParams('sort=nope')).sort).toBe('default');
+	});
+	it('keeps the printers of the Location filter apart from its locations', () => {
+		const places = { location_id: 'l1,l2', printer_id: 'p1' };
+		expect(joinPlaces(places)).toBe('l1,l2,printer:p1');
+		expect(splitPlaces('l1,printer:p1,l2')).toEqual(places);
+		expect(splitPlaces('printer:p1')).toEqual({ location_id: undefined, printer_id: 'p1' });
+		expect(splitPlaces(undefined)).toEqual({ location_id: undefined, printer_id: undefined });
+		expect(joinPlaces({})).toBeUndefined();
+		const q = toParams({ printer_id: 'p1' }, 'default');
+		expect(q).toBe('?printer_id=p1');
+		expect(fromParams(new URLSearchParams(q)).filter).toEqual({ printer_id: 'p1' });
+		expect(filtering({ printer_id: 'p1' })).toBe(true);
 	});
 	it('counts the low stock tile as a filter, but not showing empty spools', () => {
 		expect(filtering({ low_stock: true })).toBe(true);

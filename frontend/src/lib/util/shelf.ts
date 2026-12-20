@@ -40,3 +40,28 @@ export function slotName(slot: number, connection: Pick<PrinterConnection, 'kind
 	if (connection) return slotLabel(connection.kind, slot);
 	return `slot ${slot + 1}`;
 }
+
+/** A printer slot a spool is in, as spools carry them (`in_printers`). */
+export interface InPrinter {
+	printer_name: string;
+	slot: number;
+}
+
+/**
+ * Where a loaded spool is, by printer and slot ("X1C slot 2", several
+ * joined with commas), or null for a spool in no printer. A spool in a
+ * printer is there rather than at its location, which is where it goes
+ * back to.
+ */
+export function printerPlace(inPrinters: readonly InPrinter[] | undefined): string | null {
+	if (!inPrinters?.length) return null;
+	return inPrinters.map((p) => `${p.printer_name} slot ${p.slot + 1}`).join(', ');
+}
+
+/** Where a spool is: the printer slot it's loaded in, else its location. */
+export function spoolPlace(s: {
+	in_printers?: readonly InPrinter[];
+	location_name: string | null;
+}): string | null {
+	return printerPlace(s.in_printers) ?? s.location_name;
+}

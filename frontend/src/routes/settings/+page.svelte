@@ -46,7 +46,8 @@
 		{ id: 'backups', label: 'Backups', icon: 'archive' },
 		{ id: 'ai', label: 'AI', icon: 'sparkle' },
 		{ id: 'email', label: 'Email', icon: 'mail' },
-		{ id: 'home-assistant', label: 'Home Assistant', icon: 'screen' }
+		{ id: 'home-assistant', label: 'Home Assistant', icon: 'screen' },
+		{ id: 'logging', label: 'Logging', icon: 'terminal' }
 	];
 	// A view-only account gets the sections it can use: the rest only change
 	// things, which it can't. In Locations it sees what is shared with it.
@@ -111,6 +112,7 @@
 		ai: 'The AI model that reads product pages and photos of labels.',
 		email: 'The mail server Rollcall sends email through, and a test email.',
 		'home-assistant': 'Your spools as Home Assistant sensors, over MQTT.',
+		logging: 'How much goes in the log, how long log files are kept, and downloading them.',
 		about: 'Which version this is, updates, links and how to support Rollcall.'
 	};
 </script>
@@ -320,6 +322,11 @@
 				<section class="card">
 					{#await import('#lib/components/IntegrationsSettings.svelte') then { default: IntegrationsSettings }}<IntegrationsSettings
 							part="home-assistant"
+						/>{/await}
+				</section>
+			{:else if active === 'logging'}
+				<section class="card">
+					{#await import('#lib/components/LoggingSettings.svelte') then { default: LoggingSettings }}<LoggingSettings
 						/>{/await}
 				</section>
 			{:else if active === 'about'}

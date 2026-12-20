@@ -18,6 +18,7 @@ pub use groups::{
     unopened_weight,
 };
 pub(super) use listing::{ListKey, SPOOL_FROM_ORDERED, dry_by, spool_where, yours_first};
+pub(in crate::repo) use listing::{ROLLS_IN_SLOTS, at_its_location};
 pub use listing::{get_spool, get_spools, list_spools};
 pub use shelf::{shelve, tidy};
 use weight::CurrentWeight;

@@ -367,28 +367,35 @@ pub async fn list_locations(pool: &Db, me: Uuid) -> AppResult<Vec<Location>> {
             l.parent_id = None;
         }
     }
-    // Rolls in each location, as the dashboard counts them.
-    let rows: Vec<Held> = pool
-        .all(
-            q(r#"
-        SELECT s.location_id, s.spool_count, s.remaining_weight_g, s.initial_weight_g
+    // Rolls in each location, as the dashboard counts them: a roll in a
+    // printer slot is at the printer, not at its location, and is counted
+    // apart.
+    let held = format!(
+        r#"
+        SELECT s.location_id, s.spool_count, s.remaining_weight_g, s.initial_weight_g,
+               {} AS in_slots
         FROM spools s JOIN locations l ON l.id = s.location_id
         LEFT JOIN location_shares ls ON ls.location_id = l.id AND ls.user_id = $1
         WHERE (l.owner_id = $1 OR ls.user_id IS NOT NULL)
           AND s.status NOT IN ('empty', 'archived')
-        "#)
-            .bind(me),
-        )
-        .await?;
-    let mut here: std::collections::HashMap<Uuid, u32> = std::collections::HashMap::new();
+        "#,
+        super::spools::ROLLS_IN_SLOTS
+    );
+    let rows: Vec<Held> = pool.all(q(held).bind(me)).await?;
+    // For each location: the rolls there, and those of its spools loaded
+    // in a printer.
+    let mut here: std::collections::HashMap<Uuid, (u32, u32)> = std::collections::HashMap::new();
     for h in rows {
         let count = u32::try_from(h.spool_count).unwrap_or(1).max(1);
         let per = super::spools::per_spool(h.initial_weight_g, count);
-        *here.entry(h.location_id).or_default() +=
-            super::spools::spools_left(h.remaining_weight_g, per, count);
+        let left = super::spools::spools_left(h.remaining_weight_g, per, count);
+        let loaded = u32::try_from(h.in_slots).unwrap_or(0).min(count);
+        let at = here.entry(h.location_id).or_default();
+        at.0 += left.saturating_sub(loaded);
+        at.1 += loaded;
     }
     for l in &mut locations {
-        l.spools_here = here.get(&l.id).copied().unwrap_or(0);
+        (l.spools_here, l.spools_in_printers) = here.get(&l.id).copied().unwrap_or_default();
     }
     Ok(locations)
 }
@@ -402,6 +409,8 @@ struct Held {
     remaining_weight_g: rust_decimal::Decimal,
     #[sqlx(try_from = "crate::db::Dec")]
     initial_weight_g: rust_decimal::Decimal,
+    /// Its rolls in its owner's printer slots.
+    in_slots: i64,
 }
 
 /// The deepest a location can sit inside others.

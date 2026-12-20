@@ -278,6 +278,16 @@ describe('telling spools apart', () => {
 		);
 	});
 
+	it('says the printer slot of a loaded spool instead of its location', () => {
+		const loaded = (...slots: [string, number][]) => ({
+			...s('Black', 'active', 'owner', 'Shelf'),
+			in_printers: slots.map(([printer_name, slot]) => ({ printer_name, slot }))
+		});
+		expect(spoolWhere(loaded(['X1C', 1]))).toBe('PLA · X1C slot 2 · open');
+		expect(spoolWhere(loaded(['X1C', 0], ['MK4', 3]))).toBe('PLA · X1C slot 1, MK4 slot 4 · open');
+		expect(spoolWhere(loaded())).toBe('PLA · Shelf · open');
+	});
+
 	it('offers open spools first, and none that are used up or view only', () => {
 		const list = [
 			s('White', 'sealed'),
