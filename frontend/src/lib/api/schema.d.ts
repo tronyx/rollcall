@@ -4592,9 +4592,17 @@ export interface components {
             /**
              * Format: int32
              * @description Spools in it now (not counting the locations inside it), each roll
-             *     counted, leaving out empty and archived ones.
+             *     counted, leaving out empty and archived ones and those loaded in a
+             *     printer slot.
              */
             spools_here: number;
+            /**
+             * Format: int32
+             * @description Spools whose location this is (not counting the locations inside it)
+             *     that are loaded in a slot of their owner's printers now, each roll
+             *     counted. `spools_here` leaves them out.
+             */
+            spools_in_printers: number;
         };
         /** @description How humid a location is: `GET /api/locations/humidity`. */
         LocationHumidity: {
@@ -12739,7 +12747,8 @@ export interface operations {
             query?: {
                 /**
                  * @description Free text: every word must be in the brand, material, color, product,
-                 *     label code, lot number, notes or location, in any order.
+                 *     label code, lot number, notes, location or the name of a printer the
+                 *     spool is loaded in, in any order.
                  */
                 q?: string;
                 /** @description Material codes, e.g. `PETG`. Each matches the exact code. */
@@ -12750,8 +12759,14 @@ export interface operations {
                 brand_id?: string;
                 /** @description Only spools of this filament. */
                 filament_id?: string;
-                /** @description In these locations, or in a location inside one of them; comma-separated ids. */
+                /**
+                 * @description In these locations, or in a location inside one of them, and in no
+                 *     printer slot; comma-separated ids. With `printer_id`, a spool in
+                 *     either place matches.
+                 */
                 location_id?: string;
+                /** @description Loaded in a slot of one of these printers; comma-separated ids. */
+                printer_id?: string;
                 /**
                  * @description `sealed`, `active`, `drying`, `empty` or `archived`, comma-separated.
                  *     Naming `empty` or `archived` shows those without `include_empty`.
@@ -13064,7 +13079,8 @@ export interface operations {
             query?: {
                 /**
                  * @description Free text: every word must be in the brand, material, color, product,
-                 *     label code, lot number, notes or location, in any order.
+                 *     label code, lot number, notes, location or the name of a printer the
+                 *     spool is loaded in, in any order.
                  */
                 q?: string;
                 /** @description Material codes, e.g. `PETG`. Each matches the exact code. */
@@ -13075,8 +13091,14 @@ export interface operations {
                 brand_id?: string;
                 /** @description Only spools of this filament. */
                 filament_id?: string;
-                /** @description In these locations, or in a location inside one of them; comma-separated ids. */
+                /**
+                 * @description In these locations, or in a location inside one of them, and in no
+                 *     printer slot; comma-separated ids. With `printer_id`, a spool in
+                 *     either place matches.
+                 */
                 location_id?: string;
+                /** @description Loaded in a slot of one of these printers; comma-separated ids. */
+                printer_id?: string;
                 /**
                  * @description `sealed`, `active`, `drying`, `empty` or `archived`, comma-separated.
                  *     Naming `empty` or `archived` shows those without `include_empty`.

@@ -29,6 +29,23 @@ export function free(l: Location): number | null {
 	return l.capacity == null ? null : Math.max(0, l.capacity - l.spools_here);
 }
 
+/**
+ * What a location holds, for the list of locations: "3 spools", "2 of 4
+ * spools · full", and "+1 in printers" for those of its spools loaded in a
+ * printer, which take no room in it.
+ */
+export function heldNote(l: Location): string {
+	const n = l.spools_here;
+	const here =
+		l.capacity == null
+			? n
+				? `${n} ${n === 1 ? 'spool' : 'spools'}`
+				: ''
+			: `${n} of ${l.capacity} spools${n >= l.capacity ? ' · full' : ''}`;
+	const loaded = l.spools_in_printers ? `+${l.spools_in_printers} in printers` : '';
+	return [here, loaded].filter(Boolean).join(' · ');
+}
+
 /** " · full" or " · 2 free" for a location with a capacity, for pickers. */
 export function roomNote(l: Location): string {
 	const n = free(l);

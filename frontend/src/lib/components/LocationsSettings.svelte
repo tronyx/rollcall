@@ -14,7 +14,7 @@
 	} from '#lib/api/types.ts';
 	import { canWrite, session } from '#lib/state/session.svelte.ts';
 	import ShareAllLocations from '#lib/components/ShareAllLocations.svelte';
-	import { inTreeOrder, withInsides } from '#lib/util/locations.ts';
+	import { heldNote, inTreeOrder, withInsides } from '#lib/util/locations.ts';
 	import Help from './Help.svelte';
 	const uid = $props.id();
 
@@ -117,12 +117,6 @@
 		const out = editing ? withInsides(editing, own) : new Set<string>();
 		return tree.filter((t) => !out.has(t.location.id));
 	});
-	const held = (l: Location) =>
-		l.capacity == null
-			? l.spools_here
-				? `${l.spools_here} ${l.spools_here === 1 ? 'spool' : 'spools'}`
-				: ''
-			: `${l.spools_here} of ${l.capacity} spools${l.spools_here >= l.capacity ? ' · full' : ''}`;
 	const shared = $derived(locations.filter((l) => l.access !== 'owner'));
 
 	// The location whose sharing panel is open, and its shares.
@@ -491,7 +485,7 @@
 							{l.name}
 						</p>
 						<p class="truncate text-xs text-slate-500 dark:text-slate-400">
-							{kindLabel(l.kind)}{held(l) ? ` · ${held(l)}` : ''}{l.description
+							{kindLabel(l.kind)}{heldNote(l) ? ` · ${heldNote(l)}` : ''}{l.description
 								? ` · ${l.description}`
 								: ''}
 						</p>

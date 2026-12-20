@@ -8,12 +8,16 @@
 	import {
 		COLOR_FAMILIES,
 		filtering,
+		joinPlaces,
+		PRINTER_PLACE,
 		SORTS,
+		splitPlaces,
 		STATUSES,
 		type ColorFamily,
 		type SpoolSort
 	} from '#lib/util/spoolList.ts';
 	import { FINISHES } from '#lib/util/finish.ts';
+	import { loadPrinters, printerList } from '#lib/state/printers.svelte.ts';
 
 	let {
 		filter = $bindable(),
@@ -61,13 +65,20 @@
 		[...new Set(materials.map((m) => m.family))].map((f) => ({ value: f, label: f }))
 	);
 	const brandChoices = $derived(brands.map((b) => ({ value: b.id, label: b.name })));
-	const placeChoices = $derived(
-		inTreeOrder(locations).map(({ location: l, depth }) => ({
+	// Your printers are places too: a spool in one of their slots is there,
+	// not at its location.
+	$effect(() => void loadPrinters());
+	const placeChoices = $derived([
+		...inTreeOrder(locations).map(({ location: l, depth }) => ({
 			value: l.id,
 			label: l.owner_username ? `${l.name} (${l.owner_username})` : l.name,
 			depth
+		})),
+		...printerList.printers.map((p) => ({
+			value: PRINTER_PLACE + p.id,
+			label: `${p.name} (printer)`
 		}))
-	);
+	]);
 	const active = $derived(filtering(filter) || !!hue);
 	const chips = $derived(COLOR_FAMILIES.filter((f) => hues.includes(f.id) || f.id === hue));
 	// How many of the drop-downs are set, for the phone's Filters button.
@@ -75,7 +86,7 @@
 		[
 			filter.material_family,
 			filter.brand_id,
-			filter.location_id,
+			filter.location_id || filter.printer_id,
 			filter.status,
 			filter.color,
 			filter.finish,
@@ -152,7 +163,7 @@
 			class={field}
 		/>
 		<MultiSelect
-			bind:value={filter.location_id}
+			bind:value={() => joinPlaces(filter), (v) => (filter = { ...filter, ...splitPlaces(v) })}
 			choices={placeChoices}
 			label="Location"
 			all="All locations"

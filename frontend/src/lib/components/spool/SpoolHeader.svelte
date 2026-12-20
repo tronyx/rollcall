@@ -5,6 +5,7 @@
 	import FavoriteButton from '#lib/components/FavoriteButton.svelte';
 	import MenuIcon from '#lib/components/MenuIcon.svelte';
 	import { grams, levelColor, metres, netWeight, spoolsLeft } from '#lib/util/format.ts';
+	import { spoolPlace } from '#lib/util/shelf.ts';
 
 	let {
 		spool,
@@ -67,9 +68,9 @@
 				: ''} · {spool.diameter_mm} mm
 		</p>
 		<p class="mt-0.5 flex flex-wrap gap-x-3 text-xs text-slate-500 dark:text-slate-400">
-			{#if spool.location_name && !canEdit}<span class="inline-flex items-center gap-1">
+			{#if spoolPlace(spool) && !canEdit}<span class="inline-flex items-center gap-1">
 					<MenuIcon name="pin" class="size-3.5" /><span class="sr-only">Location:</span>
-					{spool.location_name}
+					{spoolPlace(spool)}
 				</span>{/if}
 			{#if spool.owner_username}<span>
 					{spool.owner_username}'s spool{canEdit

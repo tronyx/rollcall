@@ -22,7 +22,8 @@ function loc(
 		kind: 'shelf',
 		owner_username: null,
 		share_count: 0,
-		spools_here: 0
+		spools_here: 0,
+		spools_in_printers: 0
 	} as Location;
 }
 

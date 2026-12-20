@@ -3,6 +3,7 @@
 
 import type { Print, PrintSlot, Spool } from '../api/types.ts';
 import { grams } from './format.ts';
+import { spoolPlace, type InPrinter } from './shelf.ts';
 
 // The same lines as keep_line in backend/src/gcode.rs and static/rollcall-print.py.
 const PREFIXES = [
@@ -127,18 +128,19 @@ function namesMaterial(product: string, code: string): boolean {
 
 /**
  * What tells one spool from another of the same filament in a picker:
- * its material, where it is, and whether it's open. The grams are shown
- * beside it.
+ * its material, where it is (the printer slot it's loaded in, else its
+ * location), and whether it's open. The grams are shown beside it.
  */
 export function spoolWhere(s: {
 	material_code: string;
 	location_name: string | null;
+	in_printers?: readonly InPrinter[];
 	status: string;
 	owner_username?: string | null;
 }): string {
 	return [
 		s.material_code,
-		s.location_name ?? 'No location',
+		spoolPlace(s) ?? 'No location',
 		s.status === 'active' ? 'open' : s.status,
 		s.owner_username ? `${s.owner_username}'s` : null
 	]

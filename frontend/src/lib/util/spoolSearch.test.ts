@@ -42,4 +42,13 @@ describe('searchSpools', () => {
 	it('finds a location', () => {
 		expect(searchSpools(list, 'dry')).toEqual([list[0]]);
 	});
+
+	it('finds a spool by the printer it is loaded in', () => {
+		const loaded = spool({
+			color_name: 'Red',
+			in_printers: [{ printer_name: 'Voron 2.4', slot: 0 }]
+		});
+		expect(searchSpools([...list, loaded], 'voron')).toEqual([loaded]);
+		expect(searchSpools([...list, loaded], 'red voron')).toEqual([loaded]);
+	});
 });

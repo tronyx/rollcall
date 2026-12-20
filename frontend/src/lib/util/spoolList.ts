@@ -11,7 +11,7 @@ export const SORTS: { value: SpoolSort; label: string }[] = [
 	{ value: 'color', label: 'Color' }
 ];
 
-const TEXT = ['q', 'material_family', 'brand_id', 'location_id', 'color'] as const;
+const TEXT = ['q', 'material_family', 'brand_id', 'location_id', 'printer_id', 'color'] as const;
 const FLAGS = ['low_stock', 'include_empty', 'favorite'] as const;
 
 /** The spool statuses, as the Status filter lists them. */
@@ -35,6 +35,34 @@ function known(raw: string | null, allowed: readonly { value: string }[]): strin
 	const got = new Set((raw ?? '').split(',').map((v) => v.trim()));
 	const kept = allowed.map((a) => a.value).filter((v) => got.has(v));
 	return kept.length ? kept.join(',') : undefined;
+}
+
+/** How a printer is told from a location among the Location filter's values. */
+export const PRINTER_PLACE = 'printer:';
+
+/** The Location filter's values: the locations, then the printers marked as such. */
+export function joinPlaces(f: Pick<SpoolFilter, 'location_id' | 'printer_id'>): string | undefined {
+	const printers = (f.printer_id ?? '').split(',').filter(Boolean);
+	const all = [
+		...(f.location_id ?? '').split(',').filter(Boolean),
+		...printers.map((id) => PRINTER_PLACE + id)
+	];
+	return all.length ? all.join(',') : undefined;
+}
+
+/** The Location filter's values back as the locations and printers the server takes. */
+export function splitPlaces(
+	value: string | undefined
+): Pick<SpoolFilter, 'location_id' | 'printer_id'> {
+	const values = (value ?? '').split(',').filter(Boolean);
+	const printers = values.filter((v) => v.startsWith(PRINTER_PLACE));
+	const locations = values.filter((v) => !v.startsWith(PRINTER_PLACE));
+	return {
+		location_id: locations.length ? locations.join(',') : undefined,
+		printer_id: printers.length
+			? printers.map((v) => v.slice(PRINTER_PLACE.length)).join(',')
+			: undefined
+	};
 }
 
 /** The color chips on the dashboard, each a family of hues. */
@@ -158,6 +186,7 @@ export function filtering(f: SpoolFilter): boolean {
 		f.material_family ||
 		f.brand_id ||
 		f.location_id ||
+		f.printer_id ||
 		f.color?.trim() ||
 		f.finish ||
 		f.status ||

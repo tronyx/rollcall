@@ -3,6 +3,7 @@
 	import { resolve } from '$app/paths';
 	import type { Spool } from '#lib/api/types.ts';
 	import { grams } from '#lib/util/format.ts';
+	import { spoolPlace } from '#lib/util/shelf.ts';
 
 	let {
 		siblings,
@@ -27,7 +28,7 @@
 				>
 					<span>
 						{o.spool_count > 1 ? `${o.spool_count} spools` : '1 spool'},
-						{o.status}{o.location_name ? ` · ${o.location_name}` : ''}
+						{o.status}{spoolPlace(o) ? ` · ${spoolPlace(o)}` : ''}
 					</span>
 					<span class="shrink-0 text-slate-500 tabular-nums dark:text-slate-400">
 						{grams(o.remaining_weight_g)}
