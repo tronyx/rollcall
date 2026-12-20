@@ -332,7 +332,7 @@ async fn create_token(
     get,
     path = "/account/spoolman-tokens",
     summary = "Your Spoolman tokens",
-    description = "Tokens for the Spoolman-compatible API that Moonraker (Klipper) and the Snapmaker U1 Extended Firmware call, at `/spoolman/<secret>/api/v1`.",
+    description = "Tokens for the Spoolman-compatible API that Moonraker (Klipper), the Snapmaker U1 Extended Firmware and apps such as SpoolPainter call, at `/spoolman/<secret>/api/v1`.",
     responses((status = 200, body = [SpoolmanToken])),
 )]
 async fn spoolman_tokens(
