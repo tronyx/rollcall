@@ -75,7 +75,7 @@
 		{
 			value: 'verbose',
 			title: 'Verbose',
-			text: 'Also what printers and other services send, in full. The log grows quickly.'
+			text: 'Also what printers and other services send, cut short after 4 KB. The log grows quickly.'
 		}
 	];
 	const name = (l: LogLevel) => levels.find((x) => x.value === l)?.title ?? l;
