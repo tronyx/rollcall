@@ -175,16 +175,28 @@ jobs:
         run: cargo test --locked --test api
         env:
           TEST_DATABASE_URL: mysql://root:rollcall@127.0.0.1:3307/
+      # Each test makes its own database, about 250 of 80-odd tables, and
+      # MySQL's defaults cache 2,000 table definitions and 4,000 open tables.
+      # Once they're full, statements are re-prepared as tables are evicted,
+      # and now and then one gives up with error 1615 ("Prepared statement
+      # needs to be re-prepared"). Both caches can be raised while the
+      # server runs; this makes room for every test table.
+      - name: Make room in MySQL's table caches
+        env:
+          MYSQL_ID: ${{ job.services.mysql.id }}
+        run: |
+          docker exec "$MYSQL_ID" mysql -uroot -prollcall --table -e "
+            SET GLOBAL table_definition_cache = 32768;
+            SET GLOBAL table_open_cache = 32768;
+            SHOW GLOBAL VARIABLES WHERE Variable_name IN
+              ('table_definition_cache', 'table_open_cache');" 2>/dev/null
       - name: Test on MySQL
         id: mysql-tests
         run: cargo test --locked --test api
         env:
           TEST_DATABASE_URL: mysql://root:rollcall@127.0.0.1:3308/
-      # Now and then a MySQL test fails with error 1615 ("Prepared statement
-      # needs to be re-prepared"). MySQL raises it when a table's definition
-      # leaves its caches while a statement still uses it, so this prints the
-      # cache sizes, how full they got, and the server's log, to show whether
-      # the caches are too small for the many test databases.
+      # If a MySQL test fails, this prints the cache sizes, how full they got,
+      # and the server's log, to show whether error 1615 is back.
       - name: Show the MySQL server's state
         if: failure() && steps.mysql-tests.outcome == 'failure'
         env:
