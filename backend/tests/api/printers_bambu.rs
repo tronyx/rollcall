@@ -667,6 +667,20 @@ async fn a_bambu_print_with_a_skipped_object() {
     task.abort();
 }
 
+/// What the log holds, for a test that reads it.
+#[derive(Clone, Default)]
+struct Captured(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for Captured {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(b);
+        Ok(b.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 #[tokio::test]
 async fn bambu_rfid_tags_pick_the_spool() {
     use rollcall::repo::connections::{TagSeen, match_tags};
@@ -836,14 +850,28 @@ async fn bambu_rfid_tags_pick_the_spool() {
         Some(json!({"spool_id": null})),
     )
     .await;
+    // Said once in the log at Debug, not on every report after.
+    let logged = Captured::default();
+    let writer = logged.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::DEBUG)
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+    let quiet = tracing::subscriber::set_default(subscriber);
     let (seen, _) = match_tags(&pool, owner, pid, &tags, &seen).await.unwrap();
     let (_, changed) = match_tags(&pool, owner, pid, &tags, &seen).await.unwrap();
+    let (_, _) = match_tags(&pool, owner, pid, &tags, &seen).await.unwrap();
+    drop(quiet);
+    let text = String::from_utf8(logged.0.lock().unwrap().clone()).unwrap();
+    assert_eq!(text.matches("emptied by hand").count(), 1, "{text}");
     assert!(!changed);
     assert_eq!(
         seen.get(&1),
         Some(&TagSeen {
             tag: uuid_red.into(),
-            spool_id: Some(red.parse().unwrap())
+            spool_id: Some(red.parse().unwrap()),
+            emptied: true,
         })
     );
     assert_eq!(slots().await, json!([{"slot": 0, "spool_id": green}]));

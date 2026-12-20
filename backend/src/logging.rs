@@ -9,6 +9,8 @@
 //! level picked there lasts a day. `RUST_LOG`, when set, decides the level
 //! instead, as it always has.
 
+pub mod mask;
+
 use crate::{db::Db, error::AppResult, repo};
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
@@ -41,7 +43,7 @@ pub enum LogLevel {
     /// Also each request, and the steps of printer connections and other
     /// background work.
     Debug,
-    /// Also what printers and other services send, in full.
+    /// Also what printers and other services send, cut short after 4 KB, with secrets masked.
     Verbose,
 }
 

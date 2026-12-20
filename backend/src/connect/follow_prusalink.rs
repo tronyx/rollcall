@@ -172,6 +172,16 @@ impl Link for PrusaLink {
                 l.last_seen_at = Some(chrono::Utc::now());
             }
             if let Some((prev, last)) = ended {
+                tracing::debug!(
+                    "printer {printer_id}: job {} ({:?}) ended; PrusaLink {} it afterwards",
+                    prev.id,
+                    prev.name,
+                    if last.is_some() {
+                        "still showed"
+                    } else {
+                        "no longer showed"
+                    }
+                );
                 match end_prusalink_job(pool, client, fetched, printer_id, owner, prev, last).await
                 {
                     Ok(true) => {
@@ -209,7 +219,9 @@ async fn start_prusalink_job(
             }
         }
     }
+    tracing::debug!("printer {printer_id}: job {key} ({:?}) started", job.name);
     if let Some(p) = prusalink::sliced_from_meta(&job.meta) {
+        tracing::debug!("printer {printer_id}: grams from the job's metadata");
         *fetched.lock().await = Some((key, p));
         return;
     }

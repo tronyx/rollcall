@@ -2,7 +2,10 @@
 //! email, and the test message.
 
 use super::{Event, Message, Notifier};
-use crate::repo::notifications::{self, Channel};
+use crate::{
+    logging::mask,
+    repo::notifications::{self, Channel},
+};
 use serde_json::json;
 
 impl Notifier {
@@ -31,6 +34,26 @@ impl Notifier {
     }
 
     pub(super) async fn send(&self, c: &Channel, msg: &Message) -> Result<(), String> {
+        let result = self.send_now(c, msg).await;
+        match &result {
+            Ok(()) => tracing::debug!(
+                "notifications: sent {} to {:?} ({})",
+                msg.event.key(),
+                c.name,
+                c.kind
+            ),
+            Err(e) => tracing::debug!(
+                "notifications: {} to {:?} ({}) failed: {}",
+                msg.event.key(),
+                c.name,
+                c.kind,
+                failure_note(&c.kind, e)
+            ),
+        }
+        result
+    }
+
+    async fn send_now(&self, c: &Channel, msg: &Message) -> Result<(), String> {
         let body = msg.body();
         let link = self.link(&msg.path);
         let reach = crate::repo::accounts::reach(&self.pool, c.owner_id)
@@ -169,6 +192,19 @@ impl Notifier {
             Some(t) => req.bearer_auth(t),
             None => req,
         };
+        if tracing::enabled!(tracing::Level::TRACE)
+            && let Some(built) = req.try_clone().and_then(|r| r.build().ok())
+        {
+            tracing::trace!(
+                "notifications: {}",
+                request_note(
+                    &c.kind,
+                    built.method().as_str(),
+                    built.url().as_str(),
+                    built.body().and_then(|b| b.as_bytes())
+                )
+            );
+        }
         let res = req.send().await.map_err(|e| {
             if e.is_timeout() {
                 "it didn't answer in time".to_string()
@@ -222,4 +258,64 @@ pub fn signature(secret: &str, body: &[u8]) -> String {
         "sha256={}",
         crate::secrets::hex(ring::hmac::sign(&key, body).as_ref())
     )
+}
+
+/// Why a message didn't go, for the log. An email's reason can hold the
+/// address it was for, so it's left out.
+fn failure_note(kind: &str, why: &str) -> String {
+    if kind == "email" {
+        "(the reason is on the channel in Settings)".into()
+    } else {
+        mask::text(why)
+    }
+}
+
+/// A request to a channel, for the log: where it went (the host only, as
+/// a webhook keeps its secret in the path or query) and what it carried.
+fn request_note(kind: &str, method: &str, url: &str, body: Option<&[u8]>) -> String {
+    // Pushover's form carries the app token and the user's key.
+    let sent = match (kind, body) {
+        ("pushover", _) => "(a form with the app token and user key, not shown)".into(),
+        (_, Some(b)) => mask::bytes(b),
+        (_, None) => String::new(),
+    };
+    format!("{method} {} {sent}", mask::origin(url))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_request_shows_the_host_and_a_masked_body() {
+        let note = request_note(
+            "slack",
+            "POST",
+            "https://chat.example.com/hooks/abc123",
+            Some(br#"{"text":"Low on PLA","token":"t1"}"#),
+        );
+        assert!(
+            note.starts_with("POST https://chat.example.com/*** "),
+            "{note}"
+        );
+        assert!(note.contains("Low on PLA"), "{note}");
+        assert!(!note.contains("abc123") && !note.contains("t1"), "{note}");
+        let note = request_note(
+            "pushover",
+            "POST",
+            "https://api.pushover.net/1/messages.json",
+            Some(b"token=a&user=b"),
+        );
+        assert!(!note.contains("user=b"), "{note}");
+    }
+
+    #[test]
+    fn an_email_failure_keeps_its_reason_out_of_the_log() {
+        let why = "550 no such user: bob@example.com";
+        assert!(!failure_note("email", why).contains("bob@example.com"));
+        assert_eq!(
+            failure_note("ntfy", "it answered 500 password=x"),
+            "it answered 500 password=***"
+        );
+    }
 }

@@ -413,7 +413,13 @@ impl Moonraker {
         match connections::set_slot(&self.pool, self.owner, self.printer_id, tool as i16, spool)
             .await
         {
-            Ok(_) => announce_slots(&self.pool, &self.events, self.owner).await,
+            Ok(_) => {
+                tracing::debug!(
+                    "printer {}: a macro put spool {named:?} in tool T{tool}",
+                    self.printer_id
+                );
+                announce_slots(&self.pool, &self.events, self.owner).await
+            }
             Err(e) => {
                 tracing::info!("printer {}: spool {named:?}: {e}", self.printer_id);
                 live.write().await.message = Some(format!(
