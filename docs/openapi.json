@@ -1638,6 +1638,17 @@
       "CreateSpoolmanToken": {
         "description": "`POST /api/account/spoolman-tokens`.",
         "properties": {
+          "client": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SpoolmanClient",
+                "description": "The printer or app it's for. Left out, it says nothing."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "name": {
             "type": "string"
           }
@@ -9350,9 +9361,31 @@
         ],
         "type": "object"
       },
+      "SpoolmanClient": {
+        "description": "The printer or app a Spoolman address is for. They all speak the same\nAPI; this only decides which setup steps are shown.",
+        "enum": [
+          "klipper",
+          "snapmaker_u1",
+          "spoolpainter",
+          "spoolsense",
+          "other"
+        ],
+        "type": "string"
+      },
       "SpoolmanToken": {
-        "description": "A token for the Spoolman-compatible API (`/spoolman/<secret>/api/v1`),\nwhich Moonraker, the Snapmaker U1 Extended Firmware and apps such as\nSpoolPainter call. It reads the account's spools, reports the filament they use and links NFC tags, and\nworks nowhere else.",
+        "description": "A token for the Spoolman-compatible API (`/spoolman/<secret>/api/v1`),\nwhich Moonraker, the Snapmaker U1 Extended Firmware and apps such as\nSpoolPainter and SpoolSense call. It reads the account's spools, reports the filament they use and links NFC tags, and\nworks nowhere else.",
         "properties": {
+          "client": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SpoolmanClient",
+                "description": "The printer or app the address was made for, which decides the\nsetup steps shown. Null for addresses made before it was asked."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
@@ -9374,6 +9407,7 @@
           }
         },
         "required": [
+          "client",
           "created_at",
           "id",
           "last_used_at",
@@ -10988,7 +11022,7 @@
     },
     "/api/account/spoolman-tokens": {
       "get": {
-        "description": "Tokens for the Spoolman-compatible API that Moonraker (Klipper), the Snapmaker U1 Extended Firmware and apps such as SpoolPainter call, at `/spoolman/<secret>/api/v1`.",
+        "description": "Tokens for the Spoolman-compatible API that Moonraker (Klipper), the Snapmaker U1 Extended Firmware and apps such as SpoolPainter and SpoolSense call, at `/spoolman/<secret>/api/v1`.",
         "operationId": "accounts_spoolman_tokens",
         "responses": {
           "200": {
@@ -11026,7 +11060,7 @@
         ]
       },
       "post": {
-        "description": "The printer is given `<Rollcall's address>/spoolman/<secret>` as its Spoolman server. With it, the printer reads your spools, reports the filament it uses and links NFC tags; it works nowhere else. A view-only account can't make one.",
+        "description": "The printer or app is given `<Rollcall's address>/spoolman/<secret>` as its Spoolman server. With it, it reads your spools, reports the filament it uses and links NFC tags; it works nowhere else. `client` says which printer or app it's for, for its setup steps. A view-only account can't make one.",
         "operationId": "accounts_create_spoolman_token",
         "requestBody": {
           "content": {

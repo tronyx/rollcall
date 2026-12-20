@@ -8,8 +8,8 @@ use crate::{
     db::{Db, OptDec, Tx, insert_ignore, new_id, now, q},
     error::{AppError, AppResult},
     models::{
-        ExtraColors, Finish, Measured, MultiColor, SpoolmanToken, User, WeightAdjustment,
-        WeightEvent, WeightEventKind,
+        ExtraColors, Finish, Measured, MultiColor, SpoolmanClient, SpoolmanToken, User,
+        WeightAdjustment, WeightEvent, WeightEventKind,
     },
 };
 use chrono::{DateTime, Utc};
@@ -22,7 +22,7 @@ use uuid::Uuid;
 // Tokens
 // ---------------------------------------------------------------------------
 
-const TOKEN_COLUMNS: &str = "id, name, created_at, last_used_at";
+const TOKEN_COLUMNS: &str = "id, name, client, created_at, last_used_at";
 
 /// How far a token's last use can lag before a request writes it again, as
 /// for the API tokens: a printer calls every few seconds.
@@ -32,17 +32,19 @@ pub async fn create_token(
     pool: &Db,
     user_id: Uuid,
     name: &str,
+    client: Option<SpoolmanClient>,
     token_hash: &[u8],
 ) -> AppResult<SpoolmanToken> {
     let id = new_id();
     pool.run(
         q(
-            "INSERT INTO spoolman_tokens (id, user_id, name, token_hash, created_at) \
-           VALUES ($1, $2, $3, $4, $5)",
+            "INSERT INTO spoolman_tokens (id, user_id, name, client, token_hash, created_at) \
+           VALUES ($1, $2, $3, $4, $5, $6)",
         )
         .bind(id)
         .bind(user_id)
         .bind(name)
+        .bind(client)
         .bind(token_hash)
         .bind(now()),
     )
@@ -370,6 +372,30 @@ pub async fn last_used(pool: &Db, spools: &[Uuid]) -> AppResult<HashMap<Uuid, Da
         }
         let rows: Vec<(Uuid, DateTime<Utc>)> = pool.all(query).await?;
         out.extend(rows);
+    }
+    Ok(out)
+}
+
+/// When each of the spools' tags was linked, by spool and UID: Spoolman's
+/// tags say when they were added.
+pub async fn tag_times(
+    pool: &Db,
+    spools: &[Uuid],
+) -> AppResult<HashMap<(Uuid, String), DateTime<Utc>>> {
+    let mut unique = spools.to_vec();
+    unique.sort_unstable();
+    unique.dedup();
+    let mut out = HashMap::new();
+    for chunk in unique.chunks(CHUNK) {
+        let mut query = q(format!(
+            "SELECT spool_id, uid, created_at FROM spool_tags WHERE spool_id IN ({})",
+            marks(1, chunk.len())
+        ));
+        for id in chunk {
+            query = query.bind(*id);
+        }
+        let rows: Vec<(Uuid, String, DateTime<Utc>)> = pool.all(query).await?;
+        out.extend(rows.into_iter().map(|(s, u, t)| ((s, u), t)));
     }
     Ok(out)
 }

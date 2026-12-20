@@ -9,6 +9,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 ### Added
 
 - **Spoolman API**: `GET /filament`, `/filament/{id}`, `/vendor` and `/vendor/{id}` list your filaments and those of the spools shared with you, with their brands, so the [SpoolPainter](https://github.com/ni4223/SpoolPainter) Android app can sync with Rollcall and write NFC tags for your spools ([#354](https://github.com/tronyx/rollcall/issues/354)). Adding, changing or deleting brands, filaments and spools through the API now gets a message saying to do it in Rollcall.
+- **SpoolSense and native NFC tags**: [SpoolSense](https://github.com/SpoolSense) (its iPhone app, NFC scanner and middleware) can use Rollcall as its Spoolman server. Spools carry SpoolSense's `nfc_id` and Spoolman 0.27's native `tags`, and `POST /spool/{id}/tag` and `DELETE /spool/{id}/tag/{uid}` link and unlink a tag, so the Snapmaker U1's native tag store works too; the Spoolman API now says it's Spoolman 0.27.1. **Settings › Spoolman API** is now **Settings › Apps and printers**: you pick which printer or app an address is for, and it shows that one's setup steps, then and later under **Setup steps**.
 
 ## 0.7.3 (beta), 2026-12-19
 

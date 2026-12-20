@@ -419,7 +419,7 @@ pub fn router(state: AppState, config: &Config, web: Option<WebApp>) -> Router {
     let metrics = state.clone();
     let mut app = Router::new()
         .nest("/api", api_at(state.clone(), Site::from_config(config)))
-        // For Moonraker, the U1 firmware and SpoolPainter, which speak Spoolman's API.
+        // For Moonraker, the U1 firmware, SpoolPainter and SpoolSense, which speak Spoolman's API.
         .nest(
             "/spoolman",
             crate::spoolman::router(state, Site::from_config(config)),

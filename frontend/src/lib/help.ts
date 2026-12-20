@@ -100,9 +100,13 @@ export const HELP = {
 		doc: 'docker/#-a-copy-somewhere-else'
 	},
 
-	// Settings › Spoolman API
+	// Settings › Apps and printers
+	'spoolman.client': {
+		text: 'The printer or app you’ll paste the address into. It only decides the setup steps shown: every address works the same way.',
+		doc: 'printers/#setting-it-up'
+	},
 	'spoolman.name': {
-		text: 'Only a label for your list, such as the printer’s name. It isn’t the printer’s address: Rollcall never connects to the printer for this.',
+		text: 'Only a label for your list, such as the printer’s or phone’s name. It isn’t an address: Rollcall never connects to the printer or app for this.',
 		doc: 'printers/#setting-it-up'
 	},
 

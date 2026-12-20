@@ -110,6 +110,7 @@ import type {
 	SpoolFilter,
 	SpoolQuery,
 	SpoolSummary,
+	SpoolmanClient,
 	SpoolmanToken,
 	TunedSettings,
 	UpdateFilament,
@@ -556,8 +557,8 @@ export const api = {
 	createToken: (body: CreateApiToken) => request<NewApiToken>('POST', '/account/tokens', body),
 	deleteToken: (id: string) => request<void>('DELETE', `/account/tokens/${id}`),
 	spoolmanTokens: () => request<SpoolmanToken[]>('GET', '/account/spoolman-tokens'),
-	createSpoolmanToken: (name: string) =>
-		request<NewSpoolmanToken>('POST', '/account/spoolman-tokens', { name }),
+	createSpoolmanToken: (name: string, client: SpoolmanClient) =>
+		request<NewSpoolmanToken>('POST', '/account/spoolman-tokens', { name, client }),
 	deleteSpoolmanToken: (id: string) => request<void>('DELETE', `/account/spoolman-tokens/${id}`),
 	users: () => request<User[]>('GET', '/users'),
 	addUser: (body: NewUser) => request<User>('POST', '/users', body),

@@ -332,7 +332,7 @@ async fn create_token(
     get,
     path = "/account/spoolman-tokens",
     summary = "Your Spoolman tokens",
-    description = "Tokens for the Spoolman-compatible API that Moonraker (Klipper), the Snapmaker U1 Extended Firmware and apps such as SpoolPainter call, at `/spoolman/<secret>/api/v1`.",
+    description = "Tokens for the Spoolman-compatible API that Moonraker (Klipper), the Snapmaker U1 Extended Firmware and apps such as SpoolPainter and SpoolSense call, at `/spoolman/<secret>/api/v1`.",
     responses((status = 200, body = [SpoolmanToken])),
 )]
 async fn spoolman_tokens(
@@ -348,7 +348,7 @@ async fn spoolman_tokens(
     post,
     path = "/account/spoolman-tokens",
     summary = "Make a Spoolman token",
-    description = "The printer is given `<Rollcall's address>/spoolman/<secret>` as its Spoolman server. With it, the printer reads your spools, reports the filament it uses and links NFC tags; it works nowhere else. A view-only account can't make one.",
+    description = "The printer or app is given `<Rollcall's address>/spoolman/<secret>` as its Spoolman server. With it, it reads your spools, reports the filament it uses and links NFC tags; it works nowhere else. `client` says which printer or app it's for, for its setup steps. A view-only account can't make one.",
     responses((status = 201, description = "The token. Its secret is shown this once.", body = NewSpoolmanToken)),
 )]
 async fn create_spoolman_token(
@@ -361,7 +361,14 @@ async fn create_spoolman_token(
         return Err(AppError::BadRequest("Give the token a name.".into()));
     }
     let secret = format!("{}{}", crate::spoolman::TOKEN_PREFIX, auth::new_secret());
-    let token = spoolman::create_token(&s.pool, user.id, name, &auth::hash_secret(&secret)).await?;
+    let token = spoolman::create_token(
+        &s.pool,
+        user.id,
+        name,
+        body.client,
+        &auth::hash_secret(&secret),
+    )
+    .await?;
     Ok((
         StatusCode::CREATED,
         Json(NewSpoolmanToken { token, secret }),
