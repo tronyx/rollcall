@@ -10,6 +10,10 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 - **Spoolman API**: `GET /filament`, `/filament/{id}`, `/vendor` and `/vendor/{id}` list your filaments and those of the spools shared with you, with their brands, so the [SpoolPainter](https://github.com/ni4223/SpoolPainter) Android app can sync with Rollcall and write NFC tags for your spools ([#354](https://github.com/tronyx/rollcall/issues/354)). Adding, changing or deleting brands, filaments and spools through the API now gets a message saying to do it in Rollcall.
 
+### Changed
+
+- **A spool in a printer slot is at that printer**: picking the spool a print used, and the other lists that say where a spool is, show the printer and slot (`X1C slot 2`) instead of its location. Search finds a spool by the name of the printer it's loaded in. The dashboard's **Location** filter lists your printers too, and a location there shows only the spools that aren't loaded in a printer; the location counts in **Settings › Locations** leave them out the same way. A spool's location is still where it goes back to when it comes out, and labels and exports still show it. `GET /api/spools` takes `printer_id`, and `location_id` now leaves out loaded spools.
+
 ## 0.7.3 (beta), 2026-12-19
 
 ### Added

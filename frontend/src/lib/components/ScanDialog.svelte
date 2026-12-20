@@ -11,6 +11,7 @@
 	import { addingFor, scanned } from '#lib/state/scan.svelte.ts';
 	import { grams } from '#lib/util/format.ts';
 	import { classify } from '#lib/util/scan.ts';
+	import { spoolPlace } from '#lib/util/shelf.ts';
 
 	let result = $state<ScanResult | null>(null);
 	let filaments = $state<Filament[]>([]);
@@ -167,9 +168,9 @@
 									class="flex items-center justify-between gap-2 py-2 text-sm hover:text-orange-700"
 								>
 									<span>
-										{s.status}{s.spool_count > 1
-											? ` · ${s.spool_count} spools`
-											: ''}{s.location_name ? ` · ${s.location_name}` : ''}
+										{s.status}{s.spool_count > 1 ? ` · ${s.spool_count} spools` : ''}{spoolPlace(s)
+											? ` · ${spoolPlace(s)}`
+											: ''}
 									</span>
 									<span class="tabular-nums">{grams(s.remaining_weight_g)} →</span>
 								</a>

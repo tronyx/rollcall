@@ -367,19 +367,20 @@ pub async fn list_locations(pool: &Db, me: Uuid) -> AppResult<Vec<Location>> {
             l.parent_id = None;
         }
     }
-    // Rolls in each location, as the dashboard counts them.
-    let rows: Vec<Held> = pool
-        .all(
-            q(r#"
+    // Rolls in each location, as the dashboard counts them: a spool in a
+    // printer slot is at the printer, not at its location.
+    let held = format!(
+        r#"
         SELECT s.location_id, s.spool_count, s.remaining_weight_g, s.initial_weight_g
         FROM spools s JOIN locations l ON l.id = s.location_id
         LEFT JOIN location_shares ls ON ls.location_id = l.id AND ls.user_id = $1
         WHERE (l.owner_id = $1 OR ls.user_id IS NOT NULL)
           AND s.status NOT IN ('empty', 'archived')
-        "#)
-            .bind(me),
-        )
-        .await?;
+          AND NOT {}
+        "#,
+        super::spools::in_printer_slot(None)
+    );
+    let rows: Vec<Held> = pool.all(q(held).bind(me)).await?;
     let mut here: std::collections::HashMap<Uuid, u32> = std::collections::HashMap::new();
     for h in rows {
         let count = u32::try_from(h.spool_count).unwrap_or(1).max(1);

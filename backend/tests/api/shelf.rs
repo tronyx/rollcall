@@ -359,3 +359,84 @@ async fn a_printer_has_filament_slots_and_lists_what_is_loaded() {
     .await;
     assert_eq!(p["filament_slots"], Value::Null);
 }
+
+/// A spool in a printer slot is at that printer, not at its location: a
+/// search finds it by the printer's name, the location filter leaves it
+/// out, and the printer filter finds it.
+#[tokio::test]
+async fn a_loaded_spool_is_at_its_printer() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    let (_, shelf) = call(&app, Method::POST, "/locations/shelf", None).await;
+    let shelf_id = shelf["id"].as_str().unwrap().to_string();
+    let mut ids = Vec::new();
+    for color in ["Ivory White", "Jade Green"] {
+        let mut body = new_spool(color, "#00aa55", 1000.0);
+        body["location_id"] = shelf["id"].clone();
+        let (status, spool) = call(&app, Method::POST, "/spools", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{spool}");
+        ids.push(spool["id"].as_str().unwrap().to_string());
+    }
+    let (_, printer) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({ "name": "Voron 2.4" })),
+    )
+    .await;
+    let printer_id = printer["id"].as_str().unwrap().to_string();
+    put_in_printer(&app, &printer_id, 0, &ids[1]).await;
+
+    let colors = |list: &Value| -> Vec<String> {
+        let mut v: Vec<String> = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["color_name"].as_str().unwrap().to_string())
+            .collect();
+        v.sort();
+        v
+    };
+    let (status, list) = call(&app, Method::GET, "/spools?q=voron", None).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    assert_eq!(colors(&list), ["Jade Green"]);
+    let (_, list) = call(&app, Method::GET, "/spools?q=jade%20voron", None).await;
+    assert_eq!(colors(&list), ["Jade Green"]);
+    let (_, list) = call(
+        &app,
+        Method::GET,
+        &format!("/spools?location_id={shelf_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(colors(&list), ["Ivory White"]);
+    let (status, list) = call(
+        &app,
+        Method::GET,
+        &format!("/spools?printer_id={printer_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    assert_eq!(colors(&list), ["Jade Green"]);
+    let (_, list) = call(
+        &app,
+        Method::GET,
+        &format!("/spools?location_id={shelf_id}&printer_id={printer_id}"),
+        None,
+    )
+    .await;
+    // Each list keeps what matches any of its values; the two together keep
+    // what is in either place.
+    assert_eq!(colors(&list), ["Ivory White", "Jade Green"]);
+
+    // The shelf counts only the spool still on it, as its filter shows.
+    let (_, locations) = call(&app, Method::GET, "/locations", None).await;
+    let here = locations
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["id"] == shelf["id"])
+        .unwrap();
+    assert_eq!(here["spools_here"], 1, "{here}");
+}

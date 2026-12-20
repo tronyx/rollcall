@@ -3679,7 +3679,7 @@
             "type": "integer"
           },
           "spools_here": {
-            "description": "Spools in it now (not counting the locations inside it), each roll\ncounted, leaving out empty and archived ones.",
+            "description": "Spools in it now (not counting the locations inside it), each roll\ncounted, leaving out empty and archived ones and those loaded in a\nprinter slot.",
             "format": "int32",
             "minimum": 0,
             "type": "integer"
@@ -21236,7 +21236,7 @@
         "operationId": "spools_list",
         "parameters": [
           {
-            "description": "Free text: every word must be in the brand, material, color, product,\nlabel code, lot number, notes or location, in any order.",
+            "description": "Free text: every word must be in the brand, material, color, product,\nlabel code, lot number, notes, location or the name of a printer the\nspool is loaded in, in any order.",
             "in": "query",
             "name": "q",
             "required": false,
@@ -21282,9 +21282,18 @@
             }
           },
           {
-            "description": "In these locations, or in a location inside one of them; comma-separated ids.",
+            "description": "In these locations, or in a location inside one of them, and in no\nprinter slot; comma-separated ids. With `printer_id`, a spool in\neither place matches.",
             "in": "query",
             "name": "location_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Loaded in a slot of one of these printers; comma-separated ids.",
+            "in": "query",
+            "name": "printer_id",
             "required": false,
             "schema": {
               "type": "string"
@@ -21924,7 +21933,7 @@
         "operationId": "spools_summary",
         "parameters": [
           {
-            "description": "Free text: every word must be in the brand, material, color, product,\nlabel code, lot number, notes or location, in any order.",
+            "description": "Free text: every word must be in the brand, material, color, product,\nlabel code, lot number, notes, location or the name of a printer the\nspool is loaded in, in any order.",
             "in": "query",
             "name": "q",
             "required": false,
@@ -21970,9 +21979,18 @@
             }
           },
           {
-            "description": "In these locations, or in a location inside one of them; comma-separated ids.",
+            "description": "In these locations, or in a location inside one of them, and in no\nprinter slot; comma-separated ids. With `printer_id`, a spool in\neither place matches.",
             "in": "query",
             "name": "location_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Loaded in a slot of one of these printers; comma-separated ids.",
+            "in": "query",
+            "name": "printer_id",
             "required": false,
             "schema": {
               "type": "string"

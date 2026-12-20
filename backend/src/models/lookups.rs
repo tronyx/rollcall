@@ -125,7 +125,8 @@ pub struct Location {
     /// How many spools fit, if you said.
     pub capacity: Option<i32>,
     /// Spools in it now (not counting the locations inside it), each roll
-    /// counted, leaving out empty and archived ones.
+    /// counted, leaving out empty and archived ones and those loaded in a
+    /// printer slot.
     #[sqlx(skip)]
     pub spools_here: u32,
 }
