@@ -101,6 +101,7 @@ pub const TABLES: &[Table] = &[
             ("token_hash", Kind::Bytes),
             ("created_at", Kind::Time),
             ("last_used_at", Kind::Time),
+            ("client", Kind::Text),
         ],
     },
     Table {

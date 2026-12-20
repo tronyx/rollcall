@@ -1,7 +1,7 @@
 //! A Spoolman-compatible API, so a printer or app that talks to Spoolman can
 //! use Rollcall instead: Moonraker (Klipper) and the Snapmaker U1 Extended
-//! Firmware, Fluidd and Mainsail through Moonraker, and the SpoolPainter NFC
-//! app.
+//! Firmware, Fluidd and Mainsail through Moonraker, the SpoolPainter NFC
+//! app, and SpoolSense (its iPhone app, scanner and middleware).
 //!
 //! It is served at `/spoolman/<token>/api/v1/...`: the printer is given
 //! `<Rollcall's address>/spoolman/<token>` as its Spoolman server, since
@@ -14,14 +14,18 @@
 //! `docs/printers.md`):
 //!
 //! - `GET /health`, `GET /info`
-//! - `GET /spool` (`limit`, `offset`, `sort`, `allow_archived`, `tag`, and
-//!   the total in `X-Total-Count`), `GET /spool/{id}`
+//! - `GET /spool` (`limit`, `offset`, `sort`, `allow_archived` or
+//!   `archived`, `tag`, and the total in `X-Total-Count`), `GET /spool/{id}`
 //! - `GET /filament`, `GET /filament/{id}`, `GET /vendor`, `GET /vendor/{id}`:
 //!   your filaments and those of the spools shared with you, and their brands
 //! - `PUT /spool/{id}/use` with `use_weight` (g) or `use_length` (mm)
-//! - `PATCH /spool/{id}` with `extra.card_uids`, the spool's NFC tags
+//! - `PATCH /spool/{id}` with `extra.card_uids` (the U1 firmware's list of
+//!   the spool's NFC tags) or `extra.nfc_id` (SpoolSense's one tag)
+//! - Spoolman 0.27's native tags: `tags` on each spool,
+//!   `POST /spool/{id}/tag` and `DELETE /spool/{id}/tag/{uid}`
 //! - `GET /field/{entity}`, `POST /field/{entity}/{key}` for the custom
-//!   fields the U1 firmware looks for (`card_uids`, `variant`)
+//!   fields the U1 firmware and SpoolSense look for (`card_uids`, `nfc_id`,
+//!   `tag_format`, `variant`)
 //! - `GET /setting/currency`
 //! - the WebSocket on `/spool` (Moonraker) and on `/` (Fluidd): it is kept
 //!   open and answers, but sends no events.
@@ -54,7 +58,7 @@ use axum::{
     http::{HeaderValue, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::{get, post, put},
+    routing::{delete, get, post, put},
 };
 use chrono::{DateTime, SecondsFormat, Utc};
 use rust_decimal::{Decimal, prelude::ToPrimitive};
@@ -65,19 +69,19 @@ use uuid::Uuid;
 /// Spoolman tokens start with this, so they're easy to tell from API tokens.
 pub const TOKEN_PREFIX: &str = "rcsm_";
 
-/// The Spoolman version `GET /info` gives. 0.26 is the last before native
-/// NFC tags (0.27), which this API doesn't have: the U1 firmware's
-/// `tag_store: native` then says plainly that it needs a newer server, and
-/// its default, the `card_uids` field, works. Fluidd asks for the currency
-/// from 0.16 on.
-pub const VERSION: &str = "0.26.1";
+/// The Spoolman version `GET /info` gives. 0.27 brought native NFC tags,
+/// which this API has: the U1 firmware's `tag_store: native` checks for it.
+/// No client changes otherwise at 0.27 (the U1 firmware's default, the
+/// `card_uids` field, stays as it was); Fluidd asks for the currency from
+/// 0.16 on.
+pub const VERSION: &str = "0.27.1";
 
 /// A filament's density when neither it nor its material has one, to turn
 /// a length into grams: PLA's.
 const DEFAULT_DENSITY: Decimal = Decimal::from_parts(124, 0, 0, false, 2);
 
 const UNKNOWN_TOKEN: &str = "This Spoolman address isn't valid: its token is unknown or was \
-                             deleted. Make a new one in Rollcall under Settings › Spoolman API.";
+                             deleted. Make a new one in Rollcall under Settings › Apps and printers.";
 
 /// The account a Spoolman token belongs to, and the token's hash, for the
 /// handlers.
@@ -112,6 +116,8 @@ pub fn router(state: AppState, site: Site) -> Router {
             get(filament).patch(read_only).delete(read_only),
         )
         .route("/{token}/api/v1/spool/{id}/use", put(use_spool))
+        .route("/{token}/api/v1/spool/{id}/tag", post(link_tag))
+        .route("/{token}/api/v1/spool/{id}/tag/{uid}", delete(unlink_tag))
         .route("/{token}/api/v1/field/{entity}", get(fields))
         .route("/{token}/api/v1/field/{entity}/{key}", post(add_field))
         .route("/{token}/api/v1/setting/{key}", get(setting))
@@ -185,8 +191,16 @@ async fn spoolman_response(res: Response) -> Response {
         let bytes = axum::body::to_bytes(body, 64 * 1024)
             .await
             .unwrap_or_default();
-        let message = serde_json::from_slice::<Value>(&bytes)
-            .ok()
+        let parsed = serde_json::from_slice::<Value>(&bytes).ok();
+        // Already in Spoolman's shape (a 409 naming the spool that has a
+        // tag): kept as it is.
+        if parsed.as_ref().is_some_and(|v| v["message"].is_string()) {
+            parts
+                .headers
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            return Response::from_parts(parts, Body::from(bytes));
+        }
+        let message = parsed
             .and_then(|v| v["error"]["message"].as_str().map(str::to_string))
             .unwrap_or_else(|| {
                 parts
@@ -220,7 +234,7 @@ async fn unknown_path() -> AppError {
 async fn read_only() -> AppError {
     AppError::BadRequest(
         "Rollcall's Spoolman API doesn't add, change or delete brands, filaments or spools \
-         (apart from a spool's card_uids). Do that in Rollcall."
+         (apart from a spool's NFC tags). Do that in Rollcall."
             .into(),
     )
 }
@@ -272,8 +286,10 @@ async fn setting(
 // Custom fields
 // ---------------------------------------------------------------------------
 
-/// The custom fields there are: the U1 firmware's, which Rollcall fills in
-/// from what it knows (a spool's NFC tags, a filament's finish).
+/// The custom fields there are: the U1 firmware's and SpoolSense's, which
+/// Rollcall fills in from what it knows (a spool's NFC tags, a filament's
+/// finish). SpoolSense's `tag_format`, `nfc_link` and `active_toolhead`
+/// are taken and not kept; `nfc_link` reads `"user"` on a tagged spool.
 fn known_fields(entity: &str) -> Option<Vec<Value>> {
     let field = |key: &str, name: &str| {
         json!({
@@ -286,7 +302,13 @@ fn known_fields(entity: &str) -> Option<Vec<Value>> {
         })
     };
     match entity {
-        "spool" => Some(vec![field("card_uids", "Card UIDs")]),
+        "spool" => Some(vec![
+            field("card_uids", "Card UIDs"),
+            field("nfc_id", "nfc_id"),
+            field("tag_format", "tag_format"),
+            field("nfc_link", "nfc_link"),
+            field("active_toolhead", "active_toolhead"),
+        ]),
         "filament" => Some(vec![field("variant", "Variant")]),
         "vendor" => Some(Vec::new()),
         _ => None,
@@ -300,8 +322,8 @@ async fn fields(Path((_, entity)): Path<(String, String)>) -> AppResult<Json<Vec
 }
 
 /// `POST /field/{entity}/{key}`: a field that is already there (the U1
-/// firmware adds its fields when they're missing) is left as it is. Others
-/// can't be added.
+/// firmware and SpoolSense add their fields when they're missing) is left
+/// as it is. Others can't be added.
 async fn add_field(
     Path((_, entity, key)): Path<(String, String, String)>,
 ) -> AppResult<Json<Vec<Value>>> {
@@ -310,8 +332,8 @@ async fn add_field(
         return Ok(Json(list));
     }
     Err(AppError::BadRequest(format!(
-        "Rollcall can't add the custom field {key}: its Spoolman API has only card_uids on \
-         spools and variant on filaments."
+        "Rollcall can't add the custom field {key}: its Spoolman API has only card_uids, \
+         nfc_id, tag_format, nfc_link and active_toolhead on spools and variant on filaments."
     )))
 }
 
@@ -360,8 +382,8 @@ fn yes_no(v: &str) -> Option<bool> {
 }
 
 /// Reads the query of `GET /spool`. Spoolman's other filters aren't here,
-/// and are refused rather than ignored, so no client takes a list for
-/// filtered when it isn't.
+/// and are refused rather than ignored (as Spoolman ignores unknown ones),
+/// so no client takes a list for filtered when it isn't.
 fn list_query(raw: Option<&str>) -> AppResult<ListQuery> {
     let mut out = ListQuery::default();
     for (k, v) in url::form_urlencoded::parse(raw.unwrap_or_default().as_bytes()) {
@@ -370,6 +392,12 @@ fn list_query(raw: Option<&str>) -> AppResult<ListQuery> {
             "limit" => out.limit = Some(v.parse().map_err(|_| bad("not a whole number"))?),
             "offset" => out.offset = v.parse().map_err(|_| bad("not a whole number"))?,
             "allow_archived" => {
+                out.allow_archived = yes_no(&v).ok_or_else(|| bad("not true or false"))?
+            }
+            // Not one of Spoolman's filters (it ignores what it doesn't
+            // know), but the SpoolSense scanner sends archived=false: read
+            // as allow_archived, so false is the default list.
+            "archived" => {
                 out.allow_archived = yes_no(&v).ok_or_else(|| bad("not true or false"))?
             }
             "tag" => {
@@ -393,7 +421,7 @@ fn list_query(raw: Option<&str>) -> AppResult<ListQuery> {
             other => {
                 return Err(AppError::BadRequest(format!(
                     "Rollcall's Spoolman API doesn't filter spools by {other}. It takes \
-                     limit, offset, sort, allow_archived and tag."
+                     limit, offset, sort, allow_archived, archived and tag."
                 )));
             }
         }
@@ -802,11 +830,22 @@ pub fn card_uids(value: &Value) -> AppResult<Vec<String>> {
     Ok(out)
 }
 
-/// `PATCH /spool/{id}`: only `extra.card_uids`, which the U1 firmware
-/// writes to link and unlink NFC cards. The list becomes the spool's tags:
-/// one on another of the owner's spools moves here, and one on a spool the
-/// account can't change is refused (403), as with `POST /api/spools/{id}/tags`.
-/// Anything else is refused rather than ignored.
+/// `PATCH /spool/{id}`: only a spool's NFC tags, in `extra`.
+///
+/// - `card_uids`, which the U1 firmware writes, is the whole list: it
+///   becomes the spool's tags.
+/// - `nfc_id`, which SpoolSense writes, is one tag: it's linked to the
+///   spool and becomes the newest, which `nfc_id` shows; empty takes that
+///   one off, and null changes nothing.
+/// - `tag_format`, `nfc_link` and `active_toolhead`, which SpoolSense
+///   writes beside it (its scanner sends back every extra it read), are
+///   taken and not kept.
+///
+/// With both, `card_uids` comes first and `nfc_id` is then linked, in one
+/// change: if either is refused, neither is saved. A tag on another of the
+/// owner's spools moves here, and one on a spool the account can't change
+/// is refused (403), as with `POST /api/spools/{id}/tags`. A spool has at
+/// most 20 tags. Anything else is refused rather than ignored.
 async fn patch(
     State(s): State<AppState>,
     Extension(me): Extension<Caller>,
@@ -814,18 +853,28 @@ async fn patch(
     body: Bytes,
 ) -> AppResult<Json<Value>> {
     let body = object(&body)?;
-    let only = "Rollcall's Spoolman API changes only extra.card_uids (a spool's NFC tags). \
-                Change the rest in Rollcall.";
+    let only = "Rollcall's Spoolman API changes only a spool's NFC tags (extra.card_uids or \
+                extra.nfc_id). Change the rest in Rollcall.";
     if body.keys().any(|k| k != "extra") {
         return Err(AppError::BadRequest(only.into()));
     }
-    let uids = match body.get("extra") {
-        None | Some(Value::Null) => None,
+    let (uids, nfc) = match body.get("extra") {
+        None | Some(Value::Null) => (None, None),
         Some(Value::Object(extra)) => {
-            if extra.keys().any(|k| k != "card_uids") {
+            if extra.keys().any(|k| {
+                !matches!(
+                    k.as_str(),
+                    "card_uids" | "nfc_id" | "tag_format" | "nfc_link" | "active_toolhead"
+                )
+            }) {
                 return Err(AppError::BadRequest(only.into()));
             }
-            extra.get("card_uids").map(card_uids).transpose()?
+            let uids = extra.get("card_uids").map(card_uids).transpose()?;
+            let nfc = match extra.get("nfc_id") {
+                None | Some(Value::Null) => None,
+                Some(v) => Some(nfc_id(v)?),
+            };
+            (uids, nfc)
         }
         Some(_) => {
             return Err(AppError::BadRequest("extra isn't an object.".into()));
@@ -833,12 +882,130 @@ async fn patch(
     };
     let spool = spool_by_number(&s, &me, &number_text).await?;
     check_write(&me)?;
-    if let Some(uids) = uids {
-        store::set_tags(&s.pool, me.user.id, spool.id, &uids).await?;
+    let change = store::TagChange {
+        list: uids,
+        newest: nfc,
+    };
+    if change.list.is_some() || change.newest.is_some() {
+        store::change_tags(&s.pool, me.user.id, spool.id, &change, MAX_CARDS).await?;
         announce(&s, me.user.id).await;
     }
     let after = spools::get_spool(&s.pool, me.user.id, spool.id).await?;
     one_shaped(&s, &after).await
+}
+
+/// The UID in an `nfc_id` value, which SpoolSense writes as JSON text
+/// (`"\"04A2B3C4\""`), normalized; None for an empty one (`"\"\""`). It
+/// holds one tag. Text that isn't JSON is refused, as Spoolman refuses an
+/// extra that isn't, rather than read as empty.
+fn nfc_id(value: &Value) -> AppResult<Option<String>> {
+    let bad = || AppError::BadRequest("extra.nfc_id is one UID in hex, as JSON text.".into());
+    let inner = match value {
+        Value::String(s) => match serde_json::from_str::<Value>(s) {
+            Ok(Value::String(inner)) => inner,
+            _ => return Err(bad()),
+        },
+        _ => return Err(bad()),
+    };
+    let inner = inner.trim();
+    if inner.is_empty() {
+        return Ok(None);
+    }
+    if inner.contains(',') {
+        return Err(AppError::BadRequest(
+            "extra.nfc_id holds one UID; use card_uids for a list.".into(),
+        ));
+    }
+    spool_tags::normalize(inner).map(Some).ok_or_else(bad)
+}
+
+/// A native tag as Spoolman shows it: its UID and when it was linked.
+/// Rollcall keeps no tag format, so `format` is left out, as Spoolman
+/// leaves it out when it has none.
+fn tag_json(uid: &str, added: DateTime<Utc>) -> Value {
+    json!({ "uid": uid, "added": time(added) })
+}
+
+/// `POST /spool/{id}/tag` with `{"uid", "format"}`: links the tag (201
+/// with it). Already on this spool, nothing changes. On another spool the
+/// account can change: 409 with that spool's number, as Spoolman answers,
+/// so the app can offer to move it; on one it can't change: 403.
+async fn link_tag(
+    State(s): State<AppState>,
+    Extension(me): Extension<Caller>,
+    Path((_, number_text)): Path<(String, String)>,
+    body: Bytes,
+) -> AppResult<Response> {
+    let body = object(&body)?;
+    let raw = match body.get("uid") {
+        Some(Value::String(u)) => u.clone(),
+        _ => {
+            return Err(AppError::BadRequest(
+                "uid is the tag's UID in hex, as text.".into(),
+            ));
+        }
+    };
+    let uid = spool_tags::normalize(&raw).ok_or_else(|| {
+        AppError::BadRequest(format!(
+            "\"{raw}\" is not a valid tag UID. A UID must be hexadecimal."
+        ))
+    })?;
+    let spool = spool_by_number(&s, &me, &number_text).await?;
+    check_write(&me)?;
+    if !spool.tag_uids.contains(&uid) && spool.tag_uids.len() >= MAX_CARDS {
+        return Err(AppError::BadRequest(format!(
+            "A spool can have at most {MAX_CARDS} NFC cards."
+        )));
+    }
+    match spool_tags::link(&s.pool, me.user.id, spool.id, &uid, false).await {
+        Ok(_) => {}
+        Err(AppError::Ask {
+            code: "tag_on_other_spool",
+            message,
+            data,
+        }) => {
+            let other = data["spool"]["id"]
+                .as_str()
+                .and_then(|i| i.parse::<Uuid>().ok());
+            let number = match other {
+                Some(other) => store::numbers(&s.pool, &[other], &[], &[])
+                    .await?
+                    .spools
+                    .get(&other)
+                    .copied(),
+                None => None,
+            };
+            let body = json!({ "message": message, "spool_id": number });
+            return Ok((axum::http::StatusCode::CONFLICT, Json(body)).into_response());
+        }
+        Err(e) => return Err(e),
+    }
+    announce(&s, me.user.id).await;
+    let added = store::tag_times(&s.pool, &[spool.id])
+        .await?
+        .get(&(spool.id, uid.clone()))
+        .copied()
+        .unwrap_or_else(Utc::now);
+    Ok((axum::http::StatusCode::CREATED, Json(tag_json(&uid, added))).into_response())
+}
+
+/// `DELETE /spool/{id}/tag/{uid}`: takes the tag off the spool (204), the
+/// UID matched in any spelling. Not a UID: 400; not on the spool: 404.
+async fn unlink_tag(
+    State(s): State<AppState>,
+    Extension(me): Extension<Caller>,
+    Path((_, number_text, uid)): Path<(String, String, String)>,
+) -> AppResult<axum::http::StatusCode> {
+    let uid = spool_tags::normalize(&uid).ok_or_else(|| {
+        AppError::BadRequest(format!(
+            "\"{uid}\" is not a valid tag UID. A UID must be hexadecimal."
+        ))
+    })?;
+    let spool = spool_by_number(&s, &me, &number_text).await?;
+    check_write(&me)?;
+    spool_tags::unlink(&s.pool, me.user.id, spool.id, &uid).await?;
+    announce(&s, me.user.id).await;
+    Ok(axum::http::StatusCode::NO_CONTENT)
 }
 
 // ---------------------------------------------------------------------------
@@ -1045,6 +1212,8 @@ fn filament_json(f: &FilamentFacts, n: &Numbers) -> Value {
         fextra.insert("variant".into(), json!(Value::String(v.into()).to_string()));
     }
     m.insert("extra".into(), Value::Object(fextra));
+    // Spoolman 0.27 can tag a filament itself; Rollcall tags spools only.
+    m.insert("tags".into(), json!([]));
     Value::Object(m)
 }
 
@@ -1055,6 +1224,7 @@ fn spool_json(
     n: &Numbers,
     extra: Option<&FilamentExtra>,
     last_used: Option<DateTime<Utc>>,
+    tag_times: &HashMap<(Uuid, String), DateTime<Utc>>,
 ) -> Option<Value> {
     let id = *n.spools.get(&s.id)?;
     let used = (s.initial_weight_g - s.remaining_weight_g).max(Decimal::ZERO);
@@ -1097,8 +1267,32 @@ fn spool_json(
             "card_uids".into(),
             json!(Value::String(s.tag_uids.join(",")).to_string()),
         );
+        // SpoolSense's field holds one tag: the newest, which its scanner
+        // links last and then looks the spool up by.
+        if let Some(newest) = s.tag_uids.last() {
+            extra_map.insert(
+                "nfc_id".into(),
+                json!(Value::String(newest.clone()).to_string()),
+            );
+        }
+        // Every tag in Rollcall was linked by someone on purpose: to the
+        // scanner, a spool linked by its user, which it never archives or
+        // points at another tag on its own.
+        extra_map.insert("nfc_link".into(), json!("\"user\""));
     }
     m.insert("extra".into(), Value::Object(extra_map));
+    let tags: Vec<Value> = s
+        .tag_uids
+        .iter()
+        .map(|uid| {
+            let added = tag_times
+                .get(&(s.id, uid.clone()))
+                .copied()
+                .unwrap_or(s.created_at);
+            tag_json(uid, added)
+        })
+        .collect();
+    m.insert("tags".into(), Value::Array(tags));
     Some(Value::Object(m))
 }
 
@@ -1110,6 +1304,7 @@ async fn shape(s: &AppState, list: &[SpoolView]) -> AppResult<Vec<Value>> {
     let numbers = store::numbers(&s.pool, &ids, &filaments, &brands).await?;
     let extras: HashMap<Uuid, FilamentExtra> = store::filament_extras(&s.pool, &filaments).await?;
     let last = store::last_used(&s.pool, &ids).await?;
+    let tag_times = store::tag_times(&s.pool, &ids).await?;
     Ok(list
         .iter()
         .filter_map(|x| {
@@ -1118,6 +1313,7 @@ async fn shape(s: &AppState, list: &[SpoolView]) -> AppResult<Vec<Value>> {
                 &numbers,
                 extras.get(&x.filament_id),
                 last.get(&x.id).copied(),
+                &tag_times,
             )
         })
         .collect())

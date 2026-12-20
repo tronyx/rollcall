@@ -79,7 +79,7 @@ Your printers, and for each one its nozzles, AMS units, build plates, tools and 
 
 ![The printers and equipment page, showing one printer's items](images/equipment.png)
 
-Klipper printers and the Snapmaker U1 can also use Rollcall as their Spoolman server, with an address you make under **Settings › Spoolman API**.
+Klipper printers, the Snapmaker U1, SpoolPainter and SpoolSense can also use Rollcall as their Spoolman server, with an address you make under **Settings › Apps and printers**.
 
 The **wall view** shows your connected printers and the spool in each slot, full screen, for a tablet on the workshop wall.
 
@@ -149,7 +149,7 @@ More: [QR labels](labels-and-tags.md#-qr-labels), [designing labels](labels-and-
 
 ## 🔧 Settings
 
-Your own settings come first: general, appearance, locations, your account, notifications, AI assistants, the Spoolman API, custom fields and exporting spools. Under them are the server's, for admins: accounts, materials, reusable spools, backups, AI, and email and Home Assistant. A **?** beside a field opens a short explanation of it.
+Your own settings come first: general, appearance, locations, your account, notifications, AI assistants, apps and printers, custom fields and exporting spools. Under them are the server's, for admins: accounts, materials, reusable spools, backups, AI, and email and Home Assistant. A **?** beside a field opens a short explanation of it.
 
 ![The settings page](images/settings.png)
 

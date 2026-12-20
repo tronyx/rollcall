@@ -225,7 +225,7 @@ async fn info_fields_and_settings() {
     let t = token(&app).await;
     let (status, _, info) = sm(&smr, &t, Method::GET, "/info", None).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(info["version"], "0.26.1");
+    assert_eq!(info["version"], "0.27.1");
     assert_eq!(info["debug_mode"], false);
 
     let (_, _, f) = sm(&smr, &t, Method::GET, "/field/spool", None).await;
@@ -685,6 +685,433 @@ async fn card_uids_round_trip_in_spoolmans_double_encoding() {
 }
 
 #[tokio::test]
+async fn each_spool_has_its_nfc_id_and_native_tags() {
+    let (_, app, smr) = setup().await;
+    let t = token(&app).await;
+    let red = spool(&app, "Red", 500.0).await;
+    spool(&app, "Blue", 500.0).await;
+    // Linked in the order opposite to their sorting, at distinct times.
+    for uid in ["AABBCCDD", "04A1B2C3"] {
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            &format!("/spools/{red}/tags"),
+            Some(json!({ "uid": uid })),
+        )
+        .await;
+        assert!(status.is_success(), "{body}");
+    }
+    let r = number_of(&smr, &t, "Red").await;
+    let b = number_of(&smr, &t, "Blue").await;
+    let (_, _, s) = sm(&smr, &t, Method::GET, &format!("/spool/{r}"), None).await;
+    // SpoolSense's nfc_id holds one tag, as JSON in a string: the newest.
+    assert_eq!(s["extra"]["nfc_id"], "\"04A1B2C3\"", "{s}");
+    // A spool with a tag counts as linked by its owner for the scanner.
+    assert_eq!(s["extra"]["nfc_link"], "\"user\"", "{s}");
+    // Native tags, oldest first.
+    let tags = s["tags"].as_array().unwrap();
+    assert_eq!(tags.len(), 2, "{s}");
+    assert_eq!(tags[0]["uid"], "AABBCCDD");
+    assert_eq!(tags[1]["uid"], "04A1B2C3");
+    assert!(tags[0]["added"].as_str().unwrap().ends_with('Z'), "{s}");
+    assert!(tags[0].get("format").is_none(), "{s}");
+    let (_, _, s) = sm(&smr, &t, Method::GET, &format!("/spool/{b}"), None).await;
+    assert_eq!(s["tags"], json!([]), "{s}");
+    assert!(s["extra"].get("nfc_id").is_none(), "{s}");
+    assert!(s["extra"].get("nfc_link").is_none(), "{s}");
+    assert_eq!(s["filament"]["tags"], json!([]), "{s}");
+    let (_, _, f) = sm(&smr, &t, Method::GET, "/filament", None).await;
+    assert_eq!(f[0]["tags"], json!([]), "{f}");
+}
+
+#[tokio::test]
+async fn spoolsense_links_tags_through_nfc_id() {
+    let (_, app, smr) = setup().await;
+    let t = token(&app).await;
+    let red = spool(&app, "Red", 500.0).await;
+    let blue = spool(&app, "Blue", 500.0).await;
+    let r = number_of(&smr, &t, "Red").await;
+    let b = number_of(&smr, &t, "Blue").await;
+
+    // Its fields are there, so its setup finds what it needs.
+    let (_, _, f) = sm(&smr, &t, Method::GET, "/field/spool", None).await;
+    let keys: Vec<&str> = f
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x["key"].as_str().unwrap())
+        .collect();
+    let scanner = ["nfc_id", "tag_format", "active_toolhead", "nfc_link"];
+    for key in scanner {
+        assert!(keys.contains(&key), "{key}: {f}");
+    }
+    for key in scanner {
+        let (status, _, f) = sm(
+            &smr,
+            &t,
+            Method::POST,
+            &format!("/field/spool/{key}"),
+            Some(json!({"name": key, "field_type": "text"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{f}");
+    }
+
+    // As SpoolSense writes it: json.dumps of the UID, with its format.
+    let (status, _, s) = sm(
+        &smr,
+        &t,
+        Method::PATCH,
+        &format!("/spool/{r}"),
+        Some(json!({ "extra": { "nfc_id": "\"04:a2:b3:c4\"", "tag_format": "\"NTAG\"" } })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{s}");
+    assert_eq!(s["extra"]["nfc_id"], "\"04A2B3C4\"");
+    let (_, rs) = call(&app, Method::GET, &format!("/spools/{red}"), None).await;
+    assert_eq!(rs["tag_uids"], json!(["04A2B3C4"]));
+
+    // On another of your spools, it moves.
+    let (status, _, s) = sm(
+        &smr,
+        &t,
+        Method::PATCH,
+        &format!("/spool/{b}"),
+        Some(json!({ "extra": { "nfc_id": "\"04A2B3C4\"" } })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{s}");
+    let (_, rs) = call(&app, Method::GET, &format!("/spools/{red}"), None).await;
+    assert_eq!(rs["tag_uids"], json!([]));
+
+    // card_uids is the whole list and comes first; then nfc_id is added.
+    let (status, _, s) = sm(
+        &smr,
+        &t,
+        Method::PATCH,
+        &format!("/spool/{b}"),
+        Some(json!({ "extra": { "card_uids": "\"FF01\"", "nfc_id": "\"0A0B\"" } })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{s}");
+    let (_, bs) = call(&app, Method::GET, &format!("/spools/{blue}"), None).await;
+    assert_eq!(bs["tag_uids"], json!(["FF01", "0A0B"]));
+    // nfc_id shows the one just linked, so the scanner finds the spool by it.
+    assert_eq!(s["extra"]["nfc_id"], "\"0A0B\"", "{s}");
+    // Linking a tag the spool already has makes it the one nfc_id shows.
+    let (status, _, s) = sm(
+        &smr,
+        &t,
+        Method::PATCH,
+        &format!("/spool/{b}"),
+        Some(json!({ "extra": { "nfc_id": "\"FF01\"" } })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{s}");
+    assert_eq!(s["extra"]["nfc_id"], "\"FF01\"", "{s}");
+
+    // null, or no nfc_id, changes nothing.
+    for extra in [
+        json!({ "nfc_id": null }),
+        json!({ "tag_format": "\"NTAG\"" }),
+    ] {
+        let (status, _, s) = sm(
+            &smr,
+            &t,
+            Method::PATCH,
+            &format!("/spool/{b}"),
+            Some(json!({ "extra": extra })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{s}");
+        assert_eq!(s["tags"].as_array().unwrap().len(), 2, "{s}");
+    }
+
+    // Empty takes off the tag nfc_id showed, the newest.
+    let (status, _, s) = sm(
+        &smr,
+        &t,
+        Method::PATCH,
+        &format!("/spool/{b}"),
+        Some(json!({ "extra": { "nfc_id": "\"\"" } })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{s}");
+    assert_eq!(s["extra"]["nfc_id"], "\"0A0B\"", "{s}");
+    // Not JSON text, it's refused rather than read as empty.
+    for bad in ["", "\"0A,0B\"", "\"zz\""] {
+        let (status, _, e) = sm(
+            &smr,
+            &t,
+            Method::PATCH,
+            &format!("/spool/{b}"),
+            Some(json!({ "extra": { "nfc_id": bad } })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}: {e}");
+    }
+    let (_, bs) = call(&app, Method::GET, &format!("/spools/{blue}"), None).await;
+    assert_eq!(bs["tag_uids"], json!(["0A0B"]));
+}
+
+/// The SpoolSense scanner's own requests (its firmware's SpoolmanManager):
+/// it lists unarchived spools, then links a tag by reading the spool and
+/// sending all its extras back with nfc_id and nfc_link, and clears one by
+/// sending them back with both empty.
+#[tokio::test]
+async fn the_spoolsense_scanner_links_and_clears_a_tag() {
+    let (_, app, smr) = setup().await;
+    let t = token(&app).await;
+    let red = spool(&app, "Red", 500.0).await;
+    let r = number_of(&smr, &t, "Red").await;
+    call(
+        &app,
+        Method::POST,
+        &format!("/spools/{red}/tags"),
+        Some(json!({ "uid": "FFEE" })),
+    )
+    .await;
+    let (status, _, list) = sm(&smr, &t, Method::GET, "/spool?archived=false", None).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    assert_eq!(list.as_array().unwrap().len(), 1, "{list}");
+
+    let (_, _, s) = sm(&smr, &t, Method::GET, &format!("/spool/{r}"), None).await;
+    let mut extra = s["extra"].clone();
+    extra["nfc_id"] = json!("\"04a1b2c3d4e5f6\"");
+    extra["nfc_link"] = json!("\"user\"");
+    extra["active_toolhead"] = json!("\"\"");
+    let (status, _, s) = sm(
+        &smr,
+        &t,
+        Method::PATCH,
+        &format!("/spool/{r}"),
+        Some(json!({ "extra": extra })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{s}");
+    assert_eq!(s["extra"]["nfc_id"], "\"04A1B2C3D4E5F6\"", "{s}");
+    assert_eq!(s["extra"]["nfc_link"], "\"user\"", "{s}");
+    let (_, rs) = call(&app, Method::GET, &format!("/spools/{red}"), None).await;
+    assert_eq!(rs["tag_uids"], json!(["FFEE", "04A1B2C3D4E5F6"]));
+    // It finds the spool by that nfc_id when it scans the tag.
+    let (_, _, list) = sm(&smr, &t, Method::GET, "/spool?archived=false", None).await;
+    assert_eq!(list[0]["extra"]["nfc_id"], "\"04A1B2C3D4E5F6\"", "{list}");
+
+    let mut extra = s["extra"].clone();
+    extra["nfc_id"] = json!("\"\"");
+    extra["nfc_link"] = json!("\"\"");
+    let (status, _, s) = sm(
+        &smr,
+        &t,
+        Method::PATCH,
+        &format!("/spool/{r}"),
+        Some(json!({ "extra": extra })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{s}");
+    let (_, rs) = call(&app, Method::GET, &format!("/spools/{red}"), None).await;
+    assert_eq!(rs["tag_uids"], json!(["FFEE"]));
+
+    // archived= takes true or false, as allow_archived does.
+    let (status, _, e) = sm(&smr, &t, Method::GET, "/spool?archived=maybe", None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{e}");
+    let (status, _, _) = sm(&smr, &t, Method::GET, "/spool?archived=true", None).await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_spool_takes_at_most_twenty_tags_every_way() {
+    let (_, app, smr) = setup().await;
+    let t = token(&app).await;
+    let red = spool(&app, "Red", 500.0).await;
+    let r = number_of(&smr, &t, "Red").await;
+    let twenty: Vec<String> = (1..=20).map(|i| format!("{i:04X}")).collect();
+    let (status, _, s) = sm(
+        &smr,
+        &t,
+        Method::PATCH,
+        &format!("/spool/{r}"),
+        Some(json!({ "extra": { "card_uids": json!(twenty.join(",")).to_string() } })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{s}");
+    let (status, _, e) = sm(
+        &smr,
+        &t,
+        Method::POST,
+        &format!("/spool/{r}/tag"),
+        Some(json!({ "uid": "BEEF" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{e}");
+    let (status, _, e) = sm(
+        &smr,
+        &t,
+        Method::PATCH,
+        &format!("/spool/{r}"),
+        Some(json!({ "extra": { "nfc_id": "\"BEEF\"" } })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{e}");
+    // One it already has is fine.
+    let (status, _, e) = sm(
+        &smr,
+        &t,
+        Method::POST,
+        &format!("/spool/{r}/tag"),
+        Some(json!({ "uid": "0001" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{e}");
+    let (_, rs) = call(&app, Method::GET, &format!("/spools/{red}"), None).await;
+    assert_eq!(rs["tag_uids"].as_array().unwrap().len(), 20);
+    assert!(!rs["tag_uids"].to_string().contains("BEEF"));
+}
+
+#[tokio::test]
+async fn native_tags_link_and_unlink_as_in_spoolman() {
+    let (_, app, smr) = setup().await;
+    let t = token(&app).await;
+    let red = spool(&app, "Red", 500.0).await;
+    spool(&app, "Blue", 500.0).await;
+    let r = number_of(&smr, &t, "Red").await;
+    let b = number_of(&smr, &t, "Blue").await;
+    let (_, _, info) = sm(&smr, &t, Method::GET, "/info", None).await;
+    assert_eq!(info["version"], "0.27.1");
+
+    let link = json!({ "uid": "04:a2:b3:c4", "format": "ntag" });
+    let (status, _, tag) = sm(
+        &smr,
+        &t,
+        Method::POST,
+        &format!("/spool/{r}/tag"),
+        Some(link.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{tag}");
+    assert_eq!(tag["uid"], "04A2B3C4");
+    assert!(tag["added"].is_string(), "{tag}");
+    // Again, on the same spool: nothing changes.
+    let (status, _, again) = sm(
+        &smr,
+        &t,
+        Method::POST,
+        &format!("/spool/{r}/tag"),
+        Some(link.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{again}");
+    assert_eq!(again["added"], tag["added"]);
+    let (_, rs) = call(&app, Method::GET, &format!("/spools/{red}"), None).await;
+    assert_eq!(rs["tag_uids"], json!(["04A2B3C4"]));
+    // On another spool: 409, naming the one that has it, as Spoolman does.
+    let (status, _, e) = sm(
+        &smr,
+        &t,
+        Method::POST,
+        &format!("/spool/{b}/tag"),
+        Some(link.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{e}");
+    assert_eq!(e["spool_id"], r, "{e}");
+    assert!(e["message"].is_string(), "{e}");
+    let (_, _, found) = sm(&smr, &t, Method::GET, "/spool?tag=04a2b3c4", None).await;
+    assert_eq!(found[0]["id"], r);
+
+    for bad in [json!({ "uid": "zz" }), json!({ "uid": "" }), json!({})] {
+        let (status, _, e) = sm(
+            &smr,
+            &t,
+            Method::POST,
+            &format!("/spool/{r}/tag"),
+            Some(bad.clone()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}: {e}");
+        assert!(e["message"].is_string(), "{e}");
+    }
+    let (status, _, _) = sm(&smr, &t, Method::POST, "/spool/999/tag", Some(link)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let (status, _, _) = sm(
+        &smr,
+        &t,
+        Method::DELETE,
+        &format!("/spool/{r}/tag/04-a2-b3-c4"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _, e) = sm(
+        &smr,
+        &t,
+        Method::DELETE,
+        &format!("/spool/{r}/tag/04A2B3C4"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{e}");
+    // Not a UID at all: 400, as Spoolman answers.
+    let (status, _, e) = sm(
+        &smr,
+        &t,
+        Method::DELETE,
+        &format!("/spool/{r}/tag/zz"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{e}");
+    let (_, rs) = call(&app, Method::GET, &format!("/spools/{red}"), None).await;
+    assert_eq!(rs["tag_uids"], json!([]));
+}
+
+#[tokio::test]
+async fn a_spoolman_token_says_which_client_it_is_for() {
+    let (_, app, _) = setup().await;
+    let (status, made) = call(
+        &app,
+        Method::POST,
+        "/account/spoolman-tokens",
+        Some(json!({ "name": "iPhone", "client": "spoolsense" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    assert_eq!(made["client"], "spoolsense");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/account/spoolman-tokens",
+        Some(json!({ "name": "Old" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/account/spoolman-tokens",
+        Some(json!({ "name": "Bad", "client": "octoprint" })),
+    )
+    .await;
+    assert!(status.is_client_error(), "{status}");
+    let (_, list) = call(&app, Method::GET, "/account/spoolman-tokens", None).await;
+    assert_eq!(list[0]["client"], "spoolsense", "{list}");
+    assert!(list[1]["client"].is_null(), "{list}");
+    for client in ["klipper", "snapmaker_u1", "spoolpainter", "other"] {
+        let (status, t) = call(
+            &app,
+            Method::POST,
+            "/account/spoolman-tokens",
+            Some(json!({ "name": client, "client": client })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{t}");
+        assert_eq!(t["client"], client);
+    }
+}
+
+#[tokio::test]
 async fn a_card_on_a_spool_you_cant_change_stays_there() {
     let st = state(test_db().await);
     let (alice, _) = as_user_in(st.clone(), "alice").await;
@@ -742,6 +1169,28 @@ async fn a_card_on_a_spool_you_cant_change_stays_there() {
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{e}");
     assert!(!e.to_string().contains("Green"), "{e}");
+    let (status, _, e) = sm(
+        &smr,
+        &t,
+        Method::POST,
+        &format!("/spool/{red}/tag"),
+        Some(json!({ "uid": "BEEF" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{e}");
+    assert!(e.get("spool_id").is_none(), "{e}");
+    // With card_uids beside it, nothing is saved: neither goes through.
+    let (status, _, e) = sm(
+        &smr,
+        &t,
+        Method::PATCH,
+        &format!("/spool/{red}"),
+        Some(json!({ "extra": { "card_uids": "\"C0DE\"", "nfc_id": "\"BEEF\"" } })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{e}");
+    let (_, rs) = call(&bob, Method::GET, &format!("/spools/{}", ids[0]), None).await;
+    assert_eq!(rs["tag_uids"], json!([]), "{rs}");
     // A spool shared to view takes no card and no filament.
     let (status, _, _) = sm(
         &smr,
@@ -992,6 +1441,23 @@ async fn a_view_only_account_changes_nothing() {
     )
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
+    // Nor link or take off a tag, either way.
+    for (method, path, body) in [
+        (
+            Method::POST,
+            format!("/spool/{n}/tag"),
+            Some(json!({ "uid": "0102" })),
+        ),
+        (Method::DELETE, format!("/spool/{n}/tag/0102"), None),
+        (
+            Method::PATCH,
+            format!("/spool/{n}"),
+            Some(json!({ "extra": { "nfc_id": "\"0102\"" } })),
+        ),
+    ] {
+        let (status, _, e) = sm(&smr, &t, method, &path, body).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{path}: {e}");
+    }
     // And it can't make a Spoolman token.
     let (status, _) = call(
         &member,
@@ -1164,7 +1630,7 @@ async fn served_under_spoolman_with_the_base_path() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["version"], "0.26.1");
+    assert_eq!(body["version"], "0.27.1");
     assert_eq!(h[header::CACHE_CONTROL], "no-store");
     let (status, _, _) = send(
         &router,

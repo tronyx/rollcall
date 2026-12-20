@@ -153,12 +153,15 @@ pub struct NewApiToken {
 
 /// A token for the Spoolman-compatible API (`/spoolman/<secret>/api/v1`),
 /// which Moonraker, the Snapmaker U1 Extended Firmware and apps such as
-/// SpoolPainter call. It reads the account's spools, reports the filament they use and links NFC tags, and
+/// SpoolPainter and SpoolSense call. It reads the account's spools, reports the filament they use and links NFC tags, and
 /// works nowhere else.
 #[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct SpoolmanToken {
     pub id: Uuid,
     pub name: String,
+    /// The printer or app the address was made for, which decides the
+    /// setup steps shown. Null for addresses made before it was asked.
+    pub client: Option<SpoolmanClient>,
     pub created_at: DateTime<Utc>,
     /// To the nearest few minutes.
     pub last_used_at: Option<DateTime<Utc>>,
@@ -173,10 +176,36 @@ pub struct NewSpoolmanToken {
     pub secret: String,
 }
 
+/// The printer or app a Spoolman address is for. They all speak the same
+/// API; this only decides which setup steps are shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SpoolmanClient {
+    /// Klipper, through Moonraker (and so Mainsail and Fluidd).
+    Klipper,
+    /// The Snapmaker U1 with the Extended Firmware.
+    SnapmakerU1,
+    /// The SpoolPainter Android app.
+    Spoolpainter,
+    /// SpoolSense: its iPhone app, scanner and middleware.
+    Spoolsense,
+    Other,
+}
+
+crate::text_enum!(SpoolmanClient {
+    Klipper => "klipper",
+    SnapmakerU1 => "snapmaker_u1",
+    Spoolpainter => "spoolpainter",
+    Spoolsense => "spoolsense",
+    Other => "other",
+});
+
 /// `POST /api/account/spoolman-tokens`.
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct CreateSpoolmanToken {
     pub name: String,
+    /// The printer or app it's for. Left out, it says nothing.
+    pub client: Option<SpoolmanClient>,
 }
 
 /// `POST /api/account/tokens`.

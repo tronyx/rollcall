@@ -35,7 +35,7 @@
 		{ id: 'account', label: 'Your account', icon: 'user' },
 		{ id: 'notifications', label: 'Notifications', icon: 'bell' },
 		{ id: 'assistants', label: 'AI assistants', icon: 'bot' },
-		{ id: 'spoolman', label: 'Spoolman API', icon: 'printer' },
+		{ id: 'spoolman', label: 'Apps and printers', icon: 'printer' },
 		{ id: 'custom-fields', label: 'Custom fields', icon: 'fields' },
 		{ id: 'export', label: 'Export spools', icon: 'sheet' }
 	];
@@ -102,7 +102,7 @@
 		account: 'Your password, and the API tokens other apps sign in with.',
 		notifications: 'Where alerts are sent, what they tell you about, and sensors over MQTT.',
 		assistants: 'Let an AI assistant such as Claude read your spools and prints over MCP.',
-		spoolman: 'Let Klipper printers and the Snapmaker U1 use Rollcall as their Spoolman server.',
+		spoolman: 'Let printers and apps that work with Spoolman use Rollcall in its place.',
 		'custom-fields': 'Your own fields on every spool, to fill in and filter by.',
 		export: 'Download your spools as a CSV file, or for HueForge.',
 		accounts: 'The accounts on this server, their roles and their passwords.',
