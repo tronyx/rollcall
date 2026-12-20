@@ -242,3 +242,52 @@ async fn no_log_folder_means_nothing_to_download() {
     let (status, body) = call(&admin, Method::GET, "/admin/logs.zip", None).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
 }
+
+#[tokio::test]
+async fn a_restore_brings_back_the_backups_log_settings() {
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    st.backups = Arc::new(test_upload_dir());
+    st.logging = Logging::detached(LogEnv::default());
+    let app = signed_in(st).await;
+    let put = |body: Value| {
+        let app = app.clone();
+        async move { call(&app, Method::PUT, "/admin/logging", Some(body)).await }
+    };
+    let (status, body) = put(json!({ "keep": 48 })).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, file) = call(&app, Method::POST, "/admin/backups", None).await;
+    assert_eq!(status, StatusCode::CREATED, "{file}");
+    let name = file["name"].as_str().unwrap().to_string();
+    put(json!({ "keep": 5, "rotation": "hourly" })).await;
+
+    let (status, r) = call(
+        &app,
+        Method::POST,
+        &format!("/admin/backups/{name}/restore"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    let (_, body) = call(&app, Method::GET, "/admin/logging", None).await;
+    assert_eq!(body["keep"], 48);
+    assert_eq!(body["rotation"], Value::Null);
+    // Changing one doesn't write back what was there before the restore.
+    let (_, body) = put(json!({ "keep": 7 })).await;
+    assert_eq!(body["rotation"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_failed_save_leaves_the_level_alone() {
+    let (admin, _) = admin_and_member(LogEnv::default()).await;
+    let (status, _) = call(
+        &admin,
+        Method::PUT,
+        "/admin/logging",
+        Some(json!({ "level": "debug", "keep": 0 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (_, body) = call(&admin, Method::GET, "/admin/logging", None).await;
+    assert_eq!(body["level"], "normal");
+}

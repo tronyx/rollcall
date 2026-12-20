@@ -8,7 +8,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ### Added
 
-- **Logging settings**: **Settings › Logging** (admins only) picks how much goes in the log (Normal, Debug or Verbose, for a day at a time), how often a new log file starts (every hour, day or week), how many files are kept, and downloads them in one ZIP. The new `LOG_LEVEL`, `LOG_ROTATION` and `LOG_KEEP` environment variables set the defaults. `RUST_LOG` still works and wins when it's set; the Docker image no longer sets it. See [logging](docs/settings.md#-logging).
+- **Logging settings**: **Settings › Logging** (admins only) picks how much goes in the log (Normal, Debug or Verbose, for a day at a time), how often a new log file starts (every hour, day or week), how many files are kept, and downloads them in one ZIP. The new `LOG_LEVEL`, `LOG_ROTATION` and `LOG_KEEP` environment variables set the defaults. `RUST_LOG` still works and wins when it's set, and the Docker image no longer sets it. A `RUST_LOG` left in your compose file or `.env` (the old `.env.example` had `RUST_LOG=rollcall=debug,tower_http=info`) fixes the level and turns the picker off: remove it to pick the level in Settings › Logging. See [logging](docs/settings.md#-logging).
 - **Spoolman API**: `GET /filament`, `/filament/{id}`, `/vendor` and `/vendor/{id}` list your filaments and those of the spools shared with you, with their brands, so the [SpoolPainter](https://github.com/ni4223/SpoolPainter) Android app can sync with Rollcall and write NFC tags for your spools ([#354](https://github.com/tronyx/rollcall/issues/354)). Adding, changing or deleting brands, filaments and spools through the API now gets a message saying to do it in Rollcall.
 
 ## 0.7.3 (beta), 2026-12-19

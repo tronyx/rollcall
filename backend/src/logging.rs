@@ -14,15 +14,11 @@ use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use std::{
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, RwLock},
+    sync::{Arc, Mutex},
 };
 use tracing_appender::non_blocking::{NonBlocking, WorkerGuard};
 use tracing_subscriber::{
-    EnvFilter, Registry,
-    fmt::{MakeWriter, writer::OptionalWriter},
-    layer::SubscriberExt,
-    reload,
-    util::SubscriberInitExt,
+    EnvFilter, Registry, fmt::MakeWriter, layer::SubscriberExt, reload, util::SubscriberInitExt,
 };
 
 /// How many log files are kept unless `LOG_KEEP` or Settings say otherwise.
@@ -240,22 +236,74 @@ struct State {
     /// What Settings saved.
     rotation: Option<LogRotation>,
     keep: Option<u32>,
-    /// The rotation the open file was started with.
+    /// The rotation the open file was started with; None before one is.
     open_rotation: Option<LogRotation>,
 }
 
-/// The log file being written, which can be swapped for one that starts new
-/// files at another rate.
-#[derive(Clone, Default)]
-struct FileWriter(Arc<RwLock<Option<NonBlocking>>>);
+/// The most that's held for the file before it's open: what Rollcall logs
+/// while it starts, until the saved settings are read.
+const EARLY_BYTES: usize = 1 << 20;
+
+/// Where the file layer writes: held in memory until the saved settings
+/// say how to start the file, then the open file, which can be swapped for
+/// one that starts new files at another rate.
+enum Sink {
+    Early(Vec<u8>),
+    Open(NonBlocking),
+}
+
+#[derive(Clone)]
+struct FileWriter(Arc<Mutex<Sink>>);
+
+impl Default for FileWriter {
+    fn default() -> Self {
+        Self(Arc::new(Mutex::new(Sink::Early(Vec::new()))))
+    }
+}
+
+impl FileWriter {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Sink> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+/// One line on its way to the file.
+enum FileWrite {
+    Open(NonBlocking),
+    Early(FileWriter),
+}
+
+impl std::io::Write for FileWrite {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        match self {
+            Self::Open(w) => w.write(buf),
+            Self::Early(f) => match &mut *f.lock() {
+                Sink::Early(held) => {
+                    if held.len() + buf.len() <= EARLY_BYTES {
+                        held.extend_from_slice(buf);
+                    }
+                    Ok(buf.len())
+                }
+                Sink::Open(w) => w.write(buf),
+            },
+        }
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        match self {
+            Self::Open(w) => w.flush(),
+            Self::Early(_) => Ok(()),
+        }
+    }
+}
 
 impl<'a> MakeWriter<'a> for FileWriter {
-    type Writer = OptionalWriter<NonBlocking>;
+    type Writer = FileWrite;
 
     fn make_writer(&'a self) -> Self::Writer {
-        match self.0.read().ok().and_then(|w| w.clone()) {
-            Some(w) => OptionalWriter::some(w),
-            None => OptionalWriter::none(),
+        match &*self.lock() {
+            Sink::Open(w) => FileWrite::Open(w.clone()),
+            Sink::Early(_) => FileWrite::Early(self.clone()),
         }
     }
 }
@@ -274,7 +322,9 @@ pub struct Logging {
 
 impl Logging {
     /// Sets up the log for the whole program, from the environment. Call it
-    /// once, before anything logs; hold a [`Flush`] until the end.
+    /// once, before anything logs; hold a [`Flush`] until the end. The file
+    /// starts when [`Logging::load`] has read the saved settings; until
+    /// then its lines wait in memory.
     pub fn init() -> Arc<Self> {
         let (env, problems) = LogEnv::from_env();
         let start = match &env.rust_log {
@@ -301,11 +351,9 @@ impl Logging {
             guard: Mutex::new(None),
             state: Mutex::new(State::default()),
         });
-        logging.open_file();
         for p in problems {
             tracing::warn!("{p}");
         }
-        logging.prune();
         logging
     }
 
@@ -321,21 +369,42 @@ impl Logging {
         })
     }
 
-    /// Reads what Settings saved, once the database is open, and starts
-    /// files and keeps them by it.
+    /// Like `init` without taking over the program's log: for tests of the
+    /// files.
+    #[cfg(test)]
+    fn writing(env: LogEnv) -> Arc<Self> {
+        Arc::new(Self {
+            file: env.dir.as_ref().map(|_| FileWriter::default()),
+            env,
+            filter: None,
+            guard: Mutex::new(None),
+            state: Mutex::new(State::default()),
+        })
+    }
+
+    /// Reads what Settings saved, once the database is open (and again
+    /// after a restore), then starts the file and keeps files by it. If it
+    /// can't be read, the environment's settings are used.
     pub async fn load(&self, pool: &Db) {
-        match repo::logging::saved(pool).await {
-            Ok((rotation, keep)) => {
-                {
-                    let mut st = self.lock();
-                    st.rotation = rotation;
-                    st.keep = keep;
-                }
-                self.open_file();
-                self.prune();
+        let (rotation, keep) = match repo::logging::saved(pool).await {
+            Ok(saved) => saved,
+            Err(e) => {
+                tracing::warn!("couldn't read the saved log settings: {e}");
+                (None, None)
             }
-            Err(e) => tracing::warn!("couldn't read the saved log settings: {e}"),
+        };
+        self.apply_saved(rotation, keep);
+        self.sweep();
+    }
+
+    fn apply_saved(&self, rotation: Option<LogRotation>, keep: Option<u32>) {
+        {
+            let mut st = self.lock();
+            st.rotation = rotation;
+            st.keep = keep;
         }
+        self.open_file();
+        self.prune();
     }
 
     /// Every minute: a level picked in Settings ends when its day is up,
@@ -374,6 +443,16 @@ impl Logging {
         }
     }
 
+    /// Whether a level can be picked here: not while `RUST_LOG` decides it.
+    pub fn check_level(&self) -> Result<(), String> {
+        match self.env.rust_log {
+            Some(_) => {
+                Err("RUST_LOG is set, so it decides the level. Remove it to pick one here.".into())
+            }
+            None => Ok(()),
+        }
+    }
+
     /// Sets the level for the next day; the default level ends one picked
     /// before. Refused while `RUST_LOG` decides it.
     pub fn set_level(&self, level: LogLevel) -> Result<(), String> {
@@ -381,11 +460,7 @@ impl Logging {
     }
 
     fn set_level_at(&self, level: LogLevel, now: DateTime<Utc>) -> Result<(), String> {
-        if self.env.rust_log.is_some() {
-            return Err(
-                "RUST_LOG is set, so it decides the level. Remove it to pick one here.".into(),
-            );
-        }
+        self.check_level()?;
         self.lock().level =
             (level != self.env.level).then(|| (level, now + Duration::hours(LEVEL_HOURS)));
         self.apply(level);
@@ -401,20 +476,36 @@ impl Logging {
         keep: Option<u32>,
     ) -> AppResult<()> {
         repo::logging::save(pool, rotation, keep).await?;
-        {
-            let mut st = self.lock();
-            st.rotation = rotation;
-            st.keep = keep;
-        }
-        self.open_file();
-        self.prune();
+        self.apply_saved(rotation, keep);
         Ok(())
     }
 
-    /// Zips the log files into memory, oldest first.
-    pub fn zip(&self) -> Option<anyhow::Result<Vec<u8>>> {
+    /// Zips the log files, oldest first, into a file beside them for the
+    /// caller to send and delete. None without a log folder.
+    pub fn zip_file(&self) -> Option<anyhow::Result<PathBuf>> {
         let dir = self.env.dir.as_ref()?;
-        Some(zip_logs(dir))
+        let path = dir.join(format!("{ZIP_PREFIX}{}.zip", uuid::Uuid::now_v7()));
+        Some(match zip_logs(dir, &path) {
+            Ok(()) => Ok(path),
+            Err(e) => {
+                let _ = std::fs::remove_file(&path);
+                Err(e)
+            }
+        })
+    }
+
+    /// Writes out what's waiting for the file, starting it if it isn't
+    /// yet, so nothing is lost when Rollcall stops.
+    pub fn finish(&self) {
+        let early = self
+            .file
+            .as_ref()
+            .is_some_and(|f| matches!(&*f.lock(), Sink::Early(_)));
+        if early {
+            self.open_file();
+        }
+        let guard = self.guard.lock().unwrap_or_else(|e| e.into_inner()).take();
+        drop(guard);
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
@@ -473,8 +564,16 @@ impl Logging {
             .build(dir)
         {
             Ok(appender) => {
-                let (writer, guard) = tracing_appender::non_blocking(appender);
-                *file.0.write().unwrap_or_else(|e| e.into_inner()) = Some(writer);
+                let (mut writer, guard) = tracing_appender::non_blocking(appender);
+                {
+                    let mut sink = file.lock();
+                    if let Sink::Early(held) = &*sink
+                        && !held.is_empty()
+                    {
+                        let _ = std::io::Write::write_all(&mut writer, held);
+                    }
+                    *sink = Sink::Open(writer);
+                }
                 // The file before is written out as its guard goes.
                 let old = self
                     .guard
@@ -490,7 +589,28 @@ impl Logging {
 
     fn prune(&self) {
         if let Some(dir) = &self.env.dir {
-            prune(dir, self.keep() as usize);
+            let open = self
+                .lock()
+                .open_rotation
+                .map(|r| current_name(r, Utc::now()));
+            prune(dir, self.keep() as usize, open.as_deref());
+        }
+    }
+
+    /// Deletes zips a download left behind when Rollcall stopped during it.
+    fn sweep(&self) {
+        let Some(dir) = &self.env.dir else { return };
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            if entry
+                .file_name()
+                .to_str()
+                .is_some_and(|n| n.starts_with(ZIP_PREFIX))
+            {
+                let _ = std::fs::remove_file(entry.path());
+            }
         }
     }
 }
@@ -500,17 +620,51 @@ pub struct Flush(pub Arc<Logging>);
 
 impl Drop for Flush {
     fn drop(&mut self) {
-        let guard = self
-            .0
-            .guard
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take();
-        drop(guard);
+        self.0.finish();
     }
 }
 
-/// The log files in `dir`: `rollcall.<date>.log`.
+/// The start of a download's zip in the log folder, which no log file has.
+const ZIP_PREFIX: &str = ".rollcall-logs-";
+
+/// The name of the file the appender writes to at `now`: it names a file
+/// by the hour, the day, or the Sunday the week started on, in UTC.
+fn current_name(rotation: LogRotation, now: DateTime<Utc>) -> String {
+    use chrono::Datelike;
+    let date = match rotation {
+        LogRotation::Hourly => now.format("%Y-%m-%d-%H").to_string(),
+        LogRotation::Daily => now.format("%Y-%m-%d").to_string(),
+        LogRotation::Weekly => (now.date_naive()
+            - chrono::Days::new(now.weekday().num_days_from_sunday().into()))
+        .format("%Y-%m-%d")
+        .to_string(),
+    };
+    format!("{PREFIX}.{date}.{SUFFIX}")
+}
+
+/// `rollcall.YYYY-MM-DD.log` or `rollcall.YYYY-MM-DD-HH.log`: the files
+/// the appender makes, and no others.
+fn is_log_name(name: &str) -> bool {
+    let Some(date) = name
+        .strip_prefix(PREFIX)
+        .and_then(|n| n.strip_prefix('.'))
+        .and_then(|n| n.strip_suffix(SUFFIX))
+        .and_then(|n| n.strip_suffix('.'))
+    else {
+        return false;
+    };
+    let shape = match date.len() {
+        10 => "dddd-dd-dd",
+        13 => "dddd-dd-dd-dd",
+        _ => return false,
+    };
+    date.bytes().zip(shape.bytes()).all(|(c, s)| match s {
+        b'd' => c.is_ascii_digit(),
+        _ => c == s,
+    })
+}
+
+/// The log files in `dir`.
 fn log_files(dir: &Path) -> Vec<(PathBuf, String, std::time::SystemTime)> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
@@ -520,10 +674,7 @@ fn log_files(dir: &Path) -> Vec<(PathBuf, String, std::time::SystemTime)> {
             let entry = entry.ok()?;
             let meta = entry.metadata().ok()?;
             let name = entry.file_name().into_string().ok()?;
-            (meta.is_file()
-                && name.starts_with(&format!("{PREFIX}."))
-                && name.ends_with(&format!(".{SUFFIX}")))
-            .then(|| {
+            (meta.is_file() && is_log_name(&name)).then(|| {
                 (
                     entry.path(),
                     name,
@@ -534,11 +685,15 @@ fn log_files(dir: &Path) -> Vec<(PathBuf, String, std::time::SystemTime)> {
         .collect()
 }
 
-/// Deletes all but the newest `keep` log files; how many went.
-pub fn prune(dir: &Path, keep: usize) -> usize {
+/// Deletes all but the newest `keep` log files, never the one named `open`
+/// (the file being written, which counts among them); how many went.
+pub fn prune(dir: &Path, keep: usize, open: Option<&str>) -> usize {
     let mut files = log_files(dir);
-    // Newest first, by when each was last written.
-    files.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| b.1.cmp(&a.1)));
+    // The open file first, then the newest, by when each was last written.
+    files.sort_by(|a, b| {
+        let open_first = (Some(b.1.as_str()) == open).cmp(&(Some(a.1.as_str()) == open));
+        open_first.then(b.2.cmp(&a.2)).then_with(|| b.1.cmp(&a.1))
+    });
     let mut gone = 0;
     for (path, _, _) in files.iter().skip(keep.max(1)) {
         match std::fs::remove_file(path) {
@@ -549,10 +704,11 @@ pub fn prune(dir: &Path, keep: usize) -> usize {
     gone
 }
 
-fn zip_logs(dir: &Path) -> anyhow::Result<Vec<u8>> {
+fn zip_logs(dir: &Path, to: &Path) -> anyhow::Result<()> {
     let mut files = log_files(dir);
     files.sort_by(|a, b| a.1.cmp(&b.1));
-    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let out = std::io::BufWriter::new(std::fs::File::create(to)?);
+    let mut zip = zip::ZipWriter::new(out);
     let options = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated)
         .large_file(true);
@@ -564,7 +720,8 @@ fn zip_logs(dir: &Path) -> anyhow::Result<Vec<u8>> {
         zip.start_file(name, options)?;
         std::io::copy(&mut f, &mut zip)?;
     }
-    Ok(zip.finish()?.into_inner())
+    std::io::Write::flush(&mut zip.finish()?)?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -608,7 +765,7 @@ mod tests {
                 .unwrap();
         }
         std::fs::write(d.join("notes.txt"), "kept").unwrap();
-        assert_eq!(prune(&d, 2), 2);
+        assert_eq!(prune(&d, 2, None), 2);
         let mut left: Vec<String> = std::fs::read_dir(&d)
             .unwrap()
             .map(|e| e.unwrap().file_name().into_string().unwrap())
@@ -622,6 +779,165 @@ mod tests {
                 "rollcall.2026-12-20.log"
             ]
         );
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// Names of the files in `d`, sorted.
+    fn names(d: &Path) -> Vec<String> {
+        let mut v: Vec<String> = std::fs::read_dir(d)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        v.sort();
+        v
+    }
+
+    /// A log file `days` days old, by name and by when it was last written.
+    fn old_file(d: &Path, days: i64) -> String {
+        let name = format!(
+            "rollcall.{}.log",
+            (Utc::now() - Duration::days(days)).format("%Y-%m-%d")
+        );
+        let f = std::fs::File::create(d.join(&name)).unwrap();
+        f.set_modified(
+            std::time::SystemTime::now() - std::time::Duration::from_secs(86_400 * days as u64),
+        )
+        .unwrap();
+        name
+    }
+
+    #[test]
+    fn a_saved_keep_larger_than_the_environments_survives_a_restart() {
+        let d = dir();
+        for days in 1..=20 {
+            old_file(&d, days);
+        }
+        let logging = Logging::writing(LogEnv {
+            rotation: LogRotation::Hourly,
+            dir: Some(d.clone()),
+            ..LogEnv::default()
+        });
+        // Nothing is opened or deleted before the saved settings are read.
+        assert_eq!(names(&d).len(), 20);
+        logging.apply_saved(Some(LogRotation::Daily), Some(100));
+        let left = names(&d);
+        // The 20 old files and today's, and no hourly file.
+        assert_eq!(left.len(), 21, "{left:?}");
+        assert!(
+            left.iter()
+                .all(|n| n.len() == "rollcall.2026-12-20.log".len()),
+            "{left:?}"
+        );
+        logging.finish();
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn lines_before_the_settings_are_read_reach_the_file() {
+        let d = dir();
+        let logging = Logging::writing(LogEnv {
+            dir: Some(d.clone()),
+            ..LogEnv::default()
+        });
+        let file = logging.file.clone().unwrap();
+        std::io::Write::write_all(&mut file.make_writer(), b"early line\n").unwrap();
+        logging.apply_saved(None, None);
+        logging.finish();
+        let text =
+            std::fs::read_to_string(d.join(current_name(LogRotation::Daily, Utc::now()))).unwrap();
+        assert_eq!(text, "early line\n");
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn the_open_file_is_never_pruned() {
+        let d = dir();
+        // This week's file, written to last, then three newer daily files.
+        let week = current_name(LogRotation::Weekly, Utc::now());
+        let f = std::fs::File::create(d.join(&week)).unwrap();
+        f.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(86_400 * 30))
+            .unwrap();
+        for days in 1..=3 {
+            old_file(&d, days);
+        }
+        let logging = Logging::writing(LogEnv {
+            dir: Some(d.clone()),
+            ..LogEnv::default()
+        });
+        logging.apply_saved(None, None);
+        // Weekly, keeping 3: the appender writes on to this week's file,
+        // the oldest by when it was last written.
+        logging.apply_saved(Some(LogRotation::Weekly), Some(3));
+        assert!(names(&d).contains(&week), "{:?}", names(&d));
+        assert_eq!(names(&d).len(), 3, "{:?}", names(&d));
+        logging.finish();
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn the_file_being_written_is_named_as_the_appender_names_it() {
+        // A Wednesday afternoon: its week started on Sunday the 20th.
+        let wed: DateTime<Utc> = "2026-12-23T15:30:00Z".parse().unwrap();
+        assert_eq!(
+            current_name(LogRotation::Weekly, wed),
+            "rollcall.2026-12-20.log"
+        );
+        assert_eq!(
+            current_name(LogRotation::Daily, wed),
+            "rollcall.2026-12-23.log"
+        );
+        assert_eq!(
+            current_name(LogRotation::Hourly, wed),
+            "rollcall.2026-12-23-15.log"
+        );
+        let sun: DateTime<Utc> = "2026-12-20T00:00:00Z".parse().unwrap();
+        assert_eq!(
+            current_name(LogRotation::Weekly, sun),
+            "rollcall.2026-12-20.log"
+        );
+    }
+
+    #[test]
+    fn prune_keeps_the_open_file_even_when_its_oldest() {
+        let d = dir();
+        let oldest = old_file(&d, 9);
+        for days in 1..=4 {
+            old_file(&d, days);
+        }
+        assert_eq!(prune(&d, 3, Some(&oldest)), 2);
+        let left = names(&d);
+        assert!(left.contains(&oldest), "{left:?}");
+        assert_eq!(left.len(), 3, "{left:?}");
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn only_dated_log_files_count() {
+        for (name, ok) in [
+            ("rollcall.2026-12-20.log", true),
+            ("rollcall.2026-12-20-05.log", true),
+            ("rollcall.log", false),
+            ("rollcall.old.log", false),
+            ("rollcall.2026-12-20.log.gz", false),
+            ("rollcall.2026-1x-20.log", false),
+            (".rollcall-logs-1.zip", false),
+        ] {
+            assert_eq!(is_log_name(name), ok, "{name}");
+        }
+    }
+
+    #[test]
+    fn the_zip_is_a_file_that_goes_when_read() {
+        let d = dir();
+        std::fs::write(d.join("rollcall.2026-12-20.log"), "a line\n").unwrap();
+        let logging = Logging::detached(LogEnv {
+            dir: Some(d.clone()),
+            ..LogEnv::default()
+        });
+        let zipped = logging.zip_file().unwrap().unwrap();
+        assert!(zipped.starts_with(&d));
+        let z = zip::ZipArchive::new(std::fs::File::open(&zipped).unwrap()).unwrap();
+        assert_eq!(z.len(), 1);
         std::fs::remove_dir_all(d).unwrap();
     }
 
