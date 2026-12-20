@@ -4,6 +4,12 @@ The notable changes to Rollcall, newest first.
 
 Rollcall uses [semantic versioning](https://semver.org). Each release is a merge of `develop` into `main`, with its own [GitHub release](https://github.com/tronyx/rollcall/releases) and Docker image tag (such as `:0.1.0`). Versions before 1.0 are betas: things can still change between them. Changes waiting on `develop` are listed under **Unreleased**.
 
+## Unreleased
+
+### Added
+
+- **Spoolman API**: `GET /filament`, `/filament/{id}`, `/vendor` and `/vendor/{id}` list your filaments and those of the spools shared with you, with their brands, so the [SpoolPainter](https://github.com/ni4223/SpoolPainter) Android app can sync with Rollcall and write NFC tags for your spools ([#354](https://github.com/tronyx/rollcall/issues/354)). Adding, changing or deleting brands, filaments and spools through the API now gets a message saying to do it in Rollcall.
+
 ## 0.7.3 (beta), 2026-12-19
 
 ### Added
