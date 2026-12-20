@@ -205,6 +205,7 @@
 								type="button"
 								class="btn-outline"
 								aria-expanded={stepsFor === t.id}
+								aria-controls="{uid}-steps-{t.id}"
 								onclick={() => (stepsFor = stepsFor === t.id ? null : t.id)}
 							>
 								Setup steps
@@ -216,7 +217,10 @@
 					{/if}
 				</div>
 				{#if stepsFor === t.id}
-					<div class="mt-2 space-y-2 rounded-lg bg-slate-50 p-3 dark:bg-slate-900/50">
+					<div
+						id="{uid}-steps-{t.id}"
+						class="mt-2 space-y-2 rounded-lg bg-slate-50 p-3 dark:bg-slate-900/50"
+					>
 						<p class="text-xs text-slate-500 dark:text-slate-400">
 							The address was shown once, when it was made. Lost it? Delete this one and make
 							another.

@@ -14,8 +14,8 @@
 //! `docs/printers.md`):
 //!
 //! - `GET /health`, `GET /info`
-//! - `GET /spool` (`limit`, `offset`, `sort`, `allow_archived`, `tag`, and
-//!   the total in `X-Total-Count`), `GET /spool/{id}`
+//! - `GET /spool` (`limit`, `offset`, `sort`, `allow_archived` or
+//!   `archived`, `tag`, and the total in `X-Total-Count`), `GET /spool/{id}`
 //! - `GET /filament`, `GET /filament/{id}`, `GET /vendor`, `GET /vendor/{id}`:
 //!   your filaments and those of the spools shared with you, and their brands
 //! - `PUT /spool/{id}/use` with `use_weight` (g) or `use_length` (mm)
@@ -288,7 +288,8 @@ async fn setting(
 
 /// The custom fields there are: the U1 firmware's and SpoolSense's, which
 /// Rollcall fills in from what it knows (a spool's NFC tags, a filament's
-/// finish). SpoolSense's `tag_format` is taken and not kept.
+/// finish). SpoolSense's `tag_format`, `nfc_link` and `active_toolhead`
+/// are taken and not kept; `nfc_link` reads `"user"` on a tagged spool.
 fn known_fields(entity: &str) -> Option<Vec<Value>> {
     let field = |key: &str, name: &str| {
         json!({
@@ -305,6 +306,8 @@ fn known_fields(entity: &str) -> Option<Vec<Value>> {
             field("card_uids", "Card UIDs"),
             field("nfc_id", "nfc_id"),
             field("tag_format", "tag_format"),
+            field("nfc_link", "nfc_link"),
+            field("active_toolhead", "active_toolhead"),
         ]),
         "filament" => Some(vec![field("variant", "Variant")]),
         "vendor" => Some(Vec::new()),
@@ -330,7 +333,7 @@ async fn add_field(
     }
     Err(AppError::BadRequest(format!(
         "Rollcall can't add the custom field {key}: its Spoolman API has only card_uids, \
-         nfc_id and tag_format on spools and variant on filaments."
+         nfc_id, tag_format, nfc_link and active_toolhead on spools and variant on filaments."
     )))
 }
 
@@ -379,8 +382,8 @@ fn yes_no(v: &str) -> Option<bool> {
 }
 
 /// Reads the query of `GET /spool`. Spoolman's other filters aren't here,
-/// and are refused rather than ignored, so no client takes a list for
-/// filtered when it isn't.
+/// and are refused rather than ignored (as Spoolman ignores unknown ones),
+/// so no client takes a list for filtered when it isn't.
 fn list_query(raw: Option<&str>) -> AppResult<ListQuery> {
     let mut out = ListQuery::default();
     for (k, v) in url::form_urlencoded::parse(raw.unwrap_or_default().as_bytes()) {
@@ -389,6 +392,12 @@ fn list_query(raw: Option<&str>) -> AppResult<ListQuery> {
             "limit" => out.limit = Some(v.parse().map_err(|_| bad("not a whole number"))?),
             "offset" => out.offset = v.parse().map_err(|_| bad("not a whole number"))?,
             "allow_archived" => {
+                out.allow_archived = yes_no(&v).ok_or_else(|| bad("not true or false"))?
+            }
+            // Not one of Spoolman's filters (it ignores what it doesn't
+            // know), but the SpoolSense scanner sends archived=false: read
+            // as allow_archived, so false is the default list.
+            "archived" => {
                 out.allow_archived = yes_no(&v).ok_or_else(|| bad("not true or false"))?
             }
             "tag" => {
@@ -412,7 +421,7 @@ fn list_query(raw: Option<&str>) -> AppResult<ListQuery> {
             other => {
                 return Err(AppError::BadRequest(format!(
                     "Rollcall's Spoolman API doesn't filter spools by {other}. It takes \
-                     limit, offset, sort, allow_archived and tag."
+                     limit, offset, sort, allow_archived, archived and tag."
                 )));
             }
         }
@@ -826,13 +835,17 @@ pub fn card_uids(value: &Value) -> AppResult<Vec<String>> {
 /// - `card_uids`, which the U1 firmware writes, is the whole list: it
 ///   becomes the spool's tags.
 /// - `nfc_id`, which SpoolSense writes, is one tag: it's linked to the
-///   spool, and empty takes off the tag `nfc_id` showed (the oldest).
-/// - `tag_format`, which SpoolSense writes beside it, is taken and not kept.
+///   spool and becomes the newest, which `nfc_id` shows; empty takes that
+///   one off, and null changes nothing.
+/// - `tag_format`, `nfc_link` and `active_toolhead`, which SpoolSense
+///   writes beside it (its scanner sends back every extra it read), are
+///   taken and not kept.
 ///
-/// With both, `card_uids` comes first and `nfc_id` is then linked. A tag on
-/// another of the owner's spools moves here, and one on a spool the account
-/// can't change is refused (403), as with `POST /api/spools/{id}/tags`.
-/// Anything else is refused rather than ignored.
+/// With both, `card_uids` comes first and `nfc_id` is then linked, in one
+/// change: if either is refused, neither is saved. A tag on another of the
+/// owner's spools moves here, and one on a spool the account can't change
+/// is refused (403), as with `POST /api/spools/{id}/tags`. A spool has at
+/// most 20 tags. Anything else is refused rather than ignored.
 async fn patch(
     State(s): State<AppState>,
     Extension(me): Extension<Caller>,
@@ -848,14 +861,19 @@ async fn patch(
     let (uids, nfc) = match body.get("extra") {
         None | Some(Value::Null) => (None, None),
         Some(Value::Object(extra)) => {
-            if extra
-                .keys()
-                .any(|k| !matches!(k.as_str(), "card_uids" | "nfc_id" | "tag_format"))
-            {
+            if extra.keys().any(|k| {
+                !matches!(
+                    k.as_str(),
+                    "card_uids" | "nfc_id" | "tag_format" | "nfc_link" | "active_toolhead"
+                )
+            }) {
                 return Err(AppError::BadRequest(only.into()));
             }
             let uids = extra.get("card_uids").map(card_uids).transpose()?;
-            let nfc = extra.get("nfc_id").map(nfc_id).transpose()?;
+            let nfc = match extra.get("nfc_id") {
+                None | Some(Value::Null) => None,
+                Some(v) => Some(nfc_id(v)?),
+            };
             (uids, nfc)
         }
         Some(_) => {
@@ -864,26 +882,12 @@ async fn patch(
     };
     let spool = spool_by_number(&s, &me, &number_text).await?;
     check_write(&me)?;
-    let mut changed = false;
-    if let Some(uids) = uids {
-        store::set_tags(&s.pool, me.user.id, spool.id, &uids).await?;
-        changed = true;
-    }
-    match nfc {
-        Some(Some(uid)) => {
-            spool_tags::link(&s.pool, me.user.id, spool.id, &uid, true).await?;
-            changed = true;
-        }
-        Some(None) => {
-            let now = spools::get_spool(&s.pool, me.user.id, spool.id).await?;
-            if let Some(first) = now.tag_uids.first() {
-                spool_tags::unlink(&s.pool, me.user.id, spool.id, first).await?;
-                changed = true;
-            }
-        }
-        None => {}
-    }
-    if changed {
+    let change = store::TagChange {
+        list: uids,
+        newest: nfc,
+    };
+    if change.list.is_some() || change.newest.is_some() {
+        store::change_tags(&s.pool, me.user.id, spool.id, &change, MAX_CARDS).await?;
         announce(&s, me.user.id).await;
     }
     let after = spools::get_spool(&s.pool, me.user.id, spool.id).await?;
@@ -891,18 +895,28 @@ async fn patch(
 }
 
 /// The UID in an `nfc_id` value, which SpoolSense writes as JSON text
-/// (`"\"04A2B3C4\""`), normalized; None for an empty one. It holds one tag.
+/// (`"\"04A2B3C4\""`), normalized; None for an empty one (`"\"\""`). It
+/// holds one tag. Text that isn't JSON is refused, as Spoolman refuses an
+/// extra that isn't, rather than read as empty.
 fn nfc_id(value: &Value) -> AppResult<Option<String>> {
-    let mut uids = card_uids(value).map_err(|_| {
-        AppError::BadRequest("extra.nfc_id is text: one UID in hex, as JSON.".into())
-    })?;
-    match uids.len() {
-        0 => Ok(None),
-        1 => Ok(uids.pop()),
-        _ => Err(AppError::BadRequest(
-            "extra.nfc_id holds one UID; use card_uids for a list.".into(),
-        )),
+    let bad = || AppError::BadRequest("extra.nfc_id is one UID in hex, as JSON text.".into());
+    let inner = match value {
+        Value::String(s) => match serde_json::from_str::<Value>(s) {
+            Ok(Value::String(inner)) => inner,
+            _ => return Err(bad()),
+        },
+        _ => return Err(bad()),
+    };
+    let inner = inner.trim();
+    if inner.is_empty() {
+        return Ok(None);
     }
+    if inner.contains(',') {
+        return Err(AppError::BadRequest(
+            "extra.nfc_id holds one UID; use card_uids for a list.".into(),
+        ));
+    }
+    spool_tags::normalize(inner).map(Some).ok_or_else(bad)
 }
 
 /// A native tag as Spoolman shows it: its UID and when it was linked.
@@ -938,6 +952,11 @@ async fn link_tag(
     })?;
     let spool = spool_by_number(&s, &me, &number_text).await?;
     check_write(&me)?;
+    if !spool.tag_uids.contains(&uid) && spool.tag_uids.len() >= MAX_CARDS {
+        return Err(AppError::BadRequest(format!(
+            "A spool can have at most {MAX_CARDS} NFC cards."
+        )));
+    }
     match spool_tags::link(&s.pool, me.user.id, spool.id, &uid, false).await {
         Ok(_) => {}
         Err(AppError::Ask {
@@ -971,12 +990,17 @@ async fn link_tag(
 }
 
 /// `DELETE /spool/{id}/tag/{uid}`: takes the tag off the spool (204), the
-/// UID matched in any spelling. Not on the spool: 404.
+/// UID matched in any spelling. Not a UID: 400; not on the spool: 404.
 async fn unlink_tag(
     State(s): State<AppState>,
     Extension(me): Extension<Caller>,
     Path((_, number_text, uid)): Path<(String, String, String)>,
 ) -> AppResult<axum::http::StatusCode> {
+    let uid = spool_tags::normalize(&uid).ok_or_else(|| {
+        AppError::BadRequest(format!(
+            "\"{uid}\" is not a valid tag UID. A UID must be hexadecimal."
+        ))
+    })?;
     let spool = spool_by_number(&s, &me, &number_text).await?;
     check_write(&me)?;
     spool_tags::unlink(&s.pool, me.user.id, spool.id, &uid).await?;
@@ -1243,11 +1267,18 @@ fn spool_json(
             "card_uids".into(),
             json!(Value::String(s.tag_uids.join(",")).to_string()),
         );
-        // SpoolSense's field holds one tag: the oldest.
-        extra_map.insert(
-            "nfc_id".into(),
-            json!(Value::String(s.tag_uids[0].clone()).to_string()),
-        );
+        // SpoolSense's field holds one tag: the newest, which its scanner
+        // links last and then looks the spool up by.
+        if let Some(newest) = s.tag_uids.last() {
+            extra_map.insert(
+                "nfc_id".into(),
+                json!(Value::String(newest.clone()).to_string()),
+            );
+        }
+        // Every tag in Rollcall was linked by someone on purpose: to the
+        // scanner, a spool linked by its user, which it never archives or
+        // points at another tag on its own.
+        extra_map.insert("nfc_link".into(), json!("\"user\""));
     }
     m.insert("extra".into(), Value::Object(extra_map));
     let tags: Vec<Value> = s
