@@ -269,8 +269,189 @@ async fn info_fields_and_settings() {
     let (status, _, c) = sm(&smr, &t, Method::GET, "/setting/locations", None).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{c}");
     assert!(c["message"].is_string());
-    let (status, _, c) = sm(&smr, &t, Method::GET, "/vendor", None).await;
+    let (status, _, c) = sm(&smr, &t, Method::GET, "/location", None).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{c}");
+}
+
+#[tokio::test]
+async fn vendors_and_filaments_come_in_spoolmans_shape() {
+    let (_, app, smr) = setup().await;
+    let t = token(&app).await;
+    let red = spool(&app, "Red", 600.0).await;
+    let n = number_of(&smr, &t, "Red").await;
+    let (_, _, s) = sm(&smr, &t, Method::GET, &format!("/spool/{n}"), None).await;
+    let on_spool = s["filament"].clone();
+
+    let (status, _, list) = sm(&smr, &t, Method::GET, "/filament", None).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    let list = list.as_array().unwrap();
+    assert_eq!(list.len(), 1, "{list:?}");
+    let f = &list[0];
+    // The same filament, with the same number, as on the spool.
+    for key in [
+        "id",
+        "name",
+        "material",
+        "color_hex",
+        "diameter",
+        "density",
+        "settings_extruder_temp",
+        "registered",
+        "vendor",
+        "extra",
+    ] {
+        assert_eq!(f[key], on_spool[key], "{key}: {f} and {on_spool}");
+    }
+    let fid = f["id"].as_i64().unwrap();
+    let (status, _, one) = sm(&smr, &t, Method::GET, &format!("/filament/{fid}"), None).await;
+    assert_eq!(status, StatusCode::OK, "{one}");
+    assert_eq!(&one, f);
+
+    let (status, _, vendors) = sm(&smr, &t, Method::GET, "/vendor", None).await;
+    assert_eq!(status, StatusCode::OK, "{vendors}");
+    assert_eq!(vendors, json!([on_spool["vendor"]]));
+    let vid = on_spool["vendor"]["id"].as_i64().unwrap();
+    let (status, _, v) = sm(&smr, &t, Method::GET, &format!("/vendor/{vid}"), None).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["name"], "Bambu Lab");
+
+    for path in [
+        "/filament/999999",
+        "/filament/abc",
+        "/vendor/999999",
+        "/vendor/abc",
+    ] {
+        let (status, _, e) = sm(&smr, &t, Method::GET, path, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path}: {e}");
+        assert!(e["message"].is_string(), "{e}");
+    }
+
+    // A filament stays listed, as in Spoolman, after its last spool goes.
+    let (status, _) = call(&app, Method::DELETE, &format!("/spools/{red}"), None).await;
+    assert!(status.is_success(), "{status}");
+    let (_, _, list) = sm(&smr, &t, Method::GET, "/filament", None).await;
+    assert_eq!(list[0]["id"], fid, "{list}");
+
+    // Adding or changing them is done in Rollcall, and says so.
+    for (method, path) in [
+        (Method::POST, "/vendor"),
+        (Method::POST, "/filament"),
+        (Method::POST, "/spool"),
+        (Method::PATCH, &*format!("/filament/{fid}")),
+        (Method::DELETE, &*format!("/filament/{fid}")),
+        (Method::DELETE, &*format!("/vendor/{vid}")),
+        (Method::DELETE, &*format!("/spool/{n}")),
+    ] {
+        let (status, _, e) = sm(&smr, &t, method.clone(), path, Some(json!({ "name": "X" }))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{method} {path}: {e}");
+        assert!(
+            e["message"].as_str().unwrap().contains("in Rollcall"),
+            "{e}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn shared_filaments_and_vendors_are_listed_and_private_ones_arent() {
+    let st = state(test_db().await);
+    let (alice, _) = as_user_in(st.clone(), "alice").await;
+    let (bob, _) = as_user_in(st.clone(), "bob").await;
+    let smr = routes::spoolman(st.clone());
+    let (_, shared) = call(
+        &alice,
+        Method::POST,
+        "/locations",
+        Some(json!({ "name": "Shared", "kind": "shelf" })),
+    )
+    .await;
+    let shared = shared["id"].as_str().unwrap().to_string();
+    let mut red = new_spool("Red", "#ff0000", 500.0);
+    red["location_id"] = json!(shared);
+    call(&alice, Method::POST, "/spools", Some(red)).await;
+    let mut green = new_spool("Green", "#00ff00", 500.0);
+    green["filament"]["brand_name"] = json!("Elegoo");
+    call(&alice, Method::POST, "/spools", Some(green)).await;
+    let (status, _) = call(
+        &alice,
+        Method::PUT,
+        &format!("/locations/{shared}/shares"),
+        Some(json!({ "username": "bob", "access": "view" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let t = token(&bob).await;
+    let (_, _, list) = sm(&smr, &t, Method::GET, "/filament", None).await;
+    let names: Vec<&str> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["PETG HF Red"], "{list}");
+    let (_, _, vendors) = sm(&smr, &t, Method::GET, "/vendor", None).await;
+    assert_eq!(vendors.as_array().unwrap().len(), 1, "{vendors}");
+    assert_eq!(vendors[0]["name"], "Bambu Lab");
+    // Alice's green filament has a number, but Bob can't read it by it.
+    let ta = token(&alice).await;
+    let (_, _, hers) = sm(&smr, &ta, Method::GET, "/filament", None).await;
+    let green_id = hers
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["name"] == "PETG HF Green")
+        .unwrap()["id"]
+        .as_i64()
+        .unwrap();
+    let (status, _, _) = sm(
+        &smr,
+        &t,
+        Method::GET,
+        &format!("/filament/{green_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let elegoo = hers
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["name"] == "PETG HF Green")
+        .unwrap()["vendor"]["id"]
+        .as_i64()
+        .unwrap();
+    let (status, _, _) = sm(&smr, &t, Method::GET, &format!("/vendor/{elegoo}"), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn spoolpainter_syncs_as_it_calls() {
+    let (_, app, smr) = setup().await;
+    let t = token(&app).await;
+    spool(&app, "Red", 800.0).await;
+    // SpoolPainter's connection test and sync, in its order.
+    for path in [
+        "/info",
+        "/field/spool",
+        "/field/filament",
+        "/vendor",
+        "/filament",
+        "/spool?limit=1000&offset=0&allow_archived=true",
+    ] {
+        let (status, _, body) = sm(&smr, &t, Method::GET, path, None).await;
+        assert_eq!(status, StatusCode::OK, "{path}: {body}");
+    }
+    // It links a tag it wrote to the spool picked in it.
+    let n = number_of(&smr, &t, "Red").await;
+    let (status, _, s) = sm(
+        &smr,
+        &t,
+        Method::PATCH,
+        &format!("/spool/{n}"),
+        Some(json!({ "extra": { "card_uids": "\"04A1B2C3\"" } })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{s}");
+    assert_eq!(s["extra"]["card_uids"], "\"04A1B2C3\"");
 }
 
 #[tokio::test]

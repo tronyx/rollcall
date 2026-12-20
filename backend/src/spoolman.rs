@@ -1,6 +1,7 @@
-//! A Spoolman-compatible API, so a printer that talks to Spoolman can use
-//! Rollcall instead: Moonraker (Klipper) and the Snapmaker U1 Extended
-//! Firmware, and Fluidd and Mainsail through Moonraker.
+//! A Spoolman-compatible API, so a printer or app that talks to Spoolman can
+//! use Rollcall instead: Moonraker (Klipper) and the Snapmaker U1 Extended
+//! Firmware, Fluidd and Mainsail through Moonraker, and the SpoolPainter NFC
+//! app.
 //!
 //! It is served at `/spoolman/<token>/api/v1/...`: the printer is given
 //! `<Rollcall's address>/spoolman/<token>` as its Spoolman server, since
@@ -15,6 +16,8 @@
 //! - `GET /health`, `GET /info`
 //! - `GET /spool` (`limit`, `offset`, `sort`, `allow_archived`, `tag`, and
 //!   the total in `X-Total-Count`), `GET /spool/{id}`
+//! - `GET /filament`, `GET /filament/{id}`, `GET /vendor`, `GET /vendor/{id}`:
+//!   your filaments and those of the spools shared with you, and their brands
 //! - `PUT /spool/{id}/use` with `use_weight` (g) or `use_length` (mm)
 //! - `PATCH /spool/{id}` with `extra.card_uids`, the spool's NFC tags
 //! - `GET /field/{entity}`, `POST /field/{entity}/{key}` for the custom
@@ -22,18 +25,21 @@
 //! - `GET /setting/currency`
 //! - the WebSocket on `/spool` (Moonraker) and on `/` (Fluidd): it is kept
 //!   open and answers, but sends no events.
+//!
+//! Adding, changing or deleting brands, filaments and spools gets a 400
+//! saying to do it in Rollcall.
 
 use crate::{
     AppState,
     auth::hash_secret,
     error::{AppError, AppResult},
     events::{Change, audience},
-    models::{MultiColor, Role, SpoolFilter, SpoolStatus, SpoolView, User},
+    models::{Finish, MultiColor, Role, SpoolFilter, SpoolStatus, SpoolView, User, color_list},
     ratelimit::{LOGIN_FAILURES, LOGIN_WINDOW, Limiter, client_ip, too_many},
     repo::{
         activity::{self, Action},
         spool_tags,
-        spoolman::{self as store, FilamentExtra, Numbers, Used},
+        spoolman::{self as store, FilamentExtra, ListedFilament, Numbers, Used},
         spools,
     },
     site::Site,
@@ -90,8 +96,21 @@ pub fn router(state: AppState, site: Site) -> Router {
         .route("/{token}/api/v1/", get(socket))
         .route("/{token}/api/v1/health", get(health))
         .route("/{token}/api/v1/info", get(info))
-        .route("/{token}/api/v1/spool", get(list))
-        .route("/{token}/api/v1/spool/{id}", get(one).patch(patch))
+        .route("/{token}/api/v1/spool", get(list).post(read_only))
+        .route(
+            "/{token}/api/v1/spool/{id}",
+            get(one).patch(patch).delete(read_only),
+        )
+        .route("/{token}/api/v1/vendor", get(vendors).post(read_only))
+        .route(
+            "/{token}/api/v1/vendor/{id}",
+            get(vendor).patch(read_only).delete(read_only),
+        )
+        .route("/{token}/api/v1/filament", get(filaments).post(read_only))
+        .route(
+            "/{token}/api/v1/filament/{id}",
+            get(filament).patch(read_only).delete(read_only),
+        )
         .route("/{token}/api/v1/spool/{id}/use", put(use_spool))
         .route("/{token}/api/v1/field/{entity}", get(fields))
         .route("/{token}/api/v1/field/{entity}/{key}", post(add_field))
@@ -194,6 +213,16 @@ async fn spoolman_response(res: Response) -> Response {
 
 async fn unknown_path() -> AppError {
     AppError::NotFound("path")
+}
+
+/// Adding, changing or deleting brands, filaments and spools, which apps
+/// such as SpoolPainter try: Rollcall's own pages do that.
+async fn read_only() -> AppError {
+    AppError::BadRequest(
+        "Rollcall's Spoolman API doesn't add, change or delete brands, filaments or spools \
+         (apart from a spool's card_uids). Do that in Rollcall."
+            .into(),
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -493,6 +522,120 @@ async fn one(
     Ok(one_shaped(&s, &spool).await?.into_response())
 }
 
+// ---------------------------------------------------------------------------
+// Filaments and vendors (brands)
+// ---------------------------------------------------------------------------
+
+/// The filaments the caller sees (only `only`, when given) and their
+/// numbers, numbering what has none yet.
+async fn listed(
+    s: &AppState,
+    me: &Caller,
+    only: Option<Uuid>,
+) -> AppResult<(Vec<ListedFilament>, Numbers)> {
+    let list = store::listed_filaments(&s.pool, me.user.id, only).await?;
+    let ids: Vec<Uuid> = list.iter().map(|f| f.id).collect();
+    let brands: Vec<Uuid> = list.iter().map(|f| f.brand_id).collect();
+    let numbers = store::numbers(&s.pool, &[], &ids, &brands).await?;
+    Ok((list, numbers))
+}
+
+fn colors_of(f: &ListedFilament) -> Vec<String> {
+    color_list(
+        f.color_hex.as_ref(),
+        f.color_hex_secondary.as_ref(),
+        &f.extra_color_hexes,
+    )
+}
+
+/// The filaments in Spoolman's shape, by number.
+fn shaped_filaments(list: &[ListedFilament], n: &Numbers) -> Vec<Value> {
+    let mut out: Vec<(i64, Value)> = list
+        .iter()
+        .filter_map(|f| {
+            let number = *n.filaments.get(&f.id)?;
+            let colors = colors_of(f);
+            Some((number, filament_json(&FilamentFacts::listed(f, &colors), n)))
+        })
+        .collect();
+    out.sort_by_key(|(number, _)| *number);
+    out.into_iter().map(|(_, v)| v).collect()
+}
+
+/// The brands of those filaments, once each, by number.
+fn shaped_vendors(list: &[ListedFilament], n: &Numbers) -> Vec<(i64, Value)> {
+    let mut out: Vec<(i64, Value)> = Vec::new();
+    for f in list {
+        let Some(&number) = n.vendors.get(&f.brand_id) else {
+            continue;
+        };
+        if out.iter().any(|(seen, _)| *seen == number) {
+            continue;
+        }
+        out.push((number, vendor_json(&FilamentFacts::listed(f, &[]), n)));
+    }
+    out.sort_by_key(|(number, _)| *number);
+    out
+}
+
+/// `GET /filament`: your filaments and those of the spools shared with you.
+async fn filaments(
+    State(s): State<AppState>,
+    Extension(me): Extension<Caller>,
+) -> AppResult<Json<Vec<Value>>> {
+    let (list, n) = listed(&s, &me, None).await?;
+    Ok(Json(shaped_filaments(&list, &n)))
+}
+
+/// `GET /filament/{id}`.
+async fn filament(
+    State(s): State<AppState>,
+    Extension(me): Extension<Caller>,
+    Path((_, number)): Path<(String, String)>,
+) -> AppResult<Json<Value>> {
+    let number: i64 = number.parse().map_err(|_| AppError::NotFound("filament"))?;
+    let id = store::filament_by_number(&s.pool, number)
+        .await?
+        .ok_or(AppError::NotFound("filament"))?;
+    let (list, n) = listed(&s, &me, Some(id)).await?;
+    shaped_filaments(&list, &n)
+        .pop()
+        .map(Json)
+        .ok_or(AppError::NotFound("filament"))
+}
+
+/// `GET /vendor`: the brands of the filaments you see.
+async fn vendors(
+    State(s): State<AppState>,
+    Extension(me): Extension<Caller>,
+) -> AppResult<Json<Vec<Value>>> {
+    let (list, n) = listed(&s, &me, None).await?;
+    Ok(Json(
+        shaped_vendors(&list, &n)
+            .into_iter()
+            .map(|(_, v)| v)
+            .collect(),
+    ))
+}
+
+/// `GET /vendor/{id}`: a brand of a filament you see.
+async fn vendor(
+    State(s): State<AppState>,
+    Extension(me): Extension<Caller>,
+    Path((_, number)): Path<(String, String)>,
+) -> AppResult<Json<Value>> {
+    let number: i64 = number.parse().map_err(|_| AppError::NotFound("vendor"))?;
+    store::brand_by_number(&s.pool, number)
+        .await?
+        .ok_or(AppError::NotFound("vendor"))?;
+    let (list, n) = listed(&s, &me, None).await?;
+    shaped_vendors(&list, &n)
+        .into_iter()
+        .find(|(seen, _)| *seen == number)
+        .map(|(_, v)| Json(v))
+        .ok_or(AppError::NotFound("vendor"))
+}
+
 /// A view-only account looks and changes nothing.
 fn check_write(me: &Caller) -> AppResult<()> {
     if me.user.role == Role::Viewer {
@@ -735,9 +878,9 @@ fn temp(lo: Option<i16>, hi: Option<i16>) -> Option<Value> {
 
 /// A finish as the subtype slicers and the U1 name it ("PLA Silk"), as on
 /// the OpenSpool tags Rollcall writes.
-fn variant(s: &SpoolView) -> Option<&'static str> {
+fn variant(finish: Option<Finish>) -> Option<&'static str> {
     use crate::models::Finish::*;
-    Some(match s.finish? {
+    Some(match finish? {
         Glossy => "Basic",
         Matte => "Matte",
         Silk => "Silk",
@@ -760,84 +903,137 @@ fn length_mm(grams: Decimal, s: &SpoolView) -> Option<Value> {
     (per_mm > Decimal::ZERO).then(|| num((grams.max(Decimal::ZERO) / per_mm).round_dp(1)))
 }
 
-fn filament_json(s: &SpoolView, n: &Numbers, extra: Option<&FilamentExtra>) -> Value {
-    let mut f = Map::new();
-    set(
-        &mut f,
-        "id",
-        n.filaments.get(&s.filament_id).map(|i| json!(i)),
-    );
-    set(&mut f, "registered", extra.map(|e| time(e.created_at)));
-    let name = match &s.product_name {
-        Some(p) if !p.trim().is_empty() => format!("{} {}", p.trim(), s.color_name),
-        _ => s.color_name.clone(),
-    };
-    f.insert("name".into(), json!(name.trim()));
+/// What Spoolman shows of a filament, from a spool's filament or from the
+/// filament list, so the two always match.
+struct FilamentFacts<'a> {
+    id: Uuid,
+    registered: Option<DateTime<Utc>>,
+    brand_id: Uuid,
+    brand_name: &'a str,
+    brand_registered: Option<DateTime<Utc>>,
+    material_code: &'a str,
+    product_name: Option<&'a str>,
+    color_name: &'a str,
+    color_hexes: &'a [String],
+    color_hex: Option<&'a str>,
+    multi_color: Option<MultiColor>,
+    finish: Option<Finish>,
+    diameter_mm: Decimal,
+    density_g_cm3: Option<Decimal>,
+    weight: Option<Decimal>,
+    spool_weight: Option<Decimal>,
+    extruder_temp: Option<Value>,
+    bed_temp: Option<Value>,
+}
+
+impl<'a> FilamentFacts<'a> {
+    /// A spool's filament. Its weight falls back on the spool's.
+    fn of_spool(s: &'a SpoolView, extra: Option<&FilamentExtra>) -> Self {
+        Self {
+            id: s.filament_id,
+            registered: extra.map(|e| e.created_at),
+            brand_id: s.brand_id,
+            brand_name: &s.brand_name,
+            brand_registered: extra.map(|e| e.brand_created_at),
+            material_code: &s.material_code,
+            product_name: s.product_name.as_deref(),
+            color_name: &s.color_name,
+            color_hexes: &s.color_hexes,
+            color_hex: s.color_hex.as_deref(),
+            multi_color: s.multi_color,
+            finish: s.finish,
+            diameter_mm: s.diameter_mm,
+            density_g_cm3: s.density_g_cm3,
+            weight: Some(
+                extra
+                    .and_then(|e| e.nominal_weight_g)
+                    .unwrap_or(s.spool_weight_g),
+            ),
+            spool_weight: extra.and_then(|e| e.typical_tare_g).or(s.tare_weight_g),
+            extruder_temp: extra.and_then(|e| temp(e.nozzle_temp_min_c, e.nozzle_temp_max_c)),
+            bed_temp: extra.and_then(|e| temp(e.bed_temp_min_c, e.bed_temp_max_c)),
+        }
+    }
+
+    /// A filament from the list, with its colors worked out in `colors`.
+    fn listed(f: &'a ListedFilament, colors: &'a [String]) -> Self {
+        Self {
+            id: f.id,
+            registered: Some(f.created_at),
+            brand_id: f.brand_id,
+            brand_name: &f.brand_name,
+            brand_registered: Some(f.brand_created_at),
+            material_code: &f.material_code,
+            product_name: f.product_name.as_deref(),
+            color_name: &f.color_name,
+            color_hexes: colors,
+            color_hex: f.color_hex.as_deref(),
+            multi_color: f.multi_color,
+            finish: f.finish,
+            diameter_mm: f.diameter_mm,
+            density_g_cm3: f.density_g_cm3,
+            weight: f.nominal_weight_g,
+            spool_weight: f.typical_tare_g,
+            extruder_temp: temp(f.nozzle_temp_min_c, f.nozzle_temp_max_c),
+            bed_temp: temp(f.bed_temp_min_c, f.bed_temp_max_c),
+        }
+    }
+}
+
+/// A brand as Spoolman shows a vendor.
+fn vendor_json(f: &FilamentFacts, n: &Numbers) -> Value {
     let mut vendor = Map::new();
     set(
         &mut vendor,
         "id",
-        n.vendors.get(&s.brand_id).map(|i| json!(i)),
+        n.vendors.get(&f.brand_id).map(|i| json!(i)),
     );
-    set(
-        &mut vendor,
-        "registered",
-        extra.map(|e| time(e.brand_created_at)),
-    );
-    vendor.insert("name".into(), json!(s.brand_name));
+    set(&mut vendor, "registered", f.brand_registered.map(time));
+    vendor.insert("name".into(), json!(f.brand_name));
     vendor.insert("extra".into(), json!({}));
-    f.insert("vendor".into(), Value::Object(vendor));
-    f.insert("material".into(), json!(s.material_code));
-    f.insert(
+    Value::Object(vendor)
+}
+
+fn filament_json(f: &FilamentFacts, n: &Numbers) -> Value {
+    let mut m = Map::new();
+    set(&mut m, "id", n.filaments.get(&f.id).map(|i| json!(i)));
+    set(&mut m, "registered", f.registered.map(time));
+    let name = match f.product_name {
+        Some(p) if !p.trim().is_empty() => format!("{} {}", p.trim(), f.color_name),
+        _ => f.color_name.to_string(),
+    };
+    m.insert("name".into(), json!(name.trim()));
+    m.insert("vendor".into(), vendor_json(f, n));
+    m.insert("material".into(), json!(f.material_code));
+    m.insert(
         "density".into(),
-        num(s
+        num(f
             .density_g_cm3
             .filter(|d| *d > Decimal::ZERO)
             .unwrap_or(DEFAULT_DENSITY)),
     );
-    f.insert("diameter".into(), num(s.diameter_mm));
+    m.insert("diameter".into(), num(f.diameter_mm));
+    set(&mut m, "weight", f.weight.map(num));
+    set(&mut m, "spool_weight", f.spool_weight.map(num));
+    set(&mut m, "settings_extruder_temp", f.extruder_temp.clone());
+    set(&mut m, "settings_bed_temp", f.bed_temp.clone());
+    let colors: Vec<String> = f.color_hexes.iter().filter_map(|c| hex(c)).collect();
     set(
-        &mut f,
-        "weight",
-        Some(num(extra
-            .and_then(|e| e.nominal_weight_g)
-            .unwrap_or(s.spool_weight_g))),
-    );
-    set(
-        &mut f,
-        "spool_weight",
-        extra
-            .and_then(|e| e.typical_tare_g)
-            .or(s.tare_weight_g)
-            .map(num),
-    );
-    set(
-        &mut f,
-        "settings_extruder_temp",
-        extra.and_then(|e| temp(e.nozzle_temp_min_c, e.nozzle_temp_max_c)),
-    );
-    set(
-        &mut f,
-        "settings_bed_temp",
-        extra.and_then(|e| temp(e.bed_temp_min_c, e.bed_temp_max_c)),
-    );
-    let colors: Vec<String> = s.color_hexes.iter().filter_map(|c| hex(c)).collect();
-    set(
-        &mut f,
+        &mut m,
         "color_hex",
         colors
             .first()
             .cloned()
-            .or_else(|| s.color_hex.as_deref().and_then(hex))
+            .or_else(|| f.color_hex.and_then(hex))
             .map(Value::String),
     );
     if colors.len() > 1 {
-        f.insert("multi_color_hexes".into(), json!(colors.join(",")));
+        m.insert("multi_color_hexes".into(), json!(colors.join(",")));
         set(
-            &mut f,
+            &mut m,
             "multi_color_direction",
-            s.multi_color.map(|m| {
-                json!(match m {
+            f.multi_color.map(|c| {
+                json!(match c {
                     MultiColor::Coextruded => "coaxial",
                     MultiColor::Gradient => "longitudinal",
                 })
@@ -845,11 +1041,11 @@ fn filament_json(s: &SpoolView, n: &Numbers, extra: Option<&FilamentExtra>) -> V
         );
     }
     let mut fextra = Map::new();
-    if let Some(v) = variant(s) {
+    if let Some(v) = variant(f.finish) {
         fextra.insert("variant".into(), json!(Value::String(v.into()).to_string()));
     }
-    f.insert("extra".into(), Value::Object(fextra));
-    Value::Object(f)
+    m.insert("extra".into(), Value::Object(fextra));
+    Value::Object(m)
 }
 
 /// One spool as Spoolman shows it. An entry of several spools is shown as
@@ -867,7 +1063,10 @@ fn spool_json(
     m.insert("registered".into(), time(s.created_at));
     set(&mut m, "first_used", s.opened_at.map(time));
     set(&mut m, "last_used", last_used.map(time));
-    m.insert("filament".into(), filament_json(s, n, extra));
+    m.insert(
+        "filament".into(),
+        filament_json(&FilamentFacts::of_spool(s, extra), n),
+    );
     set(&mut m, "price", s.purchase_price.map(num));
     m.insert("remaining_weight".into(), num(s.remaining_weight_g));
     m.insert("initial_weight".into(), num(s.initial_weight_g));

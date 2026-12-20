@@ -3,11 +3,14 @@
 //! spools, filaments and brands, the NFC tags a printer links, and the
 //! filament a printer reports using.
 
-use super::{snapshots, spool_tags, spools};
+use super::{snapshots, spool_access, spool_tags, spools};
 use crate::{
     db::{Db, OptDec, Tx, insert_ignore, new_id, now, q},
     error::{AppError, AppResult},
-    models::{Measured, SpoolmanToken, User, WeightAdjustment, WeightEvent, WeightEventKind},
+    models::{
+        ExtraColors, Finish, Measured, MultiColor, SpoolmanToken, User, WeightAdjustment,
+        WeightEvent, WeightEventKind,
+    },
 };
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
@@ -227,6 +230,20 @@ pub async fn numbers(
     })
 }
 
+/// The filament a number stands for, if it still exists.
+pub async fn filament_by_number(pool: &Db, number: i64) -> AppResult<Option<Uuid>> {
+    Ok(pool
+        .scalar_opt(q("SELECT filament_id FROM spoolman_filament_ids WHERE id = $1").bind(number))
+        .await?)
+}
+
+/// The brand a number stands for, if it still exists.
+pub async fn brand_by_number(pool: &Db, number: i64) -> AppResult<Option<Uuid>> {
+    Ok(pool
+        .scalar_opt(q("SELECT brand_id FROM spoolman_vendor_ids WHERE id = $1").bind(number))
+        .await?)
+}
+
 /// The spool a number stands for, if it still exists.
 pub async fn spool_by_number(pool: &Db, number: i64) -> AppResult<Option<Uuid>> {
     Ok(pool
@@ -274,6 +291,65 @@ pub async fn filament_extras(pool: &Db, ids: &[Uuid]) -> AppResult<HashMap<Uuid,
         out.extend(rows.into_iter().map(|f| (f.id, f)));
     }
     Ok(out)
+}
+
+/// A filament as the Spoolman API lists it, with its brand.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct ListedFilament {
+    pub id: Uuid,
+    pub created_at: DateTime<Utc>,
+    pub brand_id: Uuid,
+    pub brand_name: String,
+    pub brand_created_at: DateTime<Utc>,
+    pub material_code: String,
+    pub product_name: Option<String>,
+    pub color_name: String,
+    pub color_hex: Option<String>,
+    pub color_hex_secondary: Option<String>,
+    #[sqlx(try_from = "Option<String>")]
+    pub extra_color_hexes: ExtraColors,
+    pub multi_color: Option<MultiColor>,
+    pub finish: Option<Finish>,
+    #[sqlx(try_from = "crate::db::Dec")]
+    pub diameter_mm: Decimal,
+    /// The filament's density, else its material's.
+    #[sqlx(try_from = "OptDec")]
+    pub density_g_cm3: Option<Decimal>,
+    #[sqlx(try_from = "OptDec")]
+    pub nominal_weight_g: Option<Decimal>,
+    #[sqlx(try_from = "OptDec")]
+    pub typical_tare_g: Option<Decimal>,
+    pub nozzle_temp_min_c: Option<i16>,
+    pub nozzle_temp_max_c: Option<i16>,
+    pub bed_temp_min_c: Option<i16>,
+    pub bed_temp_max_c: Option<i16>,
+}
+
+/// The filaments `me` sees through the Spoolman API: their own, and those
+/// of the spools shared with them. Only `id`, when given.
+pub async fn listed_filaments(
+    pool: &Db,
+    me: Uuid,
+    id: Option<Uuid>,
+) -> AppResult<Vec<ListedFilament>> {
+    let sql = format!(
+        "SELECT f.id, f.created_at, f.brand_id, b.name AS brand_name, \
+                b.created_at AS brand_created_at, m.code AS material_code, f.product_name, \
+                f.color_name, f.color_hex, f.color_hex_secondary, f.extra_color_hexes, \
+                f.multi_color, f.finish, f.diameter_mm, \
+                coalesce(f.density_g_cm3, m.density_g_cm3) AS density_g_cm3, \
+                f.nominal_weight_g, f.typical_tare_g, f.nozzle_temp_min_c, \
+                f.nozzle_temp_max_c, f.bed_temp_min_c, f.bed_temp_max_c \
+         FROM filaments f \
+         JOIN brands b ON b.id = f.brand_id \
+         JOIN materials m ON m.id = f.material_id \
+         WHERE ($2 IS NULL OR f.id = $2) \
+           AND (f.owner_id = $1 OR EXISTS (SELECT 1 FROM spools s \
+                WHERE s.filament_id = f.id AND {} IS NOT NULL)) \
+         ORDER BY f.created_at, f.id",
+        spool_access("s.owner_id", "s.location_id", "$1")
+    );
+    Ok(pool.all(q(sql).bind(me).bind(id)).await?)
 }
 
 /// When filament last came off each spool (a print or a deduction).
