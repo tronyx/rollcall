@@ -195,8 +195,9 @@ pub(in crate::repo) async fn spool_where(
         });
     }
     // A spool in a printer slot is at that printer, not at its location
-    // (where it goes back to): a location keeps only the spools in no slot,
-    // and a location and a printer together keep what is in either.
+    // (where it goes back to): a location keeps the entries with a roll
+    // that isn't in a slot, and a location and a printer together keep
+    // what is in either.
     let mut places = Vec::new();
     if !f.location_id.is_empty() {
         let mut inside = Vec::new();
@@ -209,15 +210,12 @@ pub(in crate::repo) async fn spool_where(
         places.push(if marks.is_empty() {
             "1 = 0".to_string()
         } else {
-            format!(
-                "(s.location_id IN ({marks}) AND NOT {})",
-                in_printer_slot(None)
-            )
+            format!("(s.location_id IN ({marks}) AND {})", at_its_location())
         });
     }
     if !f.printer_id.is_empty() {
         let marks = push_marks(&mut args, &f.printer_id);
-        places.push(in_printer_slot(Some(&marks)));
+        places.push(in_printer_slot(&marks));
     }
     if !places.is_empty() {
         sql.push_str(&format!(" AND ({})", places.join(" OR ")));
@@ -397,14 +395,25 @@ fn push_marks(args: &mut Vec<Arg>, ids: &[Uuid]) -> String {
     marks.join(", ")
 }
 
-/// Whether the spool `s` is in a slot of one of its owner's printers, or of
-/// the printers whose placeholders `among` lists. These are the slots a
-/// spool's `in_printers` shows.
-pub(in crate::repo) fn in_printer_slot(among: Option<&str>) -> String {
-    let printers = among.map_or(String::new(), |m| format!(" AND ps.printer_id IN ({m})"));
+/// How many rolls of the entry `s` are in slots of its owner's printers:
+/// the slots its `in_printers` shows. Slots of other people's printers
+/// don't take a spool from its location.
+pub(in crate::repo) const ROLLS_IN_SLOTS: &str = "(SELECT count(*) FROM printer_slots ps \
+     JOIN printers p ON p.id = ps.printer_id \
+     WHERE ps.spool_id = s.id AND p.owner_id = s.owner_id)";
+
+/// Whether a roll of the entry `s` is still at its location, not in one of
+/// its owner's printer slots.
+pub(in crate::repo) fn at_its_location() -> String {
+    format!("{ROLLS_IN_SLOTS} < s.spool_count")
+}
+
+/// Whether the spool `s` is in a slot of one of the printers whose
+/// placeholders `among` lists, and that printer is its owner's.
+fn in_printer_slot(among: &str) -> String {
     format!(
         "EXISTS (SELECT 1 FROM printer_slots ps JOIN printers p ON p.id = ps.printer_id \
-         WHERE ps.spool_id = s.id AND p.owner_id = s.owner_id{printers})"
+         WHERE ps.spool_id = s.id AND p.owner_id = s.owner_id AND ps.printer_id IN ({among}))"
     )
 }
 

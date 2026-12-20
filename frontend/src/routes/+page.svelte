@@ -316,7 +316,7 @@
 			class="flex items-center justify-center rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
 		/>
 		<NfcScanButton
-			onLocation={(id) => (filter = { ...filter, location_id: id })}
+			onLocation={(id) => (filter = { ...filter, location_id: id, printer_id: undefined })}
 			class="flex items-center justify-center rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
 		/>
 		<button

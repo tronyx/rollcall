@@ -17,8 +17,8 @@ pub use groups::{
     Take, duplicates, merge_spools, per_spool, split_spool, split_weights, spools_left,
     unopened_weight,
 };
-pub(in crate::repo) use listing::in_printer_slot;
 pub(super) use listing::{ListKey, SPOOL_FROM_ORDERED, dry_by, spool_where, yours_first};
+pub(in crate::repo) use listing::{ROLLS_IN_SLOTS, at_its_location};
 pub use listing::{get_spool, get_spools, list_spools};
 pub use shelf::{shelve, tidy};
 use weight::CurrentWeight;

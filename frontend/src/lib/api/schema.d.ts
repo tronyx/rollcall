@@ -4552,6 +4552,13 @@ export interface components {
              *     printer slot.
              */
             spools_here: number;
+            /**
+             * Format: int32
+             * @description Spools whose location this is (not counting the locations inside it)
+             *     that are loaded in a slot of their owner's printers now, each roll
+             *     counted. `spools_here` leaves them out.
+             */
+            spools_in_printers: number;
         };
         /** @description How humid a location is: `GET /api/locations/humidity`. */
         LocationHumidity: {

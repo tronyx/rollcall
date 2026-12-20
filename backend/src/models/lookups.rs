@@ -129,6 +129,11 @@ pub struct Location {
     /// printer slot.
     #[sqlx(skip)]
     pub spools_here: u32,
+    /// Spools whose location this is (not counting the locations inside it)
+    /// that are loaded in a slot of their owner's printers now, each roll
+    /// counted. `spools_here` leaves them out.
+    #[sqlx(skip)]
+    pub spools_in_printers: u32,
 }
 
 /// An account a location is shared with.

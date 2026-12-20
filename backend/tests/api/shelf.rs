@@ -440,3 +440,218 @@ async fn a_loaded_spool_is_at_its_printer() {
         .unwrap();
     assert_eq!(here["spools_here"], 1, "{here}");
 }
+
+/// A place's entry in `GET /locations`, by id.
+async fn location_of(app: &Router, id: &str) -> Value {
+    let (_, locations) = call(app, Method::GET, "/locations", None).await;
+    locations
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["id"] == id)
+        .unwrap()
+        .clone()
+}
+
+/// The ids of the spools a dashboard query lists, sorted.
+async fn listed(app: &Router, query: &str) -> Vec<String> {
+    let (status, list) = call(app, Method::GET, &format!("/spools?{query}"), None).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    let mut ids: Vec<String> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["id"].as_str().unwrap().to_string())
+        .collect();
+    ids.sort();
+    ids
+}
+
+async fn add_place(app: &Router, body: Value) -> String {
+    let (status, l) = call(app, Method::POST, "/locations", Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{l}");
+    l["id"].as_str().unwrap().to_string()
+}
+
+async fn add_spool_at(app: &Router, color: &str, at: &str) -> String {
+    let mut body = new_spool(color, "#336699", 1000.0);
+    body["location_id"] = json!(at);
+    let (status, s) = call(app, Method::POST, "/spools", Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{s}");
+    s["id"].as_str().unwrap().to_string()
+}
+
+async fn add_printer(app: &Router, name: &str) -> String {
+    let (status, p) = call(
+        app,
+        Method::POST,
+        "/printers",
+        Some(json!({ "name": name })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{p}");
+    p["id"].as_str().unwrap().to_string()
+}
+
+/// A single-spool place whose spool is loaded in a printer has room, and a
+/// swap there never moves the loaded spool's home: the move dialog and the
+/// server count the same spools as being in the way.
+#[tokio::test]
+async fn a_swap_leaves_a_loaded_spool_where_it_lives() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    let ams = add_place(
+        &app,
+        json!({ "name": "AMS A1", "kind": "ams_slot", "capacity": 1 }),
+    )
+    .await;
+    let shelf = add_place(&app, json!({ "name": "Shelf", "kind": "shelf" })).await;
+    let a = add_spool_at(&app, "Amber", &ams).await;
+    let b = add_spool_at(&app, "Blue", &shelf).await;
+    let c = add_spool_at(&app, "Cyan", &shelf).await;
+    let x1c = add_printer(&app, "X1C").await;
+    put_in_printer(&app, &x1c, 0, &a).await;
+
+    let here = location_of(&app, &ams).await;
+    assert_eq!(here["spools_here"], 0, "{here}");
+    assert_eq!(here["spools_in_printers"], 1, "{here}");
+    assert_eq!(listed(&app, &format!("location_id={ams}")).await, [""; 0]);
+
+    // Cyan moves in: nothing is in the way.
+    let (status, moved) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{c}/move"),
+        Some(json!({ "location_id": ams, "occupants": "swap" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{moved}");
+    assert_eq!(moved["moved_out"], json!([]));
+
+    // Blue swaps with Cyan alone; Amber still lives in the AMS slot.
+    let (status, moved) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{b}/move"),
+        Some(json!({ "location_id": ams, "occupants": "swap" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{moved}");
+    let out: Vec<&str> = moved["moved_out"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(out, [c.as_str()]);
+    let (_, amber) = call(&app, Method::GET, &format!("/spools/{a}"), None).await;
+    assert_eq!(amber["location_id"], ams.as_str());
+}
+
+/// An entry of several rolls with one in a slot still has the others at
+/// its location: they count there, and its location's filter keeps it.
+#[tokio::test]
+async fn the_rest_of_an_entry_stays_at_its_location() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    let shelf = add_place(&app, json!({ "name": "Shelf", "kind": "shelf" })).await;
+    let mut body = new_spool("Ivory White", "#fffff0", 3000.0);
+    body["initial_weight_g"] = json!(3000);
+    body["spool_count"] = json!(3);
+    body["location_id"] = json!(shelf);
+    let (status, group) = call(&app, Method::POST, "/spools", Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{group}");
+    let group = group["id"].as_str().unwrap().to_string();
+    let printer = add_printer(&app, "P3C").await;
+    // Loading one through the API takes it out into its own entry; a slot
+    // can still hold an entry of several (one placed before that, or one
+    // whose count was raised since), so this puts it there directly.
+    pool.run(
+        rollcall::db::q(
+            "INSERT INTO printer_slots (printer_id, slot, spool_id) VALUES ($1, $2, $3)",
+        )
+        .bind(printer.parse::<uuid::Uuid>().unwrap())
+        .bind(0_i16)
+        .bind(group.parse::<uuid::Uuid>().unwrap()),
+    )
+    .await
+    .unwrap();
+
+    let here = location_of(&app, &shelf).await;
+    assert_eq!(here["spools_here"], 2, "{here}");
+    assert_eq!(here["spools_in_printers"], 1, "{here}");
+    assert_eq!(
+        listed(&app, &format!("location_id={shelf}")).await,
+        std::slice::from_ref(&group)
+    );
+    assert_eq!(
+        listed(&app, &format!("printer_id={printer}")).await,
+        [group]
+    );
+}
+
+/// A spool in a box on a shelf, loaded in a printer, is in neither: not
+/// under the box, nor under the shelf the box is on.
+#[tokio::test]
+async fn a_loaded_spool_from_a_box_inside_a_place_is_at_the_printer() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    let shelf = add_place(&app, json!({ "name": "Shelf", "kind": "shelf" })).await;
+    let dry_box = add_place(
+        &app,
+        json!({ "name": "Dry box", "kind": "dry_box", "parent_id": shelf }),
+    )
+    .await;
+    let boxed = add_spool_at(&app, "Teal", &dry_box).await;
+    let loose = add_spool_at(&app, "Plum", &shelf).await;
+    let printer = add_printer(&app, "MK4").await;
+    put_in_printer(&app, &printer, 0, &boxed).await;
+
+    assert_eq!(listed(&app, &format!("location_id={shelf}")).await, [loose]);
+    assert_eq!(
+        listed(&app, &format!("location_id={dry_box}")).await,
+        [""; 0]
+    );
+    let in_box = location_of(&app, &dry_box).await;
+    assert_eq!(in_box["spools_here"], 0, "{in_box}");
+    assert_eq!(in_box["spools_in_printers"], 1, "{in_box}");
+    assert_eq!(
+        listed(&app, &format!("printer_id={printer}")).await,
+        [boxed]
+    );
+}
+
+/// Only its owner's printers take a spool from its location: one loaded
+/// into the printer of someone it's shared with to edit still counts, and
+/// shows, at its location.
+#[tokio::test]
+async fn a_spool_in_someone_elses_printer_stays_at_its_location() {
+    let pool = test_db().await;
+    let (alice, _) = as_user(&pool, "alice").await;
+    let (bob, _) = as_user(&pool, "bob").await;
+    let shelf = add_place(&alice, json!({ "name": "Shelf", "kind": "shelf" })).await;
+    let (status, _) = call(
+        &alice,
+        Method::PUT,
+        &format!("/locations/{shelf}/shares"),
+        Some(json!({ "username": "bob", "access": "edit" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let spool = add_spool_at(&alice, "Gold", &shelf).await;
+    let bobs = add_printer(&bob, "Bob's Ender").await;
+    put_in_printer(&bob, &bobs, 0, &spool).await;
+
+    let here = location_of(&alice, &shelf).await;
+    assert_eq!(here["spools_here"], 1, "{here}");
+    assert_eq!(here["spools_in_printers"], 0, "{here}");
+    assert_eq!(
+        listed(&alice, &format!("location_id={shelf}")).await,
+        std::slice::from_ref(&spool)
+    );
+    assert_eq!(
+        listed(&bob, &format!("location_id={shelf}")).await,
+        std::slice::from_ref(&spool)
+    );
+    assert_eq!(listed(&bob, &format!("printer_id={bobs}")).await, [""; 0]);
+}

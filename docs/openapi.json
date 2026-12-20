@@ -3683,6 +3683,12 @@
             "format": "int32",
             "minimum": 0,
             "type": "integer"
+          },
+          "spools_in_printers": {
+            "description": "Spools whose location this is (not counting the locations inside it)\nthat are loaded in a slot of their owner's printers now, each roll\ncounted. `spools_here` leaves them out.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
           }
         },
         "required": [
@@ -3696,7 +3702,8 @@
           "parent_id",
           "share_count",
           "sort_order",
-          "spools_here"
+          "spools_here",
+          "spools_in_printers"
         ],
         "type": "object"
       },
