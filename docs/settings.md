@@ -73,6 +73,8 @@ After you update the server, an open Rollcall page or app shows **Rollcall has b
 
 Rollcall writes what it does to its log: to its console (`docker logs` with Docker), and to files in `LOG_DIR` when that's set, as it is in the Docker image (`/app/data/logs`). **Settings › Logging** (admins only) says where the files are and changes how much goes in them.
 
+![Settings › Logging: the level, how often a new file starts, how many to keep, and Download logs](images/logging-settings.png)
+
 - **Level**: **Normal** logs what Rollcall does and what goes wrong. **Debug** adds each request and the steps of printer connections and other work in the background. **Verbose** adds what printers and other services send, cut short after 4 KB, and makes the log grow quickly. Pick Debug or Verbose to find out why something doesn't work, such as a printer that won't connect. A level picked here lasts a day, or until Rollcall restarts, and the page says until when; then the server's `LOG_LEVEL` (Normal unless it's set) comes back. While the server's `RUST_LOG` is set, it decides the level and the page can't change it.
 - **Start a new file**: every hour, every day or every week (on Sunday at midnight UTC). **Default** goes by the server's `LOG_ROTATION`, every day unless it's set.
 - **Files to keep**: how many log files stay, 1 to 1000. The oldest go first. Left empty, the server's `LOG_KEEP` decides, 14 unless it's set.
