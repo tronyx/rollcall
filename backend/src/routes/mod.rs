@@ -37,6 +37,7 @@ mod humidity;
 mod jobs;
 mod labels;
 mod library;
+mod logging;
 mod lookups;
 mod notifications;
 mod orders;
@@ -118,6 +119,7 @@ pub(crate) fn described() -> (OpenApiRouter<AppState>, OpenApiRouter<AppState>) 
         .merge(activity::routes())
         .merge(ai::routes())
         .merge(backups::routes())
+        .merge(logging::routes())
         .merge(spools::routes())
         .merge(custom::routes())
         .merge(filaments::routes())

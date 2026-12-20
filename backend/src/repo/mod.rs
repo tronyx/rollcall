@@ -18,6 +18,7 @@ pub mod humidity;
 pub mod jobs;
 pub mod labels;
 pub mod library;
+pub mod logging;
 pub mod lookups;
 pub mod metrics;
 pub mod mqtt_inputs;

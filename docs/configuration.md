@@ -11,7 +11,10 @@ Any variable can instead be read from a file: set `NAME_FILE` to the file's path
 | `DATABASE_URL` | required | Which database to use and how to reach it. See [the database](#-the-database) |
 | `BIND_ADDR` | `0.0.0.0:8080` | Listen address |
 | `STATIC_DIR` | unset (`/app/static` in the image) | Serve the built frontend from this folder |
-| `LOG_DIR` | unset (`/app/data/logs` in the image) | Where Rollcall also writes its log, one file a day (`rollcall.YYYY-MM-DD.log`), keeping the last 14. Unset, it logs only to the console |
+| `LOG_DIR` | unset (`/app/data/logs` in the image) | Where Rollcall also writes its log, a file a day (`rollcall.YYYY-MM-DD.log`) unless `LOG_ROTATION` says otherwise, keeping as many as `LOG_KEEP` says. Unset, it logs only to the console. See [logging](settings.md#-logging) |
+| `LOG_LEVEL` | `normal` | How much goes in the log: `normal`, `debug` or `verbose`. **Settings › Logging** can pick another level for a day. A value it doesn't know is ignored, with a warning in the log |
+| `LOG_ROTATION` | `daily` | How often a new log file starts in `LOG_DIR`: `hourly`, `daily` or `weekly` (on Sunday at midnight UTC). **Settings › Logging** can save another |
+| `LOG_KEEP` | `14` | How many log files `LOG_DIR` keeps, 1 to 1000; older ones are deleted. **Settings › Logging** can save another number |
 | `BACKUP_DIR` | `backups` (`/app/data/backups` in the image) | Where backups are saved. Copying them to S3-compatible storage, checking them and protecting them with a password are settings under **Settings › Backups**, not environment variables. See [Docker](docker.md#-backups) |
 | `UPLOAD_DIR` | `uploads` (`/app/uploads` in the image) | Where uploaded photos and model files are saved. Created if it's missing |
 | `LIBRARY_DIR` | `library` (`/app/library` in the image) | A folder of your model files that **Scan library folder** on the Models page reads. Rollcall never changes it, so it can be mounted read-only. See [the model library](models.md#-model-library) |
@@ -25,7 +28,7 @@ Any variable can instead be read from a file: set `NAME_FILE` to the file's path
 | `METRICS_TOKEN` | unset | Turns on the Prometheus endpoint at `/metrics`, for requests that send this token. See [metrics](metrics-and-webhooks.md#-metrics) |
 | `UPDATE_CHECK` | `true` | Once a day, ask GitHub whether a newer build of the image or download is out, and tell admins at the top of each page. **Settings › About Rollcall** shows the result and checks again on request. It sends no data about your install, only the build's commit. `false` turns it off. Builds you make yourself never check |
 | `PUID`, `PGID` | `10001` | The user and group IDs the image runs Rollcall as. See [Docker](docker.md#-the-container) |
-| `RUST_LOG` | `rollcall=info,tower_http=info` in the image | Log levels |
+| `RUST_LOG` | unset | Log levels in [`tracing`'s own form](https://docs.rs/tracing-subscriber/latest/tracing_subscriber/filter/struct.EnvFilter.html), such as `rollcall=debug,sqlx=info`. Set, it decides the level instead of `LOG_LEVEL`, and **Settings › Logging** can't change it |
 | `SCRAPER_TIMEOUT_SECS` | `12` | How long the link parser waits for a page. A value that isn't a whole number is ignored, with a warning in the log, and the default is used |
 | `SCRAPER_USER_AGENT` | a browser-like value | User agent for fetching product pages |
 | `SCRAPER_ALLOW_PRIVATE_HOSTS` | `false` | Allow the link parser to fetch pages on private networks. While it's off, every address the parser connects to is checked, redirects included, so a page can't send it to your network |

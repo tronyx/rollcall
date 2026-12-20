@@ -354,6 +354,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/logging": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Log settings
+         * @description The log's level now and the default it goes back to, how often a new log file starts and how many are kept (as saved here, and as the environment sets them), and the folder the files are written to.
+         */
+        get: operations["logging_settings"];
+        /**
+         * Change the log settings
+         * @description A level other than the default lasts 24 hours, or until Rollcall restarts. It can't be changed while `RUST_LOG` is set. How often a new file starts and how many are kept are saved, and null goes back to `LOG_ROTATION` and `LOG_KEEP`; both apply at once.
+         */
+        put: operations["logging_update"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/logs.zip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download the log files
+         * @description The log files in `LOG_DIR`, in one ZIP. A 404 when Rollcall logs only to the console.
+         */
+        get: operations["logging_download"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/restore": {
         parameters: {
             query?: never;
@@ -4584,6 +4628,52 @@ export interface components {
             user_id: string;
             username: string;
         };
+        /**
+         * @description How much goes in the log.
+         * @enum {string}
+         */
+        LogLevel: "normal" | "debug" | "verbose";
+        /**
+         * @description How often a new log file starts.
+         * @enum {string}
+         */
+        LogRotation: "hourly" | "daily" | "weekly";
+        /** @description The log as Settings › Logging shows it. */
+        LoggingSettings: {
+            /**
+             * Format: int32
+             * @description What `LOG_KEEP` sets.
+             */
+            default_keep: number;
+            /** @description The level `LOG_LEVEL` sets, which a level picked here goes back to. */
+            default_level: components["schemas"]["LogLevel"];
+            /** @description What `LOG_ROTATION` sets. */
+            default_rotation: components["schemas"]["LogRotation"];
+            /**
+             * @description The folder the files are written to (`LOG_DIR`). Null when Rollcall
+             *     logs only to the console.
+             */
+            dir: string | null;
+            /**
+             * Format: int32
+             * @description How many files are kept, as saved here. Null uses `default_keep`.
+             */
+            keep: number | null;
+            /** @description The level now. */
+            level: components["schemas"]["LogLevel"];
+            /**
+             * Format: date-time
+             * @description When a level picked here goes back to `default_level`. Null when
+             *     none is picked.
+             */
+            level_until: string | null;
+            rotation: components["schemas"]["LogRotation"] | null;
+            /**
+             * @description True when `RUST_LOG` is set: it decides the level, which can't be
+             *     changed here.
+             */
+            rust_log: boolean;
+        };
         /** @description `PUT /api/orders/{id}/items/{item_id}/printed`. */
         MarkPrinted: {
             /**
@@ -6875,6 +6965,16 @@ export interface components {
              */
             storage_quota_mb?: number | null;
         };
+        /** @description `PUT /api/admin/logging`: what to change; the rest stays. */
+        UpdateLoggingSettings: {
+            /**
+             * Format: int32
+             * @description Left out, it stays; null goes back to `LOG_KEEP`.
+             */
+            keep?: number | null;
+            level?: components["schemas"]["LogLevel"] | null;
+            rotation?: components["schemas"]["LogRotation"] | null;
+        };
         /** @description `PUT /api/prints/{id}`: what it was for and how it went. */
         UpdatePrint: {
             /**
@@ -7876,6 +7976,73 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    logging_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoggingSettings"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    logging_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateLoggingSettings"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoggingSettings"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    logging_download: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A ZIP file. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": components["schemas"]["File"];
+                };
             };
             default: components["responses"]["Error"];
         };
