@@ -152,8 +152,8 @@ pub struct NewApiToken {
 }
 
 /// A token for the Spoolman-compatible API (`/spoolman/<secret>/api/v1`),
-/// which Moonraker and the Snapmaker U1 Extended Firmware call. It reads the
-/// account's spools, reports the filament they use and links NFC tags, and
+/// which Moonraker, the Snapmaker U1 Extended Firmware and apps such as
+/// SpoolPainter call. It reads the account's spools, reports the filament they use and links NFC tags, and
 /// works nowhere else.
 #[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct SpoolmanToken {

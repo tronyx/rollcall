@@ -9443,7 +9443,7 @@
         "type": "object"
       },
       "SpoolmanToken": {
-        "description": "A token for the Spoolman-compatible API (`/spoolman/<secret>/api/v1`),\nwhich Moonraker and the Snapmaker U1 Extended Firmware call. It reads the\naccount's spools, reports the filament they use and links NFC tags, and\nworks nowhere else.",
+        "description": "A token for the Spoolman-compatible API (`/spoolman/<secret>/api/v1`),\nwhich Moonraker, the Snapmaker U1 Extended Firmware and apps such as\nSpoolPainter call. It reads the account's spools, reports the filament they use and links NFC tags, and\nworks nowhere else.",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -11117,7 +11117,7 @@
     },
     "/api/account/spoolman-tokens": {
       "get": {
-        "description": "Tokens for the Spoolman-compatible API that Moonraker (Klipper) and the Snapmaker U1 Extended Firmware call, at `/spoolman/<secret>/api/v1`.",
+        "description": "Tokens for the Spoolman-compatible API that Moonraker (Klipper), the Snapmaker U1 Extended Firmware and apps such as SpoolPainter call, at `/spoolman/<secret>/api/v1`.",
         "operationId": "accounts_spoolman_tokens",
         "responses": {
           "200": {

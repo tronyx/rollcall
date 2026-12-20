@@ -85,8 +85,9 @@
 <p class="mb-3 text-sm text-slate-600 dark:text-slate-300">
 	Klipper printers (through Moonraker) and the Snapmaker U1 with the Extended Firmware can use
 	Rollcall as if it were a Spoolman server. The filament a print uses comes off the spool loaded in
-	the printer, and the U1 links its NFC cards to your spools. Each printer gets an address with a
-	secret in it, which works only for this and acts as your account.
+	the printer, and the U1 links its NFC cards to your spools. The SpoolPainter Android app can write
+	NFC tags for your spools through it. Each printer or app gets an address with a secret in it,
+	which works only for this and acts as your account.
 </p>
 
 {#if created}
@@ -115,6 +116,10 @@
 		<p class="text-xs">
 			<strong>Snapmaker U1 (Extended Firmware):</strong> in the firmware's settings, under Integrations,
 			set Spoolman Integration to Enabled and paste the address above as the Spoolman URL.
+		</p>
+		<p class="text-xs">
+			<strong>SpoolPainter (Android):</strong> paste the address above as its Spoolman server. It lists
+			your spools and writes NFC tags for them. Add new spools in Rollcall.
 		</p>
 		<p class="pt-2 text-xs">
 			<strong>Klipper (Moonraker):</strong> add these lines to <code>moonraker.conf</code>, then
