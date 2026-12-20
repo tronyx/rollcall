@@ -37,6 +37,7 @@ mod humidity;
 mod jobs;
 mod labels;
 mod library;
+mod logging;
 mod lookups;
 mod notifications;
 mod orders;
@@ -118,6 +119,7 @@ pub(crate) fn described() -> (OpenApiRouter<AppState>, OpenApiRouter<AppState>) 
         .merge(activity::routes())
         .merge(ai::routes())
         .merge(backups::routes())
+        .merge(logging::routes())
         .merge(spools::routes())
         .merge(custom::routes())
         .merge(filaments::routes())
@@ -288,20 +290,35 @@ fn request_span(req: &Request) -> tracing::Span {
     span
 }
 
-/// An address as it goes in the log: a Spoolman token in it (which lasts
-/// until it's deleted) is left out.
+/// An address as it goes in the log, without what signs someone in: the
+/// Spoolman token in `/spoolman/<token>/` (which lasts until it's deleted),
+/// the token in a slicer's `/open/<token>/` link, and the values of `code`,
+/// `state` and `token` in the query, such as Etsy's sign-in code.
 fn logged_uri(uri: &Uri) -> String {
-    let text = uri.to_string();
-    match text.find("/spoolman/") {
-        Some(at) => {
-            let start = at + "/spoolman/".len();
-            let end = text[start..]
-                .find(['/', '?'])
-                .map_or(text.len(), |n| start + n);
-            format!("{}…{}", &text[..start], &text[end..])
+    let mut path = String::new();
+    let mut hide_next = false;
+    for (i, part) in uri.path().split('/').enumerate() {
+        if i > 0 {
+            path.push('/');
         }
-        None => text,
+        if hide_next && !part.is_empty() {
+            path.push('…');
+        } else {
+            path.push_str(part);
+        }
+        hide_next = matches!(part, "spoolman" | "open");
     }
+    let Some(query) = uri.query() else {
+        return path;
+    };
+    let query: Vec<String> = query
+        .split('&')
+        .map(|pair| match pair.split_once('=') {
+            Some((key, _)) if matches!(key, "code" | "state" | "token") => format!("{key}=…"),
+            _ => pair.to_string(),
+        })
+        .collect();
+    format!("{path}?{}", query.join("&"))
 }
 
 /// `/api/...` paths that don't exist get the API's 404, not the web app.
@@ -602,6 +619,18 @@ mod tests {
         );
         let uri: Uri = "/api/spools?q=1".parse().unwrap();
         assert_eq!(logged_uri(&uri), "/api/spools?q=1");
+    }
+
+    #[test]
+    fn sign_in_links_and_codes_stay_out_of_the_log() {
+        let uri: Uri = "/api/open/tok_secret/benchy.3mf".parse().unwrap();
+        assert_eq!(logged_uri(&uri), "/api/open/…/benchy.3mf");
+        let uri: Uri = "/rollcall/etsy?code=abc123&state=xyz&shop=1"
+            .parse()
+            .unwrap();
+        assert_eq!(logged_uri(&uri), "/rollcall/etsy?code=…&state=…&shop=1");
+        let uri: Uri = "/api/library/open?token=t1".parse().unwrap();
+        assert_eq!(logged_uri(&uri), "/api/library/open?token=…");
     }
 
     #[tokio::test]

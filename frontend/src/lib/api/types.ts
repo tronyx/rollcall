@@ -192,6 +192,10 @@ export type CatalogStatus = S['CatalogStatus'];
 export type CatalogSearch = S['CatalogResults'];
 export type AiSettings = With<S['AiSettings'], { provider: AiProvider }>;
 export type SaveAiSettings = S['SaveAiSettings'];
+export type LoggingSettings = S['LoggingSettings'];
+export type UpdateLoggingSettings = S['UpdateLoggingSettings'];
+export type LogLevel = S['LogLevel'];
+export type LogRotation = S['LogRotation'];
 export type NotificationChannel = With<
 	S['NotificationChannel'],
 	{ kind: ChannelKind; events: NotificationEvent[] }

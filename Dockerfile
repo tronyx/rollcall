@@ -60,8 +60,7 @@ ENV ROLLCALL_INSTALL=docker \
     LIBRARY_DIR=/app/library \
     BACKUP_DIR=/app/data/backups \
     CATALOG_CACHE=/app/data/catalog.json.gz \
-    LOG_DIR=/app/data/logs \
-    RUST_LOG=rollcall=info,tower_http=info
+    LOG_DIR=/app/data/logs
 # Your uploaded photos and model files, and the database file when DATABASE_URL is SQLite
 # (sqlite:///app/data/rollcall.db). Mount volumes here so they outlive the container.
 VOLUME /app/uploads /app/data
