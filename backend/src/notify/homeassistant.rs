@@ -185,11 +185,13 @@ async fn run(
     .await
     .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "the broker didn't answer"))??;
     n.set_mqtt_status("connected");
+    tracing::debug!("Home Assistant MQTT: connected to {host}:{port} as {id}");
     client.publish_retained(STATUS_TOPIC, b"online").await?;
     // The topics accounts listen to for their sensors.
     let inputs = mqtt_inputs::all(n.pool()).await.map_err(io::Error::other)?;
     let topics: HashSet<&str> = inputs.iter().map(|i| i.topic.as_str()).collect();
     for topic in topics {
+        tracing::debug!("Home Assistant MQTT: listening to {topic}");
         client.subscribe(topic).await?;
     }
     let mut publisher = Publisher {
@@ -242,6 +244,10 @@ async fn run(
             // Reading also notices a dropped connection.
             Step::Read(packet) => {
                 if let Packet::Publish { topic, payload } = packet? {
+                    tracing::trace!(
+                        "Home Assistant MQTT: {topic} sent {}",
+                        crate::logging::mask::bytes(&payload)
+                    );
                     heard(n, events, kept, &inputs, &topic, &payload).await;
                 }
             }

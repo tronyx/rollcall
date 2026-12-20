@@ -3,6 +3,7 @@
 
 use crate::{
     gcode::{self, Comments, SlicedPrint},
+    logging::mask,
     models::Tray,
     net::Reach,
 };
@@ -148,6 +149,8 @@ pub async fn json(res: reqwest::Response) -> Result<serde_json::Value, Error> {
 
 async fn json_within(mut res: reqwest::Response, max: usize) -> Result<serde_json::Value, Error> {
     let answer = || too_large("the printer's answer");
+    let from = res.url().clone();
+    let status = res.status();
     if res.content_length().is_some_and(|n| n > max as u64) {
         return Err(answer());
     }
@@ -158,6 +161,11 @@ async fn json_within(mut res: reqwest::Response, max: usize) -> Result<serde_jso
         }
         body.extend_from_slice(&chunk);
     }
+    tracing::trace!(
+        "{} answered {status}: {}",
+        mask::url(from.as_str()),
+        mask::bytes(&body)
+    );
     serde_json::from_slice(&body)
         .map_err(|e| Error::Other(format!("the printer's answer isn't JSON: {e}")))
 }

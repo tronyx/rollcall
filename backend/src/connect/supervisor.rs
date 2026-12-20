@@ -82,6 +82,7 @@ pub async fn supervise<L: Link>(printer_id: Uuid, live: Arc<RwLock<Live>>, mut l
     let mut backoff = Backoff::default();
     loop {
         live.write().await.state = LinkState::Connecting;
+        tracing::debug!("printer {printer_id}: connecting to {}", link.address());
         let started = Instant::now();
         let Err(e) = link.session(&live).await;
         tracing::info!("printer {printer_id} ({}): {e}", link.address());
@@ -90,10 +91,17 @@ pub async fn supervise<L: Link>(printer_id: Uuid, live: Arc<RwLock<Live>>, mut l
             l.state = LinkState::Offline;
             l.message = Some(link.reason(&e));
         }
-        if started.elapsed() > STEADY {
+        let steady = started.elapsed() > STEADY;
+        if steady {
             backoff.reset();
         }
-        tokio::time::sleep(backoff.next(roll())).await;
+        let wait = backoff.next(roll());
+        tracing::debug!(
+            "printer {printer_id}: connected for {} s; trying again in {} s",
+            started.elapsed().as_secs(),
+            wait.as_secs()
+        );
+        tokio::time::sleep(wait).await;
     }
 }
 
@@ -167,5 +175,50 @@ mod tests {
         assert_eq!(live.read().await.state, LinkState::Online);
         assert_eq!(tries.load(std::sync::atomic::Ordering::SeqCst), 2);
         task.abort();
+    }
+
+    /// What the log holds, for the test below.
+    #[derive(Clone, Default)]
+    struct Captured(Arc<std::sync::Mutex<Vec<u8>>>);
+
+    impl std::io::Write for Captured {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(b);
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// At Debug, the log says where a printer is reached and when it's
+    /// tried again; at Normal it says only why it was lost.
+    #[tokio::test(start_paused = true)]
+    async fn debug_says_how_a_connection_goes() {
+        async fn log_at(level: tracing::Level) -> String {
+            let out = Captured::default();
+            let writer = out.clone();
+            let subscriber = tracing_subscriber::fmt()
+                .with_max_level(level)
+                .with_ansi(false)
+                .with_writer(move || writer.clone())
+                .finish();
+            let _on = tracing::subscriber::set_default(subscriber);
+            let live = Arc::new(RwLock::new(Live::default()));
+            let flaky = Flaky {
+                tries: Arc::default(),
+            };
+            // Polled on this thread, so the subscriber above sees it.
+            let run = supervise(Uuid::nil(), live, flaky);
+            let _ = tokio::time::timeout(Duration::from_secs(7), run).await;
+            String::from_utf8(out.0.lock().unwrap().clone()).unwrap()
+        }
+        let debug = log_at(tracing::Level::DEBUG).await;
+        assert!(debug.contains("connecting to printer.test"), "{debug}");
+        assert!(debug.contains("trying again in"), "{debug}");
+        assert!(debug.contains("no answer"), "{debug}");
+        let normal = log_at(tracing::Level::INFO).await;
+        assert!(normal.contains("no answer"), "{normal}");
+        assert!(!normal.contains("connecting to"), "{normal}");
     }
 }

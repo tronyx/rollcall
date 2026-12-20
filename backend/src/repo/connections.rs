@@ -568,6 +568,9 @@ pub async fn match_tags(
         let repicked = prev.is_some_and(|p| p.spool_id != picked) && picked.is_some();
         // Someone emptied the slot by hand: leave it until the spool changes.
         if let Some(p) = prev.filter(|p| p.spool_id.is_some() && picked.is_none()) {
+            tracing::debug!(
+                "printer {printer_id}: slot {slot}: emptied by hand; tag {tag} left alone until the spool changes"
+            );
             cleared.insert(*slot, p.spool_id);
             continue;
         }
@@ -578,6 +581,9 @@ pub async fn match_tags(
         };
         match (linked, picked) {
             (Some(spool), p) if p != Some(spool) => {
+                tracing::debug!(
+                    "printer {printer_id}: slot {slot}: tag {tag} is spool {spool}; putting it in the slot"
+                );
                 current = place_tagged(pool, owner, printer_id, *slot, Some(spool)).await?;
                 changed = true;
             }
@@ -586,12 +592,18 @@ pub async fn match_tags(
                     .scalar(q("SELECT printer_tag FROM spools WHERE id = $1").bind(spool))
                     .await?;
                 if repicked || has.is_none() {
+                    tracing::debug!(
+                        "printer {printer_id}: slot {slot}: linking tag {tag} to spool {spool}, picked for the slot"
+                    );
                     link_tag(pool, owner, spool, tag).await?;
                     // The links changed: read them again for the slots left.
                     tagged = tagged_spools(pool, owner, tags).await?;
                 } else {
                     // The picked spool has its own tag, so another spool
                     // was loaded: the slot needs picking again.
+                    tracing::debug!(
+                        "printer {printer_id}: slot {slot}: tag {tag} isn't spool {spool}'s; emptying the slot to be picked again"
+                    );
                     current = set_slot(pool, owner, printer_id, *slot, None).await?;
                 }
                 changed = true;

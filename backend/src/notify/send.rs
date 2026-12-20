@@ -2,7 +2,10 @@
 //! email, and the test message.
 
 use super::{Event, Message, Notifier};
-use crate::repo::notifications::{self, Channel};
+use crate::{
+    logging::mask,
+    repo::notifications::{self, Channel},
+};
 use serde_json::json;
 
 impl Notifier {
@@ -31,6 +34,26 @@ impl Notifier {
     }
 
     pub(super) async fn send(&self, c: &Channel, msg: &Message) -> Result<(), String> {
+        let result = self.send_now(c, msg).await;
+        match &result {
+            Ok(()) => tracing::debug!(
+                "notifications: sent {} to {:?} ({})",
+                msg.event.key(),
+                c.name,
+                c.kind
+            ),
+            Err(e) => tracing::debug!(
+                "notifications: {} to {:?} ({}) failed: {}",
+                msg.event.key(),
+                c.name,
+                c.kind,
+                mask::text(e)
+            ),
+        }
+        result
+    }
+
+    async fn send_now(&self, c: &Channel, msg: &Message) -> Result<(), String> {
         let body = msg.body();
         let link = self.link(&msg.path);
         let reach = crate::repo::accounts::reach(&self.pool, c.owner_id)
@@ -169,6 +192,22 @@ impl Notifier {
             Some(t) => req.bearer_auth(t),
             None => req,
         };
+        if tracing::enabled!(tracing::Level::TRACE)
+            && let Some(built) = req.try_clone().and_then(|r| r.build().ok())
+        {
+            // Pushover's form carries the app token and the user's key.
+            let sent = match (c.kind.as_str(), built.body().and_then(|b| b.as_bytes())) {
+                ("pushover", _) => "(a form with the app token and user key, not shown)".into(),
+                (_, Some(b)) => mask::bytes(b),
+                (_, None) => String::new(),
+            };
+            tracing::trace!(
+                "notifications: {} {} {}",
+                built.method(),
+                mask::url(built.url().as_str()),
+                sent
+            );
+        }
         let res = req.send().await.map_err(|e| {
             if e.is_timeout() {
                 "it didn't answer in time".to_string()

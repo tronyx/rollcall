@@ -13,6 +13,7 @@ use crate::{
     db::Db,
     events::Events,
     gcode::SlicedPrint,
+    logging::mask,
     models::{LinkState, Live},
     net::Reach,
     repo::{connections, connections::Stored, prints},
@@ -307,8 +308,10 @@ impl Link for Bambu {
             l.state = LinkState::Online;
             l.message = None;
         }
+        tracing::debug!("printer {printer_id}: connected over MQTT");
         loop {
             let report = session.next().await?;
+            tracing::trace!("printer {printer_id}: report {}", mask::json(&report));
             let jobs = tracker.report(&report);
             {
                 let mut l = live.write().await;
@@ -367,6 +370,9 @@ impl Link for Bambu {
                         name,
                         gcode_file,
                     } => {
+                        tracing::debug!(
+                            "printer {printer_id}: job {key} ({name:?}) started; file {gcode_file:?}"
+                        );
                         *settling = None;
                         if let Err(e) = connections::start_job(pool, printer_id, &key).await {
                             tracing::warn!("printer {printer_id}: {e}");
@@ -387,7 +393,14 @@ impl Link for Bambu {
                             match bambu::fetch_print(config, &target, &name, gcode_file.as_deref())
                                 .await
                             {
-                                Ok(Some(p)) => *fetched.lock().await = Some((key, p)),
+                                Ok(Some(p)) => {
+                                    tracing::debug!(
+                                        "printer {printer_id}: read {name:?} from the printer: {} filament(s), {} g",
+                                        p.slots.len(),
+                                        p.slots.iter().map(|s| s.grams).sum::<rust_decimal::Decimal>()
+                                    );
+                                    *fetched.lock().await = Some((key, p))
+                                }
                                 Ok(None) => tracing::info!(
                                     "printer {printer_id}: no readable 3MF for {name:?} yet"
                                 ),
@@ -405,6 +418,10 @@ impl Link for Bambu {
                         percent,
                         skipped,
                     } => {
+                        tracing::debug!(
+                            "printer {printer_id}: job {key} ({name:?}) ended; finished {finished}, at {percent}%, {} object(s) skipped",
+                            skipped.len()
+                        );
                         let msg = finish(
                             pool,
                             config,
@@ -503,6 +520,14 @@ async fn finish(
         .take()
         .filter(|(k, _)| k == key)
         .map(|(_, p)| p);
+    tracing::debug!(
+        "printer {printer_id}: {name:?}: {}",
+        if sliced.is_some() {
+            "grams from the 3MF read when it started"
+        } else {
+            "no 3MF read at the start; downloading it"
+        }
+    );
     if sliced.is_none() {
         for attempt in 0..3 {
             match bambu::fetch_print(config.clone(), target, name, gcode_file).await {

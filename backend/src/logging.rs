@@ -9,6 +9,8 @@
 //! level picked there lasts a day. `RUST_LOG`, when set, decides the level
 //! instead, as it always has.
 
+pub mod mask;
+
 use crate::{db::Db, error::AppResult, repo};
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};

@@ -78,6 +78,8 @@ Rollcall writes what it does to its log: to its console (`docker logs` with Dock
 - **Files to keep**: how many log files stay, 1 to 1000. The oldest go first. Left empty, the server's `LOG_KEEP` decides, 14 unless it's set.
 - **Download logs**: all the log files in one ZIP, to look through or to attach to a [bug report](https://github.com/tronyx/rollcall/issues/new/choose). Logs can hold your spool and printer names and your network's addresses, so read them before sharing them.
 
+Debug adds, for printer connections: connecting, losing the connection and when it's tried again, each print starting and ending, where its grams came from, and which spool a slot's tag was matched to. It also adds each Spoolman API request with its answer and the reason for a refusal, what the link parser found on a page and where each field came from, which notification channels an event went to and how sending went, and the steps of each backup and restore. Verbose also adds what printers, the MQTT broker, shop pages (the details read from them, not the whole page) and backup storage sent, what apps sent to the Spoolman API, and what Rollcall sent to notification channels, each cut short after 4 KB. In both, passwords, tokens, access codes, API keys and the secret part of a webhook's address show as `***`; spool, printer and channel names, file names and network addresses don't.
+
 Both file settings take effect at once and are kept in [backups](docker.md#-backups). Without `LOG_DIR`, there are no files to keep or download, and only the level shows. The same settings can come from the environment: see [configuration](configuration.md).
 
 ## 🧩 Custom fields

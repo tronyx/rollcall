@@ -122,7 +122,16 @@ pub async fn restore_opts(
     options: &RestoreOptions,
 ) -> AppResult<Restored> {
     let _busy = BUSY.lock().await;
+    tracing::debug!("restore: opening {}", path.display());
     let unlocked = unlock(db, path, options.password.as_deref()).await?;
+    tracing::debug!(
+        "restore: {}",
+        if unlocked.key.is_some() {
+            "the backup is protected and opened"
+        } else {
+            "the backup isn't protected"
+        }
+    );
     // What this server protects its backups with now, to keep doing so.
     let password_before = saved_password(db).await.ok().flatten();
     let path = path.to_path_buf();
@@ -136,6 +145,17 @@ pub async fn restore_opts(
     .map_err(invalid)?;
     let rows = check(&data).map_err(invalid)?;
     let secrets = usable_secrets(&data, options.without_secrets)?;
+    tracing::debug!(
+        "restore: the backup from {} checks out: {} tables, {} saved secrets{}; writing it",
+        data.created_at,
+        data.tables.len(),
+        secrets.len(),
+        if options.without_secrets {
+            " (left out as asked)"
+        } else {
+            ""
+        }
+    );
 
     let mut tx = db.begin().await?;
     write_tables(&mut tx, &rows).await?;
@@ -149,6 +169,7 @@ pub async fn restore_opts(
     })
     .await
     .map_err(anyhow::Error::from)??;
+    tracing::debug!("restore: {photos} files put back; saving");
     tx.commit().await?;
 
     // The backup's own saved password came back with its secrets, if it

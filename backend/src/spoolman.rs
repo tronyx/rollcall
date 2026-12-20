@@ -38,6 +38,7 @@ use crate::{
     auth::hash_secret,
     error::{AppError, AppResult},
     events::{Change, audience},
+    logging::mask,
     models::{Finish, MultiColor, Role, SpoolFilter, SpoolStatus, SpoolView, User, color_list},
     ratelimit::{LOGIN_FAILURES, LOGIN_WINDOW, Limiter, client_ip, too_many},
     repo::{
@@ -129,6 +130,7 @@ pub fn router(state: AppState, site: Site) -> Router {
         // Layers added later run first: every answer, refusals too, is in
         // Spoolman's shape and counted.
         .layer(middleware::map_response(spoolman_response))
+        .layer(middleware::from_fn(note))
         .layer(Extension(Arc::new(site)))
         .layer(middleware::from_fn(crate::metrics::track))
         .with_state(state)
@@ -181,6 +183,45 @@ async fn authorize(
         }
         Err(e) => e.into_response(),
     }
+}
+
+/// A request's path without its token, for the log.
+fn untokened(path: &str) -> String {
+    let rest = path.trim_start_matches('/');
+    match rest.split_once('/') {
+        Some((_, after)) => format!("/***/{after}"),
+        None if rest.is_empty() => "/".into(),
+        None => "/***".into(),
+    }
+}
+
+/// Middleware: at Debug, says what each request asked and what it got,
+/// with the reason for a refusal, and never the token.
+async fn note(req: Request, next: Next) -> Response {
+    if !tracing::enabled!(tracing::Level::DEBUG) {
+        return next.run(req).await;
+    }
+    let (method, path) = (req.method().clone(), untokened(req.uri().path()));
+    let res = next.run(req).await;
+    let status = res.status();
+    if !(status.is_client_error() || status.is_server_error()) {
+        tracing::debug!("Spoolman API: {method} {path}: {status}");
+        return res;
+    }
+    // A refusal is small and already in Spoolman's shape: read its reason.
+    let (parts, body) = res.into_parts();
+    let bytes = axum::body::to_bytes(body, 64 * 1024)
+        .await
+        .unwrap_or_default();
+    let reason = serde_json::from_slice::<Value>(&bytes)
+        .ok()
+        .and_then(|v| v["message"].as_str().map(str::to_string))
+        .unwrap_or_default();
+    tracing::debug!(
+        "Spoolman API: {method} {path}: {status}: {}",
+        mask::text(&reason)
+    );
+    Response::from_parts(parts, Body::from(bytes))
 }
 
 /// Every answer: an error is `{"message": ...}`, as Spoolman gives it and
@@ -745,6 +786,16 @@ async fn use_spool(
         }
         Ok(d)
     };
+    tracing::debug!(
+        "Spoolman API: {} reports using {} on spool {number_text} ({})",
+        me.user.username,
+        match (weight, length) {
+            (Some(w), _) => format!("{w} g"),
+            (_, Some(l)) => format!("{l} mm"),
+            _ => "nothing".into(),
+        },
+        spool.id
+    );
     let grams = match (weight, length) {
         (Some(_), Some(_)) => {
             return Err(AppError::BadRequest(
@@ -852,6 +903,10 @@ async fn patch(
     Path((_, number_text)): Path<(String, String)>,
     body: Bytes,
 ) -> AppResult<Json<Value>> {
+    tracing::trace!(
+        "Spoolman API: PATCH spool {number_text}: {}",
+        mask::bytes(&body)
+    );
     let body = object(&body)?;
     let only = "Rollcall's Spoolman API changes only a spool's NFC tags (extra.card_uids or \
                 extra.nfc_id). Change the rest in Rollcall.";
@@ -886,6 +941,13 @@ async fn patch(
         list: uids,
         newest: nfc,
     };
+    tracing::debug!(
+        "Spoolman API: {} changes spool {number_text} ({}): card_uids {:?}, nfc_id {:?}",
+        me.user.username,
+        spool.id,
+        change.list,
+        change.newest
+    );
     if change.list.is_some() || change.newest.is_some() {
         store::change_tags(&s.pool, me.user.id, spool.id, &change, MAX_CARDS).await?;
         announce(&s, me.user.id).await;
@@ -975,11 +1037,19 @@ async fn link_tag(
                     .copied(),
                 None => None,
             };
+            tracing::debug!(
+                "Spoolman API: tag {uid} is on spool {number:?}, not spool {number_text}; not moved"
+            );
             let body = json!({ "message": message, "spool_id": number });
             return Ok((axum::http::StatusCode::CONFLICT, Json(body)).into_response());
         }
         Err(e) => return Err(e),
     }
+    tracing::debug!(
+        "Spoolman API: {} linked tag {uid} to spool {number_text} ({})",
+        me.user.username,
+        spool.id
+    );
     announce(&s, me.user.id).await;
     let added = store::tag_times(&s.pool, &[spool.id])
         .await?
@@ -1004,6 +1074,11 @@ async fn unlink_tag(
     let spool = spool_by_number(&s, &me, &number_text).await?;
     check_write(&me)?;
     spool_tags::unlink(&s.pool, me.user.id, spool.id, &uid).await?;
+    tracing::debug!(
+        "Spoolman API: {} took tag {uid} off spool {number_text} ({})",
+        me.user.username,
+        spool.id
+    );
     announce(&s, me.user.id).await;
     Ok(axum::http::StatusCode::NO_CONTENT)
 }
@@ -1403,6 +1478,16 @@ async fn run_socket(mut ws: WebSocket, s: AppState, token_hash: Vec<u8>) {
 mod tests {
     use super::*;
     use rust_decimal_macros::dec;
+
+    #[test]
+    fn the_log_never_shows_the_token() {
+        assert_eq!(
+            untokened("/rc_abc123/api/v1/spool/5"),
+            "/***/api/v1/spool/5"
+        );
+        assert_eq!(untokened("/rc_abc123"), "/***");
+        assert_eq!(untokened("/"), "/");
+    }
 
     #[test]
     fn a_length_is_weighed_as_spoolman_does() {

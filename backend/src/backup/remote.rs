@@ -664,6 +664,10 @@ async fn answered(mut res: reqwest::Response) -> Result<String> {
         body.extend_from_slice(&chunk);
     }
     let body = String::from_utf8_lossy(&body).into_owned();
+    tracing::trace!(
+        "backup: the storage answered {status}: {}",
+        crate::logging::mask::text(&body)
+    );
     if status.is_success() {
         return Ok(body);
     }
@@ -727,6 +731,7 @@ pub async fn copy(
     progress: &Progress,
 ) -> Result<usize> {
     let http = client();
+    tracing::debug!("backup: copying {name} to {}", target.describe());
     target
         .put(&http, &target.key_for(name), &dir.join(name), progress)
         .await?;
@@ -747,6 +752,7 @@ pub async fn copy(
             .delete(&http, &key)
             .await
             .with_context(|| format!("the backup was copied, but deleting {key} failed"))?;
+        tracing::debug!("backup: deleted the remote copy {key}, beyond the {keep} kept");
         removed += 1;
     }
     Ok(removed)

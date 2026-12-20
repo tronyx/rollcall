@@ -36,6 +36,7 @@ pub mod structured;
 use crate::{
     config::{LlmConfig, ScraperConfig},
     error::{AppError, AppResult},
+    logging::mask,
 };
 use draft::{Draft, FieldSource};
 use scraper::Html;
@@ -262,6 +263,27 @@ impl ScraperService {
                 final_url = page.final_url.clone();
                 let mut extracted = extract_html(&page.final_url, &page.body);
                 blocked = extracted.blocked || fetch::looks_blocked(page.status, &page.body);
+                tracing::debug!(
+                    "link parser: {} answered {} with {} bytes{}{}; found {}",
+                    mask::url(page.final_url.as_str()),
+                    page.status.as_u16(),
+                    page.body.len(),
+                    if blocked { ", blocked" } else { "" },
+                    if extracted.shopify {
+                        ", a Shopify shop"
+                    } else {
+                        ""
+                    },
+                    layer_names(&extracted.layers)
+                );
+                for (src, layer) in &extracted.layers {
+                    tracing::trace!(
+                        "link parser: {src:?} gave {}",
+                        serde_json::to_value(layer)
+                            .map(|v| mask::json(&v))
+                            .unwrap_or_default()
+                    );
+                }
                 if blocked {
                     warnings.push(
                         "The site blocked automated access, so only details from the link itself \
@@ -281,9 +303,16 @@ impl ScraperService {
                     page_text = extracted.page_text;
                 }
             }
-            Err(e) => warnings.push(format!(
-                "Couldn't download the page ({e}), so only details from the link were filled in."
-            )),
+            Err(e) => {
+                tracing::debug!(
+                    "link parser: couldn't download {}: {}",
+                    mask::url(url.as_str()),
+                    mask::text(&e)
+                );
+                warnings.push(format!(
+                    "Couldn't download the page ({e}), so only details from the link were filled in."
+                ))
+            }
         }
 
         // Structured layers first, then the title-based pass on whatever title we have.
@@ -305,6 +334,10 @@ impl ScraperService {
             && !page_text.trim().is_empty()
         {
             let text = truncate(&page_text, llm::MAX_PAGE_CHARS);
+            tracing::debug!(
+                "link parser: the page left out {:?}; asking the AI model",
+                draft.missing()
+            );
             match llm.extract(final_url.as_str(), text, materials).await {
                 Ok(layer) => draft.fill_from(layer, FieldSource::Llm, &mut sources),
                 Err(e) => {
@@ -322,6 +355,15 @@ impl ScraperService {
 
         let missing = draft.missing();
         let complete = draft.has_essentials();
+        tracing::debug!(
+            "link parser: {}: fields from {}; missing {missing:?}",
+            mask::url(url.as_str()),
+            sources
+                .iter()
+                .map(|(field, src)| format!("{field} ({src:?})"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
         if !complete && !blocked && fetched {
             warnings.push("Some details weren't on the page. Check the highlighted fields.".into());
         }
@@ -581,6 +623,18 @@ pub fn extract_offline(url: &Url, html: &str) -> (Draft, BTreeMap<String, FieldS
     d.fill_from(url_layer(url), FieldSource::Url, &mut src);
     finalize(&mut d, &mut src, &[]);
     (d, src)
+}
+
+/// The kinds of data a page held, in the order they're used, for the log.
+fn layer_names(layers: &[(FieldSource, Draft)]) -> String {
+    if layers.is_empty() {
+        return "nothing structured".into();
+    }
+    layers
+        .iter()
+        .map(|(s, _)| format!("{s:?}"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn title_layer(title: &str) -> Draft {
