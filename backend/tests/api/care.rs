@@ -1074,6 +1074,39 @@ async fn humidity_for_a_location() {
     st.notify.scan(me).await.unwrap();
     assert_eq!(care_titles(&got).len(), 2);
 
+    // A spool loaded in a printer isn't kept at its location, so the slot
+    // has nothing to tell about; the spool's own reading (an AMS's) names
+    // the printer slot it's in.
+    let (_, printer) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({ "name": "P3C" })),
+    )
+    .await;
+    let printer_id = printer["id"].as_str().unwrap().to_string();
+    let loaded = put_in_printer(&app, &printer_id, 1, &sid).await;
+    reading(&slot, 20.0).await;
+    st.notify.scan(me).await.unwrap();
+    reading(&slot, 60.0).await;
+    st.notify.scan(me).await.unwrap();
+    assert_eq!(care_titles(&got).len(), 2, "{:?}", care_titles(&got));
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{loaded}/humidity"),
+        Some(json!({ "humidity_pct": 70 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    st.notify.scan(me).await.unwrap();
+    {
+        let got = got.lock().unwrap();
+        let last = &got.last().unwrap().1["items"][0];
+        assert_eq!(last["kind"], "spool", "{last}");
+        assert_eq!(last["detail"], "70% in P3C slot 2", "{last}");
+    }
+
     // A sensor on the AMS's topic writes one reading for the place, not
     // one for each spool in it.
     let before: i64 = pool

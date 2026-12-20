@@ -16,6 +16,10 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 - **A spool in a printer slot is at that printer**: picking the spool a print used, and the other lists that say where a spool is, show the printer and slot (`X1C slot 2`) instead of its location. Search finds a spool by the name of the printer it's loaded in. The dashboard's **Location** filter lists your printers too, and a location there shows only the spools that aren't loaded in a printer; the location counts in **Settings › Locations** leave them out the same way and say **+N in printers** beside them. Since a loaded spool takes no room, the notes on how many spools fit (in the move dialog, when moving several spools, and " · N free" in location pickers) leave out loaded spools too. A spool's location is still where it goes back to when it comes out, and labels and exports still show it. `GET /api/spools` takes `printer_id`, and `location_id` now leaves out loaded spools; locations have `spools_in_printers`.
 
+### Fixed
+
+- **Humidity warnings** leave out spools loaded in a printer: a location is warned about only for the spools still kept there, and a loaded spool's own reading (such as an AMS's) says the printer slot it's in.
+
 ## 0.7.3 (beta), 2026-12-19
 
 ### Added
