@@ -38,6 +38,9 @@ const SECRET_WORDS: &[&str] = &[
     "otp",
     "pin",
     "session",
+    "passcode",
+    "bearer",
+    "jwt",
 ];
 
 /// Word pairs that are secret together but not apart (`access_code`, but
@@ -86,9 +89,17 @@ pub fn is_secret_name(name: &str) -> bool {
         return true;
     }
     let joined = w.concat();
-    if ["accesscode", "apikey", "authtoken", "accesstoken"]
-        .iter()
-        .any(|s| joined.contains(s))
+    if [
+        "accesscode",
+        "apikey",
+        "authtoken",
+        "accesstoken",
+        // S3's answers to a request it couldn't verify.
+        "stringtosign",
+        "canonicalrequest",
+    ]
+    .iter()
+    .any(|s| joined.contains(s))
     {
         return true;
     }
@@ -120,7 +131,7 @@ fn webhook_host(host: &str) -> bool {
 /// Text that isn't a URL comes back unchanged.
 pub fn url(text: &str) -> String {
     let Ok(mut u) = url::Url::parse(text) else {
-        return text.to_string();
+        return unparsed_url(text);
     };
     if u.cannot_be_a_base() {
         return text.to_string();
@@ -154,24 +165,85 @@ pub fn url(text: &str) -> String {
     u.to_string().replace("%2A%2A%2A", HIDDEN)
 }
 
+fn secret_query(name: &str) -> bool {
+    is_secret_name(name) || SECRET_QUERY.contains(&name.to_ascii_lowercase().as_str())
+}
+
+static USERINFO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"//[^/@\s?#]*@").expect("regex"));
+
+/// An address `Url` won't read (a port out of range, say): its user name
+/// and password and secret query values hidden all the same.
+fn unparsed_url(text: &str) -> String {
+    let text = USERINFO.replace(text, format!("//{HIDDEN}@"));
+    let Some((base, query)) = text.split_once('?') else {
+        return text.into_owned();
+    };
+    let query: Vec<String> = query
+        .split('&')
+        .map(|part| match part.split_once('=') {
+            Some((k, _)) if secret_query(&percent_decoded(k)) => format!("{k}={HIDDEN}"),
+            _ => part.to_string(),
+        })
+        .collect();
+    format!("{base}?{}", query.join("&"))
+}
+
+/// Where a notification goes, for the log: only its scheme, host and
+/// port. Webhooks of every kind (Mattermost's, Home Assistant's, Zapier's,
+/// a self-hosted ntfy topic) keep their secret in the path or the query,
+/// so both are hidden whatever the host.
+pub fn origin(text: &str) -> String {
+    let Ok(u) = url::Url::parse(text.trim()) else {
+        return HIDDEN.into();
+    };
+    let Some(host) = u.host_str() else {
+        return HIDDEN.into();
+    };
+    let port = u.port().map(|p| format!(":{p}")).unwrap_or_default();
+    let rest = if u.path() != "/" || u.query().is_some() {
+        HIDDEN
+    } else {
+        ""
+    };
+    format!("{}://{host}{port}/{rest}", u.scheme())
+}
+
+/// `api%5Fkey` as `api_key`, to judge a name written in a URL's form.
+fn percent_decoded(name: &str) -> String {
+    url::form_urlencoded::parse(format!("n={name}").as_bytes())
+        .next()
+        .map(|(_, v)| v.into_owned())
+        .unwrap_or_else(|| name.to_string())
+}
+
 /// A copy of a JSON value with secret fields hidden and URLs in strings
 /// cleaned, at any depth.
 pub fn hide_json(v: &Value) -> Value {
     match v {
-        Value::Object(map) => Value::Object(
-            map.iter()
-                .map(|(k, v)| {
-                    // A secret-named object (`auth: {user, pass}`) is
-                    // hidden whole; an empty one has nothing to hide.
-                    let v = if is_secret_name(k) && !v.is_null() {
-                        Value::String(HIDDEN.into())
-                    } else {
-                        hide_json(v)
-                    };
-                    (k.clone(), v)
-                })
-                .collect(),
-        ),
+        Value::Object(map) => {
+            // `{"name": "password", "value": "..."}`: the value is named by
+            // the field beside it.
+            let named_secret = ["name", "key", "field"].iter().any(|n| {
+                map.get(*n)
+                    .and_then(Value::as_str)
+                    .is_some_and(is_secret_name)
+            });
+            Value::Object(
+                map.iter()
+                    .map(|(k, v)| {
+                        let named = named_secret && matches!(k.as_str(), "value" | "val");
+                        // A secret-named object (`auth: {user, pass}`) is
+                        // hidden whole; an empty one has nothing to hide.
+                        let v = if (is_secret_name(k) || named) && !v.is_null() {
+                            Value::String(HIDDEN.into())
+                        } else {
+                            hide_json(v)
+                        };
+                        (k.clone(), v)
+                    })
+                    .collect(),
+            )
+        }
         Value::Array(items) => Value::Array(items.iter().map(hide_json).collect()),
         Value::String(s) => Value::String(text_uncapped(s)),
         other => other.clone(),
@@ -181,13 +253,18 @@ pub fn hide_json(v: &Value) -> Value {
 static BEARER: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\b([Bb]earer|BEARER|Basic|BASIC)\s+[A-Za-z0-9._~+/=\-]{8,}").expect("regex")
 });
-// `name=value`, `name: value` and `"name": "value"` where the name looks
-// secret; the name is checked in code.
+// `name=value`, `name: value`, `"name": "value"` and `name='value'`
+// where the name looks secret; the name is checked in code, after any
+// %-escapes in it are read (`api%5Fkey`).
 static PAIR: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r#"(?i)("?)([A-Za-z][A-Za-z0-9_.\-]*)("?\s*[:=]\s*)("([^"\\]|\\.)*"|[^\s&,;"'}\]]+)"#,
+        r#"(?i)(["']?)([A-Za-z][A-Za-z0-9_.\-%]*)(["']?\s*[:=]\s*)("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s&,;"'}\]]+)"#,
     )
     .expect("regex")
+});
+// `<Password>value</Password>`; the two names are compared in code.
+static ELEMENT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"<([A-Za-z][\w:.\-]*)>([^<]*)</([A-Za-z][\w:.\-]*)>").expect("regex")
 });
 static URL_IN_TEXT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"(?i)\b[a-z][a-z0-9+.\-]*://[^\s"'<>]+"#).expect("regex"));
@@ -195,13 +272,18 @@ static URL_IN_TEXT: LazyLock<Regex> =
 fn text_uncapped(s: &str) -> String {
     let s = URL_IN_TEXT.replace_all(s, |c: &regex::Captures| url(&c[0]));
     let s = BEARER.replace_all(&s, |c: &regex::Captures| format!("{} {HIDDEN}", &c[1]));
+    let s = ELEMENT.replace_all(&s, |c: &regex::Captures| {
+        if c[1] == c[3] && is_secret_name(&c[1]) {
+            format!("<{}>{HIDDEN}</{}>", &c[1], &c[3])
+        } else {
+            c[0].to_string()
+        }
+    });
     PAIR.replace_all(&s, |c: &regex::Captures| {
-        if is_secret_name(&c[2]) {
-            let quoted = c[4].starts_with('"');
-            let value = if quoted {
-                format!("\"{HIDDEN}\"")
-            } else {
-                HIDDEN.to_string()
+        if is_secret_name(&percent_decoded(&c[2])) {
+            let value = match c[4].chars().next() {
+                Some(q @ ('"' | '\'')) => format!("{q}{HIDDEN}{q}"),
+                _ => HIDDEN.to_string(),
             };
             format!("{}{}{}{}", &c[1], &c[2], &c[3], value)
         } else {
@@ -423,6 +505,84 @@ mod tests {
         assert_eq!(back, json!({"token": "***", "a": 1}));
         assert_eq!(bytes(b"token=x"), "token=***");
         assert_eq!(bytes(&[0xff, b'a']), "\u{fffd}a");
+    }
+
+    #[test]
+    fn a_notification_address_shows_only_its_host() {
+        for (given, shown) in [
+            (
+                "https://chat.example.com/hooks/abc123/tok",
+                "https://chat.example.com/***",
+            ),
+            (
+                "https://ha.local:8123/api/webhook/secret-id",
+                "https://ha.local:8123/***",
+            ),
+            (
+                "https://hooks.zapier.com/hooks/catch/1/2/",
+                "https://hooks.zapier.com/***",
+            ),
+            (
+                "https://ntfy.example.org/my-topic",
+                "https://ntfy.example.org/***",
+            ),
+            (
+                "https://u:p@n8n.example/webhook/x?token=y",
+                "https://n8n.example/***",
+            ),
+            ("https://example.com/", "https://example.com/"),
+            ("https://example.com", "https://example.com/"),
+            ("not an address", HIDDEN),
+        ] {
+            assert_eq!(origin(given), shown, "{given}");
+        }
+    }
+
+    #[test]
+    fn quoted_xml_and_encoded_secrets_are_hidden() {
+        assert_eq!(
+            text("password='hunter2' user='bob'"),
+            "password='***' user='bob'"
+        );
+        assert_eq!(
+            text("<Error><Code>X</Code><Password>pw1</Password></Error>"),
+            "<Error><Code>X</Code><Password>***</Password></Error>"
+        );
+        let s3 = text(
+            "<AWSAccessKeyId>AKIA123</AWSAccessKeyId><StringToSign>AWS4 abc</StringToSign>\
+             <SignatureProvided>f00d</SignatureProvided><RequestId>R1</RequestId>",
+        );
+        assert!(!s3.contains("AKIA123"), "{s3}");
+        assert!(!s3.contains("AWS4 abc"), "{s3}");
+        assert!(!s3.contains("f00d"), "{s3}");
+        assert!(s3.contains("<RequestId>R1</RequestId>"), "{s3}");
+        assert_eq!(text("api%5Fkey=abc&page=1"), "api%5Fkey=***&page=1");
+        for name in ["passcode", "bearer", "jwt", "x_jwt"] {
+            assert!(is_secret_name(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_value_named_by_its_sibling_is_hidden() {
+        let v = json!([
+            {"name": "password", "value": "x1"},
+            {"key": "api_key", "value": "x2"},
+            {"field": "Token", "val": "x3"},
+            {"name": "color", "value": "red"}
+        ]);
+        let out = hide_json(&v);
+        assert_eq!(out[0]["value"], HIDDEN);
+        assert_eq!(out[1]["value"], HIDDEN);
+        assert_eq!(out[2]["val"], HIDDEN);
+        assert_eq!(out[3]["value"], "red");
+    }
+
+    #[test]
+    fn an_address_that_does_not_parse_still_loses_its_password() {
+        let out = url("mqtt://user:pw@broker.local:99999/x?token=t");
+        assert!(!out.contains("user:pw"), "{out}");
+        assert!(out.contains("//***@broker.local"), "{out}");
+        assert!(!out.contains("token=t"), "{out}");
     }
 
     #[test]

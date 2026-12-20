@@ -164,10 +164,20 @@ async fn json_within(mut res: reqwest::Response, max: usize) -> Result<serde_jso
     tracing::trace!(
         "{} answered {status}: {}",
         mask::url(from.as_str()),
-        mask::bytes(&body)
+        shown_answer(&from, &body)
     );
     serde_json::from_slice(&body)
         .map_err(|e| Error::Other(format!("the printer's answer isn't JSON: {e}")))
+}
+
+/// A printer's answer for the log. Moonraker's one-time WebSocket token
+/// is the whole answer there, under a name that isn't a secret's.
+fn shown_answer(from: &reqwest::Url, body: &[u8]) -> String {
+    if from.path().ends_with("/access/oneshot_token") {
+        "(a one-time token, not shown)".into()
+    } else {
+        mask::bytes(body)
+    }
 }
 
 /// Reads a print's grams from a G-code or binary G-code download, keeping
@@ -351,6 +361,15 @@ pub(crate) mod tests {
     use super::*;
     use flate2::{Compression, write::ZlibEncoder};
     use std::io::Write;
+
+    #[test]
+    fn a_one_time_token_stays_out_of_the_log() {
+        let token = reqwest::Url::parse("http://k1.local:7125/access/oneshot_token").unwrap();
+        let shown = shown_answer(&token, br#"{"result":"ABCDEF123"}"#);
+        assert!(!shown.contains("ABCDEF123"), "{shown}");
+        let status = reqwest::Url::parse("http://k1.local:7125/printer/info").unwrap();
+        assert!(shown_answer(&status, br#"{"result":{"state":"ready"}}"#).contains("ready"));
+    }
 
     /// A small binary G-code file, as PrusaSlicer writes one.
     pub(crate) fn bgcode(producer: &str, print: &str, slicer: &str) -> Vec<u8> {

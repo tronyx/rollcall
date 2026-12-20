@@ -47,7 +47,7 @@ impl Notifier {
                 msg.event.key(),
                 c.name,
                 c.kind,
-                mask::text(e)
+                failure_note(&c.kind, e)
             ),
         }
         result
@@ -195,17 +195,14 @@ impl Notifier {
         if tracing::enabled!(tracing::Level::TRACE)
             && let Some(built) = req.try_clone().and_then(|r| r.build().ok())
         {
-            // Pushover's form carries the app token and the user's key.
-            let sent = match (c.kind.as_str(), built.body().and_then(|b| b.as_bytes())) {
-                ("pushover", _) => "(a form with the app token and user key, not shown)".into(),
-                (_, Some(b)) => mask::bytes(b),
-                (_, None) => String::new(),
-            };
             tracing::trace!(
-                "notifications: {} {} {}",
-                built.method(),
-                mask::url(built.url().as_str()),
-                sent
+                "notifications: {}",
+                request_note(
+                    &c.kind,
+                    built.method().as_str(),
+                    built.url().as_str(),
+                    built.body().and_then(|b| b.as_bytes())
+                )
             );
         }
         let res = req.send().await.map_err(|e| {
@@ -261,4 +258,64 @@ pub fn signature(secret: &str, body: &[u8]) -> String {
         "sha256={}",
         crate::secrets::hex(ring::hmac::sign(&key, body).as_ref())
     )
+}
+
+/// Why a message didn't go, for the log. An email's reason can hold the
+/// address it was for, so it's left out.
+fn failure_note(kind: &str, why: &str) -> String {
+    if kind == "email" {
+        "(the reason is on the channel in Settings)".into()
+    } else {
+        mask::text(why)
+    }
+}
+
+/// A request to a channel, for the log: where it went (the host only, as
+/// a webhook keeps its secret in the path or query) and what it carried.
+fn request_note(kind: &str, method: &str, url: &str, body: Option<&[u8]>) -> String {
+    // Pushover's form carries the app token and the user's key.
+    let sent = match (kind, body) {
+        ("pushover", _) => "(a form with the app token and user key, not shown)".into(),
+        (_, Some(b)) => mask::bytes(b),
+        (_, None) => String::new(),
+    };
+    format!("{method} {} {sent}", mask::origin(url))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_request_shows_the_host_and_a_masked_body() {
+        let note = request_note(
+            "slack",
+            "POST",
+            "https://chat.example.com/hooks/abc123",
+            Some(br#"{"text":"Low on PLA","token":"t1"}"#),
+        );
+        assert!(
+            note.starts_with("POST https://chat.example.com/*** "),
+            "{note}"
+        );
+        assert!(note.contains("Low on PLA"), "{note}");
+        assert!(!note.contains("abc123") && !note.contains("t1"), "{note}");
+        let note = request_note(
+            "pushover",
+            "POST",
+            "https://api.pushover.net/1/messages.json",
+            Some(b"token=a&user=b"),
+        );
+        assert!(!note.contains("user=b"), "{note}");
+    }
+
+    #[test]
+    fn an_email_failure_keeps_its_reason_out_of_the_log() {
+        let why = "550 no such user: bob@example.com";
+        assert!(!failure_note("email", why).contains("bob@example.com"));
+        assert_eq!(
+            failure_note("ntfy", "it answered 500 password=x"),
+            "it answered 500 password=***"
+        );
+    }
 }

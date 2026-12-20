@@ -43,7 +43,7 @@ pub enum LogLevel {
     /// Also each request, and the steps of printer connections and other
     /// background work.
     Debug,
-    /// Also what printers and other services send, in full.
+    /// Also what printers and other services send, cut short after 4 KB, with secrets masked.
     Verbose,
 }
 

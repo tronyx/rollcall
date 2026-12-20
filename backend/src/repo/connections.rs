@@ -543,6 +543,8 @@ async fn move_tag(tx: &mut crate::db::Tx, from: Uuid, to: Uuid) -> AppResult<()>
 pub struct TagSeen {
     pub tag: String,
     pub spool_id: Option<Uuid>,
+    /// Someone emptied the slot by hand while this tag stayed in it.
+    pub emptied: bool,
 }
 
 /// Matches the RFID tags a printer reads to spools. A tag linked to a spool
@@ -568,9 +570,12 @@ pub async fn match_tags(
         let repicked = prev.is_some_and(|p| p.spool_id != picked) && picked.is_some();
         // Someone emptied the slot by hand: leave it until the spool changes.
         if let Some(p) = prev.filter(|p| p.spool_id.is_some() && picked.is_none()) {
-            tracing::debug!(
-                "printer {printer_id}: slot {slot}: emptied by hand; tag {tag} left alone until the spool changes"
-            );
+            // Said when it happens, not on every report after.
+            if !p.emptied {
+                tracing::debug!(
+                    "printer {printer_id}: slot {slot}: emptied by hand; tag {tag} left alone until the spool changes"
+                );
+            }
             cleared.insert(*slot, p.spool_id);
             continue;
         }
@@ -623,6 +628,7 @@ pub async fn match_tags(
                 TagSeen {
                     tag: tag.clone(),
                     spool_id,
+                    emptied: cleared.contains_key(slot),
                 },
             )
         })

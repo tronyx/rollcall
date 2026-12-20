@@ -209,10 +209,25 @@ async fn note(req: Request, next: Next) -> Response {
         return res;
     }
     // A refusal is small and already in Spoolman's shape: read its reason.
-    let (parts, body) = res.into_parts();
-    let bytes = axum::body::to_bytes(body, 64 * 1024)
-        .await
-        .unwrap_or_default();
+    // One that isn't known to be small goes out untouched, without it.
+    const MOST: u64 = 64 * 1024;
+    let small = http_body::Body::size_hint(res.body())
+        .exact()
+        .is_some_and(|n| n <= MOST);
+    if !small {
+        tracing::debug!("Spoolman API: {method} {path}: {status}");
+        return res;
+    }
+    let (mut parts, body) = res.into_parts();
+    let bytes = match axum::body::to_bytes(body, MOST as usize).await {
+        Ok(b) => b,
+        Err(_) => {
+            // Cut off while read: what's sent is now empty, so its old
+            // length mustn't go with it.
+            parts.headers.remove(header::CONTENT_LENGTH);
+            Bytes::new()
+        }
+    };
     let reason = serde_json::from_slice::<Value>(&bytes)
         .ok()
         .and_then(|v| v["message"].as_str().map(str::to_string))
@@ -787,8 +802,8 @@ async fn use_spool(
         Ok(d)
     };
     tracing::debug!(
-        "Spoolman API: {} reports using {} on spool {number_text} ({})",
-        me.user.username,
+        "Spoolman API: account {} reports using {} on spool {number_text} ({})",
+        me.user.id,
         match (weight, length) {
             (Some(w), _) => format!("{w} g"),
             (_, Some(l)) => format!("{l} mm"),
@@ -942,8 +957,8 @@ async fn patch(
         newest: nfc,
     };
     tracing::debug!(
-        "Spoolman API: {} changes spool {number_text} ({}): card_uids {:?}, nfc_id {:?}",
-        me.user.username,
+        "Spoolman API: account {} changes spool {number_text} ({}): card_uids {:?}, nfc_id {:?}",
+        me.user.id,
         spool.id,
         change.list,
         change.newest
@@ -1046,8 +1061,8 @@ async fn link_tag(
         Err(e) => return Err(e),
     }
     tracing::debug!(
-        "Spoolman API: {} linked tag {uid} to spool {number_text} ({})",
-        me.user.username,
+        "Spoolman API: account {} linked tag {uid} to spool {number_text} ({})",
+        me.user.id,
         spool.id
     );
     announce(&s, me.user.id).await;
@@ -1075,8 +1090,8 @@ async fn unlink_tag(
     check_write(&me)?;
     spool_tags::unlink(&s.pool, me.user.id, spool.id, &uid).await?;
     tracing::debug!(
-        "Spoolman API: {} took tag {uid} off spool {number_text} ({})",
-        me.user.username,
+        "Spoolman API: account {} took tag {uid} off spool {number_text} ({})",
+        me.user.id,
         spool.id
     );
     announce(&s, me.user.id).await;
@@ -1478,6 +1493,34 @@ async fn run_socket(mut ws: WebSocket, s: AppState, token_hash: Vec<u8>) {
 mod tests {
     use super::*;
     use rust_decimal_macros::dec;
+
+    /// At Debug, an error answer too large to read for its reason still
+    /// goes out whole.
+    #[tokio::test]
+    async fn a_large_error_answer_goes_out_whole() {
+        use tower::ServiceExt;
+        let big = "x".repeat(100 * 1024);
+        let sent = big.clone();
+        // A fallback, not a route: the API document's test counts routes.
+        let app = Router::new()
+            .fallback(move || async move { (axum::http::StatusCode::BAD_REQUEST, sent) })
+            .layer(middleware::from_fn(note));
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::DEBUG)
+            .with_writer(std::io::sink)
+            .finish();
+        let _on = tracing::subscriber::set_default(subscriber);
+        let req = Request::builder()
+            .uri("/rc_x/api/v1/info")
+            .body(Body::empty())
+            .unwrap();
+        let res = app.oneshot(req).await.unwrap();
+        assert_eq!(res.status(), axum::http::StatusCode::BAD_REQUEST);
+        let body = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(body.len(), big.len());
+    }
 
     #[test]
     fn the_log_never_shows_the_token() {
