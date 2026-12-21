@@ -71,7 +71,8 @@ pub async fn require_owner(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
 }
 
 /// Reuses an existing filament when the same product page or the same
-/// brand/material/product/color/diameter already exists; otherwise inserts it.
+/// brand/material/product/color/diameter/finish already exists; otherwise
+/// inserts it.
 pub async fn find_or_create(tx: &mut Tx, owner: Uuid, mut input: NewFilament) -> AppResult<Uuid> {
     input.normalize();
     if input.color_name.is_empty() {
@@ -80,6 +81,8 @@ pub async fn find_or_create(tx: &mut Tx, owner: Uuid, mut input: NewFilament) ->
     input.check()?;
     let brand_id = upsert_brand(tx, &input.brand_name).await?;
     let material_id = material_id_by_code(tx, &input.material_code).await?;
+    // Left out, it's worked out from the names, for matching too.
+    let finish = input.finish_or(None);
 
     let existing: Option<Uuid> = tx
         .scalar_opt(
@@ -90,7 +93,8 @@ pub async fn find_or_create(tx: &mut Tx, owner: Uuid, mut input: NewFilament) ->
             OR (brand_id = $2 AND material_id = $3
                 AND lower(coalesce(product_name, '')) = lower(coalesce($4, ''))
                 AND lower(color_name) = lower($5)
-                AND diameter_mm = $6))
+                AND diameter_mm = $6
+                AND coalesce(finish, '') = coalesce($8, '')))
         LIMIT 1
         "#)
             .bind(&input.source_url)
@@ -99,7 +103,8 @@ pub async fn find_or_create(tx: &mut Tx, owner: Uuid, mut input: NewFilament) ->
             .bind(&input.product_name)
             .bind(&input.color_name)
             .bind(input.diameter_mm)
-            .bind(owner),
+            .bind(owner)
+            .bind(finish),
         )
         .await?;
     if let Some(existing) = existing {
@@ -119,7 +124,6 @@ pub async fn find_or_create(tx: &mut Tx, owner: Uuid, mut input: NewFilament) ->
     apply_material_defaults(tx, material_id, &mut input.specs).await?;
     let extra = input.extra_colors(None);
     let multi_color = input.multi_color_or(&extra, None);
-    let finish = input.finish_or(None);
     let s = &input.specs;
     let scraped_at = (input.spec_source != SpecSource::Manual).then(now);
     let id = new_id();
@@ -228,8 +232,16 @@ pub async fn update_filament(
     input.check()?;
     require_owner(pool, me, id).await?;
     let mut tx = pool.begin().await?;
-    let brand_id = upsert_brand(&mut tx, &input.brand_name).await?;
-    let material_id = material_id_by_code(&mut tx, &input.material_code).await?;
+    write(&mut tx, id, &input).await?;
+    tx.commit().await?;
+    get_filament(pool, me, id).await
+}
+
+/// Writes `input` over the filament `id`, as [`update_filament`] does once
+/// the input is checked. A missing filament is a 404.
+async fn write(tx: &mut Tx, id: Uuid, input: &NewFilament) -> AppResult<()> {
+    let brand_id = upsert_brand(tx, &input.brand_name).await?;
+    let material_id = material_id_by_code(tx, &input.material_code).await?;
     let kept: Kept = tx
         .opt(
             q("SELECT extra_color_hexes, multi_color, finish FROM filaments WHERE id = $1")
@@ -289,6 +301,121 @@ pub async fn update_filament(
     if n == 0 {
         return Err(AppError::NotFound("filament"));
     }
+    Ok(())
+}
+
+/// Changes the filament of one spool only, leaving it as it is for the
+/// other spools of it. The change has to make it another filament (a
+/// different brand, material, product, color, diameter or finish). When you
+/// already have that one, the spool joins it, as it is; otherwise it gets a
+/// new one with `input`, keeping what the edit doesn't say from the
+/// filament it had, but not its product page, which stays with that one.
+/// Only the owner of the spool and the filament can. Returns the filament.
+pub async fn change_for_spool(
+    pool: &Db,
+    me: Uuid,
+    spool_id: Uuid,
+    mut input: NewFilament,
+) -> AppResult<Uuid> {
+    input.normalize();
+    if input.color_name.is_empty() {
+        return Err(AppError::BadRequest("color_name is required".into()));
+    }
+    input.check()?;
+    let (access, owner) = super::spools::access(pool, me, spool_id).await?;
+    if access != Access::Owner {
+        return Err(AppError::Forbidden(
+            "Only the spool's owner can change its filament.".into(),
+        ));
+    }
+    let old: Uuid = pool
+        .scalar(q("SELECT filament_id FROM spools WHERE id = $1").bind(spool_id))
+        .await?;
+    require_owner(pool, me, old).await?;
+    let mut tx = pool.begin().await?;
+    let brand_id = upsert_brand(&mut tx, &input.brand_name).await?;
+    let material_id = material_id_by_code(&mut tx, &input.material_code).await?;
+    let kept: Kept = tx
+        .one(
+            q("SELECT extra_color_hexes, multi_color, finish FROM filaments WHERE id = $1")
+                .bind(old),
+        )
+        .await?;
+    let finish = input.finish_or(Some(kept.finish));
+    // The filament it would be, as the identity index has it.
+    let like: Option<Uuid> = tx
+        .scalar_opt(
+            q(r#"
+        SELECT id FROM filaments
+        WHERE owner_id = $1 AND brand_id = $2 AND material_id = $3
+          AND lower(coalesce(product_name, '')) = lower(coalesce($4, ''))
+          AND lower(color_name) = lower($5)
+          AND diameter_mm = $6
+          AND coalesce(finish, '') = coalesce($7, '')
+        "#)
+            .bind(owner)
+            .bind(brand_id)
+            .bind(material_id)
+            .bind(&input.product_name)
+            .bind(&input.color_name)
+            .bind(input.diameter_mm)
+            .bind(finish),
+        )
+        .await?;
+    let to = match like {
+        Some(same) if same == old => {
+            return Err(AppError::BadRequest(
+                "That's still the same filament. To change it for this spool only, change its \
+                 brand, material, product, color, diameter or finish; other details are the \
+                 same for every spool of a filament."
+                    .into(),
+            ));
+        }
+        Some(like) => like,
+        None => {
+            // The product page stays with the filament it's for.
+            let old_url: Option<String> = tx
+                .scalar(q("SELECT source_url FROM filaments WHERE id = $1").bind(old))
+                .await?;
+            if input.source_url.is_some() && input.source_url == old_url {
+                input.source_url = None;
+            }
+            let id = new_id();
+            let at = now();
+            tx.run(
+                q(r#"
+            INSERT INTO filaments (
+                id, owner_id, brand_id, material_id, product_name, color_name, diameter_mm,
+                finish, spec_source, scraped_at, scrape_raw, extra_color_hexes, multi_color,
+                created_at, updated_at
+            )
+            SELECT $1, $2, $3, $4, $5, $6, $7, $8, spec_source, scraped_at, scrape_raw,
+                extra_color_hexes, multi_color, $9, $9
+            FROM filaments WHERE id = $10
+            "#)
+                .bind(id)
+                .bind(owner)
+                .bind(brand_id)
+                .bind(material_id)
+                .bind(&input.product_name)
+                .bind(&input.color_name)
+                .bind(input.diameter_mm)
+                .bind(finish)
+                .bind(at)
+                .bind(old),
+            )
+            .await?;
+            write(&mut tx, id, &input).await?;
+            id
+        }
+    };
+    tx.run(
+        q("UPDATE spools SET filament_id = $2, updated_at = $3 WHERE id = $1")
+            .bind(spool_id)
+            .bind(to)
+            .bind(now()),
+    )
+    .await?;
     tx.commit().await?;
-    get_filament(pool, me, id).await
+    Ok(to)
 }

@@ -59,6 +59,8 @@
 			{filament}
 			materials={view.materials}
 			spoolCount={view.sharedCount}
+			spoolId={spool.id}
+			othersShare={view.sharedCount !== null && view.sharedCount > spool.spool_count}
 			onSaved={filamentSaved}
 			onCancel={() => (view.editing = null)}
 		/>

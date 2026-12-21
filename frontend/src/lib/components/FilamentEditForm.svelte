@@ -13,6 +13,8 @@
 		filament,
 		materials,
 		spoolCount,
+		spoolId = null,
+		othersShare = false,
 		onSaved,
 		onCancel
 	}: {
@@ -20,6 +22,10 @@
 		materials: Material[];
 		/** How many spools share this filament, for the warning. */
 		spoolCount: number | null;
+		/** The spool the form was opened from, which can get a filament of its own. */
+		spoolId?: string | null;
+		/** Other entries use this filament too, so the change can be for this spool only. */
+		othersShare?: boolean;
 		onSaved: (f: Filament) => void;
 		onCancel: () => void;
 	} = $props();
@@ -32,6 +38,20 @@
 	unsaved(() => !done && changed(form, opened), 'this filament');
 	let saving = $state(false);
 	let error = $state<string | null>(null);
+	// Every spool of the filament, or only the one the form was opened from.
+	let scope = $state<'all' | 'this'>('all');
+	const same = (a: string | null | undefined, b: string | null | undefined) =>
+		(a ?? '').trim().toLowerCase() === (b ?? '').trim().toLowerCase();
+	// A spool can have a filament of its own only when it's another filament.
+	const otherFilament = $derived(
+		!same(form.brand_name, opened.brand_name) ||
+			!same(form.material_code, opened.material_code) ||
+			!same(form.product_name, opened.product_name) ||
+			!same(form.color_name, opened.color_name) ||
+			Number(form.diameter_mm) !== Number(opened.diameter_mm) ||
+			(form.finish ?? null) !== (opened.finish ?? null)
+	);
+	const thisOnly = $derived(othersShare && !!spoolId && scope === 'this');
 
 	const blank = (v: string | null) => (v == null || v.trim() === '' ? null : v.trim());
 	const num = (v: number | null | undefined) =>
@@ -46,7 +66,7 @@
 		saving = true;
 		error = null;
 		try {
-			const updated = await api.updateFilament(filament.id, {
+			const body = {
 				brand_name: form.brand_name,
 				material_code: form.material_code,
 				product_name: blank(form.product_name),
@@ -70,7 +90,10 @@
 				source_url: blank(form.source_url),
 				image_url: blank(form.image_url),
 				is_abrasive: form.is_abrasive
-			});
+			};
+			const updated = thisOnly
+				? await api.filament((await api.changeSpoolFilament(spoolId!, body)).filament_id)
+				: await api.updateFilament(filament.id, body);
 			done = true;
 			onSaved(updated);
 		} catch (err) {
@@ -112,7 +135,30 @@
 {/snippet}
 
 <form onsubmit={save} class="grid grid-cols-2 gap-3">
-	{#if spoolCount !== null && spoolCount > 1}
+	{#if othersShare && spoolId}
+		<fieldset class="col-span-2">
+			<legend class="field-label">
+				{spoolCount} spools use this filament. Change it for
+			</legend>
+			<div class="mt-1 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+				<label class="flex items-center gap-2">
+					<input type="radio" bind:group={scope} value="all" />
+					All {spoolCount} spools
+				</label>
+				<label class="flex items-center gap-2">
+					<input type="radio" bind:group={scope} value="this" />
+					Only this spool
+				</label>
+			</div>
+			{#if scope === 'this'}
+				<p class="mt-1 text-xs text-slate-600 dark:text-slate-400">
+					{otherFilament
+						? 'This spool gets a filament of its own with these details, or joins one of yours that already has them. The other spools keep the filament as it is.'
+						: 'Change the brand, material, product, color, diameter or finish to give this spool a filament of its own. Other details, such as temperatures, are the same for every spool of a filament.'}
+				</p>
+			{/if}
+		</fieldset>
+	{:else if spoolCount !== null && spoolCount > 1}
 		<Notice kind="warning" class="col-span-2">
 			{spoolCount} spools use this filament. Your changes apply to all of them.
 		</Notice>
@@ -242,7 +288,7 @@
 		>
 			Cancel
 		</button>
-		<button type="submit" disabled={saving} class="btn-primary">
+		<button type="submit" disabled={saving || (thisOnly && !otherFilament)} class="btn-primary">
 			{saving ? 'Saving…' : 'Save'}
 		</button>
 	</div>

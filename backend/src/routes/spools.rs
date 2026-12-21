@@ -4,13 +4,13 @@ use crate::{
     auth::CurrentUser,
     error::{AppError, AppResult},
     models::{
-        BatchAction, BatchFailure, BatchResult, CreateSpool, MoveSpool, MovedSpools, PhotoOwner,
-        SpoolBatch, SpoolFilter, SpoolView, UpdateSpool, WeightAdjustment, WeightEvent,
+        BatchAction, BatchFailure, BatchResult, CreateSpool, MoveSpool, MovedSpools, NewFilament,
+        PhotoOwner, SpoolBatch, SpoolFilter, SpoolView, UpdateSpool, WeightAdjustment, WeightEvent,
         WeightEventKind,
     },
     repo::{
         activity::{self, Action},
-        photos, prints, spool_csv,
+        filaments, photos, prints, spool_csv,
         spool_page::{self, SpoolPaging, SpoolSummary},
         spool_tags,
         spools::{self, WeightChange},
@@ -44,6 +44,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
             .routes(routes!(duplicates))
             .routes(routes!(merge))
             .routes(routes!(split))
+            .routes(routes!(own_filament))
             .routes(routes!(shelve))
             .routes(routes!(unlink_printer_tag))
             .routes(routes!(link_tag))
@@ -528,6 +529,36 @@ async fn merge(
     );
     activity::spool(&s.pool, Some(me.id), &merged, Action::Merged, Some(detail)).await;
     Ok(Json(merged))
+}
+
+/// `PUT /api/spools/{id}/filament`: the body of `PUT /api/filaments/{id}`,
+/// for this spool only. The spool gets a filament of its own with the
+/// change, or joins one of yours that's the same once changed (brand,
+/// material, product, color, diameter and finish); the other spools of
+/// its filament keep it as it was. Returns the spool.
+#[utoipa::path(
+    put,
+    path = "/spools/{id}/filament",
+    summary = "Change the filament of this spool only",
+    responses((status = 200, body = SpoolView)),
+)]
+async fn own_filament(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+    Json(body): Json<NewFilament>,
+) -> AppResult<Json<SpoolView>> {
+    filaments::change_for_spool(&s.pool, me.id, id, body).await?;
+    let spool = spools::get_spool(&s.pool, me.id, id).await?;
+    activity::spool(
+        &s.pool,
+        Some(me.id),
+        &spool,
+        Action::Changed,
+        Some("gave it a filament of its own".into()),
+    )
+    .await;
+    Ok(Json(spool))
 }
 
 /// Takes one spool out of this entry into its own; returns the new entry.

@@ -1518,3 +1518,117 @@ async fn reusable_spools() {
             .all(|k| k["name"].is_string() && k["weight_g"].as_f64().unwrap() > 0.0)
     );
 }
+
+/// Changing the filament for one spool only: it gets a filament of its own
+/// with the change, and a later spool changed the same way joins that one.
+#[tokio::test]
+async fn a_filament_changed_for_one_spool_only() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let add = async || {
+        let (status, s) = call(
+            &app,
+            Method::POST,
+            "/spools",
+            Some(new_spool("Black", "111", 1000.0)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{s}");
+        s
+    };
+    let (a, b, c) = (add().await, add().await, add().await);
+    let shared = a["filament_id"].clone();
+    assert_eq!(b["filament_id"], shared);
+    let mut matte = new_spool("Black", "111", 1000.0)["filament"].clone();
+    matte["finish"] = json!("matte");
+    matte["nozzle_temp_min_c"] = json!(240);
+
+    let (status, got) = call(
+        &app,
+        Method::PUT,
+        &format!("/spools/{}/filament", a["id"].as_str().unwrap()),
+        Some(matte.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{got}");
+    assert_eq!(got["finish"], "matte", "{got}");
+    assert_ne!(got["filament_id"], shared);
+    let own = got["filament_id"].clone();
+    let (_, f) = call(
+        &app,
+        Method::GET,
+        &format!("/filaments/{}", own.as_str().unwrap()),
+        None,
+    )
+    .await;
+    assert_eq!(f["nozzle_temp_min_c"], 240, "{f}");
+    // The others keep the filament as it was.
+    let (_, old) = call(
+        &app,
+        Method::GET,
+        &format!("/filaments/{}", shared.as_str().unwrap()),
+        None,
+    )
+    .await;
+    assert_eq!(old["finish"], Value::Null, "{old}");
+    assert_eq!(old["nozzle_temp_min_c"], 230, "{old}");
+
+    // Another spool made matte the same way joins it, as it is.
+    matte["nozzle_temp_min_c"] = json!(235);
+    let (status, got) = call(
+        &app,
+        Method::PUT,
+        &format!("/spools/{}/filament", b["id"].as_str().unwrap()),
+        Some(matte),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{got}");
+    assert_eq!(got["filament_id"], own);
+    let (_, f) = call(
+        &app,
+        Method::GET,
+        &format!("/filaments/{}", own.as_str().unwrap()),
+        None,
+    )
+    .await;
+    assert_eq!(f["nozzle_temp_min_c"], 240, "{f}");
+    let (_, left) = call(
+        &app,
+        Method::GET,
+        &format!("/spools/{}", c["id"].as_str().unwrap()),
+        None,
+    )
+    .await;
+    assert_eq!(left["filament_id"], shared);
+
+    // A change that leaves it the same filament is for every spool of it.
+    let mut hotter = new_spool("Black", "111", 1000.0)["filament"].clone();
+    hotter["nozzle_temp_min_c"] = json!(245);
+    let (status, err) = call(
+        &app,
+        Method::PUT,
+        &format!("/spools/{}/filament", c["id"].as_str().unwrap()),
+        Some(hotter),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{err}");
+    assert!(err.to_string().contains("same filament"), "{err}");
+
+    // A new spool in matte goes with the matte one, and one with no finish
+    // with the plain one.
+    let mut body = new_spool("Black", "111", 1000.0);
+    body["filament"]["finish"] = json!("matte");
+    let (_, d) = call(&app, Method::POST, "/spools", Some(body)).await;
+    assert_eq!(d["filament_id"], own, "{d}");
+    let e = add().await;
+    assert_eq!(e["filament_id"], shared, "{e}");
+
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        "/spools/00000000-0000-0000-0000-000000000000/filament",
+        Some(new_spool("Black", "111", 1000.0)["filament"].clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
