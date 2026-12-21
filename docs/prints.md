@@ -7,7 +7,7 @@
 Rollcall can take the filament each print uses off the right spool by itself, in one of two ways:
 
 - **Straight from the printer**: Rollcall connects to a [Bambu Lab](#-straight-from-a-bambu-lab-printer), [Klipper](#-straight-from-a-klipper-printer), [Prusa](#-straight-from-a-prusa-printer) or [OctoPrint](#-straight-from-octoprint) printer over your network and logs each print when it ends, with the spools in the slots it used. The grams come from the print's file when the printer shares it. Bambu Lab printers mostly don't (never when printing from internal storage), so their prints come in without grams: use the slicer script for those, or enter the grams on the Prints page. Klipper, Prusa and OctoPrint connections are meant to read the grams with no script, but haven't been tested on real printers yet.
-- **From the slicer**: OrcaSlicer and Bambu Studio run Rollcall's script each time they export the G-code. Slicing alone doesn't run it, and Snapmaker Orca's **Print** button doesn't either: export the file, or [connect the printer](#-straight-from-a-klipper-printer). The script reads the grams of each filament from the G-code and sends them to Rollcall. This works with any printer. With a Bambu Lab printer, use both: the printer says when a print ran and from which slots, and the script gives its grams.
+- **From the slicer**: OrcaSlicer and Bambu Studio run Rollcall's script on the G-code they make. For a Bambu Lab printer they run it each time they slice a plate, also a slice you only look at; for other printers, OrcaSlicer runs it when you export the G-code or send it to the printer. Snapmaker Orca's **Print** button doesn't run it: export the file, or [connect the printer](#-straight-from-a-klipper-printer). The script reads the grams of each filament from the G-code and sends them to Rollcall. This works with any printer. With a Bambu Lab printer, use both: the printer says when a print ran and from which slots, and the script gives its grams.
 
 ### What Rollcall does by itself, and what the script adds
 
@@ -27,7 +27,7 @@ You often slice a model several times while you change colors, supports or setti
 - **Slicing the same model again** replaces the slice that's waiting, so only the version you print counts. A model's name is compared without case.
 - **Remove** drops a slice you won't print, and a slice that isn't printed within 7 days goes by itself.
 
-Waiting slices don't count as prints anywhere else: not under **Needs a spool**, on the Stats page, in projects or on a model's page. If you only export what you print, add `--printed` to the script's line in the slicer, and each print takes its filament straight away, as before.
+Waiting slices don't count as prints anywhere else: not under **Needs a spool**, on the Stats page, in projects or on a model's page. If you print everything you export, add `--printed` to the script's line in the slicer, and each print takes its filament straight away, as before. Don't with a Bambu Lab printer: the slicer runs the script on every slice there, so a plate you only looked at would take its filament too.
 
 A print with more than one filament waiting gets **Take all**, which takes each from the spool shown for it. Prints show what their filament cost when the spools have a purchase price.
 
