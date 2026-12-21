@@ -15,7 +15,7 @@ The API tests run on the database that `TEST_DATABASE_URL` names (or `DATABASE_U
 
 | Database | `TEST_DATABASE_URL` | Each test gets |
 | --- | --- | --- |
-| PostgreSQL | `postgres://rollcall:rollcall@localhost:5432/rollcall` (`docker compose up -d db`) | A new database `rc_test_<random>` |
+| PostgreSQL | `postgres://rollcall:rollcall@localhost:5432/rollcall` (`docker compose up -d db`) | A new database `rc_test_<random>`, copied by the server from one migrated once per run (`CREATE DATABASE ... TEMPLATE`) |
 | SQLite | `sqlite:` | A new file in the temp folder |
 | MySQL/MariaDB | `mysql://root:password@localhost:3306/` | A new database `rc_test_<random>`, a copy of one migrated once per run (the migrations are slow there). A test checks that a copy matches its template table for table and row for row |
 

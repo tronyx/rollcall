@@ -51,16 +51,21 @@ mod stats;
 
 /// A new, migrated database for one test.
 ///
-/// On MySQL and MariaDB, running the 80-odd migrations takes a second or
-/// more a test, most of the API tests' time there. So the first test
-/// migrates a template database the usual way, and each test after it
-/// starts from a copy of that: the template's own `CREATE TABLE` statements
-/// and its rows (see [`MySqlTemplate`]). `migrate` still runs on the copy,
-/// and checks its migration records against the code.
-/// `a_copied_database_is_the_migrated_template` checks a copy against it, and `empty_db` with `migrate` is still the way to
-/// test the migrations themselves.
+/// Running the 80-odd migrations takes a second or more a test on MySQL and
+/// MariaDB, and about half a second on PostgreSQL. So on those servers the
+/// first test migrates a template database the usual way, and each test
+/// after it starts from a copy of that. PostgreSQL copies it itself
+/// (`CREATE DATABASE ... TEMPLATE`, file for file); on MySQL it's the
+/// template's own `CREATE TABLE` statements and its rows (see
+/// [`MySqlTemplate`]), and `a_copied_database_is_the_migrated_template`
+/// checks a copy against it. `migrate` still runs on every copy, and checks
+/// its migration records against the code. `empty_db` with `migrate` is
+/// still the way to test the migrations themselves.
 pub(crate) async fn test_db() -> Db {
-    let (url, backend) = new_database().await;
+    let (url, backend) = match rollcall::db::Backend::from_url(&server_url()).unwrap() {
+        rollcall::db::Backend::Postgres => new_database(Some(pg_template().await)).await,
+        _ => new_database(None).await,
+    };
     if backend == rollcall::db::Backend::MySql {
         MySqlTemplate::get().await.copy_to(&url).await;
     }
@@ -71,15 +76,40 @@ pub(crate) async fn test_db() -> Db {
 
 /// A new database for one test, with no migrations applied.
 pub(crate) async fn empty_db() -> Db {
-    let (url, _) = new_database().await;
+    let (url, _) = new_database(None).await;
     rollcall::db::connect(&url).await.unwrap()
 }
 
-/// Makes a new, empty database on the test server and returns its address.
-async fn new_database() -> (String, rollcall::db::Backend) {
-    let base = std::env::var("TEST_DATABASE_URL")
+/// The test server's address, from `TEST_DATABASE_URL` or `DATABASE_URL`.
+fn server_url() -> String {
+    std::env::var("TEST_DATABASE_URL")
         .or_else(|_| std::env::var("DATABASE_URL"))
-        .expect("set TEST_DATABASE_URL (or DATABASE_URL) to run the API tests");
+        .expect("set TEST_DATABASE_URL (or DATABASE_URL) to run the API tests")
+}
+
+/// The name of a PostgreSQL database migrated once for the whole test run,
+/// which [`new_database`] copies. Nothing stays connected to it, as
+/// PostgreSQL requires of a template.
+async fn pg_template() -> &'static str {
+    static NAME: tokio::sync::OnceCell<String> = tokio::sync::OnceCell::const_new();
+    NAME.get_or_init(|| async {
+        let (url, _) = new_database(None).await;
+        let db = rollcall::db::connect(&url).await.unwrap();
+        rollcall::db::migrate(&db).await.unwrap();
+        db.close().await;
+        url::Url::parse(&url)
+            .unwrap()
+            .path()
+            .trim_start_matches('/')
+            .to_owned()
+    })
+    .await
+}
+
+/// Makes a new database on the test server, empty or (on PostgreSQL) a copy
+/// of `template`, and returns its address.
+async fn new_database(template: Option<&str>) -> (String, rollcall::db::Backend) {
+    let base = server_url();
     let name = format!("rc_test_{}", uuid::Uuid::new_v4().simple());
     let backend = rollcall::db::Backend::from_url(&base).unwrap();
     let url = match backend {
@@ -93,7 +123,10 @@ async fn new_database() -> (String, rollcall::db::Backend) {
                 rollcall::db::Backend::MySql => {
                     format!("CREATE DATABASE {name} CHARACTER SET utf8mb4")
                 }
-                _ => format!("CREATE DATABASE {name}"),
+                _ => match template {
+                    Some(template) => format!("CREATE DATABASE {name} TEMPLATE {template}"),
+                    None => format!("CREATE DATABASE {name}"),
+                },
             };
             admin.run(rollcall::db::q(create)).await.unwrap();
             admin.close().await;
@@ -132,7 +165,7 @@ impl MySqlTemplate {
 
     async fn make() -> Self {
         use sqlx::Connection;
-        let (url, _) = new_database().await;
+        let (url, _) = new_database(None).await;
         let db = rollcall::db::connect(&url).await.unwrap();
         rollcall::db::migrate(&db).await.unwrap();
         db.close().await;
@@ -235,7 +268,7 @@ impl MySqlTemplate {
 #[tokio::test]
 async fn a_copied_database_is_the_migrated_template() {
     use sqlx::Connection;
-    let (copied, backend) = new_database().await;
+    let (copied, backend) = new_database(None).await;
     if backend != rollcall::db::Backend::MySql {
         return;
     }

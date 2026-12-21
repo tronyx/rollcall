@@ -105,6 +105,48 @@ tokio = { version = "1", features = ["test-util"] }
 # A simulated Bambu Lab printer's TLS certificate in tests.
 rcgen = { version = "0.14", default-features = false, features = ["ring"] }
 
+# Reading a label (OCR) runs two neural networks in rten, and decoding a
+# photo is a tight loop too. Unoptimized, as in a debug build and the tests,
+# they're tens of times slower, and the OCR tests that read real photos took
+# minutes. These crates are built optimized there as well; Rollcall's own
+# code isn't, so it keeps its debug checks.
+[profile.dev.package.ocrs]
+opt-level = 3
+[profile.dev.package.rten]
+opt-level = 3
+[profile.dev.package.rten-base]
+opt-level = 3
+[profile.dev.package.rten-gemm]
+opt-level = 3
+[profile.dev.package.rten-imageproc]
+opt-level = 3
+[profile.dev.package.rten-onnx]
+opt-level = 3
+[profile.dev.package.rten-parallel]
+opt-level = 3
+[profile.dev.package.rten-sequence]
+opt-level = 3
+[profile.dev.package.rten-shape-inference]
+opt-level = 3
+[profile.dev.package.rten-simd]
+opt-level = 3
+[profile.dev.package.rten-tensor]
+opt-level = 3
+[profile.dev.package.rten-vecmath]
+opt-level = 3
+[profile.dev.package.image]
+opt-level = 3
+[profile.dev.package.image-webp]
+opt-level = 3
+[profile.dev.package.png]
+opt-level = 3
+[profile.dev.package.fdeflate]
+opt-level = 3
+[profile.dev.package.zune-core]
+opt-level = 3
+[profile.dev.package.zune-jpeg]
+opt-level = 3
+
 [profile.release]
 lto = "thin"
 strip = true
