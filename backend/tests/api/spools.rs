@@ -519,6 +519,79 @@ async fn finds_and_merges_duplicates() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
+/// Merging entries priced differently, or not at all: a spool with no price
+/// counts at the priced ones' average per gram, and only one currency adds up.
+#[tokio::test]
+async fn merging_prices() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let add = async |price: Option<f64>, currency: &str| {
+        let mut body = new_spool("Red", "c00", 1000.0);
+        body["purchase_price"] = json!(price);
+        body["currency"] = json!(currency);
+        let (status, s) = call(&app, Method::POST, "/spools", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{s}");
+        s["id"].as_str().unwrap().to_string()
+    };
+    // Five at 20 and 25, four with no price: 9 spools, 110 for the five,
+    // so 22 a spool, and 198 in all.
+    let mut ids = Vec::new();
+    for price in [
+        Some(20.0),
+        None,
+        Some(25.0),
+        None,
+        Some(20.0),
+        Some(20.0),
+        None,
+        Some(25.0),
+        None,
+    ] {
+        ids.push(add(price, "USD").await);
+    }
+    let (status, m) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{}/merge", ids[0]),
+        Some(json!({ "spool_ids": ids[1..] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{m}");
+    assert_eq!(m["spool_count"], 9);
+    assert_eq!(m["purchase_price"], 198.0, "{m}");
+    assert_eq!(m["currency"], "USD");
+
+    // An entry with no price takes the currency of the priced ones.
+    let none = add(None, "EUR").await;
+    let mut ids = vec![none];
+    ids.push(add(Some(30.0), "GBP").await);
+    let (status, m) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{}/merge", ids[0]),
+        Some(json!({ "spool_ids": ids[1..] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{m}");
+    assert_eq!(m["purchase_price"], 60.0, "{m}");
+    assert_eq!(m["currency"], "GBP");
+
+    // Prices in two currencies don't add up: nothing changes.
+    let usd = add(Some(20.0), "USD").await;
+    let eur = add(Some(18.0), "EUR").await;
+    let (status, err) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{usd}/merge"),
+        Some(json!({ "spool_ids": [eur] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{err}");
+    assert!(err.to_string().contains("currencies"), "{err}");
+    let (status, _) = call(&app, Method::GET, &format!("/spools/{eur}"), None).await;
+    assert_eq!(status, StatusCode::OK);
+}
+
 #[tokio::test]
 async fn filters_take_several_values() {
     let pool = test_db().await;
