@@ -82,8 +82,8 @@ pub(crate) async fn check_target(
     }
     if Reach::Public.refuses_target(target).await {
         return Err(crate::error::AppError::Forbidden(
-            "An admin has turned off local network addresses for non-admins. Use a public \
-             address, or ask an admin."
+            "Local network addresses are off for non-admins. An admin can turn them on in \
+             Settings › Accounts, or use a public address."
                 .into(),
         ));
     }
