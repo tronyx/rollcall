@@ -6,7 +6,7 @@
 - [ ] I've read the [contributing guide](https://github.com/tronyx/rollcall/blob/develop/.github/CONTRIBUTING.md) and this whole template.
 - [ ] This pull request makes one change.
 - [ ] I've updated the README or `docs/` if needed.
-- [ ] I've added a line about my change under **Unreleased** in `CHANGELOG.md`.
+- [ ] I've added a file about my change in `changelog.d/` (see its README).
 - [ ] I've tested my change and added or updated tests for it.
 - [ ] `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` pass in `backend/`.
 - [ ] `npm run lint`, `npm run check`, `npm test` and `npm run build` pass in `frontend/`.

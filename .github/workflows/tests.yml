@@ -75,6 +75,10 @@ jobs:
         with:
           dockerfile: Dockerfile
           config: .hadolint.yaml
+      # Each file in changelog.d/ is one change's lines for the next
+      # release (see changelog.d/README.md). Python comes with the runners.
+      - name: Check the changelog entries
+        run: python3 scripts/changelog.py check
       # The README, the pages in docs/, the changelog and everything in
       # .github, with the settings in .markdownlint.json. LICENSE.md is the
       # GNU AGPL's own text, which has to stay exactly as published.

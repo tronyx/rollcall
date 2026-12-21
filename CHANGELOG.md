@@ -2,25 +2,7 @@
 
 The notable changes to Rollcall, newest first.
 
-Rollcall uses [semantic versioning](https://semver.org). Each release is a merge of `develop` into `main`, with its own [GitHub release](https://github.com/tronyx/rollcall/releases) and Docker image tag (such as `:0.1.0`). Versions before 1.0 are betas: things can still change between them. Changes waiting on `develop` are listed under **Unreleased**.
-
-## Unreleased
-
-### Added
-
-- **Merge from Select mode**: on the Spools page, select two or more sealed entries of the same filament, then **Merge…**. They go into the oldest one, as **Merge into this one** on a spool's page does, after a word saying what that does and what spools with no price count at.
-- **A filament for one spool**: editing a filament that other entries share asks whether the change is for **All N spools** or **Only this spool**. Only this spool gives it a filament of its own, such as the one roll that's matte, or moves it to one of yours that already matches; the others keep theirs. `PUT /api/spools/{id}/filament` is new.
-
-### Changed
-
-- **Spool names** in pickers and lists put the material right after the brand every time: a product line that doesn't name it reads "Snapmaker PLA SnapSpeed · Black" where it was "Snapmaker SnapSpeed (PLA) · Black", like "Deeplee PLA · Galaxy Black" beside it.
-- **Spools**: sorting by **Brand and material** (the usual order) lists spools by brand, then material and color, whatever their status. Before, open spools came first, then drying, sealed and used-up ones, each sorted by brand. The status now decides only between spools of the same filament.
-- **Filaments**: the finish is part of what makes a filament one, so a matte and a Standard spool of the same product are two filaments. Adding a spool, importing and the catalog match a filament with the same finish, where before a matte spool joined the Standard filament (as a Spoolman import with both did). A filament with no finish set now says **Standard** instead of **Not set**.
-
-### Fixed
-
-- **Merging spools** with and without a price no longer spreads the known prices over every spool, which made each look cheaper: a spool with no price now counts at the priced ones' average per gram. Entries priced in different currencies can no longer be merged, where before their amounts were added as if in one currency.
-- **Brand filter**: the Spools page lists only the brands you have a spool of. A brand whose last spool you changed to another brand drops out (it stays while it's ticked, so you can clear it), and brands that only other accounts on the server use aren't listed. `GET /api/brands` takes `used=true` for this.
+Rollcall uses [semantic versioning](https://semver.org). Each release is a merge of `develop` into `main`, with its own [GitHub release](https://github.com/tronyx/rollcall/releases) and Docker image tag (such as `:0.1.0`). Versions before 1.0 are betas: things can still change between them. Changes waiting on `develop` are in [changelog.d/](changelog.d/), one file each, until the next release lists them here.
 
 ## 0.7.4 (beta), 2026-12-20
 
