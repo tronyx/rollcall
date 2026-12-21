@@ -99,8 +99,9 @@ export function sortByName<T extends Parameters<typeof spoolLabel>[0]>(spools: T
 
 /**
  * "Bambu Lab PLA Basic · Jade White · #R-0001". The material is always in
- * it: a product name that doesn't say it ("PolyLite", "Galaxy") gets it
- * after, as in "Polymaker PolyLite (PETG) · Galaxy Blue".
+ * it, after the brand: a product name that doesn't say it ("PolyLite",
+ * "SnapSpeed") comes after the material, as in "Polymaker PETG PolyLite ·
+ * Galaxy Blue", so every row reads the same way.
  */
 export function spoolLabel(s: {
 	brand_name: string;
@@ -114,7 +115,7 @@ export function spoolLabel(s: {
 		? s.material_code
 		: namesMaterial(product, s.material_code)
 			? product
-			: `${product} (${s.material_code})`;
+			: `${s.material_code} ${product}`;
 	return [`${s.brand_name} ${what}`, s.color_name, s.label_code ? `#${s.label_code}` : null]
 		.filter(Boolean)
 		.join(' · ');

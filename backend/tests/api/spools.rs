@@ -519,6 +519,79 @@ async fn finds_and_merges_duplicates() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
+/// Merging entries priced differently, or not at all: a spool with no price
+/// counts at the priced ones' average per gram, and only one currency adds up.
+#[tokio::test]
+async fn merging_prices() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let add = async |price: Option<f64>, currency: &str| {
+        let mut body = new_spool("Red", "c00", 1000.0);
+        body["purchase_price"] = json!(price);
+        body["currency"] = json!(currency);
+        let (status, s) = call(&app, Method::POST, "/spools", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{s}");
+        s["id"].as_str().unwrap().to_string()
+    };
+    // Five at 20 and 25, four with no price: 9 spools, 110 for the five,
+    // so 22 a spool, and 198 in all.
+    let mut ids = Vec::new();
+    for price in [
+        Some(20.0),
+        None,
+        Some(25.0),
+        None,
+        Some(20.0),
+        Some(20.0),
+        None,
+        Some(25.0),
+        None,
+    ] {
+        ids.push(add(price, "USD").await);
+    }
+    let (status, m) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{}/merge", ids[0]),
+        Some(json!({ "spool_ids": ids[1..] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{m}");
+    assert_eq!(m["spool_count"], 9);
+    assert_eq!(m["purchase_price"], 198.0, "{m}");
+    assert_eq!(m["currency"], "USD");
+
+    // An entry with no price takes the currency of the priced ones.
+    let none = add(None, "EUR").await;
+    let mut ids = vec![none];
+    ids.push(add(Some(30.0), "GBP").await);
+    let (status, m) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{}/merge", ids[0]),
+        Some(json!({ "spool_ids": ids[1..] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{m}");
+    assert_eq!(m["purchase_price"], 60.0, "{m}");
+    assert_eq!(m["currency"], "GBP");
+
+    // Prices in two currencies don't add up: nothing changes.
+    let usd = add(Some(20.0), "USD").await;
+    let eur = add(Some(18.0), "EUR").await;
+    let (status, err) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{usd}/merge"),
+        Some(json!({ "spool_ids": [eur] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{err}");
+    assert!(err.to_string().contains("currencies"), "{err}");
+    let (status, _) = call(&app, Method::GET, &format!("/spools/{eur}"), None).await;
+    assert_eq!(status, StatusCode::OK);
+}
+
 #[tokio::test]
 async fn filters_take_several_values() {
     let pool = test_db().await;
@@ -1517,6 +1590,151 @@ async fn reusable_spools() {
             .iter()
             .all(|k| k["name"].is_string() && k["weight_g"].as_f64().unwrap() > 0.0)
     );
+}
+
+/// Changing the filament for one spool only: it gets a filament of its own
+/// with the change, and a later spool changed the same way joins that one.
+#[tokio::test]
+async fn a_filament_changed_for_one_spool_only() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let add = async || {
+        let (status, s) = call(
+            &app,
+            Method::POST,
+            "/spools",
+            Some(new_spool("Black", "111", 1000.0)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{s}");
+        s
+    };
+    let (a, b, c) = (add().await, add().await, add().await);
+    let shared = a["filament_id"].clone();
+    assert_eq!(b["filament_id"], shared);
+    let mut matte = new_spool("Black", "111", 1000.0)["filament"].clone();
+    matte["finish"] = json!("matte");
+    matte["nozzle_temp_min_c"] = json!(240);
+
+    let (status, got) = call(
+        &app,
+        Method::PUT,
+        &format!("/spools/{}/filament", a["id"].as_str().unwrap()),
+        Some(matte.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{got}");
+    assert_eq!(got["finish"], "matte", "{got}");
+    assert_ne!(got["filament_id"], shared);
+    let own = got["filament_id"].clone();
+    let (_, f) = call(
+        &app,
+        Method::GET,
+        &format!("/filaments/{}", own.as_str().unwrap()),
+        None,
+    )
+    .await;
+    assert_eq!(f["nozzle_temp_min_c"], 240, "{f}");
+    // The others keep the filament as it was.
+    let (_, old) = call(
+        &app,
+        Method::GET,
+        &format!("/filaments/{}", shared.as_str().unwrap()),
+        None,
+    )
+    .await;
+    assert_eq!(old["finish"], Value::Null, "{old}");
+    assert_eq!(old["nozzle_temp_min_c"], 230, "{old}");
+
+    // Another spool made matte the same way joins it, as it is.
+    matte["nozzle_temp_min_c"] = json!(235);
+    let (status, got) = call(
+        &app,
+        Method::PUT,
+        &format!("/spools/{}/filament", b["id"].as_str().unwrap()),
+        Some(matte),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{got}");
+    assert_eq!(got["filament_id"], own);
+    let (_, f) = call(
+        &app,
+        Method::GET,
+        &format!("/filaments/{}", own.as_str().unwrap()),
+        None,
+    )
+    .await;
+    assert_eq!(f["nozzle_temp_min_c"], 240, "{f}");
+    let (_, left) = call(
+        &app,
+        Method::GET,
+        &format!("/spools/{}", c["id"].as_str().unwrap()),
+        None,
+    )
+    .await;
+    assert_eq!(left["filament_id"], shared);
+
+    // A change that leaves it the same filament is for every spool of it.
+    let mut hotter = new_spool("Black", "111", 1000.0)["filament"].clone();
+    hotter["nozzle_temp_min_c"] = json!(245);
+    let (status, err) = call(
+        &app,
+        Method::PUT,
+        &format!("/spools/{}/filament", c["id"].as_str().unwrap()),
+        Some(hotter),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{err}");
+    assert!(err.to_string().contains("same filament"), "{err}");
+
+    // A new spool in matte goes with the matte one, and one with no finish
+    // with the plain one.
+    let mut body = new_spool("Black", "111", 1000.0);
+    body["filament"]["finish"] = json!("matte");
+    let (_, d) = call(&app, Method::POST, "/spools", Some(body)).await;
+    assert_eq!(d["filament_id"], own, "{d}");
+    let e = add().await;
+    assert_eq!(e["filament_id"], shared, "{e}");
+    // No finish is Standard, a finish of its own: a glossy spool is another
+    // filament, and so are a Standard and a silk one beside a matte one.
+    let grey = |finish: Value| {
+        let mut body = new_spool("Grey", "888", 1000.0);
+        body["filament"]["finish"] = finish;
+        body
+    };
+    let (_, m) = call(&app, Method::POST, "/spools", Some(grey(json!("matte")))).await;
+    let (_, n) = call(&app, Method::POST, "/spools", Some(grey(Value::Null))).await;
+    assert_ne!(n["filament_id"], m["filament_id"], "{n}");
+    let mut body = new_spool("Black", "111", 1000.0);
+    body["filament"]["finish"] = json!("glossy");
+    let (_, g) = call(&app, Method::POST, "/spools", Some(body)).await;
+    assert_ne!(g["filament_id"], shared, "{g}");
+    assert_ne!(g["filament_id"], own, "{g}");
+    let (_, k) = call(&app, Method::POST, "/spools", Some(grey(json!("silk")))).await;
+    assert_ne!(k["filament_id"], m["filament_id"], "{k}");
+
+    // Making the matte filament plain again, for all its spools, would make
+    // it the plain one: that says so.
+    let mut plain = new_spool("Black", "111", 1000.0)["filament"].clone();
+    plain["finish"] = Value::Null;
+    let (status, err) = call(
+        &app,
+        Method::PUT,
+        &format!("/filaments/{}", own.as_str().unwrap()),
+        Some(plain),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{err}");
+    assert!(err.to_string().contains("already have"), "{err}");
+
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        "/spools/00000000-0000-0000-0000-000000000000/filament",
+        Some(new_spool("Black", "111", 1000.0)["filament"].clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
 /// The brand filter lists the brands you have a spool of: one whose last

@@ -87,6 +87,7 @@ struct MergeRow {
     spool_count: u32,
     #[sqlx(try_from = "OptDec")]
     purchase_price: Option<Decimal>,
+    currency: String,
     label_code: Option<String>,
     lot_number: Option<String>,
     notes: Option<String>,
@@ -94,7 +95,8 @@ struct MergeRow {
 }
 
 const MERGE_COLUMNS: &str = "owner_id, filament_id, is_refill, status, initial_weight_g, \
-    remaining_weight_g, spool_count, purchase_price, label_code, lot_number, notes, opened_at";
+    remaining_weight_g, spool_count, purchase_price, currency, label_code, lot_number, notes, \
+    opened_at";
 
 /// How far along a spool is, to keep the furthest status when merging.
 fn status_rank(s: SpoolStatus) -> u8 {
@@ -108,7 +110,8 @@ fn status_rank(s: SpoolStatus) -> u8 {
 }
 
 /// Folds other entries of the same filament into `id`: their spools,
-/// weights and prices add up, and their photos, humidity readings, custom
+/// weights and prices add up (a spool with no price counts at the priced
+/// ones' average per gram, and prices in two currencies can't merge), and their photos, humidity readings, custom
 /// values it lacks, and prints move over. Their own weight history is
 /// summed into one logged correction, and the entries are deleted. Only
 /// the owner can merge.
@@ -147,6 +150,13 @@ pub async fn merge_spools(pool: &Db, me: Uuid, id: Uuid, from: &[Uuid]) -> AppRe
         crate::repo::drying::end_left(&mut tx, *sid, at).await?;
     }
     let mut t: MergeRow = tx.one(load(id)).await?;
+    // The grams the prices are for, and the currency they're in.
+    let mut priced_g = Decimal::ZERO;
+    let mut currency = None;
+    if t.purchase_price.is_some() {
+        priced_g = t.initial_weight_g;
+        currency = Some(t.currency.clone());
+    }
     let mut merged_in = 0u32;
     let mut added = Decimal::ZERO;
     let mut notes: Vec<String> = t.notes.iter().cloned().collect();
@@ -173,6 +183,15 @@ pub async fn merge_spools(pool: &Db, me: Uuid, id: Uuid, from: &[Uuid]) -> AppRe
             )));
         }
 
+        if s.purchase_price.is_some() {
+            if currency.as_ref().is_some_and(|c| *c != s.currency) {
+                return Err(AppError::BadRequest(
+                    "spools priced in different currencies can't be merged".into(),
+                ));
+            }
+            currency = Some(s.currency.clone());
+            priced_g += s.initial_weight_g;
+        }
         t.spool_count += s.spool_count;
         t.initial_weight_g += s.initial_weight_g;
         t.remaining_weight_g += s.remaining_weight_g;
@@ -253,6 +272,14 @@ pub async fn merge_spools(pool: &Db, me: Uuid, id: Uuid, from: &[Uuid]) -> AppRe
             .await?;
     }
 
+    // Spools with no price cost what the priced ones do, gram for gram.
+    if let Some(price) = t.purchase_price
+        && priced_g > Decimal::ZERO
+        && priced_g < t.initial_weight_g
+    {
+        t.purchase_price = Some((price * t.initial_weight_g / priced_g).round_dp(2));
+    }
+    let currency = currency.unwrap_or(t.currency);
     if t.remaining_weight_g > Decimal::ZERO && t.status == SpoolStatus::Empty {
         t.status = SpoolStatus::Sealed;
     }
@@ -262,7 +289,7 @@ pub async fn merge_spools(pool: &Db, me: Uuid, id: Uuid, from: &[Uuid]) -> AppRe
         UPDATE spools SET
             spool_count = $2, initial_weight_g = $3, remaining_weight_g = $4,
             purchase_price = $5, status = $6, opened_at = $7, lot_number = $8,
-            notes = $9, label_code = $10,
+            notes = $9, label_code = $10, currency = $12,
             emptied_at = CASE WHEN $6 = 'empty' THEN emptied_at END,
             updated_at = $11
         WHERE id = $1
@@ -277,7 +304,8 @@ pub async fn merge_spools(pool: &Db, me: Uuid, id: Uuid, from: &[Uuid]) -> AppRe
         .bind(t.lot_number)
         .bind(notes)
         .bind(t.label_code)
-        .bind(at),
+        .bind(at)
+        .bind(currency),
     )
     .await?;
     // Drying with no session running (an entry was drying without one):

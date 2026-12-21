@@ -123,7 +123,8 @@ describe('labels', () => {
 				label_code: 'R-0001'
 			})
 		).toBe('Bambu Lab PLA Basic · Jade White · #R-0001');
-		// A product name that doesn't say the material gets it after.
+		// A product name that doesn't say the material comes after it, with no
+		// brackets, so the material is in the same place on every row.
 		const galaxy = {
 			brand_name: 'Polymaker',
 			material_code: 'PETG',
@@ -131,14 +132,14 @@ describe('labels', () => {
 			color_name: 'Galaxy Blue',
 			label_code: null
 		};
-		expect(spoolLabel(galaxy)).toBe('Polymaker PolyLite (PETG) · Galaxy Blue');
+		expect(spoolLabel(galaxy)).toBe('Polymaker PETG PolyLite · Galaxy Blue');
 		expect(spoolLabel({ ...galaxy, product_name: null })).toBe('Polymaker PETG · Galaxy Blue');
 		expect(spoolLabel({ ...galaxy, product_name: 'petg-cf pro' })).toBe(
 			'Polymaker petg-cf pro · Galaxy Blue'
 		);
 		// "Replay" has "PLA" in it, but not as a word.
 		expect(spoolLabel({ ...galaxy, material_code: 'PLA', product_name: 'Replay' })).toBe(
-			'Polymaker Replay (PLA) · Galaxy Blue'
+			'Polymaker PLA Replay · Galaxy Blue'
 		);
 		expect(spoolLabel({ ...galaxy, material_code: 'PA6-CF', product_name: 'Fiberon PA6-CF' })).toBe(
 			'Polymaker Fiberon PA6-CF · Galaxy Blue'
