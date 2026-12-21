@@ -95,8 +95,11 @@
 {#if prefs.ordersKnown && !prefs.orders && !error}
 	<div class="mb-3">
 		<Notice kind="info">
-			Orders is turned off for your account, so it isn't in the menu. Turn it on in
-			<a class="font-semibold underline" href="{resolve('/settings')}#orders">Settings › Shop</a>.
+			Orders is turned off for your account, so it isn't in the menu.
+			<span data-write>
+				Turn it on in
+				<a class="font-semibold underline" href="{resolve('/settings')}#orders">Settings › Shop</a>.
+			</span>
 		</Notice>
 	</div>
 {/if}
@@ -166,7 +169,7 @@
 	{#if !orders.length}
 		<div class="card py-10 text-center">
 			<p class="font-semibold">No orders yet</p>
-			<p class="mt-1 text-sm text-slate-600 dark:text-slate-300">
+			<p class="mt-1 text-sm text-slate-600 dark:text-slate-300" data-write>
 				Add one for each sale: who it's for, what to print, and what it costs. Link the prints you
 				make for it to see what it cost you and what you made.
 			</p>

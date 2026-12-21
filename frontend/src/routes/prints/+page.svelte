@@ -173,7 +173,7 @@
 				Pick this project on a print under Every project.
 			</p>
 		{:else if !view.onlyPending}
-			<p class="mt-1 text-sm text-slate-500 dark:text-slate-400">
+			<p class="mt-1 text-sm text-slate-500 dark:text-slate-400" data-write>
 				Set up the slicer script above, or add a G-code file you printed.
 			</p>
 		{/if}
