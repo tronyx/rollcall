@@ -13,6 +13,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ### Changed
 
+- **Spool names** in pickers and lists put the material right after the brand every time: a product line that doesn't name it reads "Snapmaker PLA SnapSpeed · Black" where it was "Snapmaker SnapSpeed (PLA) · Black", like "Deeplee PLA · Galaxy Black" beside it.
 - **Spools**: sorting by **Brand and material** (the usual order) lists spools by brand, then material and color, whatever their status. Before, open spools came first, then drying, sealed and used-up ones, each sorted by brand. The status now decides only between spools of the same filament.
 - **Filaments**: the finish is part of what makes a filament one, so a matte and a Standard spool of the same product are two filaments. Adding a spool, importing and the catalog match a filament with the same finish, where before a matte spool joined the Standard filament (as a Spoolman import with both did). A filament with no finish set now says **Standard** instead of **Not set**.
 
