@@ -382,6 +382,59 @@ async fn prints_from_a_bambu_printer() {
     assert_eq!(waiting["awaiting_print"], true, "{waiting}");
     assert_eq!(waiting["name"], ".444.0");
 
+    // "Slice all" on a project of three plates: each plate comes under a
+    // temporary name of its own from the same slicer (".555.0", ".555.1",
+    // ".555.2"), and all three wait. Slicing a plate again replaces only
+    // that plate. With nothing in the printer's reports to tell the plates
+    // apart, it takes them in plate order.
+    let mut plates = Vec::new();
+    for (n, grams) in [("0", "3"), ("1", "4"), ("2", "5")] {
+        let (status, p) = post_slice(
+            &app,
+            &format!(".555.{n}"),
+            &orca_gcode(&[("Generic PETG", grams)]),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{p}");
+        plates.push(p);
+    }
+    let (_, again) = post_slice(&app, ".555.1", &orca_gcode(&[("Generic PETG", "4.5")])).await;
+    for p in &plates[..2] {
+        let id = p["id"].as_str().unwrap();
+        let (status, _) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
+        let expect = if p["name"] == ".555.1" {
+            StatusCode::NOT_FOUND
+        } else {
+            StatusCode::OK
+        };
+        assert_eq!(status, expect, "{p}");
+    }
+    plates[1] = again;
+    for (i, grams) in [3.0, 4.5, 5.0].into_iter().enumerate() {
+        let job = format!("Gift Box_plate_{}", i + 1);
+        send(
+            json!({"print": {"gcode_state": "PREPARE", "subtask_name": job, "task_id": "0",
+            "gcode_file": format!("/data/Metadata/plate_{}.gcode", i + 1),
+            "gcode_start_time": (1764530000 + i * 100).to_string()}}),
+        );
+        send(
+            json!({"print": {"gcode_state": "RUNNING", "mc_percent": 50, "ams": {"tray_now": "2"}}}),
+        );
+        send(json!({"print": {"gcode_state": "FINISH", "mc_percent": 100}}));
+        let id = plates[i]["id"].as_str().unwrap();
+        let mut done = Value::Null;
+        for _ in 0..200 {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            let (_, p) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
+            if p["awaiting_print"] == false && p["slots"][0]["status"] != "pending" {
+                done = p;
+                break;
+            }
+        }
+        assert_eq!(done["name"], job.as_str(), "plate {i}: {done}");
+        assert_eq!(done["slots"][0]["grams"].as_f64(), Some(grams), "{done}");
+    }
+
     // "Print again" on the printer: the same task and name, which ends
     // again, is a print of its own, and takes what the last run took.
     let (_, before) = call(&app, Method::GET, &format!("/spools/{red_id}"), None).await;
@@ -1263,4 +1316,134 @@ async fn printer_faults_are_told_once_each() {
     pretend(vec![fault("0700_8006")]).await;
     st.notify.scan(me).await.unwrap();
     assert_eq!(messages(&got).len(), 3);
+}
+
+/// "Slice all" sends each plate under a temporary name of its own. Printed
+/// out of order, each print takes the plate whose grams it matches; with
+/// nothing to match, the first plate waiting.
+#[tokio::test]
+async fn plates_printed_out_of_order_find_their_own_slice() {
+    use rollcall::{
+        gcode::{SlicedPrint, SlotUsage},
+        repo::prints::{UsedTray, create_from_printer, create_needing_grams},
+    };
+    use rust_decimal::Decimal;
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+    let owner = rollcall::repo::accounts::find_by_username(&pool, "tester")
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    let (_, printer) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({"name": "X1C"})),
+    )
+    .await;
+    let printer_id = uuid::Uuid::parse_str(printer["id"].as_str().unwrap()).unwrap();
+    let mut plates = Vec::new();
+    for (n, grams) in [("0", "3"), ("1", "40"), ("2", "80")] {
+        let (status, p) = post_slice(
+            &app,
+            &format!(".777.{n}"),
+            &orca_gcode(&[("Generic PETG", grams)]),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{p}");
+        plates.push(uuid::Uuid::parse_str(p["id"].as_str().unwrap()).unwrap());
+    }
+    let waiting = |id: uuid::Uuid| {
+        let app = app.clone();
+        async move {
+            let (status, p) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
+            status == StatusCode::OK && p["awaiting_print"] == true
+        }
+    };
+
+    // The third plate first, from a printer that read its own file: its
+    // record wins, and the third plate's slice goes.
+    let file = SlicedPrint {
+        slots: vec![SlotUsage {
+            slot: 1,
+            grams: Decimal::from(80),
+            profile: None,
+            filament_type: None,
+            color_hex: None,
+        }],
+        ..Default::default()
+    };
+    let (_, created) = create_from_printer(
+        &pool,
+        owner,
+        printer_id,
+        "job-3",
+        "Gift Box_plate_3",
+        &file,
+        &Default::default(),
+        true,
+    )
+    .await
+    .unwrap();
+    assert!(created);
+    assert!(waiting(plates[0]).await);
+    assert!(waiting(plates[1]).await);
+    assert!(!waiting(plates[2]).await, "the third plate's slice stayed");
+
+    // Then the second, from a printer whose AMS counted about 38 g gone:
+    // the 40 g plate, not the first.
+    let tray = UsedTray {
+        printer_slot: Some(0),
+        estimated_grams: Some(Decimal::from(38)),
+        ..Default::default()
+    };
+    let print = create_needing_grams(
+        &pool,
+        owner,
+        printer_id,
+        "job-2",
+        "Gift Box_plate_2",
+        &[tray],
+        true,
+        (&[], 100),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(print.id, plates[1], "{print:?}");
+    assert_eq!(print.name, "Gift Box_plate_2");
+    assert!(waiting(plates[0]).await);
+
+    // Last, with nothing to match by: the plate left.
+    let print = create_needing_grams(
+        &pool,
+        owner,
+        printer_id,
+        "job-1",
+        "Gift Box_plate_1",
+        &[],
+        true,
+        (&[], 100),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(print.id, plates[0], "{print:?}");
+
+    // The same slicer window later, after a pause: a model sliced and never
+    // printed is replaced by the next, as with any temporary name, rather
+    // than taken as one more plate.
+    let (_, unprinted) = post_slice(&app, ".777.3", &orca_gcode(&[("Generic PETG", "9")])).await;
+    let unprinted = uuid::Uuid::parse_str(unprinted["id"].as_str().unwrap()).unwrap();
+    pool.run(
+        rollcall::db::q("UPDATE prints SET created_at = $1 WHERE id = $2")
+            .bind(chrono::Utc::now() - chrono::Duration::minutes(20))
+            .bind(unprinted),
+    )
+    .await
+    .unwrap();
+    let (_, next) = post_slice(&app, ".777.4", &orca_gcode(&[("Generic PETG", "12")])).await;
+    assert!(waiting(uuid::Uuid::parse_str(next["id"].as_str().unwrap()).unwrap()).await);
+    assert!(!waiting(unprinted).await, "the unprinted slice stayed");
 }

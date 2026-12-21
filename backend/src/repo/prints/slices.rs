@@ -3,7 +3,7 @@
 
 use super::{PRINTED_AT, Taking, get, log_slot, match_spool, price_power};
 use crate::{
-    db::{Db, Tx, new_id, now, q},
+    db::{Db, OptDec, Tx, new_id, now, q},
     error::{AppError, AppResult},
     gcode::SlicedPrint,
     models::{Print, PrintOutcome, PrintSlot, PrintSlotStatus},
@@ -49,26 +49,43 @@ pub async fn create(
     .await?;
     if created.1 && !printed {
         // An earlier slice of the same model, never printed, is replaced.
-        // Slices under the slicer's temporary file names are all taken as
-        // the same model: the newest is the one about to print.
-        // Two slicer windows sending to two printers both use temporary
-        // names, so for those only a slice for the same printer preset is
-        // replaced.
-        let waiting: Vec<(Uuid, String, Option<String>)> = pool
+        // Slices under the slicer's temporary file names can't be told
+        // apart by name, so an earlier one is taken as the same model: the
+        // newest is the one about to print. Two slicer windows sending to
+        // two printers both use temporary names, so for those only a slice
+        // for the same printer preset is replaced.
+        // Slice all is the exception: each plate of the project comes in
+        // turn under a temporary name of its own from the same run of the
+        // slicer (".46884.0", ".46884.1"), and every plate waits. Plates
+        // keep coming while the slicer slices, so a slice from the same
+        // run within [`PLATE_GAP`] of the one before it is another plate;
+        // one after a longer pause starts again. The same plate sliced
+        // again has the same name, and replaces only itself.
+        let waiting: Vec<(Uuid, String, Option<String>, chrono::DateTime<chrono::Utc>)> = pool
             .all(
-                q("SELECT id, name, printer_preset FROM prints \
+                q("SELECT id, name, printer_preset, created_at FROM prints \
                    WHERE owner_id = $1 AND awaiting_print AND id <> $2")
                 .bind(me)
                 .bind(created.0.id),
             )
             .await?;
+        let same_preset = |preset: &Option<String>| {
+            preset.as_deref().map(plain) == sliced.printer.as_deref().map(plain)
+        };
+        let plates_coming = waiting
+            .iter()
+            .filter(|(_, n, preset, _)| same_run(n, name) && same_preset(preset))
+            .map(|(.., at)| *at)
+            .max()
+            .is_some_and(|last| now() - last <= chrono::Duration::minutes(PLATE_GAP));
         let older: Vec<Uuid> = waiting
             .into_iter()
-            .filter_map(|(id, n, preset)| {
+            .filter_map(|(id, n, preset, _)| {
                 (n.to_lowercase() == name.to_lowercase()
                     || (temp_name(&n)
                         && temp_name(name)
-                        && preset.as_deref().map(plain) == sliced.printer.as_deref().map(plain)))
+                        && !(plates_coming && same_run(&n, name))
+                        && same_preset(&preset)))
                 .then_some(id)
             })
             .collect();
@@ -124,6 +141,82 @@ pub fn temp_name(name: &str) -> bool {
         && n.chars().all(|c| c.is_ascii_digit() || c == '.')
 }
 
+/// A temporary name's slicer run and plate: ".46884.2" is the slicer
+/// running as process 46884, and its plate counter 2. The slicers (Bambu
+/// Studio, OrcaSlicer) give each plate its counter the first time it's
+/// sliced, one after another, and keep it while they run.
+fn temp_parts(name: &str) -> Option<(&str, u64)> {
+    if !temp_name(name) {
+        return None;
+    }
+    let mut parts = name.trim().trim_start_matches('.').split('.');
+    let run = parts.next().filter(|r| !r.is_empty())?;
+    let plate = parts.next()?.parse().ok()?;
+    parts.next().is_none().then_some((run, plate))
+}
+
+/// Whether two temporary names come from the same run of the slicer.
+fn same_run(a: &str, b: &str) -> bool {
+    matches!((temp_parts(a), temp_parts(b)), (Some((x, _)), Some((y, _))) if x == y)
+}
+
+/// What a printer's report says about the print, to tell a waiting slice
+/// from another of the same run (the plates of a project): its grams in
+/// all, and how long it takes. From the printer's own copy of the file
+/// they're the slice's own numbers; otherwise rough (an AMS's percent left,
+/// how long it really ran).
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Hint {
+    pub grams: Option<Decimal>,
+    pub seconds: Option<i64>,
+}
+
+/// How far a slice is from a printer's report, 0 for the same: the mean of
+/// the relative differences in grams and in time, for those both know.
+fn distance(grams: Option<Decimal>, seconds: Option<i64>, hint: Hint) -> Option<f64> {
+    use rust_decimal::prelude::ToPrimitive;
+    let apart = |a: f64, b: f64| {
+        let most = a.abs().max(b.abs());
+        if most == 0.0 {
+            0.0
+        } else {
+            (a - b).abs() / most
+        }
+    };
+    let mut parts = Vec::new();
+    if let (Some(a), Some(b)) = (grams, hint.grams) {
+        parts.push(apart(a.to_f64()?, b.to_f64()?));
+    }
+    if let (Some(a), Some(b)) = (seconds, hint.seconds) {
+        parts.push(apart(a as f64, b as f64));
+    }
+    (!parts.is_empty()).then(|| parts.iter().sum::<f64>() / parts.len() as f64)
+}
+
+/// The slice a report matches by content, by index, when one is clearly
+/// nearest: within [`NEAR`] of the report, and at least [`CLEAR`] nearer
+/// than any other. None when any can't be compared, or none stands out,
+/// such as two plates alike.
+fn nearest(distances: &[Option<f64>]) -> Option<usize> {
+    let known: Vec<f64> = distances.iter().copied().collect::<Option<_>>()?;
+    let mut order: Vec<usize> = (0..known.len()).collect();
+    order.sort_by(|&a, &b| known[a].total_cmp(&known[b]));
+    let best = *order.first()?;
+    let clear = order
+        .get(1)
+        .is_none_or(|&next| known[next] - known[best] >= CLEAR);
+    (known[best] <= NEAR && clear).then_some(best)
+}
+
+/// The longest pause, in minutes, between two plates of one Slice all: a
+/// slicer takes seconds to a few minutes a plate.
+const PLATE_GAP: i64 = 15;
+
+/// How near a slice must be to a report to be taken for it by content.
+const NEAR: f64 = 0.3;
+/// How much nearer than the next it must be.
+const CLEAR: f64 = 0.1;
+
 /// How long a slice under a temporary name waits to be taken as the next
 /// print a printer reports.
 const TEMP_HOURS: i64 = 24;
@@ -167,19 +260,23 @@ fn fit(preset: Option<&str>, printer: &[String], others: &[String]) -> Fit {
 }
 
 /// Your newest slice waiting to be printed whose name matches a printer's
-/// job, if any. Failing that, your newest slice of the last day under a
-/// temporary file name, which can't be matched by name: it takes the job's
-/// name. A temp-named slice whose printer preset names another of your
-/// printers is left for that one, and one naming this printer goes first,
-/// so two slicer windows sending to two printers don't swap prints.
+/// job, if any. Failing that, a slice of the last day under a temporary
+/// file name, which can't be matched by name: it takes the job's name. A
+/// temp-named slice whose printer preset names another of your printers is
+/// left for that one, and one naming this printer goes first, so two slicer
+/// windows sending to two printers don't swap prints. Of those, the plates
+/// of the newest run of the slicer: the one `hint` clearly matches (see
+/// [`nearest`]), else the first plate, as plates sliced together print in
+/// order.
 pub(super) async fn waiting_slice(
     pool: &Db,
     me: Uuid,
     printer_id: Uuid,
     job_name: &str,
+    hint: Hint,
 ) -> AppResult<Option<Uuid>> {
     drop_old_slices(pool, me).await?;
-    let Some((id, temp)) = find_waiting(pool, me, printer_id, job_name).await? else {
+    let Some((id, temp)) = find_waiting(pool, me, printer_id, job_name, hint).await? else {
         return Ok(None);
     };
     if temp && !job_name.trim().is_empty() {
@@ -200,11 +297,24 @@ async fn find_waiting(
     me: Uuid,
     printer_id: Uuid,
     job_name: &str,
+    hint: Hint,
 ) -> AppResult<Option<(Uuid, bool)>> {
-    let waiting: Vec<(Uuid, String, Option<String>, chrono::DateTime<chrono::Utc>)> = pool
+    #[allow(clippy::type_complexity)]
+    let waiting: Vec<(
+        Uuid,
+        String,
+        Option<String>,
+        chrono::DateTime<chrono::Utc>,
+        Option<i32>,
+        OptDec,
+    )> = pool
         .all(
-            q("SELECT id, name, printer_preset, created_at FROM prints \
-                 WHERE owner_id = $1 AND awaiting_print ORDER BY created_at DESC")
+            q(
+                "SELECT p.id, p.name, p.printer_preset, p.created_at, p.duration_s, \
+                      (SELECT sum(s.grams) FROM print_slots s WHERE s.print_id = p.id) \
+                 FROM prints p \
+                 WHERE p.owner_id = $1 AND p.awaiting_print ORDER BY p.created_at DESC",
+            )
             .bind(me),
         )
         .await?;
@@ -214,7 +324,7 @@ async fn find_waiting(
     let since = now() - chrono::Duration::hours(TEMP_HOURS);
     let temps: Vec<_> = waiting
         .iter()
-        .filter(|(_, n, _, at)| temp_name(n) && *at >= since)
+        .filter(|(_, n, _, at, ..)| temp_name(n) && *at >= since)
         .collect();
     if temps.is_empty() {
         return Ok(None);
@@ -232,26 +342,45 @@ async fn find_waiting(
         to.push(name);
         to.extend(model);
     }
-    // Newest first among the best fits; `max_by_key` keeps the last of
-    // equals, so look from the oldest.
-    let Some((id, ..)) = temps
+    // The best fits, newest first.
+    let fits: Vec<_> = temps
         .iter()
-        .rev()
-        .map(|t| (t, fit(t.2.as_deref(), &this, &others)))
+        .map(|t| (*t, fit(t.2.as_deref(), &this, &others)))
         .filter(|(_, f)| *f != Fit::No)
-        .max_by_key(|(_, f)| *f)
-        .map(|(t, _)| *t)
-    else {
+        .collect();
+    let Some(best) = fits.iter().map(|(_, f)| *f).max() else {
         return Ok(None);
     };
-    Ok(Some((*id, true)))
+    let best: Vec<_> = fits
+        .into_iter()
+        .filter(|(_, f)| *f == best)
+        .map(|(t, _)| t)
+        .collect();
+    // The plates of the newest run of the slicer, first plate first. A
+    // name that isn't a run's plate is a run of its own.
+    let newest = &best[0].1;
+    let mut plates: Vec<_> = best
+        .iter()
+        .filter(|t| &t.1 == newest || same_run(&t.1, newest))
+        .collect();
+    plates.sort_by_key(|t| temp_parts(&t.1).map_or(0, |(_, plate)| plate));
+    let distances: Vec<_> = plates
+        .iter()
+        .map(|t| distance(t.5.0, t.4.map(i64::from), hint))
+        .collect();
+    let chosen = if plates.len() > 1 {
+        nearest(&distances).unwrap_or(0)
+    } else {
+        0
+    };
+    Ok(Some((plates[chosen].0, true)))
 }
 
 /// Whether the slicer script has this print: a slice waiting for it on
 /// this printer, as [`waiting_slice`] would take it, or one logged as
 /// printed straight away in the last day. Changes nothing.
 pub async fn slicer_has(pool: &Db, me: Uuid, printer_id: Uuid, job_name: &str) -> AppResult<bool> {
-    if find_waiting(pool, me, printer_id, job_name)
+    if find_waiting(pool, me, printer_id, job_name, Hint::default())
         .await?
         .is_some()
     {
@@ -665,6 +794,59 @@ mod tests {
         assert!(!super::temp_name("90160"));
         assert!(!super::temp_name("Santa Puzzle_Santa Base"));
         assert!(!super::temp_name("..."));
+    }
+
+    #[test]
+    fn a_temp_name_has_its_run_and_plate() {
+        use super::{same_run, temp_parts};
+        assert_eq!(temp_parts(".46884.2"), Some(("46884", 2)));
+        assert_eq!(temp_parts(" .46884.0 "), Some(("46884", 0)));
+        // Not a run's plate: one part, three parts, or not a temp name.
+        assert_eq!(temp_parts(".46884"), None);
+        assert_eq!(temp_parts(".1.2.3"), None);
+        assert_eq!(temp_parts("..2"), None);
+        assert_eq!(temp_parts("Benchy_plate_1"), None);
+        assert!(same_run(".46884.0", ".46884.3"));
+        assert!(!same_run(".46884.0", ".46885.0"));
+        assert!(!same_run(".46884", ".46884"));
+    }
+
+    #[test]
+    fn a_report_picks_a_plate_only_when_it_clearly_fits() {
+        use super::{Hint, distance, nearest};
+        use rust_decimal::Decimal;
+        let g = |v: i64| Some(Decimal::from(v));
+        let hint = Hint {
+            grams: g(40),
+            seconds: Some(3600),
+        };
+        assert_eq!(distance(g(40), Some(3600), hint), Some(0.0));
+        assert_eq!(distance(g(20), None, hint), Some(0.5));
+        // Half off in grams, the same time: a quarter in all.
+        assert_eq!(distance(g(20), Some(3600), hint), Some(0.25));
+        assert_eq!(distance(g(40), Some(3600), Hint::default()), None);
+        assert_eq!(
+            distance(
+                g(0),
+                None,
+                Hint {
+                    grams: g(0),
+                    seconds: None
+                }
+            ),
+            Some(0.0)
+        );
+
+        // Plates of 12 g, 41 g and 80 g: the report of 40 g is the second.
+        assert_eq!(nearest(&[Some(0.7), Some(0.025), Some(0.5)]), Some(1));
+        // Two plates alike: neither, and plate order decides.
+        assert_eq!(nearest(&[Some(0.05), Some(0.1)]), None);
+        // None near enough.
+        assert_eq!(nearest(&[Some(0.4), Some(0.9)]), None);
+        // One that can't be compared: by order.
+        assert_eq!(nearest(&[Some(0.0), None]), None);
+        assert_eq!(nearest(&[Some(0.1)]), Some(0));
+        assert_eq!(nearest(&[]), None);
     }
 
     #[test]
