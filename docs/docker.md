@@ -33,7 +33,7 @@ docker compose exec rollcall rollcall restore /app/data/backups/rollcall-backup-
 docker compose exec rollcall rollcall restore /app/data/backups/rollcall-backup-20261128-030000.zip.enc --password-file /run/secrets/backup_password
 ```
 
-**Keep backups private.** A backup has every account's password hash and API token hashes, and the addresses of notification channels, which for Slack, Discord and webhooks include their secret. Without a `SECRET_KEY`, it leaves out printer access codes, channel tokens, and the AI, mail and MQTT passwords, so you enter those again after a restore. With a [`SECRET_KEY`](configuration.md#-saved-passwords-and-tokens) set, they're in the backup, encrypted with it, and a restore needs the same key. Rollcall writes backup files readable by its own user only; keep the copies you download as safe.
+**Keep backups private.** A backup has every account's password hash and API token hashes, and the addresses of notification channels, which for Slack, Discord and webhooks include their secret. Printer access codes, channel tokens, and the AI, mail and MQTT passwords are in it encrypted, with your [`SECRET_KEY`](configuration.md#-saved-passwords-and-tokens) or the key Rollcall made in `/app/data/secret.key`, and a restore needs the same key: keep it with your backups. With encryption turned off, they're left out, and you enter them again after a restore. Rollcall writes backup files readable by its own user only; keep the copies you download as safe.
 
 When a backup fails (a full disk, a check that finds it can't be restored, storage that can't be reached), **Settings › Backups** says why, and admins can be [told](notifications.md#-notifications) through their notification channels. **Back up now** runs in the background: the page shows how far it is, and you can leave it and come back.
 
@@ -81,7 +81,7 @@ Under **Settings › Backups › Password protection** an admin can set a backup
 - After a restore the server protects its backups with the password of the backup you restored, so a new server carries on where the old one stopped. Restoring a plain backup from before you set a password leaves the password you have in place.
 - Changing the password affects new backups only. Older ones keep the password they were made with, so keep that for as long as you keep them. Removing it makes new backups plain zip files again.
 - A password has at least 8 characters. Longer is better: the file can be tried against guesses by anyone who holds a copy.
-- A password is separate from `SECRET_KEY`: the key encrypts the saved secrets inside a backup, the password encrypts the whole file. Restoring on a new server with all secrets working needs both.
+- A password is separate from `SECRET_KEY` and `secret.key`: the key encrypts the saved secrets inside a backup, the password encrypts the whole file. Restoring on a new server with all secrets working needs both.
 
 How it works, for the curious: the key is derived from the password with Argon2id (64 MiB, 3 passes, a random salt in each file), and the zip is sealed with ChaCha20-Poly1305 in 64 KiB pieces, each with its own number and the last one marked, so a file that was changed, cut short or reordered doesn't open. The format is described at the top of `backend/src/backup/crypt.rs`.
 

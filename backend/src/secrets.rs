@@ -1,9 +1,14 @@
 //! Saved secrets at rest: printer access codes and API keys, notification
 //! tokens, the mail server's and MQTT broker's passwords, and the AI key.
 //!
-//! Without `SECRET_KEY` they are stored as they were typed, as before. With
-//! it, each is encrypted before it is written and decrypted when it is read,
-//! and the ones already saved are encrypted when Rollcall starts.
+//! With `SECRET_KEY`, each is encrypted before it is written and decrypted
+//! when it is read, and the ones already saved are encrypted when Rollcall
+//! starts. Without it, Rollcall makes a key of its own in the file
+//! `SECRET_KEY_AUTO` names (the Docker image's is `/app/data/secret.key`)
+//! and uses that. A key kept elsewhere protects more, as the file sits next
+//! to the database; set as `SECRET_KEY`, it takes over: the made key reads
+//! the secrets one last time as the old key. With neither, they are stored
+//! as they were typed.
 //!
 //! - The key: PBKDF2-HMAC-SHA256 over `SECRET_KEY`, 600,000 rounds, with a
 //!   fixed salt (there is nowhere to keep a random one that a restore into
@@ -25,6 +30,7 @@ use ring::{
 };
 use std::{
     num::NonZeroU32,
+    path::{Path, PathBuf},
     sync::{Arc, RwLock},
 };
 use uuid::Uuid;
@@ -174,17 +180,153 @@ pub fn install(now: Option<Key>, old: Option<Key>) {
     }
 }
 
-/// Reads `SECRET_KEY` and `SECRET_KEY_OLD` (or the files `..._FILE` name).
-pub fn install_from_env() -> Result<()> {
-    let read = |name: &str| -> Result<Option<Key>> {
-        match crate::config::var(name)?.filter(|k| !k.trim().is_empty()) {
-            Some(k) => Ok(Some(
-                Key::derive(k.trim()).with_context(|| format!("reading {name}"))?,
-            )),
-            None => Ok(None),
+/// Where the key saved secrets are encrypted with comes from.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum KeySource {
+    /// None: they are stored as they were typed.
+    #[default]
+    None,
+    /// `SECRET_KEY`.
+    Env,
+    /// The key Rollcall made itself, in this file (`SECRET_KEY_AUTO`).
+    Generated(PathBuf),
+}
+
+static SOURCE: RwLock<KeySource> = RwLock::new(KeySource::None);
+
+/// Where the key in use came from.
+pub fn source() -> KeySource {
+    // Keys given for one task (`scoped`) count as `SECRET_KEY`.
+    if let Ok((now, _)) = SCOPED.try_with(Clone::clone) {
+        return if now.is_some() {
+            KeySource::Env
+        } else {
+            KeySource::None
+        };
+    }
+    SOURCE.read().map(|s| s.clone()).unwrap_or_default()
+}
+
+/// The keys to use, and where the one now came from: `SECRET_KEY` (`now`),
+/// else the key in the file `generated`, made there when it's missing.
+/// `SECRET_KEY_OLD` is the old key; without it, and with `SECRET_KEY` set,
+/// a made key still in its file is, so secrets move over to `SECRET_KEY`.
+pub fn resolve(
+    now: Option<&str>,
+    old: Option<&str>,
+    generated: Option<&Path>,
+) -> Result<(Option<Key>, Option<Key>, KeySource)> {
+    let derive =
+        |name: &str, k: &str| Key::derive(k.trim()).with_context(|| format!("reading {name}"));
+    let mut old = old.map(|k| derive("SECRET_KEY_OLD", k)).transpose()?;
+    if let Some(now) = now {
+        let now = derive("SECRET_KEY", now)?;
+        if old.is_none()
+            && let Some(file) = generated
+            && let Some(made) = read_key_file(file)?
+        {
+            old = Some(Key::derive(&made).with_context(|| format!("reading {}", file.display()))?);
+            tracing::info!(
+                "SECRET_KEY takes over from the key Rollcall made in {0}: saved secrets move \
+                 to SECRET_KEY. Keep {0} while you may restore a backup made before; then \
+                 delete it",
+                file.display()
+            );
         }
+        return Ok((Some(now), old, KeySource::Env));
+    }
+    let Some(file) = generated else {
+        return Ok((None, old, KeySource::None));
     };
-    install(read("SECRET_KEY")?, read("SECRET_KEY_OLD")?);
+    let made = match read_key_file(file)? {
+        Some(k) => k,
+        None => match make_key_file(file) {
+            Ok(k) => {
+                tracing::info!(
+                    "made a key for saved secrets in {}; keep it with your backups",
+                    file.display()
+                );
+                k
+            }
+            Err(e) => {
+                tracing::warn!(
+                    "saved secrets stay unencrypted: could not make a key in {}: {e:#}",
+                    file.display()
+                );
+                return Ok((None, old, KeySource::None));
+            }
+        },
+    };
+    let key = Key::derive(&made).with_context(|| format!("reading {}", file.display()))?;
+    Ok((Some(key), old, KeySource::Generated(file.to_path_buf())))
+}
+
+/// The key in a key file, or None when there's no file. An empty one, or
+/// one that can't be read, is an error: starting without it would leave
+/// the secrets it encrypted unreadable.
+fn read_key_file(file: &Path) -> Result<Option<String>> {
+    match std::fs::read_to_string(file) {
+        Ok(text) => {
+            let key = text.trim();
+            anyhow::ensure!(
+                !key.is_empty(),
+                "{} is empty; restore it from a backup, or delete it to make a new key",
+                file.display()
+            );
+            Ok(Some(key.to_string()))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e).with_context(|| format!("reading {}", file.display())),
+    }
+}
+
+/// Makes a key file: 32 random bytes as base64, readable by Rollcall's
+/// user only. One made at the same moment by another Rollcall (a command
+/// run next to the server) is read instead.
+fn make_key_file(file: &Path) -> Result<String> {
+    use base64::Engine;
+    use std::io::Write;
+    if let Some(dir) = file.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut bytes = [0u8; 32];
+    SystemRandom::new()
+        .fill(&mut bytes)
+        .map_err(|_| anyhow::anyhow!("no random numbers"))?;
+    let key = base64::engine::general_purpose::STANDARD.encode(bytes);
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    match options.open(file) {
+        Ok(mut f) => {
+            f.write_all(format!("{key}\n").as_bytes())?;
+            f.sync_all()?;
+            Ok(key)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            read_key_file(file)?.context("another Rollcall is making the key file; start again")
+        }
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Reads `SECRET_KEY` and `SECRET_KEY_OLD` (or the files `..._FILE` name),
+/// and `SECRET_KEY_AUTO`, the file of the key Rollcall makes without them.
+pub fn install_from_env() -> Result<()> {
+    let read = |name: &str| -> Result<Option<String>> {
+        Ok(crate::config::var(name)?.filter(|k| !k.trim().is_empty()))
+    };
+    let generated = read("SECRET_KEY_AUTO")?.map(|p| PathBuf::from(p.trim()));
+    let (now, old, from) = resolve(
+        read("SECRET_KEY")?.as_deref(),
+        read("SECRET_KEY_OLD")?.as_deref(),
+        generated.as_deref(),
+    )?;
+    install(now, old);
+    if let Ok(mut s) = SOURCE.write() {
+        *s = from;
+    }
     Ok(())
 }
 
@@ -330,15 +472,14 @@ pub async fn migrate_and_log(pool: &Db) {
     match migrate(pool).await {
         Ok(r) => {
             if r.changed > 0 {
-                tracing::info!(
-                    "saved secrets: {} {}",
-                    r.changed,
-                    if enabled() {
-                        "encrypted with SECRET_KEY"
-                    } else {
-                        "stored plain again (no SECRET_KEY)"
+                let how = match source() {
+                    KeySource::Env => "encrypted with SECRET_KEY".to_string(),
+                    KeySource::Generated(file) => {
+                        format!("encrypted with the key in {}", file.display())
                     }
-                );
+                    KeySource::None => "stored plain again (no SECRET_KEY)".to_string(),
+                };
+                tracing::info!("saved secrets: {} {how}", r.changed);
             }
             if r.unreadable > 0 {
                 tracing::error!(
@@ -389,6 +530,89 @@ mod tests {
         let sealed = a.seal("s3cret");
         assert_eq!(b.open(&sealed).as_deref(), Some("s3cret"));
         assert_eq!(c.open(&sealed), None);
+    }
+
+    /// A folder of its own under the system's temporary folder.
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("rollcall-{name}-{}", Uuid::now_v7()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn without_secret_key_rollcall_makes_a_key_and_keeps_it() {
+        let dir = scratch("key");
+        // In a folder not made yet, as on a new volume.
+        let file = dir.join("data").join("secret.key");
+        let (now, old, source) = resolve(None, None, Some(&file)).unwrap();
+        assert_eq!(source, KeySource::Generated(file.clone()));
+        assert!(old.is_none());
+        let sealed = now.unwrap().seal("bblp access code");
+        // A long random key, readable by Rollcall's user only.
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(text.trim().len() >= 43, "{text:?}");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        // The next start reads the same key.
+        let (again, ..) = resolve(None, None, Some(&file)).unwrap();
+        assert_eq!(
+            again.unwrap().open(&sealed).as_deref(),
+            Some("bblp access code")
+        );
+        // It works as SECRET_KEY, too, to move it somewhere else.
+        let moved = Key::derive(text.trim()).unwrap();
+        assert_eq!(moved.open(&sealed).as_deref(), Some("bblp access code"));
+        // SECRET_KEY_OLD still reads secrets from before.
+        let old_key = "correct horse battery staple";
+        let (_, old, _) = resolve(None, Some(old_key), Some(&file)).unwrap();
+        assert!(old.is_some());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn secret_key_wins_and_takes_over_from_the_made_key() {
+        let dir = scratch("takeover");
+        let file = dir.join("secret.key");
+        let (made, ..) = resolve(None, None, Some(&file)).unwrap();
+        let sealed = made.unwrap().seal("smtp password");
+        let mine = "correct horse battery staple";
+        let (now, old, source) = resolve(Some(mine), None, Some(&file)).unwrap();
+        assert_eq!(source, KeySource::Env);
+        let now = now.unwrap();
+        assert_eq!(now.open(&sealed), None);
+        // The made key is the old one, so the next start moves the secrets
+        // over to SECRET_KEY by itself.
+        assert_eq!(old.unwrap().open(&sealed).as_deref(), Some("smtp password"));
+        // SECRET_KEY_OLD, when given, is the old one instead.
+        let (_, old, _) =
+            resolve(Some(mine), Some("another long enough key"), Some(&file)).unwrap();
+        assert_eq!(old.unwrap().open(&sealed), None);
+        // SECRET_KEY makes no file.
+        let other = dir.join("never.key");
+        resolve(Some(mine), None, Some(&other)).unwrap();
+        assert!(!other.exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn with_no_key_file_set_secrets_stay_plain() {
+        let (now, old, source) = resolve(None, None, None).unwrap();
+        assert!(now.is_none() && old.is_none());
+        assert_eq!(source, KeySource::None);
+    }
+
+    #[test]
+    fn a_key_file_that_is_empty_stops_rollcall() {
+        let dir = scratch("empty");
+        let file = dir.join("secret.key");
+        std::fs::write(&file, "\n").unwrap();
+        let e = resolve(None, None, Some(&file)).err().unwrap();
+        assert!(format!("{e:#}").contains("secret.key"), "{e:#}");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

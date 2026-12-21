@@ -4326,8 +4326,18 @@ export interface components {
             /** @description `off`, `on` or `insecure`. */
             mqtt_tls: string;
             mqtt_username: string | null;
-            /** @description Saved secrets are encrypted in the database (`SECRET_KEY` is set). */
+            /**
+             * @description Saved secrets are encrypted in the database: with `SECRET_KEY`, or
+             *     with the key Rollcall made itself.
+             */
             secrets_encrypted: boolean;
+            /**
+             * @description Where that key comes from: `secret_key`, `generated` (a file Rollcall
+             *     made, next to its data), or `none`.
+             */
+            secrets_key: string;
+            /** @description The file of the key Rollcall made, when that's the one in use. */
+            secrets_key_file: string | null;
             /** @description Saved secrets no key here reads: `SECRET_KEY` is missing or changed. */
             secrets_unreadable: number;
             smtp_from: string | null;

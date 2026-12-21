@@ -943,6 +943,8 @@ async fn saved_secrets_are_encrypted_with_a_key() {
         .await;
         assert_eq!(status, StatusCode::OK, "{i}");
         assert_eq!(i["secrets_encrypted"], true);
+        assert_eq!(i["secrets_key"], "secret_key");
+        assert_eq!(i["secrets_key_file"], Value::Null);
         assert_eq!(i["secrets_unreadable"], 0);
 
         // Not one of them is in the database as it was typed.
@@ -997,6 +999,7 @@ async fn saved_secrets_are_encrypted_with_a_key() {
     // Without the key nothing reads them, and the admin is told how many.
     let (_, i) = call(&app, Method::GET, "/admin/integrations", None).await;
     assert_eq!(i["secrets_encrypted"], false);
+    assert_eq!(i["secrets_key"], "none");
     assert_eq!(i["secrets_unreadable"], 5);
     assert_eq!(i["smtp_password_set"], false);
     let (_, connections) = call(&app, Method::GET, "/printer-connections", None).await;
