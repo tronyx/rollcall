@@ -8,7 +8,9 @@
 	import DryingDialog from '#lib/components/DryingDialog.svelte';
 	import MoveDialog from '#lib/components/MoveDialog.svelte';
 	import Notice from '#lib/components/Notice.svelte';
+	import { money } from '#lib/util/format.ts';
 	import { inTreeOrder, locationLabel, roomFor, roomNote } from '#lib/util/locations.ts';
+	import { mergePlan, type MergePlan } from '#lib/util/merge.ts';
 	import { spoolLabel } from '#lib/util/prints.ts';
 
 	let {
@@ -40,11 +42,41 @@
 	let confirmDelete = $state(false);
 	const pickedSpools = $derived(shown.filter((s) => picked.has(s.id)));
 	let dryOpen = $state(false);
-	// A pick is a new question: a delete that was being confirmed isn't for it.
+	// A merge being confirmed, with what it will do.
+	let mergeAsk = $state<Extract<MergePlan, { ok: true }> | null>(null);
+	// A pick is a new question: a delete or merge that was being confirmed isn't for it.
 	$effect(() => {
 		void picked.size;
 		confirmDelete = false;
+		mergeAsk = null;
 	});
+
+	function askMerge() {
+		const plan = mergePlan(pickedSpools);
+		batchNote = plan.ok ? null : plan.reason;
+		mergeAsk = plan.ok ? plan : null;
+	}
+
+	async function merge() {
+		if (!mergeAsk) return;
+		const { into, from, spools } = mergeAsk;
+		batchBusy = true;
+		batchNote = null;
+		try {
+			await api.mergeSpools(
+				into.id,
+				from.map((s) => s.id)
+			);
+			batchNote = `Merged ${from.length + 1} entries into one of ${spools} spools.`;
+			mergeAsk = null;
+			picked.clear();
+			await onchanged(false);
+		} catch (e) {
+			batchNote = e instanceof ApiError ? e.message : 'Could not merge the spools.';
+		} finally {
+			batchBusy = false;
+		}
+	}
 	const STATUSES: { value: SpoolStatus; label: string }[] = [
 		{ value: 'sealed', label: 'Sealed' },
 		{ value: 'active', label: 'Open' },
@@ -160,6 +192,41 @@
 		{#if batchNote}
 			<p class="text-sm text-slate-700 dark:text-slate-200" role="alert">{batchNote}</p>
 		{/if}
+		{#if mergeAsk}
+			<!-- What the merge does, before it does it: it has no Undo. -->
+			<Notice kind="info">
+				<p class="mb-2">
+					Merge these {mergeAsk.from.length + 1} entries into one of {mergeAsk.spools} spools? They go
+					into the oldest, {spoolLabel(mergeAsk.into)}{mergeAsk.into.label_code
+						? ` (${mergeAsk.into.label_code})`
+						: ''}; the others are deleted, and their photos, humidity readings and prints move over.
+					This can't be undone.
+					{#if mergeAsk.filled}
+						{mergeAsk.filled.spools === 1
+							? '1 spool has no price, so it counts'
+							: `${mergeAsk.filled.spools} spools have no price, so they count`} at
+						{money(mergeAsk.filled.each, mergeAsk.filled.currency)} each, the average of the others.
+					{/if}
+				</p>
+				<div class="flex flex-wrap gap-2">
+					<button
+						type="button"
+						disabled={batchBusy}
+						class="btn-primary px-3 py-1.5 text-base"
+						onclick={merge}
+					>
+						Merge
+					</button>
+					<button
+						type="button"
+						class="rounded-lg px-3 py-1.5 font-semibold ring-1 ring-slate-300 dark:ring-slate-700"
+						onclick={() => (mergeAsk = null)}
+					>
+						Cancel
+					</button>
+				</div>
+			</Notice>
+		{/if}
 		{#if moveAsk}
 			<!-- More than the location says it holds: a word first, then as you say. -->
 			<Notice kind="warning">
@@ -249,6 +316,14 @@
 				class="rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-slate-300 disabled:opacity-50 dark:ring-slate-700"
 			>
 				Dry…
+			</button>
+			<button
+				type="button"
+				disabled={picked.size < 2 || batchBusy}
+				onclick={askMerge}
+				class="rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-slate-300 disabled:opacity-50 dark:ring-slate-700"
+			>
+				Merge…
 			</button>
 			{#if confirmDelete}
 				<span class="text-sm">

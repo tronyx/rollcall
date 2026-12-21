@@ -6,9 +6,17 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ## Unreleased
 
+### Added
+
+- **Merge from Select mode**: on the Spools page, select two or more sealed entries of the same filament, then **Merge…**. They go into the oldest one, as **Merge into this one** on a spool's page does, after a word saying what that does and what spools with no price count at.
+
 ### Changed
 
 - **Spools**: sorting by **Brand and material** (the usual order) lists spools by brand, then material and color, whatever their status. Before, open spools came first, then drying, sealed and used-up ones, each sorted by brand. The status now decides only between spools of the same filament.
+
+### Fixed
+
+- **Merging spools** with and without a price no longer spreads the known prices over every spool, which made each look cheaper: a spool with no price now counts at the priced ones' average per gram. Entries priced in different currencies can no longer be merged, where before their amounts were added as if in one currency.
 
 ## 0.7.4 (beta), 2026-12-20
 
