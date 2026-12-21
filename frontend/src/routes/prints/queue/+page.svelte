@@ -257,7 +257,8 @@
 	<p class="py-12 text-center text-slate-500 dark:text-slate-400">Loading…</p>
 {:else if !queue.length}
 	<p class="card p-6 text-center text-slate-600 dark:text-slate-400">
-		Nothing queued. Add a model above, or with <strong>Add to queue</strong> on its page.
+		Nothing queued.
+		<span data-write>Add a model above, or with <strong>Add to queue</strong> on its page.</span>
 	</p>
 {:else}
 	<ol class="space-y-3">

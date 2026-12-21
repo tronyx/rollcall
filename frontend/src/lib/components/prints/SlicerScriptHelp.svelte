@@ -16,7 +16,8 @@
 	}
 </script>
 
-<details class="card mb-4">
+<!-- The prints it sends are refused from a view-only account. -->
+<details class="card mb-4" data-write>
 	<summary class="tap-pad cursor-pointer font-semibold">
 		Log prints from your slicer with a script
 	</summary>

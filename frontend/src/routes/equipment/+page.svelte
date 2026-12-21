@@ -333,7 +333,7 @@
 			</p>
 		{:else}
 			<p class="font-medium">No equipment yet.</p>
-			<p class="mt-1 text-sm text-slate-500 dark:text-slate-400">
+			<p class="mt-1 text-sm text-slate-500 dark:text-slate-400" data-write>
 				Add nozzles, AMS units, dryers, build plates, tools and spares to keep track of them.
 			</p>
 		{/if}

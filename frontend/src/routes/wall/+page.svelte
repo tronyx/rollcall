@@ -157,7 +157,7 @@
 	{:else if !shown.length}
 		<div class="mx-auto max-w-md py-16 text-center">
 			<p class="text-lg font-medium">No connected printers yet.</p>
-			<p class="mt-2 text-slate-400">
+			<p class="mt-2 text-slate-400" data-write>
 				Connect a Bambu Lab, Klipper or Prusa printer on the
 				<a href={resolve('/equipment')} class="tap-pad font-semibold text-orange-400">
 					Printers page

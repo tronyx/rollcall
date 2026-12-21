@@ -186,7 +186,7 @@
 {:else if !customers.length}
 	<div class="card py-10 text-center">
 		<p class="font-semibold">No customers yet</p>
-		<p class="mt-1 text-sm text-slate-600 dark:text-slate-300">
+		<p class="mt-1 text-sm text-slate-600 dark:text-slate-300" data-write>
 			Add the people you sell to, or add them as you go from a new order.
 		</p>
 	</div>
