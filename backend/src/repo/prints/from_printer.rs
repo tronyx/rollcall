@@ -1,6 +1,6 @@
 //! Prints a connected printer reports: with their grams, or waiting for them.
 
-use super::{PRINTED_AT, get, insert, price_power, printed, same_job, waiting_slice};
+use super::{PRINTED_AT, get, insert, price_power, printed, same_job, slices::Hint, waiting_slice};
 use crate::{
     db::{Db, OptDec, new_id, now, q},
     error::AppResult,
@@ -33,6 +33,18 @@ pub async fn create_from_printer(
     } else {
         PrintOutcome::Failed
     };
+    // The printer's own copy of the file says which of a run's plates this
+    // is, by its grams and time: when it printed whole, as `sliced` is what
+    // it used, less for a print stopped part way or objects skipped.
+    let hint = if finished && sliced.objects_skipped == 0 {
+        Hint {
+            grams: Some(sliced.slots.iter().map(|s| s.grams).sum()),
+            seconds: sliced.duration_s,
+            exact: true,
+        }
+    } else {
+        Hint::default()
+    };
     // How long it really ran beats the slicer's estimate, unless a finished
     // print took under half of it: Rollcall only saw it partway through.
     let mut sliced = sliced.clone();
@@ -62,7 +74,7 @@ pub async fn create_from_printer(
         // the same print waiting here. Taken away once the record is there,
         // and only then: asked again for the same job (a printer connection
         // tries again after a failure), no other slice goes.
-        if let Some(slice) = waiting_slice(pool, me, printer_id, name).await? {
+        if let Some(slice) = waiting_slice(pool, me, printer_id, name, hint).await? {
             pool.run(q("DELETE FROM prints WHERE id = $1").bind(slice))
                 .await?;
         }
@@ -254,7 +266,21 @@ pub async fn create_needing_grams(
         return Ok(None);
     }
     // The slice waiting for this print has its grams: it's printed now.
-    if let Some(slice) = waiting_slice(pool, me, printer_id, name).await? {
+    // Which of a run's plates it is shows, roughly, in the grams the
+    // printer counted its trays lose (an AMS's percent left), once it
+    // printed whole: from every tray it fed from. How long it ran isn't
+    // asked: that has heating and calibration in it, and misses what
+    // Rollcall didn't see.
+    let hint = Hint {
+        grams: trays
+            .iter()
+            .map(|t| t.estimated_grams)
+            .sum::<Option<Decimal>>()
+            .filter(|_| finished && skipped.is_empty() && !trays.is_empty()),
+        seconds: None,
+        exact: false,
+    };
+    if let Some(slice) = waiting_slice(pool, me, printer_id, name, hint).await? {
         let print = get(pool, me, slice).await?;
         // With one filament, the tray it fed from is its spool.
         let mut spools = HashMap::new();
