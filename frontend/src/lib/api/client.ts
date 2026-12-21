@@ -14,6 +14,8 @@ import type {
 	BatchResult,
 	SpoolBatch,
 	SaveAiSettings,
+	LoggingSettings,
+	UpdateLoggingSettings,
 	UpdateStatus,
 	About,
 	BackupCheck,
@@ -110,6 +112,7 @@ import type {
 	SpoolFilter,
 	SpoolQuery,
 	SpoolSummary,
+	SpoolmanClient,
 	SpoolmanToken,
 	TunedSettings,
 	UpdateFilament,
@@ -556,8 +559,8 @@ export const api = {
 	createToken: (body: CreateApiToken) => request<NewApiToken>('POST', '/account/tokens', body),
 	deleteToken: (id: string) => request<void>('DELETE', `/account/tokens/${id}`),
 	spoolmanTokens: () => request<SpoolmanToken[]>('GET', '/account/spoolman-tokens'),
-	createSpoolmanToken: (name: string) =>
-		request<NewSpoolmanToken>('POST', '/account/spoolman-tokens', { name }),
+	createSpoolmanToken: (name: string, client: SpoolmanClient) =>
+		request<NewSpoolmanToken>('POST', '/account/spoolman-tokens', { name, client }),
 	deleteSpoolmanToken: (id: string) => request<void>('DELETE', `/account/spoolman-tokens/${id}`),
 	users: () => request<User[]>('GET', '/users'),
 	addUser: (body: NewUser) => request<User>('POST', '/users', body),
@@ -571,6 +574,11 @@ export const api = {
 	backups: () => request<BackupOverview>('GET', '/admin/backups'),
 	aiSettings: () => request<AiSettings>('GET', '/admin/ai'),
 	saveAiSettings: (body: SaveAiSettings) => request<AiSettings>('PUT', '/admin/ai', body),
+	loggingSettings: () => request<LoggingSettings>('GET', '/admin/logging'),
+	saveLoggingSettings: (body: UpdateLoggingSettings) =>
+		request<LoggingSettings>('PUT', '/admin/logging', body),
+	/** Where the browser downloads the log files from, in one ZIP. */
+	logsUrl: () => serverUrl('/api/admin/logs.zip'),
 	/** Asks the chosen model to read a short sample. */
 	testAi: () => request<{ draft: ParseDraft }>('POST', '/admin/ai/test', undefined, AI),
 	updateBackupSettings: (body: BackupSettings) =>

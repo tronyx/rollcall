@@ -414,11 +414,12 @@ impl RestoreQuery {
     }
 }
 
-/// The backup may pick another AI step, and has its own printers and
-/// MQTT broker.
+/// The backup may pick another AI step and other log files, and has its
+/// own printers and MQTT broker.
 async fn after_restore(s: &AppState) -> AppResult<()> {
     crate::secrets::migrate_and_log(&s.pool).await;
     crate::repo::ai::apply(&s.pool, &s.scraper).await?;
+    s.logging.load(&s.pool).await;
     s.printers.restart_all().await;
     s.notify.reload_mqtt();
     Ok(())

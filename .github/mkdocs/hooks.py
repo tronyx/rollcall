@@ -78,13 +78,13 @@ def home_page(docs_index):
     for docs/README.md's full list of pages."""
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     # A small logo in the title in place of the README's emoji, and not the
-    # large one under it.
+    # large one under it. The title names the site, as the header does.
     readme = re.sub(r"^!\[Rollcall logo\]\(frontend/static/logo\.svg\)\n\n?", "", readme, count=1, flags=re.MULTILINE)
     # The site's footer already says how it's licensed.
     readme = re.sub(r"^\[!\[License[^\n]*\n", "", readme, count=1, flags=re.MULTILINE)
     readme = re.sub(
         r"^# \S+ Rollcall$",
-        '# ![](docs/images/logo.svg){ width="48" style="vertical-align: middle; margin-right: 0.25em" } Rollcall',
+        '# ![](docs/images/logo.svg){ width="48" style="vertical-align: middle; margin-right: 0.25em" } Rollcall Documentation',
         readme,
         count=1,
         flags=re.MULTILINE,

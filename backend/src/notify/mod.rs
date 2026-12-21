@@ -480,6 +480,27 @@ impl Notifier {
         for (event, (keys, items)) in by_event {
             let msg = message(event, items);
             let wanted: Vec<&Channel> = channels.iter().filter(|c| event.wanted(c)).collect();
+            tracing::debug!(
+                "notifications: {} ({} item(s)) for account {owner}: {}",
+                event.key(),
+                keys.len(),
+                if wanted.is_empty() {
+                    "no channel wants it".to_string()
+                } else {
+                    wanted
+                        .iter()
+                        .map(|c| {
+                            let rest = if awake.contains(&c.id) {
+                                ""
+                            } else {
+                                ", resting after a failure"
+                            };
+                            format!("{:?} ({}{rest})", c.name, c.kind)
+                        })
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                }
+            );
             // Nobody wants it: it's not kept for a channel that might, later.
             let mut delivered = wanted.is_empty();
             for c in wanted.iter().filter(|c| awake.contains(&c.id)) {
@@ -504,6 +525,10 @@ impl Notifier {
             } else if delivered {
                 notifications::remember(&self.pool, owner, &keys).await?;
             } else {
+                tracing::debug!(
+                    "notifications: {} held back until a channel takes it",
+                    event.key()
+                );
                 held.extend(wanted.iter().map(|c| c.id));
             }
         }

@@ -125,6 +125,8 @@ pub async fn create_with(
     progress: &Progress,
 ) -> Result<BackupFile> {
     let _busy = BUSY.lock().await;
+    let began = std::time::Instant::now();
+    tracing::debug!("backup: starting, into {}", dir.display());
     progress.phase("Reading the database", 0);
     tokio::fs::create_dir_all(dir)
         .await
@@ -139,6 +141,17 @@ pub async fn create_with(
         .filter_map(|r| r.get("file_name")?.as_str().map(str::to_string))
         .collect();
     photos.extend(model_files(&data));
+    tracing::debug!(
+        "backup: read {} tables, {} rows; {} files to add; {}",
+        data.tables.len(),
+        data.tables.values().map(Vec::len).sum::<usize>(),
+        photos.len(),
+        if password.is_some() {
+            "protected with the backup password"
+        } else {
+            "not protected"
+        }
+    );
     let ending = if password.is_some() {
         format!(".zip{PROTECTED_SUFFIX}")
     } else {
@@ -179,6 +192,10 @@ pub async fn create_with(
     tokio::fs::rename(&partial, &path).await?;
     let size_bytes = tokio::fs::metadata(&path).await?.len();
     tracing::info!("backup written to {}", path.display());
+    tracing::debug!(
+        "backup: {name} is {size_bytes} bytes, written in {:.1} s",
+        began.elapsed().as_secs_f64()
+    );
     Ok(BackupFile {
         encrypted: name.ends_with(PROTECTED_SUFFIX),
         name,
@@ -367,6 +384,7 @@ pub(super) async fn prune_but(dir: &Path, keep: usize, spare: Option<&str>) -> R
             continue;
         }
         tokio::fs::remove_file(dir.join(&b.name)).await?;
+        tracing::debug!("backup: deleted {}, beyond the {keep} kept", b.name);
         removed += 1;
     }
     Ok(removed)

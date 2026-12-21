@@ -282,7 +282,19 @@ impl Notifier {
             let key = format!("humid:{}", s.id);
             if *pct > limit || (told.contains(&key) && *pct > limit - HUMIDITY_SLACK) {
                 let pct = pct.normalize();
-                let detail = match &s.location_name {
+                // A loaded spool is at its printer, as everywhere else.
+                let place = if s.in_printers.is_empty() {
+                    s.location_name.clone()
+                } else {
+                    Some(
+                        s.in_printers
+                            .iter()
+                            .map(|p| format!("{} slot {}", p.printer_name, p.slot + 1))
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                    )
+                };
+                let detail = match place {
                     Some(place) => format!("{pct}% in {place}"),
                     None => format!("{pct}%"),
                 };
@@ -312,8 +324,13 @@ impl Notifier {
                     .into_iter()
                     .find(|place| places.contains_key(place))
             });
-            if let Some(place) = measured {
-                *held.entry(place).or_default() += s.spools_left.max(1);
+            // Rolls in one of its owner's printer slots aren't kept there.
+            let kept = s
+                .spools_left
+                .max(1)
+                .saturating_sub(s.in_printers.len() as u32);
+            if let (Some(place), true) = (measured, kept > 0) {
+                *held.entry(place).or_default() += kept;
             }
         }
         for (place, (name, pct)) in places {

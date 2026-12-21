@@ -78,6 +78,20 @@ export const HELP = {
 		doc: 'notifications/#-home-assistant-sensors'
 	},
 
+	// Settings › Logging
+	'logging.level': {
+		text: 'Debug and Verbose put more in the log, to find out what went wrong. They last a day, or until Rollcall restarts, and then the server’s default comes back.',
+		doc: 'settings/#-logging'
+	},
+	'logging.rotation': {
+		text: 'How often Rollcall starts a new log file. Weekly files start on Sunday at midnight UTC.',
+		doc: 'settings/#-logging'
+	},
+	'logging.keep': {
+		text: 'How many log files to keep. Older ones are deleted, the oldest first. Leave it empty for the server’s default.',
+		doc: 'settings/#-logging'
+	},
+
 	// Settings › Backups
 	'backups.keep': {
 		text: 'How many backups to keep. Older ones are deleted after each new one, here and in the copy somewhere else. 7 to start with.',
@@ -100,9 +114,13 @@ export const HELP = {
 		doc: 'docker/#-a-copy-somewhere-else'
 	},
 
-	// Settings › Spoolman API
+	// Settings › Apps and printers
+	'spoolman.client': {
+		text: 'The printer or app you’ll paste the address into. It only decides the setup steps shown: every address works the same way.',
+		doc: 'printers/#setting-it-up'
+	},
 	'spoolman.name': {
-		text: 'Only a label for your list, such as the printer’s name. It isn’t the printer’s address: Rollcall never connects to the printer for this.',
+		text: 'Only a label for your list, such as the printer’s or phone’s name. It isn’t an address: Rollcall never connects to the printer or app for this.',
 		doc: 'printers/#setting-it-up'
 	},
 

@@ -218,17 +218,18 @@ pub async fn move_spool(
                 "Pick another location for the spool that's there now.".into(),
             ));
         }
-        let ids: Vec<(Uuid,)> = pool
-            .all(
-                q(r#"
-                SELECT id FROM spools
-                WHERE location_id = $1 AND id <> $2 AND status NOT IN ('empty', 'archived')
-                ORDER BY id
-                "#)
-                .bind(to)
-                .bind(id),
-            )
-            .await?;
+        // A spool loaded in a printer isn't in the way: only its rolls still
+        // at the place count, as its location filter and count have it.
+        let in_the_way = format!(
+            r#"
+            SELECT s.id FROM spools s
+            WHERE s.location_id = $1 AND s.id <> $2 AND s.status NOT IN ('empty', 'archived')
+              AND {}
+            ORDER BY s.id
+            "#,
+            super::at_its_location()
+        );
+        let ids: Vec<(Uuid,)> = pool.all(q(in_the_way).bind(to).bind(id)).await?;
         for (other,) in ids {
             let other_owner = require_edit(pool, me, other).await?;
             check_place(pool, me, other_owner, out_to).await?;

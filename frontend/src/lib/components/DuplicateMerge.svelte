@@ -3,6 +3,7 @@
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Spool } from '#lib/api/types.ts';
 	import { grams, netWeight } from '#lib/util/format.ts';
+	import { spoolPlace } from '#lib/util/shelf.ts';
 	import ColorSwatch from './ColorSwatch.svelte';
 
 	// Other entries of the same filament and spool size, with a button to
@@ -62,8 +63,8 @@
 				<span class="min-w-0 flex-1">
 					<span class="font-medium">{c.color_name}</span>
 					<span class="text-slate-500 dark:text-slate-400">
-						· {netWeight(c)} · {grams(c.remaining_weight_g)} left · {c.status}{c.location_name
-							? ` · ${c.location_name}`
+						· {netWeight(c)} · {grams(c.remaining_weight_g)} left · {c.status}{spoolPlace(c)
+							? ` · ${spoolPlace(c)}`
 							: ''}{c.label_code ? ` · #${c.label_code}` : ''}
 					</span>
 				</span>

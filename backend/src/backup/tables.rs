@@ -101,6 +101,7 @@ pub const TABLES: &[Table] = &[
             ("token_hash", Kind::Bytes),
             ("created_at", Kind::Time),
             ("last_used_at", Kind::Time),
+            ("client", Kind::Text),
         ],
     },
     Table {
@@ -181,6 +182,9 @@ pub const TABLES: &[Table] = &[
             ("mqtt_port", Kind::I32),
             ("mqtt_username", Kind::Text),
             ("mqtt_prefix", Kind::Text),
+            // Settings › Logging's files (the level isn't saved).
+            ("log_rotation", Kind::Text),
+            ("log_keep", Kind::I32),
         ],
     },
     Table {

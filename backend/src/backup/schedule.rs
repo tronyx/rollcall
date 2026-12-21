@@ -344,6 +344,11 @@ pub fn spawn_schedule(db: Db, uploads: PathBuf, dir: PathBuf, events: crate::eve
             if !due {
                 continue;
             }
+            tracing::debug!(
+                "backup schedule: due (every {} h, last {:?})",
+                s.interval_hours,
+                s.last_backup_at
+            );
             let result = run_now(&db, &uploads, &dir).await;
             crate::metrics::task("backup", result.is_ok());
             if let Err(e) = &result {

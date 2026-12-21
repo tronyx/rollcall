@@ -133,12 +133,14 @@ pub struct SpoolInPrinter {
 }
 
 /// Query-string filters for `GET /api/spools`. Material, brand, location,
-/// status and finish each take one value or several separated by commas
-/// (`status=active,drying`), and a spool matches when it has any of them.
+/// printer, status and finish each take one value or several separated by
+/// commas (`status=active,drying`), and a spool matches when it has any of
+/// them.
 #[derive(Debug, Clone, Default, Deserialize, utoipa::IntoParams)]
 pub struct SpoolFilter {
     /// Free text: every word must be in the brand, material, color, product,
-    /// label code, lot number, notes or location, in any order.
+    /// label code, lot number, notes, location or the name of a printer the
+    /// spool is loaded in, in any order.
     pub q: Option<String>,
     /// Material codes, e.g. `PETG`. Each matches the exact code.
     #[serde(default, deserialize_with = "comma_list")]
@@ -154,10 +156,16 @@ pub struct SpoolFilter {
     pub brand_id: Vec<Uuid>,
     /// Only spools of this filament.
     pub filament_id: Option<Uuid>,
-    /// In these locations, or in a location inside one of them; comma-separated ids.
+    /// In these locations, or in a location inside one of them, and in no
+    /// printer slot; comma-separated ids. With `printer_id`, a spool in
+    /// either place matches.
     #[serde(default, deserialize_with = "comma_list")]
     #[param(value_type = Option<String>)]
     pub location_id: Vec<Uuid>,
+    /// Loaded in a slot of one of these printers; comma-separated ids.
+    #[serde(default, deserialize_with = "comma_list")]
+    #[param(value_type = Option<String>)]
+    pub printer_id: Vec<Uuid>,
     /// `sealed`, `active`, `drying`, `empty` or `archived`, comma-separated.
     /// Naming `empty` or `archived` shows those without `include_empty`.
     #[serde(default, deserialize_with = "comma_list")]

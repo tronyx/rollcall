@@ -1638,6 +1638,17 @@
       "CreateSpoolmanToken": {
         "description": "`POST /api/account/spoolman-tokens`.",
         "properties": {
+          "client": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SpoolmanClient",
+                "description": "The printer or app it's for. Left out, it says nothing."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "name": {
             "type": "string"
           }
@@ -3679,7 +3690,13 @@
             "type": "integer"
           },
           "spools_here": {
-            "description": "Spools in it now (not counting the locations inside it), each roll\ncounted, leaving out empty and archived ones.",
+            "description": "Spools in it now (not counting the locations inside it), each roll\ncounted, leaving out empty and archived ones and those loaded in a\nprinter slot.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "spools_in_printers": {
+            "description": "Spools whose location this is (not counting the locations inside it)\nthat are loaded in a slot of their owner's printers now, each roll\ncounted. `spools_here` leaves them out.",
             "format": "int32",
             "minimum": 0,
             "type": "integer"
@@ -3696,7 +3713,8 @@
           "parent_id",
           "share_count",
           "sort_order",
-          "spools_here"
+          "spools_here",
+          "spools_in_printers"
         ],
         "type": "object"
       },
@@ -3786,6 +3804,98 @@
           "access",
           "user_id",
           "username"
+        ],
+        "type": "object"
+      },
+      "LogLevel": {
+        "description": "How much goes in the log.",
+        "enum": [
+          "normal",
+          "debug",
+          "verbose"
+        ],
+        "type": "string"
+      },
+      "LogRotation": {
+        "description": "How often a new log file starts.",
+        "enum": [
+          "hourly",
+          "daily",
+          "weekly"
+        ],
+        "type": "string"
+      },
+      "LoggingSettings": {
+        "description": "The log as Settings › Logging shows it.",
+        "properties": {
+          "default_keep": {
+            "description": "What `LOG_KEEP` sets.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "default_level": {
+            "$ref": "#/components/schemas/LogLevel",
+            "description": "The level `LOG_LEVEL` sets, which a level picked here goes back to."
+          },
+          "default_rotation": {
+            "$ref": "#/components/schemas/LogRotation",
+            "description": "What `LOG_ROTATION` sets."
+          },
+          "dir": {
+            "description": "The folder the files are written to (`LOG_DIR`). Null when Rollcall\nlogs only to the console.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "keep": {
+            "description": "How many files are kept, as saved here. Null uses `default_keep`.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "level": {
+            "$ref": "#/components/schemas/LogLevel",
+            "description": "The level now."
+          },
+          "level_until": {
+            "description": "When a level picked here goes back to `default_level`. Null when\nnone is picked.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rotation": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LogRotation",
+                "description": "How often a new file starts, as saved here. Null uses `default_rotation`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rust_log": {
+            "description": "True when `RUST_LOG` is set: it decides the level, which can't be\nchanged here.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "default_keep",
+          "default_level",
+          "default_rotation",
+          "dir",
+          "keep",
+          "level",
+          "level_until",
+          "rotation",
+          "rust_log"
         ],
         "type": "object"
       },
@@ -9350,9 +9460,31 @@
         ],
         "type": "object"
       },
+      "SpoolmanClient": {
+        "description": "The printer or app a Spoolman address is for. They all speak the same\nAPI; this only decides which setup steps are shown.",
+        "enum": [
+          "klipper",
+          "snapmaker_u1",
+          "spoolpainter",
+          "spoolsense",
+          "other"
+        ],
+        "type": "string"
+      },
       "SpoolmanToken": {
-        "description": "A token for the Spoolman-compatible API (`/spoolman/<secret>/api/v1`),\nwhich Moonraker and the Snapmaker U1 Extended Firmware call. It reads the\naccount's spools, reports the filament they use and links NFC tags, and\nworks nowhere else.",
+        "description": "A token for the Spoolman-compatible API (`/spoolman/<secret>/api/v1`),\nwhich Moonraker, the Snapmaker U1 Extended Firmware and apps such as\nSpoolPainter and SpoolSense call. It reads the account's spools, reports the filament they use and links NFC tags, and\nworks nowhere else.",
         "properties": {
+          "client": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SpoolmanClient",
+                "description": "The printer or app the address was made for, which decides the\nsetup steps shown. Null for addresses made before it was asked."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
@@ -9374,6 +9506,7 @@
           }
         },
         "required": [
+          "client",
           "created_at",
           "id",
           "last_used_at",
@@ -9878,6 +10011,43 @@
             "type": [
               "integer",
               "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "UpdateLoggingSettings": {
+        "description": "`PUT /api/admin/logging`: what to change; the rest stays.",
+        "properties": {
+          "keep": {
+            "description": "Left out, it stays; null goes back to `LOG_KEEP`.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "level": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LogLevel",
+                "description": "A level for the next day. The default level ends one picked before."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rotation": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LogRotation",
+                "description": "Left out, it stays; null goes back to `LOG_ROTATION`."
+              },
+              {
+                "type": "null"
+              }
             ]
           }
         },
@@ -10896,7 +11066,7 @@
       "name": "AGPL-3.0-or-later"
     },
     "title": "Rollcall API",
-    "version": "0.7.3"
+    "version": "0.7.4"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -10988,7 +11158,7 @@
     },
     "/api/account/spoolman-tokens": {
       "get": {
-        "description": "Tokens for the Spoolman-compatible API that Moonraker (Klipper) and the Snapmaker U1 Extended Firmware call, at `/spoolman/<secret>/api/v1`.",
+        "description": "Tokens for the Spoolman-compatible API that Moonraker (Klipper), the Snapmaker U1 Extended Firmware and apps such as SpoolPainter and SpoolSense call, at `/spoolman/<secret>/api/v1`.",
         "operationId": "accounts_spoolman_tokens",
         "responses": {
           "200": {
@@ -11026,7 +11196,7 @@
         ]
       },
       "post": {
-        "description": "The printer is given `<Rollcall's address>/spoolman/<secret>` as its Spoolman server. With it, the printer reads your spools, reports the filament it uses and links NFC tags; it works nowhere else. A view-only account can't make one.",
+        "description": "The printer or app is given `<Rollcall's address>/spoolman/<secret>` as its Spoolman server. With it, it reads your spools, reports the filament it uses and links NFC tags; it works nowhere else. `client` says which printer or app it's for, for its setup steps. A view-only account can't make one.",
         "operationId": "accounts_create_spoolman_token",
         "requestBody": {
           "content": {
@@ -12014,6 +12184,125 @@
         "summary": "Send a test email with the saved mail server",
         "tags": [
           "Notifications"
+        ]
+      }
+    },
+    "/api/admin/logging": {
+      "get": {
+        "description": "The log's level now and the default it goes back to, how often a new log file starts and how many are kept (as saved here, and as the environment sets them), and the folder the files are written to.",
+        "operationId": "logging_settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoggingSettings"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "admin"
+            ]
+          },
+          {
+            "token": [
+              "admin"
+            ]
+          }
+        ],
+        "summary": "Log settings",
+        "tags": [
+          "Logging"
+        ]
+      },
+      "put": {
+        "description": "A level other than the default lasts 24 hours, or until Rollcall restarts. It can't be changed while `RUST_LOG` is set. How often a new file starts and how many are kept are saved, and null goes back to `LOG_ROTATION` and `LOG_KEEP`; both apply at once.",
+        "operationId": "logging_update",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateLoggingSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoggingSettings"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "admin"
+            ]
+          },
+          {
+            "token": [
+              "admin"
+            ]
+          }
+        ],
+        "summary": "Change the log settings",
+        "tags": [
+          "Logging"
+        ]
+      }
+    },
+    "/api/admin/logs.zip": {
+      "get": {
+        "description": "The log files in `LOG_DIR`, in one ZIP. A 404 when Rollcall logs only to the console.",
+        "operationId": "logging_download",
+        "responses": {
+          "200": {
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "$ref": "#/components/schemas/File"
+                }
+              }
+            },
+            "description": "A ZIP file."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "admin"
+            ]
+          },
+          {
+            "token": [
+              "admin"
+            ]
+          }
+        ],
+        "summary": "Download the log files",
+        "tags": [
+          "Logging"
         ]
       }
     },
@@ -21236,7 +21525,7 @@
         "operationId": "spools_list",
         "parameters": [
           {
-            "description": "Free text: every word must be in the brand, material, color, product,\nlabel code, lot number, notes or location, in any order.",
+            "description": "Free text: every word must be in the brand, material, color, product,\nlabel code, lot number, notes, location or the name of a printer the\nspool is loaded in, in any order.",
             "in": "query",
             "name": "q",
             "required": false,
@@ -21282,9 +21571,18 @@
             }
           },
           {
-            "description": "In these locations, or in a location inside one of them; comma-separated ids.",
+            "description": "In these locations, or in a location inside one of them, and in no\nprinter slot; comma-separated ids. With `printer_id`, a spool in\neither place matches.",
             "in": "query",
             "name": "location_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Loaded in a slot of one of these printers; comma-separated ids.",
+            "in": "query",
+            "name": "printer_id",
             "required": false,
             "schema": {
               "type": "string"
@@ -21924,7 +22222,7 @@
         "operationId": "spools_summary",
         "parameters": [
           {
-            "description": "Free text: every word must be in the brand, material, color, product,\nlabel code, lot number, notes or location, in any order.",
+            "description": "Free text: every word must be in the brand, material, color, product,\nlabel code, lot number, notes, location or the name of a printer the\nspool is loaded in, in any order.",
             "in": "query",
             "name": "q",
             "required": false,
@@ -21970,9 +22268,18 @@
             }
           },
           {
-            "description": "In these locations, or in a location inside one of them; comma-separated ids.",
+            "description": "In these locations, or in a location inside one of them, and in no\nprinter slot; comma-separated ids. With `printer_id`, a spool in\neither place matches.",
             "in": "query",
             "name": "location_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Loaded in a slot of one of these printers; comma-separated ids.",
+            "in": "query",
+            "name": "printer_id",
             "required": false,
             "schema": {
               "type": "string"
@@ -23743,6 +24050,9 @@
     },
     {
       "name": "Locations"
+    },
+    {
+      "name": "Logging"
     },
     {
       "name": "MCP"

@@ -3,11 +3,14 @@
 //! spools, filaments and brands, the NFC tags a printer links, and the
 //! filament a printer reports using.
 
-use super::{snapshots, spool_tags, spools};
+use super::{snapshots, spool_access, spool_tags, spools};
 use crate::{
     db::{Db, OptDec, Tx, insert_ignore, new_id, now, q},
     error::{AppError, AppResult},
-    models::{Measured, SpoolmanToken, User, WeightAdjustment, WeightEvent, WeightEventKind},
+    models::{
+        ExtraColors, Finish, Measured, MultiColor, SpoolmanClient, SpoolmanToken, User,
+        WeightAdjustment, WeightEvent, WeightEventKind,
+    },
 };
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
@@ -19,7 +22,7 @@ use uuid::Uuid;
 // Tokens
 // ---------------------------------------------------------------------------
 
-const TOKEN_COLUMNS: &str = "id, name, created_at, last_used_at";
+const TOKEN_COLUMNS: &str = "id, name, client, created_at, last_used_at";
 
 /// How far a token's last use can lag before a request writes it again, as
 /// for the API tokens: a printer calls every few seconds.
@@ -29,17 +32,19 @@ pub async fn create_token(
     pool: &Db,
     user_id: Uuid,
     name: &str,
+    client: Option<SpoolmanClient>,
     token_hash: &[u8],
 ) -> AppResult<SpoolmanToken> {
     let id = new_id();
     pool.run(
         q(
-            "INSERT INTO spoolman_tokens (id, user_id, name, token_hash, created_at) \
-           VALUES ($1, $2, $3, $4, $5)",
+            "INSERT INTO spoolman_tokens (id, user_id, name, client, token_hash, created_at) \
+           VALUES ($1, $2, $3, $4, $5, $6)",
         )
         .bind(id)
         .bind(user_id)
         .bind(name)
+        .bind(client)
         .bind(token_hash)
         .bind(now()),
     )
@@ -227,6 +232,20 @@ pub async fn numbers(
     })
 }
 
+/// The filament a number stands for, if it still exists.
+pub async fn filament_by_number(pool: &Db, number: i64) -> AppResult<Option<Uuid>> {
+    Ok(pool
+        .scalar_opt(q("SELECT filament_id FROM spoolman_filament_ids WHERE id = $1").bind(number))
+        .await?)
+}
+
+/// The brand a number stands for, if it still exists.
+pub async fn brand_by_number(pool: &Db, number: i64) -> AppResult<Option<Uuid>> {
+    Ok(pool
+        .scalar_opt(q("SELECT brand_id FROM spoolman_vendor_ids WHERE id = $1").bind(number))
+        .await?)
+}
+
 /// The spool a number stands for, if it still exists.
 pub async fn spool_by_number(pool: &Db, number: i64) -> AppResult<Option<Uuid>> {
     Ok(pool
@@ -276,6 +295,65 @@ pub async fn filament_extras(pool: &Db, ids: &[Uuid]) -> AppResult<HashMap<Uuid,
     Ok(out)
 }
 
+/// A filament as the Spoolman API lists it, with its brand.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct ListedFilament {
+    pub id: Uuid,
+    pub created_at: DateTime<Utc>,
+    pub brand_id: Uuid,
+    pub brand_name: String,
+    pub brand_created_at: DateTime<Utc>,
+    pub material_code: String,
+    pub product_name: Option<String>,
+    pub color_name: String,
+    pub color_hex: Option<String>,
+    pub color_hex_secondary: Option<String>,
+    #[sqlx(try_from = "Option<String>")]
+    pub extra_color_hexes: ExtraColors,
+    pub multi_color: Option<MultiColor>,
+    pub finish: Option<Finish>,
+    #[sqlx(try_from = "crate::db::Dec")]
+    pub diameter_mm: Decimal,
+    /// The filament's density, else its material's.
+    #[sqlx(try_from = "OptDec")]
+    pub density_g_cm3: Option<Decimal>,
+    #[sqlx(try_from = "OptDec")]
+    pub nominal_weight_g: Option<Decimal>,
+    #[sqlx(try_from = "OptDec")]
+    pub typical_tare_g: Option<Decimal>,
+    pub nozzle_temp_min_c: Option<i16>,
+    pub nozzle_temp_max_c: Option<i16>,
+    pub bed_temp_min_c: Option<i16>,
+    pub bed_temp_max_c: Option<i16>,
+}
+
+/// The filaments `me` sees through the Spoolman API: their own, and those
+/// of the spools shared with them. Only `id`, when given.
+pub async fn listed_filaments(
+    pool: &Db,
+    me: Uuid,
+    id: Option<Uuid>,
+) -> AppResult<Vec<ListedFilament>> {
+    let sql = format!(
+        "SELECT f.id, f.created_at, f.brand_id, b.name AS brand_name, \
+                b.created_at AS brand_created_at, m.code AS material_code, f.product_name, \
+                f.color_name, f.color_hex, f.color_hex_secondary, f.extra_color_hexes, \
+                f.multi_color, f.finish, f.diameter_mm, \
+                coalesce(f.density_g_cm3, m.density_g_cm3) AS density_g_cm3, \
+                f.nominal_weight_g, f.typical_tare_g, f.nozzle_temp_min_c, \
+                f.nozzle_temp_max_c, f.bed_temp_min_c, f.bed_temp_max_c \
+         FROM filaments f \
+         JOIN brands b ON b.id = f.brand_id \
+         JOIN materials m ON m.id = f.material_id \
+         WHERE ($2 IS NULL OR f.id = $2) \
+           AND (f.owner_id = $1 OR EXISTS (SELECT 1 FROM spools s \
+                WHERE s.filament_id = f.id AND {} IS NOT NULL)) \
+         ORDER BY f.created_at, f.id",
+        spool_access("s.owner_id", "s.location_id", "$1")
+    );
+    Ok(pool.all(q(sql).bind(me).bind(id)).await?)
+}
+
 /// When filament last came off each spool (a print or a deduction).
 pub async fn last_used(pool: &Db, spools: &[Uuid]) -> AppResult<HashMap<Uuid, DateTime<Utc>>> {
     let mut unique = spools.to_vec();
@@ -294,6 +372,30 @@ pub async fn last_used(pool: &Db, spools: &[Uuid]) -> AppResult<HashMap<Uuid, Da
         }
         let rows: Vec<(Uuid, DateTime<Utc>)> = pool.all(query).await?;
         out.extend(rows);
+    }
+    Ok(out)
+}
+
+/// When each of the spools' tags was linked, by spool and UID: Spoolman's
+/// tags say when they were added.
+pub async fn tag_times(
+    pool: &Db,
+    spools: &[Uuid],
+) -> AppResult<HashMap<(Uuid, String), DateTime<Utc>>> {
+    let mut unique = spools.to_vec();
+    unique.sort_unstable();
+    unique.dedup();
+    let mut out = HashMap::new();
+    for chunk in unique.chunks(CHUNK) {
+        let mut query = q(format!(
+            "SELECT spool_id, uid, created_at FROM spool_tags WHERE spool_id IN ({})",
+            marks(1, chunk.len())
+        ));
+        for id in chunk {
+            query = query.bind(*id);
+        }
+        let rows: Vec<(Uuid, String, DateTime<Utc>)> = pool.all(query).await?;
+        out.extend(rows.into_iter().map(|(s, u, t)| ((s, u), t)));
     }
     Ok(out)
 }
@@ -479,47 +581,120 @@ async fn add_to_run(tx: &mut Tx, run: i64, event: &WeightEvent) -> AppResult<()>
 /// Makes `uids` (normalized) the spool's NFC tags: each is put on it, taken
 /// off another of the owner's spools if it's there (which `me` must be able
 /// to change too), and the spool's other tags come off. All or nothing.
-pub async fn set_tags(pool: &Db, me: Uuid, spool: Uuid, uids: &[String]) -> AppResult<()> {
+/// A change to a spool's tags through the Spoolman API's `PATCH`.
+#[derive(Debug, Default)]
+pub struct TagChange {
+    /// `card_uids`: the whole list, which becomes the spool's tags.
+    pub list: Option<Vec<String>>,
+    /// `nfc_id`: one tag to link and make the newest (`Some(Some)`), or the
+    /// newest to take off (`Some(None)`).
+    pub newest: Option<Option<String>>,
+}
+
+/// Changes a spool's tags, all at once or not at all: a tag on a spool
+/// `me` can't change (403), or more than `max` tags in the end (400),
+/// leaves them as they were. `list` comes first, then `newest`.
+pub async fn change_tags(
+    pool: &Db,
+    me: Uuid,
+    spool: Uuid,
+    change: &TagChange,
+    max: usize,
+) -> AppResult<()> {
     let owner = spools::require_edit(pool, me, spool).await?;
     // Written at the same moment by another request, the rows are there on
     // the second try.
-    match try_set_tags(pool, me, owner, spool, uids).await {
+    match try_change_tags(pool, me, owner, spool, change, max).await {
         Err(AppError::Database(sqlx::Error::Database(db)))
             if db.kind() == sqlx::error::ErrorKind::UniqueViolation =>
         {
-            try_set_tags(pool, me, owner, spool, uids).await
+            try_change_tags(pool, me, owner, spool, change, max).await
         }
         other => other,
     }
 }
 
-async fn try_set_tags(
+async fn try_change_tags(
     pool: &Db,
     me: Uuid,
     owner: Uuid,
     spool: Uuid,
-    uids: &[String],
+    change: &TagChange,
+    max: usize,
 ) -> AppResult<()> {
     // It reads the tags and then writes them: on SQLite it must hold the
     // write lock from the start, or a write by another request in between
     // makes it fail at once ("database is locked") instead of waiting.
     let mut tx = pool.begin_write().await?;
-    for uid in uids {
-        spool_tags::put(&mut tx, me, owner, spool, uid).await?;
+    if let Some(uids) = &change.list {
+        for uid in uids {
+            spool_tags::put(&mut tx, me, owner, spool, uid).await?;
+        }
+        let on: Vec<String> = tx
+            .column(q("SELECT uid FROM spool_tags WHERE spool_id = $1").bind(spool))
+            .await?;
+        for uid in on.iter().filter(|u| !uids.contains(u)) {
+            tx.run(
+                q("DELETE FROM spool_tags WHERE spool_id = $1 AND uid = $2")
+                    .bind(spool)
+                    .bind(uid),
+            )
+            .await?;
+        }
     }
-    let on: Vec<String> = tx
-        .column(q("SELECT uid FROM spool_tags WHERE spool_id = $1").bind(spool))
-        .await?;
-    for uid in on.iter().filter(|u| !uids.contains(u)) {
-        tx.run(
-            q("DELETE FROM spool_tags WHERE spool_id = $1 AND uid = $2")
-                .bind(spool)
-                .bind(uid),
-        )
-        .await?;
+    match &change.newest {
+        Some(Some(uid)) => {
+            spool_tags::put(&mut tx, me, owner, spool, uid).await?;
+            // The newest, after every other tag of the spool's: tags are
+            // read oldest first (by time, then UID), and a time can be the
+            // same as another's when both were written together.
+            let times = times_on(&mut tx, spool).await?;
+            let mine = times.iter().find(|(u, _)| u == uid).map(|(_, t)| *t);
+            let latest = times
+                .iter()
+                .filter(|(u, _)| u != uid)
+                .map(|(_, t)| *t)
+                .max();
+            if let Some(latest) = latest
+                && mine.is_none_or(|m| m <= latest)
+            {
+                let at = now().max(latest + chrono::Duration::milliseconds(1));
+                tx.run(
+                    q("UPDATE spool_tags SET created_at = $1 WHERE spool_id = $2 AND uid = $3")
+                        .bind(at)
+                        .bind(spool)
+                        .bind(uid),
+                )
+                .await?;
+            }
+        }
+        Some(None) => {
+            let times = times_on(&mut tx, spool).await?;
+            if let Some((uid, _)) = times.iter().max_by(|a, b| (a.1, &a.0).cmp(&(b.1, &b.0))) {
+                tx.run(
+                    q("DELETE FROM spool_tags WHERE spool_id = $1 AND uid = $2")
+                        .bind(spool)
+                        .bind(uid),
+                )
+                .await?;
+            }
+        }
+        None => {}
+    }
+    if times_on(&mut tx, spool).await?.len() > max {
+        return Err(AppError::BadRequest(format!(
+            "A spool can have at most {max} NFC cards."
+        )));
     }
     tx.commit().await?;
     Ok(())
+}
+
+/// The spool's tags, with when each was linked.
+async fn times_on(tx: &mut Tx, spool: Uuid) -> AppResult<Vec<(String, DateTime<Utc>)>> {
+    Ok(tx
+        .all(q("SELECT uid, created_at FROM spool_tags WHERE spool_id = $1").bind(spool))
+        .await?)
 }
 
 #[cfg(test)]

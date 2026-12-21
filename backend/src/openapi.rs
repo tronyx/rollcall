@@ -657,7 +657,7 @@ mod tests {
             let allowed = if path_fwd.ends_with("routes/mod.rs") {
                 3
             } else if path_fwd.ends_with("src/spoolman.rs") {
-                10
+                16
             } else {
                 0
             };

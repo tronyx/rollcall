@@ -16,6 +16,7 @@ async fn photos() {
         events: Default::default(),
         printers: rollcall::connect::Connections::new(pool.clone(), Default::default()),
         notify: rollcall::notify::Notifier::new(pool.clone(), Some("http://rollcall.test".into())),
+        logging: rollcall::logging::Logging::detached(Default::default()),
     })
     .await;
     let files = || std::fs::read_dir(&dir).unwrap().count();

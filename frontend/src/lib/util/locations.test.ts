@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Location } from '#lib/api/types.ts';
 import {
 	free,
+	heldNote,
 	inTreeOrder,
 	locationLabel,
 	placeable,
@@ -21,7 +22,8 @@ const loc = (name: string, access: Location['access'], owner: string | null = nu
 	share_count: 0,
 	parent_id: null,
 	capacity: null,
-	spools_here: 0
+	spools_here: 0,
+	spools_in_printers: 0
 });
 const all = [
 	loc('Mine', 'owner'),
@@ -67,6 +69,29 @@ describe('locations', () => {
 		expect(roomNote(box)).toBe(' · 1 free');
 		expect(roomNote({ ...box, spools_here: 5 })).toBe(' · full');
 		expect(roomNote(loc('Shelf', 'owner'))).toBe('');
+	});
+});
+
+describe('heldNote', () => {
+	const at = (capacity: number | null, here: number, loaded = 0): Location => ({
+		...loc('L', 'owner'),
+		capacity,
+		spools_here: here,
+		spools_in_printers: loaded
+	});
+
+	it('says how many spools are there, and of how many', () => {
+		expect(heldNote(at(null, 0))).toBe('');
+		expect(heldNote(at(null, 1))).toBe('1 spool');
+		expect(heldNote(at(null, 3))).toBe('3 spools');
+		expect(heldNote(at(4, 2))).toBe('2 of 4 spools');
+		expect(heldNote(at(4, 4))).toBe('4 of 4 spools · full');
+	});
+
+	it('says how many of its spools are in printers, which take no room', () => {
+		expect(heldNote(at(null, 0, 1))).toBe('+1 in printers');
+		expect(heldNote(at(null, 2, 1))).toBe('2 spools · +1 in printers');
+		expect(heldNote(at(1, 0, 1))).toBe('0 of 1 spools · +1 in printers');
 	});
 });
 

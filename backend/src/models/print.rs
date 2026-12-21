@@ -105,7 +105,7 @@ pub struct UpdatePrint {
 }
 
 /// A field that was sent, even as null, as `Some`.
-pub(super) fn present<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
+pub(crate) fn present<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
 where
     D: serde::Deserializer<'de>,
     T: Deserialize<'de>,

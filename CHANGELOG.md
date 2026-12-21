@@ -4,6 +4,22 @@ The notable changes to Rollcall, newest first.
 
 Rollcall uses [semantic versioning](https://semver.org). Each release is a merge of `develop` into `main`, with its own [GitHub release](https://github.com/tronyx/rollcall/releases) and Docker image tag (such as `:0.1.0`). Versions before 1.0 are betas: things can still change between them. Changes waiting on `develop` are listed under **Unreleased**.
 
+## 0.7.4 (beta), 2026-12-20
+
+### Added
+
+- **Logging settings**: **Settings › Logging** (admins only) picks how much goes in the log (Normal, Debug or Verbose, for a day at a time), how often a new log file starts (every hour, day or week), how many files are kept, and downloads them in one ZIP. The new `LOG_LEVEL`, `LOG_ROTATION` and `LOG_KEEP` environment variables set the defaults. `RUST_LOG` still works and wins when it's set, and the Docker image no longer sets it. A `RUST_LOG` left in your compose file or `.env` (the old `.env.example` had `RUST_LOG=rollcall=debug,tower_http=info`) fixes the level and turns the picker off: remove it to pick the level in Settings › Logging. Debug adds the steps of printer connections, Spoolman API requests, the link parser, notifications and backups; Verbose adds what printers and other services send, with passwords, tokens and access codes shown as `***`. See [logging](docs/settings.md#-logging).
+- **Spoolman API**: `GET /filament`, `/filament/{id}`, `/vendor` and `/vendor/{id}` list your filaments and those of the spools shared with you, with their brands, so the [SpoolPainter](https://github.com/ni4223/SpoolPainter) Android app can sync with Rollcall and write NFC tags for your spools ([#354](https://github.com/tronyx/rollcall/issues/354)). Adding, changing or deleting brands, filaments and spools through the API now gets a message saying to do it in Rollcall.
+- **SpoolSense and native NFC tags**: [SpoolSense](https://github.com/SpoolSense) (its iPhone app, NFC scanner and middleware) can use Rollcall as its Spoolman server. Spools carry SpoolSense's `nfc_id` and Spoolman 0.27's native `tags`, and `POST /spool/{id}/tag` and `DELETE /spool/{id}/tag/{uid}` link and unlink a tag, so the Snapmaker U1's native tag store works too; the Spoolman API now says it's Spoolman 0.27.1. **Settings › Spoolman API** is now **Settings › Apps and printers**: you pick which printer or app an address is for, and it shows that one's setup steps, then and later under **Setup steps**.
+
+### Changed
+
+- **A spool in a printer slot is at that printer**: picking the spool a print used, and the other lists that say where a spool is, show the printer and slot (`X1C slot 2`) instead of its location. Search finds a spool by the name of the printer it's loaded in. The dashboard's **Location** filter lists your printers too, and a location there shows only the spools that aren't loaded in a printer; the location counts in **Settings › Locations** leave them out the same way and say **+N in printers** beside them. Since a loaded spool takes no room, the notes on how many spools fit (in the move dialog, when moving several spools, and " · N free" in location pickers) leave out loaded spools too. A spool's location is still where it goes back to when it comes out, and labels and exports still show it. `GET /api/spools` takes `printer_id`, and `location_id` now leaves out loaded spools; locations have `spools_in_printers`.
+
+### Fixed
+
+- **Humidity** leaves out spools loaded in a printer: a location is warned about only for the spools still kept there, a loaded spool's own reading (such as an AMS's) says the printer slot it's in, and a loaded spool's page no longer shows its location's readings.
+
 ## 0.7.3 (beta), 2026-12-19
 
 ### Added

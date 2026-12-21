@@ -186,23 +186,19 @@ pub(in crate::repo) async fn spool_where(
         args.push(field.into());
         args.push(value.into());
     }
-    let mut any_of = |column: &str, ids: &[Uuid]| {
-        if ids.is_empty() {
-            sql.push_str(" AND 1 = 0");
-            return;
-        }
-        let marks: Vec<String> = ids
-            .iter()
-            .map(|id| {
-                args.push((*id).into());
-                format!("${}", args.len())
-            })
-            .collect();
-        sql.push_str(&format!(" AND {column} IN ({})", marks.join(", ")));
-    };
     if let Some(ids) = among {
-        any_of("s.id", ids);
+        let marks = push_marks(&mut args, ids);
+        sql.push_str(&if marks.is_empty() {
+            " AND 1 = 0".to_string()
+        } else {
+            format!(" AND s.id IN ({marks})")
+        });
     }
+    // A spool in a printer slot is at that printer, not at its location
+    // (where it goes back to): a location keeps the entries with a roll
+    // that isn't in a slot, and a location and a printer together keep
+    // what is in either.
+    let mut places = Vec::new();
     if !f.location_id.is_empty() {
         let mut inside = Vec::new();
         for location in &f.location_id {
@@ -210,7 +206,19 @@ pub(in crate::repo) async fn spool_where(
         }
         inside.sort_unstable();
         inside.dedup();
-        any_of("s.location_id", &inside);
+        let marks = push_marks(&mut args, &inside);
+        places.push(if marks.is_empty() {
+            "1 = 0".to_string()
+        } else {
+            format!("(s.location_id IN ({marks}) AND {})", at_its_location())
+        });
+    }
+    if !f.printer_id.is_empty() {
+        let marks = push_marks(&mut args, &f.printer_id);
+        places.push(in_printer_slot(&marks));
+    }
+    if !places.is_empty() {
+        sql.push_str(&format!(" AND ({})", places.join(" OR ")));
     }
     // Each list keeps the spools that match any one of its values.
     let mut one_of = |values: Vec<Arg>, test: &dyn Fn(&str) -> String| {
@@ -375,6 +383,40 @@ async fn attach_printers(pool: &Db, rows: &mut [SpoolView]) -> AppResult<()> {
     Ok(())
 }
 
+/// Binds `ids` and returns their placeholders, comma-separated ("" for none).
+fn push_marks(args: &mut Vec<Arg>, ids: &[Uuid]) -> String {
+    let marks: Vec<String> = ids
+        .iter()
+        .map(|id| {
+            args.push((*id).into());
+            format!("${}", args.len())
+        })
+        .collect();
+    marks.join(", ")
+}
+
+/// How many rolls of the entry `s` are in slots of its owner's printers:
+/// the slots its `in_printers` shows. Slots of other people's printers
+/// don't take a spool from its location.
+pub(in crate::repo) const ROLLS_IN_SLOTS: &str = "(SELECT count(*) FROM printer_slots ps \
+     JOIN printers p ON p.id = ps.printer_id \
+     WHERE ps.spool_id = s.id AND p.owner_id = s.owner_id)";
+
+/// Whether a roll of the entry `s` is still at its location, not in one of
+/// its owner's printer slots.
+pub(in crate::repo) fn at_its_location() -> String {
+    format!("{ROLLS_IN_SLOTS} < s.spool_count")
+}
+
+/// Whether the spool `s` is in a slot of one of the printers whose
+/// placeholders `among` lists, and that printer is its owner's.
+fn in_printer_slot(among: &str) -> String {
+    format!(
+        "EXISTS (SELECT 1 FROM printer_slots ps JOIN printers p ON p.id = ps.printer_id \
+         WHERE ps.spool_id = s.id AND p.owner_id = s.owner_id AND ps.printer_id IN ({among}))"
+    )
+}
+
 /// The most words of a search that count. Each adds a condition over every
 /// searched column, and nobody types more to find a spool.
 const MAX_SEARCH_TERMS: usize = 8;
@@ -390,9 +432,9 @@ fn search_terms(q: Option<&str>) -> Vec<String> {
 }
 
 /// The condition for one search word, bound as `term`: it is in the brand,
-/// material (code or name), color, product, label code, lot number, notes
-/// or location. For the account's own spools (`me`) the two locations
-/// above count too ("garage" finds what's in a box on a shelf there); for
+/// material (code or name), color, product, label code, lot number, notes,
+/// location or the name of a printer it's loaded in. For the account's own
+/// spools (`me`) the two locations above count too ("garage" finds what's in a box on a shelf there); for
 /// shared ones they don't, since those may not be shared with the account.
 fn term_sql(term: &str, me: &str) -> String {
     let any = |columns: &[&str]| -> String {
@@ -400,7 +442,7 @@ fn term_sql(term: &str, me: &str) -> String {
         likes.join(" OR ")
     };
     format!(
-        " AND ({} OR (s.owner_id = {me} AND ({})))",
+        " AND ({} OR {} OR (s.owner_id = {me} AND ({})))",
         any(&[
             "b.name",
             "m.code",
@@ -412,7 +454,18 @@ fn term_sql(term: &str, me: &str) -> String {
             "coalesce(s.notes, '')",
             "coalesce(l.name, '')",
         ]),
+        printer_named(term),
         any(&["coalesce(lp.name, '')", "coalesce(lpp.name, '')"]),
+    )
+}
+
+/// Whether the spool `s` is in a slot of one of its owner's printers whose
+/// name has `term` in it.
+fn printer_named(term: &str) -> String {
+    format!(
+        "EXISTS (SELECT 1 FROM printer_slots pt JOIN printers pn ON pn.id = pt.printer_id \
+         WHERE pt.spool_id = s.id AND pn.owner_id = s.owner_id AND {})",
+        ilike("pn.name", term)
     )
 }
 

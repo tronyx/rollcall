@@ -1,58 +1,6 @@
 use anyhow::Context;
 use rollcall::{AppState, config::Config, db, routes, scraper::ScraperService};
 use std::{sync::Arc, time::Duration};
-use tracing_subscriber::{EnvFilter, Layer, layer::SubscriberExt, util::SubscriberInitExt};
-
-/// How many days of log files LOG_DIR keeps.
-const LOG_DAYS: usize = 14;
-
-/// Logs to stderr, and to a new file each day in LOG_DIR when it's set (the
-/// image sets /app/data/logs), so the log outlives the container. The
-/// returned guard writes out what's left when Rollcall stops.
-fn logging() -> Option<tracing_appender::non_blocking::WorkerGuard> {
-    let filter = || {
-        EnvFilter::try_from_default_env().unwrap_or_else(|_| "rollcall=info,tower_http=info".into())
-    };
-    let stderr = tracing_subscriber::fmt::layer()
-        .with_writer(std::io::stderr)
-        .with_filter(filter());
-    let dir = std::env::var("LOG_DIR")
-        .ok()
-        .map(|d| d.trim().to_string())
-        .filter(|d| !d.is_empty());
-    let mut problem = None;
-    let (file, guard) = match dir.map(|d| {
-        tracing_appender::rolling::Builder::new()
-            .rotation(tracing_appender::rolling::Rotation::DAILY)
-            .filename_prefix("rollcall")
-            .filename_suffix("log")
-            .max_log_files(LOG_DAYS)
-            .build(&d)
-            .map_err(|e| format!("can't write logs to {d}: {e}"))
-    }) {
-        Some(Ok(appender)) => {
-            let (writer, guard) = tracing_appender::non_blocking(appender);
-            let layer = tracing_subscriber::fmt::layer()
-                .with_ansi(false)
-                .with_writer(writer)
-                .with_filter(filter());
-            (Some(layer), Some(guard))
-        }
-        Some(Err(e)) => {
-            problem = Some(e);
-            (None, None)
-        }
-        None => (None, None),
-    };
-    tracing_subscriber::registry()
-        .with(stderr)
-        .with(file)
-        .init();
-    if let Some(e) = problem {
-        tracing::warn!("{e}");
-    }
-    guard
-}
 
 /// How long requests still running get to finish after SIGTERM or Ctrl-C,
 /// before the server stops anyway. With `EXIT_WAIT` it stays well under the
@@ -101,11 +49,15 @@ async fn run() -> anyhow::Result<()> {
         return health().await;
     }
     dotenvy::dotenv().ok();
-    let _log_file = logging();
+    let logging = rollcall::logging::Logging::init();
+    // The last lines reach the log file however Rollcall stops.
+    let _flush = rollcall::logging::Flush(logging.clone());
 
     let config = Config::from_env()?;
     let pool = db::connect(&config.database_url).await?;
     db::migrate(&pool).await?;
+    // How often a new log file starts and how many are kept, as saved in Settings.
+    logging.load(&pool).await;
     tracing::info!("using {}", pool.backend().name());
     // Before anything reads a saved secret: the commands below too.
     rollcall::secrets::install_from_env()?;
@@ -211,7 +163,9 @@ async fn run() -> anyhow::Result<()> {
         catalog: Arc::new(rollcall::catalog::Catalog::new(config.catalog.clone())?),
         events,
         printers,
+        logging,
     };
+    state.logging.spawn();
     state.printers.start_all().await;
     // The filament catalog, so the first scan of a box can find it there.
     state.catalog.load();

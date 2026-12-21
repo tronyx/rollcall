@@ -5,7 +5,7 @@
 //! (see [`SET_SPOOL`]).
 
 use super::ws::{Incoming, OpenError, Socket};
-use crate::net::Reach;
+use crate::{logging::mask, net::Reach};
 use serde_json::{Value, json};
 use std::{collections::VecDeque, time::Duration};
 
@@ -153,6 +153,7 @@ impl Feed {
                 else {
                     continue;
                 };
+                tracing::trace!("Moonraker sent {}", mask::bytes(text.as_bytes()));
                 let Ok(v) = serde_json::from_str::<Value>(&text) else {
                     continue;
                 };
@@ -208,9 +209,12 @@ impl Feed {
             return Ok(n);
         }
         match self.socket.next().await.map_err(|e| e.to_string())? {
-            Incoming::Text(text) => Ok(serde_json::from_str::<Value>(&text)
-                .map(|v| notice(&v))
-                .unwrap_or(Notice::Nothing)),
+            Incoming::Text(text) => {
+                tracing::trace!("Moonraker sent {}", mask::bytes(text.as_bytes()));
+                Ok(serde_json::from_str::<Value>(&text)
+                    .map(|v| notice(&v))
+                    .unwrap_or(Notice::Nothing))
+            }
             Incoming::Pong => Ok(Notice::Nothing),
         }
     }

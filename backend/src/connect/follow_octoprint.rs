@@ -216,6 +216,11 @@ impl Link for OctoPrint {
                 l.last_seen_at = Some(chrono::Utc::now());
             }
             if let Some((prev, done)) = ended {
+                tracing::debug!(
+                    "printer {printer_id}: {:?} ended; finished {done}, got to {:.0}%",
+                    prev.path,
+                    prev.best
+                );
                 match end_job(pool, client, printer_id, owner, tools, &prev, done).await {
                     Ok(true) => {
                         live.write().await.message = None;

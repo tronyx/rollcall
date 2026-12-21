@@ -1,7 +1,7 @@
 # The documentation site, built from docs/ by .github/workflows/docs.yml and
 # published on GitHub Pages. Preview it with:
 #   pip install mkdocs-material && mkdocs serve
-site_name: Rollcall
+site_name: Rollcall Documentation
 site_description: A self-hosted home for your 3D printing filament, prints and models.
 site_url: https://docs.rollcallapp.dev/
 repo_url: https://github.com/tronyx/rollcall
@@ -77,7 +77,7 @@ validation:
   anchors: warn
 
 nav:
-  - Home: README.md
+  - 🏠 Home: README.md
   - tour.md
   - features.md
   - Installing:
