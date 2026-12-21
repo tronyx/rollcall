@@ -4,6 +4,16 @@ The notable changes to Rollcall, newest first.
 
 Rollcall uses [semantic versioning](https://semver.org). Each release is a merge of `develop` into `main`, with its own [GitHub release](https://github.com/tronyx/rollcall/releases) and Docker image tag (such as `:0.1.0`). Versions before 1.0 are betas: things can still change between them. Changes waiting on `develop` are listed under **Unreleased**.
 
+## Unreleased
+
+### Added
+
+- **Merge from Select mode**: on the Spools page, select two or more sealed entries of the same filament, then **Merge…**. They go into the oldest one, as **Merge into this one** on a spool's page does, after a word saying what that does and what spools with no price count at.
+
+### Fixed
+
+- **Merging spools** with and without a price no longer spreads the known prices over every spool, which made each look cheaper: a spool with no price now counts at the priced ones' average per gram. Entries priced in different currencies can no longer be merged, where before their amounts were added as if in one currency.
+
 ## 0.7.4 (beta), 2026-12-20
 
 ### Added
