@@ -17,7 +17,7 @@ The API tests run on the database that `TEST_DATABASE_URL` names (or `DATABASE_U
 | --- | --- | --- |
 | PostgreSQL | `postgres://rollcall:rollcall@localhost:5432/rollcall` (`docker compose up -d db`) | A new database `rc_test_<random>` |
 | SQLite | `sqlite:` | A new file in the temp folder |
-| MySQL/MariaDB | `mysql://root:password@localhost:3306/` | A new database `rc_test_<random>` |
+| MySQL/MariaDB | `mysql://root:password@localhost:3306/` | A new database `rc_test_<random>`, a copy of one migrated once per run (the migrations are slow there). A test checks that a copy matches its template table for table and row for row |
 
 The user needs permission to create databases. The test databases are left behind, so use a throwaway server.
 
@@ -35,7 +35,7 @@ The OpenAPI document is made from the code (see [the architecture](architecture.
 - **A description says what its handler does**: the answer type in `responses(...)` must be the `Json<...>` the function returns, and a `Query<...>` it takes must be in `params(...)` (`openapi::tests::a_description_says_what_its_handler_takes_and_answers`).
 - **The frontend's generated types are current**: `npm run lint` ends with `npm run check:api`, which fails when `src/lib/api/schema.d.ts` isn't what `docs/openapi.json` gives.
 
-Queries aren't checked when the code compiles, since one query runs on three databases. The API tests are what catch a broken query, so a change to a query or the schema should be tested on all of them; CI does that on every push. A schema change needs a migration for each database: a new file in `backend/migrations/postgres/`, `sqlite/` and `mysql/`.
+Queries aren't checked when the code compiles, since one query runs on three databases. The API tests are what catch a broken query, so a change to a query or the schema should be tested on all of them; CI does that on every pull request. A schema change needs a migration for each database: a new file in `backend/migrations/postgres/`, `sqlite/` and `mysql/`.
 
 ## 💻 Frontend
 
