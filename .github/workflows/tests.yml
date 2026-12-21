@@ -163,7 +163,9 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             backend/target
-          key: cargo-${{ runner.os }}-${{ hashFiles('backend/Cargo.lock') }}
+          # Cargo.toml too: its build profiles change what's built, and a
+          # cache is only saved under a key it doesn't have yet.
+          key: cargo-${{ runner.os }}-${{ hashFiles('backend/Cargo.lock', 'backend/Cargo.toml') }}
           restore-keys: cargo-${{ runner.os }}-
       # The tests in backend/src/scraper/ocr.rs and label_text.rs that read
       # real label images need the two text-reading models. They skip when OCR_TEST_MODELS isn't
