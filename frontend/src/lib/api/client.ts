@@ -725,6 +725,9 @@ export const api = {
 	reorders: () => request<Reorder[]>('GET', '/reorder'),
 	updateFilament: (id: string, body: UpdateFilament) =>
 		request<Filament>('PUT', `/filaments/${id}`, body),
+	/** Changes the filament of this spool only: it gets one of its own, or joins one like it. */
+	changeSpoolFilament: (spoolId: string, body: UpdateFilament) =>
+		request<Spool>('PUT', `/spools/${spoolId}/filament`, body),
 	parseUrl: (url: string) => request<ParseResult>('POST', '/filaments/parse-url', { url }, SLOW),
 	/** Reads the text on photos of a label or box, with the AI step if set up; saves nothing. */
 	readLabel: (photos: LabelPhoto[]) =>
