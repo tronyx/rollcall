@@ -11,7 +11,7 @@ use crate::{
 };
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
 };
 use utoipa_axum::{router::OpenApiRouter, routes};
@@ -48,14 +48,33 @@ pub fn routes() -> OpenApiRouter<AppState> {
         ))
 }
 
+#[derive(serde::Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+struct BrandsQuery {
+    /// Only the brands of spools you can see (yours, and those in locations
+    /// shared with you), as the dashboard's brand filter lists them.
+    #[serde(default)]
+    used: bool,
+}
+
+/// `GET /api/brands`: every brand, or with `used=true` only yours in use.
 #[utoipa::path(
     get,
     path = "/brands",
-    summary = "Every brand",
+    summary = "Every brand, or the ones of your spools",
+    params(BrandsQuery),
     responses((status = 200, body = [Brand])),
 )]
-async fn brands(State(s): State<AppState>) -> AppResult<Json<Vec<Brand>>> {
-    Ok(Json(lookups::list_brands(&s.pool).await?))
+async fn brands(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Query(query): Query<BrandsQuery>,
+) -> AppResult<Json<Vec<Brand>>> {
+    Ok(Json(if query.used {
+        lookups::brands_in_use(&s.pool, me.id).await?
+    } else {
+        lookups::list_brands(&s.pool).await?
+    }))
 }
 
 #[utoipa::path(

@@ -547,7 +547,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Every brand */
+        /** Every brand, or the ones of your spools */
         get: operations["brands_and_materials_brands"];
         put?: never;
         post?: never;
@@ -8333,7 +8333,13 @@ export interface operations {
     };
     brands_and_materials_brands: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description Only the brands of spools you can see (yours, and those in locations
+                 *     shared with you), as the dashboard's brand filter lists them.
+                 */
+                used?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;

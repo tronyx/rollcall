@@ -735,6 +735,8 @@ export const api = {
 	parseOrder: (text: string) =>
 		request<{ items: OrderItem[] }>('POST', '/orders/parse', { text }, SLOW),
 	brands: () => request<Brand[]>('GET', '/brands'),
+	/** The brands of the spools you can see, for the brand filter. */
+	brandsInUse: () => request<Brand[]>('GET', '/brands?used=true'),
 	materials: () => request<Material[]>('GET', '/materials'),
 	spoolWeights: () => request<KnownSpool[]>('GET', '/spool-weights'),
 	reusableSpools: () => request<ReusableSpool[]>('GET', '/reusable-spools'),

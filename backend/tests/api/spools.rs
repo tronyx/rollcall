@@ -1518,3 +1518,43 @@ async fn reusable_spools() {
             .all(|k| k["name"].is_string() && k["weight_g"].as_f64().unwrap() > 0.0)
     );
 }
+
+/// The brand filter lists the brands you have a spool of: one whose last
+/// spool moved to another brand drops out, though `/brands` keeps it.
+#[tokio::test]
+async fn brands_in_use() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let (status, s) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Black", "111", 1000.0)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{s}");
+    let names = async |uri: &str| {
+        let (status, list) = call(&app, Method::GET, uri, None).await;
+        assert_eq!(status, StatusCode::OK, "{list}");
+        list.as_array()
+            .unwrap()
+            .iter()
+            .map(|b| b["name"].as_str().unwrap().to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names("/brands?used=true").await, ["Bambu Lab"]);
+
+    let mut f = new_spool("Black", "111", 1000.0)["filament"].clone();
+    f["brand_name"] = json!("Insologic");
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/filaments/{}", s["filament_id"].as_str().unwrap()),
+        Some(f),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(names("/brands?used=true").await, ["Insologic"]);
+    let all = names("/brands").await;
+    assert!(all.contains(&"Bambu Lab".to_string()), "{all:?}");
+}

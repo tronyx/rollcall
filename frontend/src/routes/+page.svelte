@@ -83,6 +83,17 @@
 	const dueForDrying = $derived(list.summary?.needs_drying ?? 0);
 	const mineCount = $derived(list.summary?.mine ?? 0);
 	const sharedCount = $derived(list.summary?.shared ?? 0);
+
+	// The brands you have a spool of, and any still ticked that you no longer
+	// have, so the filter can be cleared.
+	const filterBrands = $derived.by(() => {
+		const used = lookups.brandsInUse.items;
+		const ticked = (filter.brand_id ?? '').split(',').filter(Boolean);
+		const gone = lookups.brands.items.filter(
+			(b) => ticked.includes(b.id) && !used.some((u) => u.id === b.id)
+		);
+		return gone.length ? [...used, ...gone].sort((a, b) => a.name.localeCompare(b.name)) : used;
+	});
 	$effect(() => {
 		// Nothing shared (any more): the filter has nothing to tell apart.
 		if (list.summary && sharedCount === 0 && whose !== '') whose = '';
@@ -360,7 +371,7 @@
 			count={list.loading || (list.error && !list.spools.length)
 				? null
 				: (list.total ?? list.spools.length)}
-			brands={lookups.brands.items}
+			brands={filterBrands}
 			{materials}
 			{locations}
 			fields={lookups.customFields.items}

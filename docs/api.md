@@ -147,7 +147,7 @@ The main endpoints are:
 | `GET /api/models/duplicates`; `GET /api/models/facets` | Files that are in your library more than once; the tags, designers, licenses, printers and nozzles in your library, for filters |
 | `POST /api/model-files/{id}/open-link`; `GET /api/open/{token}/{name}` | A short-lived link a slicer opens a model file with (**Open in** a slicer on a model's page), and the file by that link, without a sign-in |
 | `PUT /api/prints/{id}/model` | Say which model a print was: `{ "model_id" }`, or null |
-| `GET /api/brands`, `GET /api/materials` | Lookup lists. Each material has `filament_count`, the filaments of every account that use it |
+| `GET /api/brands`, `GET /api/materials` | Lookup lists. Each material has `filament_count`, the filaments of every account that use it. `GET /api/brands?used=true` lists only the brands of spools you can see (yours, and those in locations shared with you), as the Spools page's brand filter does |
 | `POST /api/materials`; `PUT`, `DELETE /api/materials/{id}` | Add a material by its `code` (the rest is optional and otherwise worked out from the code), change one (its defaults, and its `code` and `family` when sent), or remove one that no filament uses (`409` otherwise). Admins only; anyone adds a material by using a new `material_code` on a filament |
 | `GET`, `POST /api/reusable-spools`; `PUT`, `DELETE /api/reusable-spools/{id}` | The reusable spools refills go on, with their empty weight (admins change them) |
 | `GET /api/spool-weights` | The empty weights of regular spools by brand, which new spools start with |
