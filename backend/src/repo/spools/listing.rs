@@ -34,8 +34,8 @@ const SPOOL_FROM: &str = r#"
         JOIN user_settings st ON st.user_id = s.owner_id
 "#;
 
-/// The order the database is asked for: by status, brand, material and
-/// color. It is a first pass only. [`ListKey`] sorts every list again once
+/// The order the database is asked for: by brand, material, color and
+/// status. It is a first pass only. [`ListKey`] sorts every list again once
 /// the rows are read, because the database's order can't be relied on here:
 /// MariaDB 10.11 was seen to drop the brand, material and color from this
 /// `ORDER BY` for good on a connection, once the statement had run there
@@ -43,22 +43,23 @@ const SPOOL_FROM: &str = r#"
 /// keeps that for the prepared statement's later runs).
 const SPOOL_ORDER: &str = r#"
         ORDER BY
+            lower(b.name), m.code, lower(f.color_name),
             CASE s.status WHEN 'active' THEN 0 WHEN 'drying' THEN 1 WHEN 'sealed' THEN 2
                           WHEN 'empty' THEN 3 ELSE 4 END,
-            lower(b.name), m.code, lower(f.color_name), s.created_at, s.id
+            s.created_at, s.id
 "#;
 
 /// Where a spool comes in every spool list: yours first, then each other
-/// owner's (by name), and within one owner's by status (open, drying,
-/// sealed, used up, archived), brand, material and color. The id last makes
+/// owner's (by name), and within one owner's by brand, material and color,
+/// then status (open, drying, sealed, used up, archived). The id last makes
 /// it the same order every time, which the list's pages count on.
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 pub(in crate::repo) struct ListKey {
     theirs: Option<(String, String)>,
-    status: u8,
     brand: String,
     material: String,
     color: String,
+    status: u8,
     created_at: DateTime<Utc>,
     id: Uuid,
 }
