@@ -66,7 +66,7 @@ A printer connection or notification channel of an account that isn't an admin c
 
 ## 🧾 The slicer script doesn't run
 
-The slicer runs post-processing scripts when it exports the G-code, not when it slices. Snapmaker Orca also skips them when you press **Print**. Export the file instead, or [connect the printer to Rollcall](prints.md#-straight-from-a-klipper-printer), which logs a print however it was sent.
+When the slicer runs post-processing scripts depends on the slicer and the printer. Bambu Studio runs them each time it slices a plate. OrcaSlicer does too for a Bambu Lab printer; for other printers it runs them when you export the G-code or send it to the printer, not when you only slice. Snapmaker Orca skips them when you press **Print**. If yours doesn't run it, export the file instead, or [connect the printer to Rollcall](prints.md#-straight-from-a-klipper-printer), which logs a print however it was sent.
 
 To see what the script says, export a G-code file and run the script's line on it yourself. In PowerShell, put `&` in front of the line, since it starts with a quoted path:
 

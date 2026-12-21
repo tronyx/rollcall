@@ -17,13 +17,16 @@ The slicer adds the G-code file's path at the end. The script sends Rollcall
 only the slicer's comment lines (the grams of each filament and the preset
 names, a few kilobytes) and never changes the G-code. It needs only Python 3.
 
-The slicer runs it when it exports the G-code, not when it only slices.
-Snapmaker Orca doesn't run it when you press Print, either: export the file.
+Bambu Studio runs it each time it slices a plate, and so does OrcaSlicer
+for a Bambu Lab printer. For other printers, OrcaSlicer runs it when it
+exports the G-code or sends it to the printer, not when it only slices.
+Snapmaker Orca doesn't run it when you press Print: export the file.
 
-Each export waits on Rollcall's Prints page, taking no filament, until a
-connected printer reports that print or you tap Printed it there. Exporting
-the same model again replaces the waiting one. Add --printed to take the
-filament straight away instead, if you only export what you print.
+Each slice it sends waits on Rollcall's Prints page, taking no filament,
+until a connected printer reports that print or you tap Printed it there.
+Sending the same model again replaces the waiting one. Add --printed to take
+the filament straight away instead, if you print everything you export. Not
+with a Bambu Lab printer: the slicer runs the script on every slice there.
 
 If Rollcall can't be reached, the script says so and exits without an error,
 so the slicer still exports the file.
