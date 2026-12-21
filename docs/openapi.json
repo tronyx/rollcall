@@ -12752,6 +12752,17 @@
     "/api/brands": {
       "get": {
         "operationId": "brands_and_materials_brands",
+        "parameters": [
+          {
+            "description": "Only the brands of spools you can see (yours, and those in locations\nshared with you), as the dashboard's brand filter lists them.",
+            "in": "query",
+            "name": "used",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -12782,7 +12793,7 @@
             ]
           }
         ],
-        "summary": "Every brand",
+        "summary": "Every brand, or the ones of your spools",
         "tags": [
           "Brands and materials"
         ]

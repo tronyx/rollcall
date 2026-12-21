@@ -20,6 +20,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 ### Fixed
 
 - **Merging spools** with and without a price no longer spreads the known prices over every spool, which made each look cheaper: a spool with no price now counts at the priced ones' average per gram. Entries priced in different currencies can no longer be merged, where before their amounts were added as if in one currency.
+- **Brand filter**: the Spools page lists only the brands you have a spool of. A brand whose last spool you changed to another brand drops out (it stays while it's ticked, so you can clear it), and brands that only other accounts on the server use aren't listed. `GET /api/brands` takes `used=true` for this.
 
 ## 0.7.4 (beta), 2026-12-20
 
