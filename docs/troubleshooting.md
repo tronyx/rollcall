@@ -142,7 +142,7 @@ Rollcall caps what it reads so that one large or broken file can't use up the se
 
 ## 🔑 "Saved passwords and tokens can't be read"
 
-Rollcall encrypts the passwords and tokens it saves for printers, notifications, AI, mail and MQTT when [`SECRET_KEY`](configuration.md#-saved-passwords-and-tokens) is set. If the key is missing or was changed, they can't be read: printers stop connecting and notifications fail, and **Settings › Email** says how many are affected. Start Rollcall with the key they were saved with again (check that `SECRET_KEY` or `SECRET_KEY_FILE` still reaches the container), or enter each one again.
+Rollcall encrypts the passwords and tokens it saves for printers, notifications, AI, mail and MQTT, with [`SECRET_KEY`](configuration.md#-saved-passwords-and-tokens) or with the key it made in `/app/data/secret.key`. If the key is missing or was changed, they can't be read: printers stop connecting and notifications fail, and **Settings › Email** says how many are affected. Start Rollcall with the key they were saved with again (check that `SECRET_KEY` or `SECRET_KEY_FILE` still reaches the container, or that `secret.key` is still in the data folder after a new volume or a restore), or enter each one again.
 
 To change the key on purpose, set the new one as `SECRET_KEY` and the old one as `SECRET_KEY_OLD` for one start.
 

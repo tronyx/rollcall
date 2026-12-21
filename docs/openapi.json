@@ -2984,8 +2984,19 @@
             ]
           },
           "secrets_encrypted": {
-            "description": "Saved secrets are encrypted in the database (`SECRET_KEY` is set).",
+            "description": "Saved secrets are encrypted in the database: with `SECRET_KEY`, or\nwith the key Rollcall made itself.",
             "type": "boolean"
+          },
+          "secrets_key": {
+            "description": "Where that key comes from: `secret_key`, `generated` (a file Rollcall\nmade, next to its data), or `none`.",
+            "type": "string"
+          },
+          "secrets_key_file": {
+            "description": "The file of the key Rollcall made, when that's the one in use.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "secrets_unreadable": {
             "description": "Saved secrets no key here reads: `SECRET_KEY` is missing or changed.",
@@ -3036,6 +3047,8 @@
           "mqtt_tls",
           "mqtt_username",
           "secrets_encrypted",
+          "secrets_key",
+          "secrets_key_file",
           "secrets_unreadable",
           "smtp_from",
           "smtp_host",

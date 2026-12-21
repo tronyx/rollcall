@@ -25,6 +25,7 @@ Any variable can instead be read from a file: set `NAME_FILE` to the file's path
 | `PUBLIC_URL` | unset | The address people open Rollcall at, such as `https://rollcall.example.com` (with the sub-path, if any). Notifications link to the spool or page they're about when it's set, and Rollcall knows that pages at this address are its own (see [requests from other sites](#-requests-from-other-sites)) |
 | `SECRET_KEY` | unset | Encrypts the passwords and tokens Rollcall saves for other services, in the database and in backups. At least 16 characters. See [saved passwords and tokens](#-saved-passwords-and-tokens) |
 | `SECRET_KEY_OLD` | unset | The `SECRET_KEY` you had before, while changing it or turning encryption off |
+| `SECRET_KEY_AUTO` | `/app/data/secret.key` in the image, `/var/lib/rollcall/secret.key` for a new native install, else unset | Without `SECRET_KEY`, the file of the key Rollcall makes itself to encrypt those passwords and tokens. Empty turns that off. See [saved passwords and tokens](#-saved-passwords-and-tokens) |
 | `METRICS_TOKEN` | unset | Turns on the Prometheus endpoint at `/metrics`, for requests that send this token. See [metrics](metrics-and-webhooks.md#-metrics) |
 | `UPDATE_CHECK` | `true` | Once a day, ask GitHub whether a newer build of the image or download is out, and tell admins at the top of each page. **Settings › About Rollcall** shows the result and checks again on request. It sends no data about your install, only the build's commit. `false` turns it off. Builds you make yourself never check |
 | `PUID`, `PGID` | `10001` | The user and group IDs the image runs Rollcall as. See [Docker](docker.md#-the-container) |
@@ -70,21 +71,21 @@ Rollcall's own pages always pass when the browser sends `Sec-Fetch-Site: same-or
 
 To talk to your printers and services, Rollcall has to keep a few secrets it can read back: printer access codes and API keys, notification channel tokens, your Etsy app's shared secret and sign-in, the AI, mail server and MQTT passwords, and, when you use them, the [backup password](docker.md#-password-protected-backups) and the secret key of the [storage backups are copied to](docker.md#-a-copy-somewhere-else). (Account passwords, sessions and API tokens are different: only their hashes are kept, with or without a key.)
 
-Without `SECRET_KEY`, these are stored in the database as they were typed, and left out of backups. Anyone who can read the database can read them.
-
-With `SECRET_KEY`, each is encrypted before it's stored:
+Rollcall encrypts each before it's stored. Without a `SECRET_KEY`, it makes a key of its own the first time it starts, in the file `SECRET_KEY_AUTO` names (`/app/data/secret.key` in the image), and uses that. This protects a copy of the database, or a database server kept on another machine. It doesn't protect a copy of the whole data folder, where the key sits next to the database. A `SECRET_KEY` kept somewhere else, such as a Docker secret, protects that too:
 
 ```bash
 openssl rand -base64 32    # a good key
 ```
 
-Set it as `SECRET_KEY`, or better as a file with `SECRET_KEY_FILE` (see [Docker secrets](#-docker-secrets)), and restart. Rollcall encrypts what's already saved when it starts, and says so in the log. **Settings › Email** shows whether secrets are encrypted.
+Set it as `SECRET_KEY`, or better as a file with `SECRET_KEY_FILE` (see [Docker secrets](#-docker-secrets)), and restart. Rollcall encrypts what's already saved with it when it starts, and says so in the log. If it made a key of its own before, it reads them with that one last time; keep the old `secret.key` while you may restore a backup made before, then delete it. **Settings › Email** shows whether secrets are encrypted, and with which key.
 
-- **Keep the key.** Without it the saved secrets can't be read, and nobody can recover them. Rollcall still starts and everything else works; the settings page says how many can't be read, and you enter them again.
-- **Backups** then include the secrets, still encrypted, so a restore brings your printers and channels back working. Restoring needs the same key. A backup made with another key is refused with a message saying so; set that key (as `SECRET_KEY`, or as `SECRET_KEY_OLD` next to a new one) and restore again, or restore without the secrets: **Restore without the saved secrets** on the page, or `rollcall restore FILE --without-secrets`.
+With neither a `SECRET_KEY` nor a `SECRET_KEY_AUTO`, these are stored in the database as they were typed, and left out of backups. Anyone who can read the database can read them.
+
+- **Keep the key**, your `SECRET_KEY` or the `secret.key` file. Without it the saved secrets can't be read, and nobody can recover them. Rollcall still starts and everything else works; the settings page says how many can't be read, and you enter them again.
+- **Backups** then include the secrets, still encrypted, so a restore brings your printers and channels back working. Restoring needs the same key. A backup made with another key is refused with a message saying so; set that key (as `SECRET_KEY`, or as `SECRET_KEY_OLD` next to a new one; for a key Rollcall made, the contents of its `secret.key`) and restore again, or restore without the secrets: **Restore without the saved secrets** on the page, or `rollcall restore FILE --without-secrets`.
 - **The backup password** is one of these secrets. If it can't be read (the key changed and the old one is gone), Rollcall stops making backups and says so, instead of writing unprotected ones: set the password again under **Settings › Backups**.
 - **To change the key**, set the new one as `SECRET_KEY` and the one before as `SECRET_KEY_OLD`, and restart once. Everything is encrypted again with the new key, and `SECRET_KEY_OLD` can go.
-- **To turn encryption off**, remove `SECRET_KEY` and set the key as `SECRET_KEY_OLD` for one start. The secrets are stored plain again.
+- **To turn encryption off**, remove `SECRET_KEY`, set `SECRET_KEY_AUTO` empty, and set the key (or the contents of `secret.key`) as `SECRET_KEY_OLD` for one start. The secrets are stored plain again.
 
 The key protects a copy of the database or a backup that gets out. It doesn't protect against someone who can read the server's environment or the key file as well.
 
