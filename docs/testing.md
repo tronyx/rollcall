@@ -80,12 +80,12 @@ Delete the database file before each run. CI doesn't run this test: it is for ch
 
 ## 🔧 On GitHub
 
-`.github/workflows/tests.yml` runs on every push and pull request:
+`.github/workflows/tests.yml` runs on every pull request, and on every push to `develop`, `main` and `preview/` branches. Other branches are tested by their pull request's run, and a new commit on a pull request stops the run for the one before it:
 
 | Job | What it checks |
 | --- | --- |
 | Lint | actionlint (with shellcheck) on the workflows, shellcheck on the shell scripts, hadolint on the Dockerfile, and markdownlint on the documentation |
-| Backend | rustfmt, clippy, and the API tests on PostgreSQL 18, SQLite, MariaDB 11.4 and MySQL 8.4 |
+| Backend | The API tests on PostgreSQL 18, SQLite, MariaDB 11.4 and MySQL 8.4, as four jobs side by side, each server keeping its data in memory. The PostgreSQL job also runs rustfmt, clippy and the unit tests. **Backend (Rust)** passes when all four do |
 | Frontend | The four checks above (not the end-to-end test) |
 | Dependency advisories | `cargo audit` on the backend's crates and `npm audit` on the frontend's packages, for known vulnerabilities. A finding fails the job, on a pull request too; an unmaintained or yanked crate is only listed. No other job waits for it, so it never holds back an image. An advisory with no fix yet, or about code Rollcall doesn't use, gets an `--ignore` for exactly that id in the workflow, with the reason |
 | Docker image | Builds the image on `amd64` and `arm64`, starts it next to PostgreSQL 18 and on its own with SQLite, checks the API, the web interface, saving a spool and the health check, and scans it with Trivy |
