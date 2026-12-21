@@ -12,7 +12,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ### Changed
 
-- **Filaments**: the finish is part of what makes a filament one, so a matte and a plain spool of the same product are two filaments. Adding a spool, importing and the catalog match a filament with the same finish, where before a matte spool joined the plain filament (as a Spoolman import with both did).
+- **Filaments**: the finish is part of what makes a filament one, so a matte and a Standard spool of the same product are two filaments. Adding a spool, importing and the catalog match a filament with the same finish, where before a matte spool joined the Standard filament (as a Spoolman import with both did). A filament with no finish set now says **Standard** instead of **Not set**.
 
 ## 0.7.4 (beta), 2026-12-20
 

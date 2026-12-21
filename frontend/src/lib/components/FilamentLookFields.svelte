@@ -178,7 +178,7 @@
 		value={finish ?? ''}
 		onchange={(e) => (finish = (e.currentTarget.value || null) as Finish | null)}
 	>
-		<option value="">Not set</option>
+		<option value="">Standard</option>
 		{#each FINISHES as f (f.value)}<option value={f.value}>{f.label}</option>{/each}
 	</select>
 	{#if finishNote}

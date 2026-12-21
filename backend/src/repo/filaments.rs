@@ -72,7 +72,7 @@ pub async fn require_owner(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
 
 /// Reuses an existing filament when the same product page or the same
 /// brand/material/product/color/diameter/finish already exists; otherwise
-/// inserts it.
+/// inserts it. No finish is Standard, a finish of its own.
 pub async fn find_or_create(tx: &mut Tx, owner: Uuid, mut input: NewFilament) -> AppResult<Uuid> {
     input.normalize();
     if input.color_name.is_empty() {
@@ -232,6 +232,18 @@ pub async fn update_filament(
     input.check()?;
     require_owner(pool, me, id).await?;
     let mut tx = pool.begin().await?;
+    let owner: Option<Uuid> = tx
+        .scalar(q("SELECT owner_id FROM filaments WHERE id = $1").bind(id))
+        .await?;
+    if let Some(owner) = owner
+        && same_identity(&mut tx, owner, &input, id).await?.is_some()
+    {
+        return Err(AppError::Conflict(
+            "You already have a filament with this brand, material, product, color, diameter \
+             and finish. To move this spool to it, choose Only this spool."
+                .into(),
+        ));
+    }
     write(&mut tx, id, &input).await?;
     tx.commit().await?;
     get_filament(pool, me, id).await
@@ -304,6 +316,44 @@ async fn write(tx: &mut Tx, id: Uuid, input: &NewFilament) -> AppResult<()> {
     Ok(())
 }
 
+/// Another of `owner`'s filaments that `input` would be the same as, by
+/// the identity index (brand, material, product, color, diameter and
+/// finish), leaving out `not`. The finish left out of `input` is kept from
+/// `not`, as a change keeps it.
+async fn same_identity(
+    tx: &mut Tx,
+    owner: Uuid,
+    input: &NewFilament,
+    not: Uuid,
+) -> AppResult<Option<Uuid>> {
+    let brand_id = upsert_brand(tx, &input.brand_name).await?;
+    let material_id = material_id_by_code(tx, &input.material_code).await?;
+    let kept: Option<Finish> = tx
+        .scalar(q("SELECT finish FROM filaments WHERE id = $1").bind(not))
+        .await?;
+    let finish = input.finish_or(Some(kept));
+    Ok(tx
+        .scalar_opt(
+            q(r#"
+        SELECT id FROM filaments
+        WHERE owner_id = $1 AND id <> $8 AND brand_id = $2 AND material_id = $3
+          AND lower(coalesce(product_name, '')) = lower(coalesce($4, ''))
+          AND lower(color_name) = lower($5)
+          AND diameter_mm = $6
+          AND coalesce(finish, '') = coalesce($7, '')
+        "#)
+            .bind(owner)
+            .bind(brand_id)
+            .bind(material_id)
+            .bind(&input.product_name)
+            .bind(&input.color_name)
+            .bind(input.diameter_mm)
+            .bind(finish)
+            .bind(not),
+        )
+        .await?)
+}
+
 /// Changes the filament of one spool only, leaving it as it is for the
 /// other spools of it. The change has to make it another filament (a
 /// different brand, material, product, color, diameter or finish). When you
@@ -373,12 +423,19 @@ pub async fn change_for_spool(
         }
         Some(like) => like,
         None => {
-            // The product page stays with the filament it's for.
-            let old_url: Option<String> = tx
-                .scalar(q("SELECT source_url FROM filaments WHERE id = $1").bind(old))
-                .await?;
-            if input.source_url.is_some() && input.source_url == old_url {
-                input.source_url = None;
+            // A product page stays with the filament it's for.
+            if let Some(url) = &input.source_url {
+                let taken: bool = tx
+                    .scalar(
+                        q("SELECT EXISTS (SELECT 1 FROM filaments \
+                           WHERE owner_id = $1 AND source_url = $2)")
+                        .bind(owner)
+                        .bind(url),
+                    )
+                    .await?;
+                if taken {
+                    input.source_url = None;
+                }
             }
             let id = new_id();
             let at = now();

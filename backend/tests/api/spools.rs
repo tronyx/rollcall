@@ -1622,6 +1622,37 @@ async fn a_filament_changed_for_one_spool_only() {
     assert_eq!(d["filament_id"], own, "{d}");
     let e = add().await;
     assert_eq!(e["filament_id"], shared, "{e}");
+    // No finish is Standard, a finish of its own: a glossy spool is another
+    // filament, and so are a Standard and a silk one beside a matte one.
+    let grey = |finish: Value| {
+        let mut body = new_spool("Grey", "888", 1000.0);
+        body["filament"]["finish"] = finish;
+        body
+    };
+    let (_, m) = call(&app, Method::POST, "/spools", Some(grey(json!("matte")))).await;
+    let (_, n) = call(&app, Method::POST, "/spools", Some(grey(Value::Null))).await;
+    assert_ne!(n["filament_id"], m["filament_id"], "{n}");
+    let mut body = new_spool("Black", "111", 1000.0);
+    body["filament"]["finish"] = json!("glossy");
+    let (_, g) = call(&app, Method::POST, "/spools", Some(body)).await;
+    assert_ne!(g["filament_id"], shared, "{g}");
+    assert_ne!(g["filament_id"], own, "{g}");
+    let (_, k) = call(&app, Method::POST, "/spools", Some(grey(json!("silk")))).await;
+    assert_ne!(k["filament_id"], m["filament_id"], "{k}");
+
+    // Making the matte filament plain again, for all its spools, would make
+    // it the plain one: that says so.
+    let mut plain = new_spool("Black", "111", 1000.0)["filament"].clone();
+    plain["finish"] = Value::Null;
+    let (status, err) = call(
+        &app,
+        Method::PUT,
+        &format!("/filaments/{}", own.as_str().unwrap()),
+        Some(plain),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{err}");
+    assert!(err.to_string().contains("already have"), "{err}");
 
     let (status, _) = call(
         &app,
