@@ -46,7 +46,7 @@ export default defineConfig({
 	server: {
 		// The What's new window builds in the changelog, the one file it reads
 		// from outside frontend/.
-		fs: { allow: [searchForWorkspaceRoot(process.cwd()), '../CHANGELOG.md'] },
+		fs: { allow: [searchForWorkspaceRoot(process.cwd()), '../CHANGELOG.md', '../changelog.d'] },
 		// Forward API calls to the Rust backend during development.
 		proxy: { '/api': process.env.API_URL ?? 'http://localhost:8080' }
 	},

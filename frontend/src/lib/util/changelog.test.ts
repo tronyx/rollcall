@@ -1,6 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { entryIds, onlyUnseen, parseChangelog, type Inline } from './changelog.ts';
+import { entryIds, onlyUnseen, parseChangelog, withUnreleased, type Inline } from './changelog.ts';
 
 const SAMPLE = `# 📜 Changelog
 
@@ -171,5 +171,42 @@ describe('parseChangelog', () => {
 		// Every bullet, and no paragraph (the real file has none inside a group).
 		expect(ids).toHaveLength(bullets);
 		expect(new Set(ids).size).toBe(ids.length);
+	});
+});
+
+describe('withUnreleased', () => {
+	const changelog =
+		'# Changelog\n\nIntro.\n\n## 0.7.4 (beta), 2026-12-20\n\n### Fixed\n\n- Old fix.\n';
+
+	it('puts the changelog.d files above the newest release, as the release script does', () => {
+		const merged = withUnreleased(changelog, [
+			'### Fixed\n\n- **B**: fix b.\n\n### Added\n\n- **A**: add a.\n  - nested\n',
+			'Summary line.\n\n### Added\n\n- **C**: add c.\n'
+		]);
+		expect(merged).toBe(
+			'# Changelog\n\nIntro.\n\n## Unreleased\n\nSummary line.\n\n### Added\n\n' +
+				'- **A**: add a.\n  - nested\n- **C**: add c.\n\n### Fixed\n\n- **B**: fix b.\n\n' +
+				'## 0.7.4 (beta), 2026-12-20\n\n### Fixed\n\n- Old fix.\n'
+		);
+		const versions = parseChangelog(merged);
+		expect(versions[0].title).toBe('Unreleased');
+		expect(versions[0].groups.map((g) => g.title)).toEqual(['Added', 'Fixed']);
+	});
+
+	it('leaves the changelog alone with no files, and reads Windows line endings', () => {
+		expect(withUnreleased(changelog, [])).toBe(changelog);
+		expect(withUnreleased(changelog, ['### Fixed\r\n\r\n- **B**: fix b.\r\n'])).toContain(
+			'## Unreleased\n\n### Fixed\n\n- **B**: fix b.\n\n## 0.7.4'
+		);
+	});
+
+	it('shows the unreleased entries of the real changelog.d', () => {
+		const files = readdirSync('../changelog.d')
+			.filter((f) => f.endsWith('.md') && f !== 'README.md')
+			.map((f) => readFileSync(`../changelog.d/${f}`, 'utf8'));
+		const versions = parseChangelog(withUnreleased(readFileSync('../CHANGELOG.md', 'utf8'), files));
+		if (files.length) expect(versions[0].title).toBe('Unreleased');
+		const bullets = files.join('\n').match(/^- /gm)?.length ?? 0;
+		expect(versions[0].title === 'Unreleased' ? entryIds([versions[0]]) : []).toHaveLength(bullets);
 	});
 });

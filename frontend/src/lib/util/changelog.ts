@@ -37,9 +37,64 @@ const REPOSITORY = 'https://github.com/tronyx/rollcall/blob/main/';
 /** The documentation site, which docs/ is built into. */
 export const DOCS_SITE = 'https://docs.rollcallapp.dev/';
 
-/** The changelog built into this build, fetched only when it's needed. */
+/** The changelog built into this build, fetched only when it's needed:
+ * CHANGELOG.md, with what's waiting in changelog.d/ as Unreleased. */
 export async function loadChangelog(): Promise<string> {
-	return (await import('../../../../CHANGELOG.md?raw')).default;
+	const files = import.meta.glob<string>(
+		['../../../../changelog.d/*.md', '!../../../../changelog.d/README.md'],
+		{ query: '?raw', import: 'default' }
+	);
+	const [changelog, unreleased] = await Promise.all([
+		import('../../../../CHANGELOG.md?raw').then((m) => m.default),
+		Promise.all(
+			Object.keys(files)
+				.sort()
+				.map((f) => files[f]())
+		)
+	]);
+	return withUnreleased(changelog, unreleased);
+}
+
+/** Keep a Changelog's sections, in its order, as `scripts/changelog.py`. */
+const SECTIONS = ['Added', 'Changed', 'Deprecated', 'Removed', 'Fixed', 'Security'];
+
+/**
+ * The changelog with the files in changelog.d/ (one a pull request, each
+ * with `### Added` and the like over its entries) as an Unreleased section
+ * above the newest release, combined as `scripts/changelog.py release`
+ * does: opening paragraphs first, then each section's entries in the
+ * files' order. (The script takes the files in the order they were
+ * committed; a build has no history, so here it's the order given.)
+ */
+export function withUnreleased(changelog: string, files: string[]): string {
+	const intros: string[] = [];
+	const sections = new Map<string, string[]>(SECTIONS.map((s) => [s, []]));
+	for (const file of files) {
+		const intro: string[] = [];
+		let section: string[] | undefined;
+		for (const line of file.replace(/\r\n/g, '\n').split('\n')) {
+			const heading = /^### (.+)$/.exec(line);
+			if (heading) section = sections.get(heading[1].trim());
+			else if (!section) intro.push(line);
+			else if (line.startsWith('- ')) section.push(line);
+			else if (line.startsWith(' ') && line.trim() && section.length)
+				section[section.length - 1] += `\n${line}`;
+		}
+		const text = intro.join('\n').trim();
+		if (text) intros.push(text);
+	}
+	const parts = [
+		...intros,
+		...[...sections]
+			.filter(([, entries]) => entries.length)
+			.map(([title, entries]) => `### ${title}\n\n${entries.join('\n')}`)
+	];
+	if (!parts.length) return changelog;
+	const unreleased = `## Unreleased\n\n${parts.join('\n\n')}\n\n`;
+	const at = changelog.search(/^## /m);
+	return at < 0
+		? `${changelog.trimEnd()}\n\n${unreleased}`
+		: changelog.slice(0, at) + unreleased + changelog.slice(at);
 }
 
 export function parseChangelog(markdown: string): Version[] {
