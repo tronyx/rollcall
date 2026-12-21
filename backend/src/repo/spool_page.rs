@@ -480,8 +480,9 @@ mod tests {
             ]
         );
         // Unsorted, it is the list's usual order whatever order the rows
-        // came in: yours, then the others' by name; open before sealed;
-        // then brand, material and color, whatever their letter case.
+        // came in: yours, then the others' by name; then brand, material
+        // and color, whatever their letter case, an open spool no sooner
+        // than a sealed one of another brand.
         let mut rows = vec![
             slim(true, "Zoe", 1, None),
             slim(true, "amy", 2, None),
@@ -502,7 +503,20 @@ mod tests {
             kept.iter()
                 .map(|r| r.remaining_weight_g.to_string())
                 .collect::<Vec<_>>(),
-            ["6", "5", "4", "3", "2", "1"]
+            ["5", "4", "3", "6", "2", "1"]
+        );
+        // The status decides only between spools of the same filament.
+        let mut rows = vec![slim(false, "me", 1, None), slim(false, "me", 2, None)];
+        for r in &mut rows {
+            r.color_name = "Black".into();
+        }
+        rows[1].status = SpoolStatus::Active;
+        let (kept, _) = narrow(rows, &SpoolPaging::default(), now()).unwrap();
+        assert_eq!(
+            kept.iter()
+                .map(|r| r.remaining_weight_g.to_string())
+                .collect::<Vec<_>>(),
+            ["2", "1"]
         );
         assert!(
             narrow(
