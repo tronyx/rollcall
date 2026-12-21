@@ -1,7 +1,11 @@
 name: Tests
 
+# A branch with a pull request is tested by the pull request's run alone:
+# pushes run only on the branches that publish (develop, main and preview/
+# ones), so a pull request's commit isn't tested twice.
 on:
   push:
+    branches: [main, develop, "preview/**"]
   pull_request:
   # Weekly, so a new Rust release or runner image that breaks the build shows
   # up even without a push, and the image picks up Debian's security fixes.
@@ -28,6 +32,15 @@ on:
 # it. No job pushes with git: the ones that write use the token directly.
 permissions:
   contents: read
+
+# A new commit on a pull request stops the run for the one before it, whose
+# result no longer matters. Every other run has a group of its own, so runs
+# on develop, main and preview branches never wait for or stop each other:
+# they publish, and the newest job already keeps an older one from
+# publishing over a newer one.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('tests-pr-{0}', github.event.pull_request.number) || format('tests-{0}', github.run_id) }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
@@ -73,42 +86,61 @@ jobs:
             !**/node_modules/**
             !LICENSE.md
 
-  # Builds and lints once, then runs the API tests against each database
-  # Rollcall supports: PostgreSQL, SQLite, MariaDB and MySQL. Every test
-  # makes its own database on the server TEST_DATABASE_URL names.
-  backend:
-    name: Backend (Rust)
+  # The API tests on each database Rollcall supports, side by side: one
+  # runner each, so the slowest (PostgreSQL, which also runs the unit tests,
+  # rustfmt and clippy) sets the time rather than all four in a row. Every
+  # test makes its own database on the server TEST_DATABASE_URL names. The
+  # servers keep their data in memory (--tmpfs): they're thrown away after
+  # the run, so they don't need to wait for the disk on every commit.
+  backend-db:
+    name: Backend on ${{ matrix.name }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: PostgreSQL
+            db: postgres
+            image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+            health: pg_isready -U rollcall
+            data: /var/lib/postgresql
+            url: postgres://rollcall:rollcall@localhost:5432/rollcall
+          - name: SQLite
+            db: sqlite
+            image: ""
+            url: "sqlite:"
+          # The current LTS releases. Pinned by digest; Dependabot can't
+          # update them.
+          - name: MariaDB
+            db: mariadb
+            image: mariadb:11.4@sha256:3142de550b6cd60c30636e2b260eb2f923fe10a5675e88dc86a8ea09eacda8c5
+            health: healthcheck.sh --connect --innodb_initialized
+            data: /var/lib/mysql
+            url: mysql://root:rollcall@127.0.0.1:5432/
+          - name: MySQL
+            db: mysql
+            image: mysql:8.4@sha256:8c233bad33d520a7aae1c1e619c3a9775f4a1ba2d463d692fada04ec7f40be00
+            health: mysqladmin ping -h 127.0.0.1 -prollcall --silent
+            data: /var/lib/mysql
+            url: mysql://root:rollcall@127.0.0.1:5432/
     defaults:
       run:
         working-directory: backend
+    # One server, the one this entry tests; SQLite's empty image starts none.
+    # Each image reads only its own variables below.
     services:
-      postgres:
-        image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+      db:
+        image: ${{ matrix.image }}
         env:
           POSTGRES_USER: rollcall
           POSTGRES_PASSWORD: rollcall
           POSTGRES_DB: rollcall
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U rollcall"
-          --health-interval 5s --health-timeout 3s --health-retries 10
-      # The current LTS releases. Pinned by digest; Dependabot can't update them.
-      mariadb:
-        image: mariadb:11.4@sha256:3142de550b6cd60c30636e2b260eb2f923fe10a5675e88dc86a8ea09eacda8c5
-        env:
           MARIADB_ROOT_PASSWORD: rollcall
-        ports: ["3307:3306"]
-        options: >-
-          --health-cmd "healthcheck.sh --connect --innodb_initialized"
-          --health-interval 5s --health-timeout 3s --health-retries 20
-      mysql:
-        image: mysql:8.4@sha256:8c233bad33d520a7aae1c1e619c3a9775f4a1ba2d463d692fada04ec7f40be00
-        env:
           MYSQL_ROOT_PASSWORD: rollcall
-        ports: ["3308:3306"]
+        ports: ["5432:${{ matrix.db == 'postgres' && '5432' || '3306' }}"]
         options: >-
-          --health-cmd "mysqladmin ping -h 127.0.0.1 -prollcall --silent"
+          --tmpfs ${{ matrix.data }}
+          --health-cmd "${{ matrix.health }}"
           --health-interval 5s --health-timeout 3s --health-retries 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -138,12 +170,13 @@ jobs:
       # change the folder name and the hashes together.
       - name: Cache the OCR models
         id: ocr-models
+        if: matrix.db == 'postgres'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ocr-models
           key: ocr-models-2026-12-15
       - name: Download the OCR models
-        if: steps.ocr-models.outputs.cache-hit != 'true'
+        if: matrix.db == 'postgres' && steps.ocr-models.outputs.cache-hit != 'true'
         env:
           MODELS_URL: https://tronyx.github.io/rollcalldb/ocr/2026-12-15
           MODELS_DIR: ${{ runner.temp }}/ocr-models
@@ -159,22 +192,11 @@ jobs:
           SUMS
           sha256sum -c SHA256SUMS
       - name: Format
+        if: matrix.db == 'postgres'
         run: cargo fmt --check
       - name: Clippy
+        if: matrix.db == 'postgres'
         run: cargo clippy --all-targets --locked -- -D warnings
-      - name: Test on PostgreSQL
-        run: cargo test --locked
-        env:
-          TEST_DATABASE_URL: postgres://rollcall:rollcall@localhost:5432/rollcall
-          OCR_TEST_MODELS: ${{ runner.temp }}/ocr-models
-      - name: Test on SQLite
-        run: cargo test --locked --test api
-        env:
-          TEST_DATABASE_URL: "sqlite:"
-      - name: Test on MariaDB
-        run: cargo test --locked --test api
-        env:
-          TEST_DATABASE_URL: mysql://root:rollcall@127.0.0.1:3307/
       # Each test makes its own database, about 250 of 80-odd tables, and
       # MySQL's defaults cache 2,000 table definitions and 4,000 open tables.
       # Once they're full, statements are re-prepared as tables are evicted,
@@ -182,27 +204,31 @@ jobs:
       # needs to be re-prepared"). Both caches can be raised while the
       # server runs; this makes room for every test table.
       - name: Make room in MySQL's table caches
+        if: matrix.db == 'mysql'
         env:
-          MYSQL_ID: ${{ job.services.mysql.id }}
+          DB_ID: ${{ job.services.db.id }}
         run: |
-          docker exec "$MYSQL_ID" mysql -uroot -prollcall --table -e "
+          docker exec "$DB_ID" mysql -uroot -prollcall --table -e "
             SET GLOBAL table_definition_cache = 32768;
             SET GLOBAL table_open_cache = 32768;
             SHOW GLOBAL VARIABLES WHERE Variable_name IN
               ('table_definition_cache', 'table_open_cache');" 2>/dev/null
-      - name: Test on MySQL
-        id: mysql-tests
-        run: cargo test --locked --test api
+      # The unit tests (and the OCR ones) don't touch a database, so they
+      # run once, with PostgreSQL; the others run only the API tests.
+      - name: Test
+        id: tests
+        run: cargo test --locked ${{ matrix.db != 'postgres' && '--test api' || '' }}
         env:
-          TEST_DATABASE_URL: mysql://root:rollcall@127.0.0.1:3308/
+          TEST_DATABASE_URL: ${{ matrix.url }}
+          OCR_TEST_MODELS: ${{ runner.temp }}/ocr-models
       # If a MySQL test fails, this prints the cache sizes, how full they got,
       # and the server's log, to show whether error 1615 is back.
       - name: Show the MySQL server's state
-        if: failure() && steps.mysql-tests.outcome == 'failure'
+        if: failure() && matrix.db == 'mysql' && steps.tests.outcome == 'failure'
         env:
-          MYSQL_ID: ${{ job.services.mysql.id }}
+          DB_ID: ${{ job.services.db.id }}
         run: |
-          sql() { docker exec "$MYSQL_ID" mysql -uroot -prollcall --table -e "$1" 2>/dev/null; }
+          sql() { docker exec "$DB_ID" mysql -uroot -prollcall --table -e "$1" 2>/dev/null; }
           sql "SHOW GLOBAL VARIABLES WHERE Variable_name IN ('table_definition_cache',
             'table_open_cache', 'table_open_cache_instances', 'open_files_limit',
             'max_prepared_stmt_count', 'max_connections')"
@@ -214,7 +240,23 @@ jobs:
           sql "SELECT COUNT(*) AS test_databases FROM information_schema.schemata
             WHERE schema_name NOT IN ('mysql', 'information_schema', 'performance_schema', 'sys')"
           echo "--- The server's log (last 200 lines)"
-          docker logs --tail 200 "$MYSQL_ID" 2>&1
+          docker logs --tail 200 "$DB_ID" 2>&1
+
+
+  # The check the main branch's rules require, and what the publishing jobs
+  # wait for: it passes only if the backend passed on every database.
+  backend:
+    name: Backend (Rust)
+    needs: backend-db
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every database passed
+        env:
+          RESULT: ${{ needs.backend-db.result }}
+        run: |
+          echo "Backend on every database: $RESULT"
+          test "$RESULT" = success
 
   frontend:
     name: Frontend (SvelteKit)
