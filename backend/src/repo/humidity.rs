@@ -82,8 +82,8 @@ pub const MAX_PAGE: i64 = 1000;
 pub const DEFAULT_PAGE: i64 = 200;
 
 /// A page of a spool's readings, newest first: its own, and those of the
-/// place it is kept in now. With the cursor for the older ones and how
-/// many there are in all. A missing spool is a 404.
+/// place it is kept in now, unless it's loaded in a printer. With the
+/// cursor for the older ones and how many there are in all. A missing spool is a 404.
 pub async fn list(
     pool: &Db,
     me: Uuid,
@@ -97,9 +97,15 @@ pub async fn list(
         Some(c) => Some(super::page::parse_time_id(c)?),
         None => None,
     };
+    // A spool whose every roll is loaded in a printer isn't at its
+    // location, so that place's readings aren't its.
     let location: Option<Uuid> = pool
         .scalar_opt::<Option<Uuid>>(
-            q("SELECT location_id FROM spools WHERE id = $1").bind(spool_id),
+            q(format!(
+                "SELECT s.location_id FROM spools s WHERE s.id = $1 AND {}",
+                super::spools::at_its_location()
+            ))
+            .bind(spool_id),
         )
         .await?
         .flatten();

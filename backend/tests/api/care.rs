@@ -1106,6 +1106,29 @@ async fn humidity_for_a_location() {
         assert_eq!(last["kind"], "spool", "{last}");
         assert_eq!(last["detail"], "70% in P3C slot 2", "{last}");
     }
+    // Its own list leaves the slot's readings out while it's loaded.
+    let (_, seen) = call(
+        &app,
+        Method::GET,
+        &format!("/spools/{loaded}/humidity"),
+        None,
+    )
+    .await;
+    let pcts: Vec<f64> = seen
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["humidity_pct"].as_f64().unwrap())
+        .collect();
+    assert_eq!(pcts, [70.0, 30.0], "{seen}");
+    // And so does the count of them all.
+    let req = Request::builder()
+        .method(Method::GET)
+        .uri(format!("/spools/{loaded}/humidity?limit=1"))
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.headers()["x-total-count"], "2");
 
     // A sensor on the AMS's topic writes one reading for the place, not
     // one for each spool in it.

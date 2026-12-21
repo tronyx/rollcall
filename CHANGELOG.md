@@ -18,7 +18,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ### Fixed
 
-- **Humidity warnings** leave out spools loaded in a printer: a location is warned about only for the spools still kept there, and a loaded spool's own reading (such as an AMS's) says the printer slot it's in.
+- **Humidity** leaves out spools loaded in a printer: a location is warned about only for the spools still kept there, a loaded spool's own reading (such as an AMS's) says the printer slot it's in, and a loaded spool's page no longer shows its location's readings.
 
 ## 0.7.3 (beta), 2026-12-19
 
