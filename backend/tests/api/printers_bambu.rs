@@ -1447,3 +1447,93 @@ async fn plates_printed_out_of_order_find_their_own_slice() {
     assert!(waiting(uuid::Uuid::parse_str(next["id"].as_str().unwrap()).unwrap()).await);
     assert!(!waiting(unprinted).await, "the unprinted slice stayed");
 }
+
+/// A print stopped part way, or with objects skipped, used less than its
+/// plate: what it used can't say which plate it was, so the plates go in
+/// order rather than the smaller plate being taken for it.
+#[tokio::test]
+async fn a_stopped_plate_is_not_matched_by_what_it_used() {
+    use rollcall::{
+        gcode::{SlicedPrint, SlotUsage},
+        repo::prints::{UsedTray, create_from_printer, create_needing_grams},
+    };
+    use rust_decimal::Decimal;
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+    let owner = rollcall::repo::accounts::find_by_username(&pool, "tester")
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    let (_, printer) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({"name": "X1C"})),
+    )
+    .await;
+    let printer_id = uuid::Uuid::parse_str(printer["id"].as_str().unwrap()).unwrap();
+    let mut plates = Vec::new();
+    for (n, grams) in [("0", "80"), ("1", "40"), ("2", "80")] {
+        let (_, p) = post_slice(
+            &app,
+            &format!(".888.{n}"),
+            &orca_gcode(&[("Generic PETG", grams)]),
+        )
+        .await;
+        plates.push(uuid::Uuid::parse_str(p["id"].as_str().unwrap()).unwrap());
+    }
+    let waiting = |id: uuid::Uuid| {
+        let app = app.clone();
+        async move {
+            let (status, p) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
+            status == StatusCode::OK && p["awaiting_print"] == true
+        }
+    };
+    // The 80 g plate stopped half way, from its own file: 40 g used. The
+    // first plate's slice goes, by order, and the 40 g plate stays.
+    let half = SlicedPrint {
+        slots: vec![SlotUsage {
+            slot: 1,
+            grams: Decimal::from(40),
+            profile: None,
+            filament_type: None,
+            color_hex: None,
+        }],
+        ..Default::default()
+    };
+    create_from_printer(
+        &pool,
+        owner,
+        printer_id,
+        "job-a",
+        "Box_plate_2",
+        &half,
+        &Default::default(),
+        false,
+    )
+    .await
+    .unwrap();
+    assert!(!waiting(plates[0]).await);
+    assert!(waiting(plates[1]).await, "the 40 g plate was taken");
+    // An 80 g AMS count with an object skipped: by order, the 40 g plate.
+    let tray = UsedTray {
+        printer_slot: Some(0),
+        estimated_grams: Some(Decimal::from(80)),
+        ..Default::default()
+    };
+    let print = create_needing_grams(
+        &pool,
+        owner,
+        printer_id,
+        "job-b",
+        "Box_plate_4",
+        &[tray],
+        true,
+        (&[50], 100),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(print.id, plates[1], "{print:?}");
+}

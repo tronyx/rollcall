@@ -34,10 +34,15 @@ pub async fn create_from_printer(
         PrintOutcome::Failed
     };
     // The printer's own copy of the file says which of a run's plates this
-    // is, by its grams and time.
-    let hint = Hint {
-        grams: Some(sliced.slots.iter().map(|s| s.grams).sum()),
-        seconds: sliced.duration_s,
+    // is, by its grams and time: when it printed whole, as `sliced` is what
+    // it used, less for a print stopped part way or objects skipped.
+    let hint = if finished && sliced.objects_skipped == 0 {
+        Hint {
+            grams: Some(sliced.slots.iter().map(|s| s.grams).sum()),
+            seconds: sliced.duration_s,
+        }
+    } else {
+        Hint::default()
     };
     // How long it really ran beats the slicer's estimate, unless a finished
     // print took under half of it: Rollcall only saw it partway through.
@@ -260,20 +265,18 @@ pub async fn create_needing_grams(
         return Ok(None);
     }
     // The slice waiting for this print has its grams: it's printed now.
-    // Which of a run's plates it is shows, roughly, in what the printer
-    // counted, once the print is done: the grams its trays lost, and how
-    // long it ran.
-    let hint = if finished {
-        Hint {
-            grams: trays
-                .iter()
-                .map(|t| t.estimated_grams)
-                .sum::<Option<Decimal>>()
-                .filter(|_| !trays.is_empty()),
-            seconds: crate::repo::connections::job_seconds(pool, printer_id).await?,
-        }
-    } else {
-        Hint::default()
+    // Which of a run's plates it is shows, roughly, in the grams the
+    // printer counted its trays lose (an AMS's percent left), once it
+    // printed whole: from every tray it fed from. How long it ran isn't
+    // asked: that has heating and calibration in it, and misses what
+    // Rollcall didn't see.
+    let hint = Hint {
+        grams: trays
+            .iter()
+            .map(|t| t.estimated_grams)
+            .sum::<Option<Decimal>>()
+            .filter(|_| finished && skipped.is_empty() && !trays.is_empty()),
+        seconds: None,
     };
     if let Some(slice) = waiting_slice(pool, me, printer_id, name, hint).await? {
         let print = get(pool, me, slice).await?;
