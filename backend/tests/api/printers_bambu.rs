@@ -1362,8 +1362,34 @@ async fn plates_printed_out_of_order_find_their_own_slice() {
         }
     };
 
-    // The third plate first, from a printer that read its own file: its
-    // record wins, and the third plate's slice goes.
+    // The second plate first, from a printer whose AMS counted about 38 g
+    // gone: the 40 g plate, not the first. A rough count drops nothing.
+    let tray = UsedTray {
+        printer_slot: Some(0),
+        estimated_grams: Some(Decimal::from(38)),
+        ..Default::default()
+    };
+    let print = create_needing_grams(
+        &pool,
+        owner,
+        printer_id,
+        "job-2",
+        "Gift Box_plate_2",
+        &[tray],
+        true,
+        (&[], 100),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(print.id, plates[1], "{print:?}");
+    assert_eq!(print.name, "Gift Box_plate_2");
+    assert!(waiting(plates[0]).await);
+    assert!(waiting(plates[2]).await);
+
+    // Then the third, from a printer that read its own file: its record
+    // wins and the third plate's slice goes. The first plate, still
+    // waiting before it, was only sliced to look at: it goes too.
     let file = SlicedPrint {
         slots: vec![SlotUsage {
             slot: 1,
@@ -1387,49 +1413,8 @@ async fn plates_printed_out_of_order_find_their_own_slice() {
     .await
     .unwrap();
     assert!(created);
-    assert!(waiting(plates[0]).await);
-    assert!(waiting(plates[1]).await);
     assert!(!waiting(plates[2]).await, "the third plate's slice stayed");
-
-    // Then the second, from a printer whose AMS counted about 38 g gone:
-    // the 40 g plate, not the first.
-    let tray = UsedTray {
-        printer_slot: Some(0),
-        estimated_grams: Some(Decimal::from(38)),
-        ..Default::default()
-    };
-    let print = create_needing_grams(
-        &pool,
-        owner,
-        printer_id,
-        "job-2",
-        "Gift Box_plate_2",
-        &[tray],
-        true,
-        (&[], 100),
-    )
-    .await
-    .unwrap()
-    .unwrap();
-    assert_eq!(print.id, plates[1], "{print:?}");
-    assert_eq!(print.name, "Gift Box_plate_2");
-    assert!(waiting(plates[0]).await);
-
-    // Last, with nothing to match by: the plate left.
-    let print = create_needing_grams(
-        &pool,
-        owner,
-        printer_id,
-        "job-1",
-        "Gift Box_plate_1",
-        &[],
-        true,
-        (&[], 100),
-    )
-    .await
-    .unwrap()
-    .unwrap();
-    assert_eq!(print.id, plates[0], "{print:?}");
+    assert!(!waiting(plates[0]).await, "the skipped plate stayed");
 
     // The same slicer window later, after a pause: a model sliced and never
     // printed is replaced by the next, as with any temporary name, rather

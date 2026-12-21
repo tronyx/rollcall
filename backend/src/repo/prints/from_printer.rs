@@ -40,6 +40,7 @@ pub async fn create_from_printer(
         Hint {
             grams: Some(sliced.slots.iter().map(|s| s.grams).sum()),
             seconds: sliced.duration_s,
+            exact: true,
         }
     } else {
         Hint::default()
@@ -277,6 +278,7 @@ pub async fn create_needing_grams(
             .sum::<Option<Decimal>>()
             .filter(|_| finished && skipped.is_empty() && !trays.is_empty()),
         seconds: None,
+        exact: false,
     };
     if let Some(slice) = waiting_slice(pool, me, printer_id, name, hint).await? {
         let print = get(pool, me, slice).await?;

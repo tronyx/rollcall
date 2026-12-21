@@ -169,6 +169,9 @@ fn same_run(a: &str, b: &str) -> bool {
 pub(super) struct Hint {
     pub grams: Option<Decimal>,
     pub seconds: Option<i64>,
+    /// From the printer's own copy of the file: a plate it matches is
+    /// surely the one printed (see [`waiting_slice`]).
+    pub exact: bool,
 }
 
 /// How far a slice is from a printer's report, 0 for the same: the mean of
@@ -267,7 +270,9 @@ fn fit(preset: Option<&str>, printer: &[String], others: &[String]) -> Fit {
 /// windows sending to two printers don't swap prints. Of those, the plates
 /// of the newest run of the slicer: the one `hint` clearly matches (see
 /// [`nearest`]), else the first plate, as plates sliced together print in
-/// order.
+/// order. The slicer script hears of every plate sliced, also one only
+/// sliced to look at, so when the printer's own file picks a plate, the
+/// run's earlier plates still waiting were skipped: they're dropped.
 pub(super) async fn waiting_slice(
     pool: &Db,
     me: Uuid,
@@ -276,9 +281,14 @@ pub(super) async fn waiting_slice(
     hint: Hint,
 ) -> AppResult<Option<Uuid>> {
     drop_old_slices(pool, me).await?;
-    let Some((id, temp)) = find_waiting(pool, me, printer_id, job_name, hint).await? else {
+    let Some((id, temp, skipped)) = find_waiting(pool, me, printer_id, job_name, hint).await?
+    else {
         return Ok(None);
     };
+    for plate in skipped {
+        pool.run(q("DELETE FROM prints WHERE id = $1 AND awaiting_print").bind(plate))
+            .await?;
+    }
     if temp && !job_name.trim().is_empty() {
         pool.run(
             q("UPDATE prints SET name = $2 WHERE id = $1")
@@ -290,15 +300,16 @@ pub(super) async fn waiting_slice(
     Ok(Some(id))
 }
 
-/// The slice waiting for a job, as [`waiting_slice`] picks it, and whether
-/// it has a temporary name. Changes nothing.
+/// The slice waiting for a job, as [`waiting_slice`] picks it, whether it
+/// has a temporary name, and the earlier plates of its run it skipped.
+/// Changes nothing.
 async fn find_waiting(
     pool: &Db,
     me: Uuid,
     printer_id: Uuid,
     job_name: &str,
     hint: Hint,
-) -> AppResult<Option<(Uuid, bool)>> {
+) -> AppResult<Option<(Uuid, bool, Vec<Uuid>)>> {
     #[allow(clippy::type_complexity)]
     let waiting: Vec<(
         Uuid,
@@ -319,7 +330,7 @@ async fn find_waiting(
         )
         .await?;
     if let Some((id, ..)) = waiting.iter().find(|(_, n, ..)| same_job(job_name, n)) {
-        return Ok(Some((*id, false)));
+        return Ok(Some((*id, false, Vec::new())));
     }
     let since = now() - chrono::Duration::hours(TEMP_HOURS);
     let temps: Vec<_> = waiting
@@ -368,12 +379,18 @@ async fn find_waiting(
         .iter()
         .map(|t| distance(t.5.0, t.4.map(i64::from), hint))
         .collect();
-    let chosen = if plates.len() > 1 {
-        nearest(&distances).unwrap_or(0)
+    let matched = if plates.len() > 1 {
+        nearest(&distances)
     } else {
-        0
+        None
     };
-    Ok(Some((plates[chosen].0, true)))
+    let chosen = matched.unwrap_or(0);
+    let skipped = if hint.exact && matched.is_some() {
+        plates[..chosen].iter().map(|t| t.0).collect()
+    } else {
+        Vec::new()
+    };
+    Ok(Some((plates[chosen].0, true, skipped)))
 }
 
 /// Whether the slicer script has this print: a slice waiting for it on
@@ -819,6 +836,7 @@ mod tests {
         let hint = Hint {
             grams: g(40),
             seconds: Some(3600),
+            exact: false,
         };
         assert_eq!(distance(g(40), Some(3600), hint), Some(0.0));
         assert_eq!(distance(g(20), None, hint), Some(0.5));
@@ -831,7 +849,8 @@ mod tests {
                 None,
                 Hint {
                     grams: g(0),
-                    seconds: None
+                    seconds: None,
+                    exact: false
                 }
             ),
             Some(0.0)
