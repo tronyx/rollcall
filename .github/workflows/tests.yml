@@ -656,6 +656,13 @@ jobs:
   # for a release: a pull request into main and the push to main, plus the
   # weekly run and a run started by hand. Pull requests into develop and
   # pushes to it skip it, so develop-build has no FreeBSD download.
+  #
+  # Cargo's downloads and build folder live in .freebsd/ in the workspace,
+  # which the action copies into the virtual machine and back out, so they
+  # are cached between runs like the other jobs' are. The API tests are
+  # built with the dev profile, as on Linux: building them for release
+  # compiled everything a second time and linked a very large test binary
+  # with LTO. The download itself is still the release build.
   native-freebsd:
     name: Native build (freebsd-x86_64)
     if: >-
@@ -680,6 +687,11 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           ROLLCALL_BUILD_BASE=/__rollcall_base__ npm run build
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .freebsd
+          key: cargo-freebsd-14.3-${{ hashFiles('backend/Cargo.lock') }}
+          restore-keys: cargo-freebsd-14.3-
       - name: Build, test and install on FreeBSD
         uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1.6.0
         env:
@@ -690,17 +702,24 @@ jobs:
           envs: NAME ROLLCALL_COMMIT ROLLCALL_BRANCH
           usesh: true
           prepare: pkg install -y rust curl
-          # The build happens outside the synced folder, so only dist/ is
-          # copied back.
           run: |
             set -eu
             REPO=$(pwd)
             freebsd-version
             rustc --version
-            export CARGO_TARGET_DIR=/root/target
+            mkdir -p .freebsd
+            export CARGO_HOME="$REPO/.freebsd/cargo" CARGO_TARGET_DIR="$REPO/.freebsd/target"
+            export CARGO_INCREMENTAL=0
             (cd backend && cargo build --release --locked)
-            (cd backend && TEST_DATABASE_URL=sqlite: cargo test --release --locked --test api)
-            scripts/package-native.sh /root/target/release/rollcall frontend/build "$NAME" dist
+            # Without debug info the test build is smaller and links faster.
+            (cd backend && CARGO_PROFILE_DEV_DEBUG=0 TEST_DATABASE_URL=sqlite: cargo test --locked --test api)
+            scripts/package-native.sh "$CARGO_TARGET_DIR/release/rollcall" frontend/build "$NAME" dist
+            # Unpacked sources come back from the downloads, and a build
+            # folder grown past 4 GB (old crate versions and compilers
+            # pile up) starts again rather than filling the cache.
+            rm -rf .freebsd/cargo/registry/src
+            if [ "$(du -sm .freebsd/target | cut -f1)" -gt 4096 ]; then rm -rf .freebsd/target; fi
+            du -sh .freebsd/cargo .freebsd/target 2>/dev/null || true
             cd /tmp && tar -xzf "$REPO/dist/$NAME.tar.gz" && cd "$NAME"
             ./install.sh
             ok=
