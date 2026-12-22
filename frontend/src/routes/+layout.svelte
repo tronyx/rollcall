@@ -102,7 +102,7 @@
 {#if !wall}
 	<a
 		href="#main"
-		class="sr-only z-50 rounded-lg bg-white px-3 py-2 font-semibold text-slate-900 shadow-lg ring-2 ring-orange-600 focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
+		class="sr-only z-50 rounded-lg bg-white px-3 py-2 font-semibold text-slate-900 shadow-lg ring-2 ring-accent-600 focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
 	>
 		Skip to content
 	</a>

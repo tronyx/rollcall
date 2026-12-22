@@ -229,7 +229,7 @@
 					<input
 						type="radio"
 						name="installed"
-						class="size-4 accent-orange-600"
+						class="size-4 accent-accent-600"
 						checked={form.installed}
 						onchange={() => (form.installed = true)}
 					/>
@@ -239,7 +239,7 @@
 					<input
 						type="radio"
 						name="installed"
-						class="size-4 accent-orange-600"
+						class="size-4 accent-accent-600"
 						checked={!form.installed}
 						onchange={() => (form.installed = false)}
 					/>
@@ -328,7 +328,7 @@
 	</label>
 	{#if item}
 		<label class="col-span-2 flex items-center gap-2 text-sm">
-			<input type="checkbox" bind:checked={form.retired} class="size-4 accent-orange-600" />
+			<input type="checkbox" bind:checked={form.retired} class="size-4 accent-accent-600" />
 			Retired (worn out, sold or given away). Hidden unless you show retired items.
 		</label>
 	{/if}

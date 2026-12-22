@@ -71,7 +71,7 @@
 		{#if session.user?.is_admin}
 			<a
 				href="{resolve('/settings')}#reusable-spools"
-				class="font-semibold text-orange-700 dark:text-orange-400"
+				class="font-semibold text-accent-700 dark:text-accent-400"
 			>
 				Edit the list
 			</a>

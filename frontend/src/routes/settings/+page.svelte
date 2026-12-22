@@ -168,19 +168,19 @@
 										}}
 										class="relative flex items-center gap-2.5 rounded-xl py-2 pr-3 pl-4 text-sm font-medium transition-colors {sec.id ===
 										active
-											? 'bg-orange-50 font-semibold text-orange-800 shadow-sm ring-1 ring-orange-200 dark:bg-orange-950 dark:text-orange-200 dark:ring-orange-900'
+											? 'bg-accent-50 font-semibold text-accent-800 shadow-sm ring-1 ring-accent-200 dark:bg-accent-950 dark:text-accent-200 dark:ring-accent-900'
 											: 'text-slate-700 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white'}"
 									>
 										{#if sec.id === active}
 											<span
-												class="absolute inset-y-1.5 left-1 w-1 rounded-full bg-orange-600 dark:bg-orange-400"
+												class="absolute inset-y-1.5 left-1 w-1 rounded-full bg-accent-600 dark:bg-accent-400"
 												aria-hidden="true"
 											></span>
 										{/if}
 										<span
 											class="flex size-7 shrink-0 items-center justify-center rounded-lg {sec.id ===
 											active
-												? 'bg-white text-orange-700 ring-1 ring-orange-200 dark:bg-orange-900 dark:text-orange-200 dark:ring-orange-800'
+												? 'bg-white text-accent-700 ring-1 ring-accent-200 dark:bg-accent-900 dark:text-accent-200 dark:ring-accent-800'
 												: 'text-slate-500 dark:text-slate-400'}"
 										>
 											<MenuIcon name={sec.icon} class="size-[1.125rem]" />
@@ -201,7 +201,7 @@
 				class="mb-4 flex items-center gap-4 rounded-2xl bg-card p-4 shadow-sm ring-1 ring-line sm:p-5"
 			>
 				<span
-					class="flex size-12 shrink-0 items-center justify-center rounded-xl bg-orange-50 text-orange-700 ring-1 ring-orange-200 dark:bg-orange-950 dark:text-orange-400 dark:ring-orange-900"
+					class="flex size-12 shrink-0 items-center justify-center rounded-xl bg-accent-50 text-accent-700 ring-1 ring-accent-200 dark:bg-accent-950 dark:text-accent-400 dark:ring-accent-900"
 					aria-hidden="true"
 				>
 					<MenuIcon name={current.icon} class="size-6" />

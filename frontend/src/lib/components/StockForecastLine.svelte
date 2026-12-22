@@ -69,7 +69,7 @@
 				type="button"
 				data-write
 				disabled={busy}
-				class="font-semibold text-orange-700 underline-offset-2 hover:underline disabled:opacity-50 dark:text-orange-400"
+				class="font-semibold text-accent-700 underline-offset-2 hover:underline disabled:opacity-50 dark:text-accent-400"
 				onclick={() => setSkipped(!mine.skipped)}
 			>
 				{mine.skipped ? 'Suggest it again when it runs low' : "Don't suggest this one"}

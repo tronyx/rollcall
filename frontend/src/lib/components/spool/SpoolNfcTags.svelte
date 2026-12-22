@@ -120,7 +120,7 @@
 						{#if canEdit}
 							<button
 								type="button"
-								class="text-xs font-semibold text-orange-700 disabled:opacity-50 dark:text-orange-400"
+								class="text-xs font-semibold text-accent-700 disabled:opacity-50 dark:text-accent-400"
 								aria-label="Remove tag {shortSerial(uid)}"
 								disabled={busy}
 								onclick={() => remove(uid)}

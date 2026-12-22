@@ -183,7 +183,7 @@
 			</span>
 			<button
 				type="button"
-				class="font-medium text-orange-700 hover:underline dark:text-orange-400"
+				class="font-medium text-accent-700 hover:underline dark:text-accent-400"
 				onclick={() => {
 					for (const s of shown) picked.add(s.id);
 				}}
@@ -193,7 +193,7 @@
 			{#if picked.size}
 				<button
 					type="button"
-					class="font-medium text-orange-700 hover:underline dark:text-orange-400"
+					class="font-medium text-accent-700 hover:underline dark:text-accent-400"
 					onclick={() => picked.clear()}
 				>
 					Select none

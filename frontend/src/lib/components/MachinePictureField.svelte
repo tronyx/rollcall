@@ -99,7 +99,7 @@
 		{:else}
 			<div class="flex flex-wrap items-center gap-2">
 				<label
-					class="cursor-pointer rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-line-strong focus-within:ring-2 focus-within:ring-orange-500 pointer-coarse:min-h-11"
+					class="cursor-pointer rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-line-strong focus-within:ring-2 focus-within:ring-accent-500 pointer-coarse:min-h-11"
 				>
 					<input
 						type="file"

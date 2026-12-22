@@ -159,7 +159,7 @@
 			<p class="text-lg font-medium">No connected printers yet.</p>
 			<p class="mt-2 text-slate-400" data-write>
 				Connect a Bambu Lab, Klipper or Prusa printer on the
-				<a href={resolve('/equipment')} class="tap-pad font-semibold text-orange-400">
+				<a href={resolve('/equipment')} class="tap-pad font-semibold text-accent-400">
 					Printers page
 				</a>, and its slots show here.
 			</p>
@@ -195,7 +195,7 @@
 							aria-valuemax="100"
 						>
 							<div
-								class="h-1.5 rounded-full {doing.paused ? 'bg-amber-400' : 'bg-orange-500'}"
+								class="h-1.5 rounded-full {doing.paused ? 'bg-amber-400' : 'bg-accent-500'}"
 								style="width: {c.live.progress}%"
 							></div>
 						</div>

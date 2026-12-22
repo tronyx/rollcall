@@ -119,7 +119,7 @@
 									     until the print's pieces are. -->
 									<a
 										href={resolve('/prints')}
-										class="text-xs font-medium text-orange-700 hover:underline dark:text-orange-400"
+										class="text-xs font-medium text-accent-700 hover:underline dark:text-accent-400"
 									>
 										{p.plate_objects}
 										{p.plate_objects === 1 ? 'object' : 'objects'} on the plate: set its pieces to share

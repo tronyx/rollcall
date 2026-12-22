@@ -165,7 +165,7 @@
 								<a
 									href={resolve('/spools/[id]', { id: s.id })}
 									onclick={close}
-									class="flex items-center justify-between gap-2 py-2 text-sm hover:text-orange-700"
+									class="flex items-center justify-between gap-2 py-2 text-sm hover:text-accent-700"
 								>
 									<span>
 										{s.status}{s.spool_count > 1 ? ` · ${s.spool_count} spools` : ''}{spoolPlace(s)

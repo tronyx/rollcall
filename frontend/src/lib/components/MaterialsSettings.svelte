@@ -260,7 +260,7 @@
 						<input
 							type="checkbox"
 							bind:checked={form.is_abrasive}
-							class="size-4 accent-orange-600"
+							class="size-4 accent-accent-600"
 						/>
 						Abrasive (needs a hardened nozzle)
 					</label>

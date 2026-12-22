@@ -24,7 +24,7 @@
 			<li>
 				<a
 					href={resolve('/spools/[id]', { id: o.id })}
-					class="flex items-center justify-between gap-3 py-2 hover:text-orange-700 dark:hover:text-orange-400"
+					class="flex items-center justify-between gap-3 py-2 hover:text-accent-700 dark:hover:text-accent-400"
 				>
 					<span>
 						{o.spool_count > 1 ? `${o.spool_count} spools` : '1 spool'},

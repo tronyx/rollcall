@@ -130,7 +130,7 @@
 						{#each sizes as s (s.id)}<option value={s.id}>{s.name}</option>{/each}
 					</select>
 					<label class="flex items-center gap-1 text-sm">
-						<input type="checkbox" bind:checked={line.bold} class="size-4 accent-orange-600" />
+						<input type="checkbox" bind:checked={line.bold} class="size-4 accent-accent-600" />
 						Bold
 					</label>
 					<span class="flex gap-1">
@@ -190,7 +190,7 @@
 			</select>
 		</div>
 		<label class="flex items-center gap-2 self-end py-2 text-sm">
-			<input type="checkbox" bind:checked={design.swatch} class="size-4 accent-orange-600" />
+			<input type="checkbox" bind:checked={design.swatch} class="size-4 accent-accent-600" />
 			Color dot in the other corner
 		</label>
 	</div>

@@ -194,7 +194,7 @@
 		<div class="flex flex-wrap gap-2 sm:col-span-3" role="radiogroup" aria-label="Kind of printer">
 			{#each KINDS as k (k.kind)}
 				<label
-					class="pill-tab cursor-pointer has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-orange-600 dark:has-focus-visible:outline-orange-400 {form.kind ===
+					class="pill-tab cursor-pointer has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent-600 dark:has-focus-visible:outline-accent-400 {form.kind ===
 					k.kind
 						? 'pill-tab-on'
 						: ''}"
@@ -384,7 +384,7 @@
 		{/if}
 		<span class="flex items-center gap-1 sm:col-span-3">
 			<label class="flex items-center gap-2 text-sm">
-				<input type="checkbox" bind:checked={form.enabled} class="size-4 accent-orange-600" />
+				<input type="checkbox" bind:checked={form.enabled} class="size-4 accent-accent-600" />
 				Connected: log each print by itself
 			</label>
 			<Help id="conn.enabled" label="Connected" />

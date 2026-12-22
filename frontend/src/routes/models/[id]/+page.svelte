@@ -312,7 +312,7 @@
 		}
 	}
 
-	const link = 'font-medium text-orange-700 hover:underline dark:text-orange-400';
+	const link = 'font-medium text-accent-700 hover:underline dark:text-accent-400';
 
 	/** Grams from "What it takes", for the numbers at the top. */
 	const needsGramsTotal = $derived(
@@ -381,7 +381,7 @@
 					{#each model.tags as t (t)}
 						<a
 							href="{resolve('/models')}?tag={encodeURIComponent(t)}"
-							class="rounded-full bg-orange-50 px-2.5 py-1 text-xs font-medium text-orange-800 ring-1 ring-orange-200 hover:bg-orange-100 dark:bg-orange-950 dark:text-orange-200 dark:ring-orange-900 dark:hover:bg-orange-900"
+							class="rounded-full bg-accent-50 px-2.5 py-1 text-xs font-medium text-accent-800 ring-1 ring-accent-200 hover:bg-accent-100 dark:bg-accent-950 dark:text-accent-200 dark:ring-accent-900 dark:hover:bg-accent-900"
 						>
 							{t}
 						</a>
@@ -414,9 +414,9 @@
 					</div>
 				{/if}
 				{#if costs(allCosts)}
-					<div class="stat-tile ring-orange-300 dark:ring-orange-800">
+					<div class="stat-tile ring-accent-300 dark:ring-accent-800">
 						<dt class="stat-label">Cost</dt>
-						<dd class="stat-value text-orange-700 dark:text-orange-400">
+						<dd class="stat-value text-accent-700 dark:text-accent-400">
 							{needs.some((n) => n.cost?.estimate) ? '≈ ' : ''}{costs(allCosts)}
 						</dd>
 					</div>
@@ -799,7 +799,7 @@
 									class="mt-1 flex items-baseline justify-between gap-2 border-t border-line pt-1.5 font-semibold"
 								>
 									<dt>Total</dt>
-									<dd class="font-mono text-lg text-orange-700 dark:text-orange-400">
+									<dd class="font-mono text-lg text-accent-700 dark:text-accent-400">
 										{needs.some((n) => n.cost?.estimate) ? '≈ ' : ''}{costs(allCosts)}
 									</dd>
 								</div>

@@ -41,7 +41,7 @@
 	const itemClass = (on: boolean) =>
 		`flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium ${
 			on
-				? 'bg-orange-50 text-orange-800 ring-1 ring-orange-200 dark:bg-orange-950 dark:text-orange-200 dark:ring-orange-900'
+				? 'bg-accent-50 text-accent-800 ring-1 ring-accent-200 dark:bg-accent-950 dark:text-accent-200 dark:ring-accent-900'
 				: 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800'
 		}`;
 </script>

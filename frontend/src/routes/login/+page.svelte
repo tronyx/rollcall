@@ -178,7 +178,7 @@
 						Have an account?
 						<button
 							type="button"
-							class="font-medium text-orange-700 hover:underline dark:text-orange-400"
+							class="font-medium text-accent-700 hover:underline dark:text-accent-400"
 							onclick={() => switchMode('login')}
 						>
 							Sign in
@@ -187,7 +187,7 @@
 						New here?
 						<button
 							type="button"
-							class="font-medium text-orange-700 hover:underline dark:text-orange-400"
+							class="font-medium text-accent-700 hover:underline dark:text-accent-400"
 							onclick={() => switchMode('register')}
 						>
 							Create an account

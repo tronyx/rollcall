@@ -208,7 +208,7 @@
 								type="checkbox"
 								bind:checked={r.include}
 								disabled={r.added}
-								class="mt-0.5 size-4 accent-orange-600"
+								class="mt-0.5 size-4 accent-accent-600"
 							/>
 							<span class="min-w-0 break-words">{r.line}</span>
 						</label>

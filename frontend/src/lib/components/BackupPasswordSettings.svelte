@@ -148,7 +148,7 @@
 			</p>
 		{/if}
 		<label class="flex items-start gap-2 text-sm">
-			<input type="checkbox" class="mt-0.5 size-4 accent-orange-600" bind:checked={kept} />
+			<input type="checkbox" class="mt-0.5 size-4 accent-accent-600" bind:checked={kept} />
 			<span>I've saved this password somewhere safe.</span>
 		</label>
 		{#if settings.password_set}

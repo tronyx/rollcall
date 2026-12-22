@@ -67,7 +67,7 @@
 <p class="mb-3 text-sm text-slate-600 dark:text-slate-300">
 	Let an AI assistant such as Claude look at your spools, prints, usage and printers, over MCP (the
 	Model Context Protocol). It signs in with an API token from
-	<a href="#account" class="font-semibold text-orange-700 dark:text-orange-400">Your account</a>, so
+	<a href="#account" class="font-semibold text-accent-700 dark:text-accent-400">Your account</a>, so
 	it sees what you see.
 </p>
 
@@ -85,7 +85,7 @@
 <label class="mb-4 flex items-start gap-2 text-sm" data-write>
 	<input
 		type="checkbox"
-		class="mt-0.5 size-4 accent-orange-600"
+		class="mt-0.5 size-4 accent-accent-600"
 		checked={!!write}
 		disabled={write === null}
 		onchange={(e) => toggle(e.currentTarget.checked)}
@@ -144,7 +144,7 @@
 		the internet, use HTTPS.
 		<a
 			href={resolve('/settings') + '#account'}
-			class="font-semibold text-orange-700 dark:text-orange-400"
+			class="font-semibold text-accent-700 dark:text-accent-400"
 		>
 			Make a token
 		</a>

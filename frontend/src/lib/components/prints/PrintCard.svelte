@@ -102,7 +102,7 @@
 			<h2 class="font-semibold break-words">
 				<button
 					type="button"
-					class="group -m-1 inline-flex max-w-full items-start gap-1.5 rounded-lg p-1 text-left hover:text-orange-700 dark:hover:text-orange-400"
+					class="group -m-1 inline-flex max-w-full items-start gap-1.5 rounded-lg p-1 text-left hover:text-accent-700 dark:hover:text-accent-400"
 					aria-expanded={open}
 					aria-controls={details}
 					onclick={() => view.toggle(p)}
@@ -132,7 +132,7 @@
 				{/if}
 				{#if p.awaiting_print}
 					<span
-						class="ml-1 inline-block rounded-full bg-orange-100 px-2 py-0.5 align-middle text-xs font-medium whitespace-nowrap text-orange-900 dark:bg-orange-950 dark:text-orange-100"
+						class="ml-1 inline-block rounded-full bg-accent-100 px-2 py-0.5 align-middle text-xs font-medium whitespace-nowrap text-accent-900 dark:bg-accent-950 dark:text-accent-100"
 					>
 						sliced, not printed yet
 					</span>
@@ -396,7 +396,7 @@
 						{#if p.model_id}
 							<a
 								href={resolve('/models/[id]', { id: p.model_id })}
-								class="self-center text-sm font-semibold text-orange-700 hover:underline dark:text-orange-400"
+								class="self-center text-sm font-semibold text-accent-700 hover:underline dark:text-accent-400"
 							>
 								View model
 							</a>
@@ -433,7 +433,7 @@
 						{#if counted}
 							<a
 								href={resolve('/shop/orders/[id]', { id: counted.order_id })}
-								class="self-center text-sm font-semibold text-orange-700 hover:underline dark:text-orange-400"
+								class="self-center text-sm font-semibold text-accent-700 hover:underline dark:text-accent-400"
 							>
 								View order
 							</a>

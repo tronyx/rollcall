@@ -140,7 +140,7 @@
 									e.preventDefault();
 									if (!busy) pick(s);
 								}}
-								class="flex items-center gap-2 py-2 text-sm hover:text-orange-700"
+								class="flex items-center gap-2 py-2 text-sm hover:text-accent-700"
 							>
 								<ColorSwatch of={s} size="sm" />
 								<!-- The label code is what tells two alike spools apart, so

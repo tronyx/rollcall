@@ -35,7 +35,7 @@
 			type="button"
 			onclick={retry}
 			disabled={retrying}
-			class="rounded-lg bg-white px-3 py-1.5 text-sm font-semibold text-slate-900 ring-1 ring-orange-300 hover:bg-orange-100 disabled:opacity-50 dark:bg-slate-900 dark:text-slate-100 dark:ring-orange-800 dark:hover:bg-slate-800"
+			class="rounded-lg bg-white px-3 py-1.5 text-sm font-semibold text-slate-900 ring-1 ring-accent-300 hover:bg-accent-100 disabled:opacity-50 dark:bg-slate-900 dark:text-slate-100 dark:ring-accent-800 dark:hover:bg-slate-800"
 		>
 			{retrying ? 'Trying…' : 'Retry'}
 		</button>

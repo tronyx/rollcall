@@ -112,11 +112,11 @@
 
 	{#if entries.length === 0 && filtered}
 		<p class="px-4 py-10 font-mono text-sm text-slate-400">
-			<span class="text-orange-400" aria-hidden="true">$</span> Nothing matches this filter.
+			<span class="text-accent-400" aria-hidden="true">$</span> Nothing matches this filter.
 		</p>
 	{:else if entries.length === 0}
 		<p class="px-4 py-10 font-mono text-sm text-slate-400">
-			<span class="text-orange-400" aria-hidden="true">$</span> Waiting for activity<span
+			<span class="text-accent-400" aria-hidden="true">$</span> Waiting for activity<span
 				class="ml-0.5 inline-block w-2 animate-pulse bg-slate-400"
 				aria-hidden="true"
 			>
@@ -166,14 +166,14 @@
 									{#if a.spool_id}
 										<a
 											href={resolve('/spools/[id]', { id: a.spool_id })}
-											class="tap-pad font-medium text-orange-300 hover:underline"
+											class="tap-pad font-medium text-accent-300 hover:underline"
 										>
 											{a.subject}
 										</a>
 									{:else if a.print_id}
 										<a
 											href={resolve('/prints')}
-											class="tap-pad font-medium text-orange-300 hover:underline"
+											class="tap-pad font-medium text-accent-300 hover:underline"
 										>
 											{a.subject}
 										</a>

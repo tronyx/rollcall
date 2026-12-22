@@ -184,7 +184,7 @@
 				<li>
 					<a
 						href={resolve('/shop/orders/[id]', { id: o.id })}
-						class="card flex flex-wrap items-start gap-x-4 gap-y-3 transition hover:shadow-md hover:ring-orange-300 motion-safe:hover:-translate-y-0.5 dark:hover:ring-orange-800 {overdue(
+						class="card flex flex-wrap items-start gap-x-4 gap-y-3 transition hover:shadow-md hover:ring-accent-300 motion-safe:hover:-translate-y-0.5 dark:hover:ring-accent-800 {overdue(
 							o
 						)
 							? 'border-l-4 border-red-500 dark:border-red-500'
@@ -193,7 +193,7 @@
 						<span class="block min-w-0 flex-1 basis-64">
 							<span class="flex flex-wrap items-center gap-2">
 								<span
-									class="font-mono text-sm font-semibold text-orange-700 tabular-nums dark:text-orange-400"
+									class="font-mono text-sm font-semibold text-accent-700 tabular-nums dark:text-accent-400"
 								>
 									{orderName(o)}
 								</span>
@@ -245,7 +245,7 @@
 												<span
 													class="block h-full rounded-full {o.printed >= o.pieces
 														? 'bg-emerald-600 dark:bg-emerald-500'
-														: 'bg-orange-600 dark:bg-orange-500'}"
+														: 'bg-accent-600 dark:bg-accent-500'}"
 													style="width: {Math.min(100, (o.printed / o.pieces) * 100)}%"
 												></span>
 											</span>

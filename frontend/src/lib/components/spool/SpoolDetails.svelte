@@ -100,7 +100,7 @@
 					{#if view.canEdit}
 						<button
 							type="button"
-							class="text-sm font-semibold text-orange-700 disabled:opacity-50 dark:text-orange-400"
+							class="text-sm font-semibold text-accent-700 disabled:opacity-50 dark:text-accent-400"
 							disabled={view.busy}
 							onclick={unlinkTag}
 						>

@@ -193,14 +193,14 @@
 
 <article
 	class="relative flex flex-col gap-3 rounded-2xl bg-white p-4 shadow-sm ring-1 dark:bg-slate-900 {selected
-		? 'ring-2 ring-orange-500'
+		? 'ring-2 ring-accent-500'
 		: 'ring-slate-200 dark:ring-line'}"
 >
 	{#if selecting}
 		<button
 			type="button"
 			class="absolute inset-0 z-20 flex items-start justify-end rounded-2xl p-3 {selected
-				? 'bg-orange-500/10'
+				? 'bg-accent-500/10'
 				: 'hover:bg-slate-500/5'}"
 			aria-pressed={selected}
 			aria-label="Select {spool.color_name}, {spool.brand_name} {spool.material_code}"
@@ -208,7 +208,7 @@
 		>
 			<span
 				class="flex size-6 items-center justify-center rounded-md text-sm font-bold ring-2 {selected
-					? 'bg-orange-600 text-white ring-orange-600'
+					? 'bg-accent-600 text-white ring-accent-600'
 					: 'bg-white ring-slate-400 dark:bg-slate-900'}"
 				aria-hidden="true"
 			>
@@ -389,7 +389,7 @@
 				<button
 					type="submit"
 					disabled={busy}
-					class="{btn} flex-1 bg-orange-700 text-white ring-orange-700"
+					class="{btn} flex-1 bg-accent-700 text-white ring-accent-700"
 				>
 					Log print
 				</button>
@@ -400,7 +400,7 @@
 			{#if onLogSeveral}
 				<button
 					type="button"
-					class="self-start text-xs font-medium text-orange-700 hover:underline dark:text-orange-400"
+					class="self-start text-xs font-medium text-accent-700 hover:underline dark:text-accent-400"
 					onclick={() => {
 						closeForms();
 						onLogSeveral(spool);
@@ -429,7 +429,7 @@
 			<button
 				type="submit"
 				disabled={busy}
-				class="{btn} flex-1 bg-orange-700 text-white ring-orange-700"
+				class="{btn} flex-1 bg-accent-700 text-white ring-accent-700"
 			>
 				Take
 			</button>
@@ -525,7 +525,7 @@
 			</span>
 			<button
 				type="button"
-				class="-my-1 rounded px-2 py-1 font-semibold text-orange-700 dark:text-orange-400"
+				class="-my-1 rounded px-2 py-1 font-semibold text-accent-700 dark:text-accent-400"
 				onclick={undo}
 				disabled={busy}
 			>

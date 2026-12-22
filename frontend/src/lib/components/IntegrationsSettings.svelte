@@ -261,7 +261,7 @@
 				<label class="flex items-center gap-2 text-sm sm:col-span-3">
 					<input
 						type="checkbox"
-						class="size-4 accent-orange-600"
+						class="size-4 accent-accent-600"
 						bind:checked={form.mqtt_enabled}
 					/>
 					Publish sensors to an MQTT broker

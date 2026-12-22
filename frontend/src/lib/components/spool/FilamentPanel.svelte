@@ -128,7 +128,7 @@
 						<button
 							type="submit"
 							disabled={view.busy || keep === filament.reorder_below}
-							class="text-sm font-semibold text-orange-700 disabled:opacity-40 dark:text-orange-400"
+							class="text-sm font-semibold text-accent-700 disabled:opacity-40 dark:text-accent-400"
 						>
 							Save
 						</button>
@@ -162,7 +162,7 @@
 							href={product.href}
 							target="_blank"
 							rel="noopener noreferrer"
-							class="tap-pad text-orange-700 hover:underline dark:text-orange-400"
+							class="tap-pad text-accent-700 hover:underline dark:text-accent-400"
 						>
 							{product.host}
 						</a>

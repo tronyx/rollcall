@@ -71,7 +71,7 @@
 	/>
 </label>
 <label class="col-span-2 flex items-center gap-2 text-sm">
-	<input type="checkbox" bind:checked={discounted} class="size-4 accent-orange-600" />
+	<input type="checkbox" bind:checked={discounted} class="size-4 accent-accent-600" />
 	Bought at a discount
 </label>
 {#if discounted}

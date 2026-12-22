@@ -30,7 +30,7 @@
 			aria-hidden="true"
 		>
 			<div
-				class="h-full rounded-full {wear.due ? 'bg-amber-500' : 'bg-orange-600'}"
+				class="h-full rounded-full {wear.due ? 'bg-amber-500' : 'bg-accent-600'}"
 				style:width="{nearest}%"
 			></div>
 		</div>
