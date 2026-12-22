@@ -80,6 +80,17 @@ describe('shellFiles', () => {
 		expect(files).toEqual([]);
 	});
 
+	it('leaves out what Python leaves beside the slicer script', () => {
+		// Running rollcall-print.py from static/ writes a __pycache__ there,
+		// which the build copies with the rest.
+		const statics = [
+			{ path: 'favicon.svg' },
+			{ path: '__pycache__/rollcall-print.cpython-313.pyc' },
+			{ path: 'stray.pyc' }
+		];
+		expect(shellFiles([], statics)).toEqual(['favicon.svg']);
+	});
+
 	it('lists a file once and leaves source maps out', () => {
 		const css = '_app/immutable/assets/a.css';
 		expect(shellFiles([{ path: css }, { path: css }, { path: `${css}.map` }], [])).toEqual([css]);

@@ -12,6 +12,9 @@ export const SERVER_PATHS = ['api', 'metrics'];
 /** Static files that aren't part of the app's own interface. */
 const NOT_SHELL = ['logo.svg', 'rollcall-print.py'];
 
+/** What Python leaves beside rollcall-print.py when it's run from static/. */
+const fromPython = (p: string) => p.startsWith('__pycache__/') || p.endsWith('.pyc');
+
 /** The page shown when the server can't be reached. */
 export const OFFLINE_PAGE = 'offline.html';
 
@@ -56,7 +59,7 @@ export function shellFiles(built: { path: string }[], statics: { path: string }[
 	const rel = (p: string) => p.replace(/^\/+/, '');
 	const files = [
 		...built.map((f) => rel(f.path)).filter((p) => !p.startsWith(BUILT) || startsTheApp(p)),
-		...statics.map((f) => rel(f.path)).filter((p) => !NOT_SHELL.includes(p))
+		...statics.map((f) => rel(f.path)).filter((p) => !NOT_SHELL.includes(p) && !fromPython(p))
 	];
 	return [...new Set(files)].filter((p) => p !== '' && !p.endsWith('.map'));
 }
