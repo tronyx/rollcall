@@ -1,0 +1,3 @@
+### Fixed
+
+- **Slicing the next plate while one prints** no longer replaces the slice that's printing. A project's plates can arrive from the slicer script under the same name, and a new slice replaced a waiting one of its name, so the print that was running lost its slice, and could take the new plate's grams when it ended. When a Bambu Lab, OctoPrint or PrusaLink printer starts a print, Rollcall now marks the slice it matches as printing there: a new slice doesn't replace it, the print takes it when it ends, and a printer starting something else lets it go. A slice under a temporary name that's printing is also kept past a day.

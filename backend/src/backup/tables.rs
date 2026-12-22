@@ -610,6 +610,7 @@ pub const TABLES: &[Table] = &[
             ("objects_skipped", Kind::I32),
             ("skipped_grams", Kind::Dec),
             ("skipped_at", Kind::I32),
+            ("printing_on", Kind::Uuid),
         ],
     },
     Table {
