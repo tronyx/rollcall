@@ -12,7 +12,7 @@
 //! itself, constraints and all, only somewhere it doesn't matter. The
 //! folder is deleted afterwards.
 
-use super::{DATA_FILE, Data, MANIFEST_FILE, Manifest, Rows, SavedSecret, Unlocked};
+use super::{DATA_FILE, MANIFEST_FILE, Manifest, Plan, SavedSecret, TABLES, Unlocked};
 use crate::{
     db::{Db, now, q},
     error::AppResult,
@@ -168,7 +168,7 @@ pub async fn forget(db: &Db, name: &str) -> AppResult<()> {
 
 /// What reading the file back gave.
 struct ReadBack {
-    data: Data,
+    plan: Plan,
     files: usize,
     notes: Vec<String>,
 }
@@ -176,7 +176,7 @@ struct ReadBack {
 async fn verify(path: &Path, unlocked: Unlocked, progress: &Progress) -> Result<Verdict> {
     progress.phase("Reading the backup back", 0);
     let read = {
-        let (path, progress) = (path.to_path_buf(), progress.clone());
+        let (path, progress, unlocked) = (path.to_path_buf(), progress.clone(), unlocked.clone());
         tokio::task::spawn_blocking(move || read_back(&path, &unlocked, &progress)).await?
     };
     if progress.cancelled() {
@@ -186,20 +186,19 @@ async fn verify(path: &Path, unlocked: Unlocked, progress: &Progress) -> Result<
         Ok(read) => read,
         Err(e) => return Ok(Verdict::Failed(format!("{e:#}"))),
     };
-    let rows = match super::check(&read.data) {
-        Ok(rows) => rows,
-        Err(e) => return Ok(Verdict::Failed(format!("{e:#}"))),
-    };
-    let secrets = match super::usable_secrets(&read.data, false) {
+    let secrets = match super::usable_secrets(read.plan.secrets(), false) {
         Ok(secrets) => secrets,
         Err(e) => return Ok(Verdict::Failed(e.to_string())),
     };
-    let total: usize = rows.iter().map(|(_, _, values)| values.len()).sum();
+    let total: usize = TABLES.iter().map(|t| read.plan.rows_of(t.name)).sum();
     progress.phase("Loading it into an empty database", 0);
-    if let Some(why) = load(path, &rows, &secrets).await? {
+    if let Some(why) = load(path, &unlocked, &read.plan, &secrets).await? {
         return Ok(Verdict::Failed(why));
     }
-    let tables = rows.iter().filter(|(_, _, v)| !v.is_empty()).count();
+    let tables = TABLES
+        .iter()
+        .filter(|t| read.plan.rows_of(t.name) > 0)
+        .count();
     let count =
         |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
     let mut what = format!(
@@ -222,7 +221,7 @@ async fn verify(path: &Path, unlocked: Unlocked, progress: &Progress) -> Result<
 /// Reads every entry of the zip to its end and compares what is there
 /// with the backup's own list.
 fn read_back(path: &Path, unlocked: &Unlocked, progress: &Progress) -> Result<ReadBack> {
-    let data = super::read_data(path, unlocked)?;
+    let plan = super::plan(path, unlocked)?;
     let mut zip = super::open_zip(path, unlocked)?;
     let manifest: Option<Manifest> = match zip.by_name(MANIFEST_FILE) {
         Ok(entry) => {
@@ -280,7 +279,7 @@ fn read_back(path: &Path, unlocked: &Unlocked, progress: &Progress) -> Result<Re
     match &manifest {
         Some(m) => {
             for (table, rows) in &m.tables {
-                let have = data.tables.get(table).map_or(0, Vec::len);
+                let have = plan.count(table);
                 if have != *rows {
                     bail!(
                         "{table} has {have} rows, but the backup's own list says {rows}: the \
@@ -288,7 +287,11 @@ fn read_back(path: &Path, unlocked: &Unlocked, progress: &Progress) -> Result<Re
                     );
                 }
             }
-            if let Some(extra) = data.tables.keys().find(|t| !m.tables.contains_key(*t)) {
+            if let Some((extra, _)) = plan
+                .tables()
+                .into_iter()
+                .find(|(t, _)| !m.tables.contains_key(t))
+            {
                 bail!("{extra} isn't on the backup's own list of its tables");
             }
             if data_sha256.as_deref() != Some(m.data_sha256.as_str()) {
@@ -309,28 +312,29 @@ fn read_back(path: &Path, unlocked: &Unlocked, progress: &Progress) -> Result<Re
     }
     // Photos that were already gone from the disk when the backup was made
     // aren't in it. A restore goes ahead without them, so this is a note.
-    let named = data
-        .tables
-        .get("photos")
-        .into_iter()
-        .flatten()
-        .filter_map(|r| r.get("file_name")?.as_str())
-        .map(|n| format!("photos/{n}"))
-        .chain(super::model_files(&data));
-    let gone = named.filter(|n| !sizes.contains_key(n)).count();
+    let gone = plan
+        .files()
+        .iter()
+        .filter(|n| !sizes.contains_key(*n))
+        .count();
     if gone > 0 {
         notes.push(format!(
             "{gone} photos or model files the data names weren't on the disk when it was made."
         ));
     }
-    Ok(ReadBack { data, files, notes })
+    Ok(ReadBack { plan, files, notes })
 }
 
 /// Restores the rows into a new SQLite database in a temporary folder.
 /// Why they don't load, if they don't.
-async fn load(backup: &Path, rows: &Rows, secrets: &[SavedSecret]) -> Result<Option<String>> {
+async fn load(
+    backup: &Path,
+    unlocked: &Unlocked,
+    plan: &Plan,
+    secrets: &[SavedSecret],
+) -> Result<Option<String>> {
     let dir = scratch_dir(backup).await?;
-    let result = load_in(&dir, rows, secrets).await;
+    let result = load_in(&dir, backup, unlocked, plan, secrets).await;
     if let Err(e) = tokio::fs::remove_dir_all(&dir).await {
         tracing::warn!("could not delete {}: {e}", dir.display());
     }
@@ -362,7 +366,13 @@ async fn scratch_dir(backup: &Path) -> Result<std::path::PathBuf> {
     Err(e).with_context(|| format!("making the temporary folder {}", dir.display()))
 }
 
-async fn load_in(dir: &Path, rows: &Rows, secrets: &[SavedSecret]) -> Result<Option<String>> {
+async fn load_in(
+    dir: &Path,
+    backup: &Path,
+    unlocked: &Unlocked,
+    plan: &Plan,
+    secrets: &[SavedSecret],
+) -> Result<Option<String>> {
     let url = format!("sqlite://{}", dir.join("check.db").display());
     let db = crate::db::connect(&url)
         .await
@@ -370,7 +380,7 @@ async fn load_in(dir: &Path, rows: &Rows, secrets: &[SavedSecret]) -> Result<Opt
     let outcome = async {
         crate::db::migrate(&db).await?;
         let mut tx = db.begin().await?;
-        if let Err(e) = super::write_tables(&mut tx, rows).await {
+        if let Err(e) = super::write_plan(&mut tx, plan, backup, unlocked).await {
             return Ok(Some(format!("it doesn't load into a database: {e:#}")));
         }
         if let Err(e) = super::write_secrets(&mut tx, secrets).await {
@@ -379,19 +389,19 @@ async fn load_in(dir: &Path, rows: &Rows, secrets: &[SavedSecret]) -> Result<Opt
         if let Err(e) = tx.commit().await {
             return Ok(Some(format!("it doesn't load into a database: {e}")));
         }
-        for (table, _, values) in rows {
+        for table in TABLES {
             // The one row of settings is updated, not put in.
             if table.name == "app_settings" {
                 continue;
             }
+            let rows = plan.rows_of(table.name);
             let loaded: i64 = db
                 .scalar(q(format!("SELECT count(*) FROM {}", table.name)))
                 .await?;
-            if loaded != values.len() as i64 {
+            if loaded != rows as i64 {
                 return Ok(Some(format!(
-                    "{} loaded {loaded} of its {} rows",
-                    table.name,
-                    values.len()
+                    "{} loaded {loaded} of its {rows} rows",
+                    table.name
                 )));
             }
         }

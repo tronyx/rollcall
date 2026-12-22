@@ -56,6 +56,7 @@ pub struct RestoreOptions {
 
 /// The way into a backup file: nothing for a plain one, the key for a
 /// protected one, with the password that gave it.
+#[derive(Clone)]
 pub(crate) struct Unlocked {
     key: Option<crypt::Key>,
     password: Option<String>,
@@ -137,18 +138,21 @@ pub async fn restore_opts(
     let path = path.to_path_buf();
     // A file that isn't a usable backup is the caller's mistake (400).
     let invalid = |e: anyhow::Error| AppError::BadRequest(format!("{e:#}"));
-    let (data, path, unlocked) = tokio::task::spawn_blocking(move || {
-        read_data(&path, &unlocked).map(|d| (d, path, unlocked))
-    })
-    .await
-    .map_err(anyhow::Error::from)?
-    .map_err(invalid)?;
-    let rows = check(&data).map_err(invalid)?;
-    let secrets = usable_secrets(&data, options.without_secrets)?;
+    let (plan, path, unlocked) =
+        tokio::task::spawn_blocking(move || plan(&path, &unlocked).map(|p| (p, path, unlocked)))
+            .await
+            .map_err(anyhow::Error::from)?
+            .map_err(invalid)?;
+    let secrets = usable_secrets(plan.secrets(), options.without_secrets)?;
     tracing::debug!(
-        "restore: the backup from {} checks out: {} tables, {} saved secrets{}; writing it",
-        data.created_at,
-        data.tables.len(),
+        "restore: the backup from {} checks out: {} tables{}, {} saved secrets{}; writing it",
+        plan.created_at(),
+        plan.tables().len(),
+        if matches!(plan, Plan::Stream(_)) {
+            ", streamed"
+        } else {
+            ""
+        },
         secrets.len(),
         if options.without_secrets {
             " (left out as asked)"
@@ -158,7 +162,7 @@ pub async fn restore_opts(
     );
 
     let mut tx = db.begin().await?;
-    write_tables(&mut tx, &rows).await?;
+    write_plan(&mut tx, &plan, &path, &unlocked).await?;
     write_secrets(&mut tx, &secrets).await?;
 
     // The photo files go in before the commit, so the rows never name a file
@@ -199,9 +203,9 @@ pub async fn restore_opts(
     if let Err(e) = crate::repo::snapshots::backfill(db).await {
         tracing::warn!("restore: could not record costs for older history: {e}");
     }
-    let count = |t: &str| data.tables.get(t).map_or(0, Vec::len);
+    let count = |t: &str| plan.count(t);
     let restored = Restored {
-        created_at: data.created_at,
+        created_at: plan.created_at(),
         users: count("users"),
         spools: count("spools"),
         photos,
@@ -211,13 +215,15 @@ pub async fn restore_opts(
         spools = restored.spools,
         photos = restored.photos,
         "restored the backup from {}",
-        data.created_at
+        plan.created_at()
     );
     Ok(restored)
 }
 
-/// The most a backup's data (every table, as JSON) unpacks to. It's read
-/// whole, so a ZIP made to unpack to more can't fill the memory.
+/// The most a backup's data (every table, as JSON) unpacks to when it's
+/// read whole (one made before 0.8.0, see [`plan`]), so a ZIP made to
+/// unpack to more can't fill the memory. A streamed one is limited a row
+/// at a time instead (see `stream::MAX_ROW_BYTES`).
 const MAX_DATA_BYTES: u64 = 512 * 1024 * 1024;
 
 /// A backup file as the zip reader reads it: as it is, or decrypted a
@@ -252,6 +258,107 @@ pub(super) fn open_zip(path: &Path, unlocked: &Unlocked) -> Result<zip::ZipArchi
         Some(key) => Source::Protected(Box::new(key.reader(path).with_context(opening)?)),
     };
     zip::ZipArchive::new(source).context("this isn't a Rollcall backup (not a zip file)")
+}
+
+/// A backup checked and ready to put back: streamed a row at a time
+/// (made by 0.8.0 or later, see [`super::stream`]), or read whole.
+pub(super) enum Plan {
+    Stream(super::stream::Scan),
+    Whole(Box<Data>, Rows),
+}
+
+impl Plan {
+    pub fn created_at(&self) -> chrono::DateTime<chrono::Utc> {
+        match self {
+            Self::Stream(s) => s.created_at,
+            Self::Whole(d, _) => d.created_at,
+        }
+    }
+
+    /// Every table in the file and how many rows it has.
+    pub fn tables(&self) -> Vec<(String, usize)> {
+        match self {
+            Self::Stream(s) => s.tables.clone(),
+            Self::Whole(d, _) => d.tables.iter().map(|(t, r)| (t.clone(), r.len())).collect(),
+        }
+    }
+
+    /// How many rows the file has of `table`.
+    pub fn count(&self, table: &str) -> usize {
+        match self {
+            Self::Stream(s) => s.count(table),
+            Self::Whole(d, _) => d.tables.get(table).map_or(0, Vec::len),
+        }
+    }
+
+    /// How many rows go into `table`.
+    pub fn rows_of(&self, table: &str) -> usize {
+        match self {
+            Self::Stream(s) => s.count(table),
+            Self::Whole(_, rows) => rows
+                .iter()
+                .find(|(t, ..)| t.name == table)
+                .map_or(0, |(_, _, v)| v.len()),
+        }
+    }
+
+    pub fn secrets(&self) -> &[super::SavedSecret] {
+        match self {
+            Self::Stream(s) => &s.secrets,
+            Self::Whole(d, _) => &d.secrets,
+        }
+    }
+
+    /// The photos (`photos/…`) and model files (`models/…`) the rows name.
+    pub fn files(&self) -> Vec<String> {
+        match self {
+            Self::Stream(s) => s.files.clone(),
+            Self::Whole(d, _) => d
+                .tables
+                .get("photos")
+                .into_iter()
+                .flatten()
+                .filter_map(|r| r.get("file_name")?.as_str())
+                .map(|n| format!("photos/{n}"))
+                .chain(super::model_files(d))
+                .collect(),
+        }
+    }
+}
+
+/// Reads and checks the backup at `path`: streamed when it can be, else
+/// whole.
+pub(super) fn plan(path: &Path, unlocked: &Unlocked) -> Result<Plan> {
+    match super::stream::scan(path, unlocked) {
+        Ok(scan) => Ok(Plan::Stream(scan)),
+        Err(e) if e.is::<super::stream::NotStreamable>() => {
+            let data = read_data(path, unlocked)?;
+            let rows = check(&data)?;
+            Ok(Plan::Whole(Box::new(data), rows))
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// Replaces every table's rows with the backup's.
+pub(super) async fn write_plan(
+    tx: &mut Tx,
+    plan: &Plan,
+    path: &Path,
+    unlocked: &Unlocked,
+) -> Result<()> {
+    match plan {
+        Plan::Whole(_, rows) => write_tables(tx, rows).await,
+        Plan::Stream(scan) => {
+            empty_tables(tx).await?;
+            super::stream::insert(tx, path, unlocked, scan).await?;
+            let has_roles = scan
+                .columns
+                .get("users")
+                .is_some_and(|c| c.contains(&"role"));
+            finish_tables(tx, has_roles).await
+        }
+    }
 }
 
 pub(super) fn read_data(path: &Path, unlocked: &Unlocked) -> Result<Data> {
@@ -289,29 +396,17 @@ fn older_channel_urls(data: &mut Data) {
         return;
     };
     for row in channels {
-        let url = row.remove("url");
-        let id = row
-            .get("id")
-            .and_then(Value::as_str)
-            .and_then(|id| id.parse().ok());
-        if let (Some(Value::String(url)), Some(id)) = (url, id) {
-            data.secrets.push(super::SavedSecret {
-                table: "notification_channels".into(),
-                column: "url".into(),
-                row: Some(id),
-                value: url,
-            });
-        }
+        data.secrets.extend(super::stream::older_channel_url(row));
     }
 }
 
 /// Tables that older versions backed up and this one no longer has (phone
 /// scanning). A backup that has them restores without them.
-const RETIRED: &[&str] = &["barcodes"];
+pub(super) const RETIRED: &[&str] = &["barcodes"];
 
 /// Columns that older versions backed up and this one keeps elsewhere: a
 /// spool's one NFC tag, now a row of `spool_tags` (see [`older_tags`]).
-const RETIRED_COLUMNS: &[(&str, &str)] = &[("spools", "nfc_uid")];
+pub(super) const RETIRED_COLUMNS: &[(&str, &str)] = &[("spools", "nfc_uid")];
 
 /// The `spool_tags` rows of a backup from before spools could have several
 /// NFC tags, from each spool's `nfc_uid`. As when the database itself was
@@ -596,52 +691,81 @@ pub(super) fn check(data: &Data) -> Result<Rows> {
 }
 
 pub(super) async fn write_tables(tx: &mut Tx, rows: &Rows) -> Result<()> {
-    let backend = tx.backend();
+    empty_tables(tx).await?;
+    for (t, cols, values) in rows {
+        insert_rows(tx, t, cols, values, 1).await?;
+    }
+    let has_roles = rows
+        .iter()
+        .any(|(t, cols, _)| t.name == "users" && cols.contains(&"role"));
+    finish_tables(tx, has_roles).await
+}
+
+/// Empties every table but the settings, the ones pointing at others
+/// first, and signs everyone out.
+async fn empty_tables(tx: &mut Tx) -> Result<()> {
     tx.run(q("DELETE FROM sessions")).await?;
-    for (t, ..) in rows.iter().rev() {
+    for t in TABLES.iter().rev() {
         if t.name != "app_settings" {
             tx.run(q(format!("DELETE FROM {}", t.name)))
                 .await
                 .with_context(|| format!("emptying {}", t.name))?;
         }
     }
-    for (t, cols, values) in rows {
-        if values.is_empty() {
-            continue;
-        }
-        let sql = if t.name == "app_settings" {
-            let sets: Vec<String> = cols
-                .iter()
-                .enumerate()
-                .map(|(i, c)| format!("{c} = ${}", i + 1))
-                .collect();
-            format!("UPDATE app_settings SET {}", sets.join(", "))
-        } else {
-            let marks: Vec<String> = (1..=cols.len()).map(|i| format!("${i}")).collect();
-            // PostgreSQL makes its own ids for weight events unless told not to.
-            let overriding = if backend == Backend::Postgres && t.name == "spool_weight_events" {
-                " OVERRIDING SYSTEM VALUE"
-            } else {
-                ""
-            };
-            format!(
-                "INSERT INTO {} ({}){overriding} VALUES ({})",
-                t.name,
-                cols.join(", "),
-                marks.join(", ")
-            )
-        };
-        for (i, row) in values.iter().enumerate() {
-            let mut query = q(sql.clone());
-            for v in row {
-                query = query.bind(v.clone());
-            }
-            tx.run(query)
-                .await
-                .with_context(|| format!("restoring {} row {}", t.name, i + 1))?;
-        }
+    Ok(())
+}
+
+/// Puts `values` (in `cols`) into `t`; the settings' one row is updated.
+/// `first` is the number of the first row in the table, for errors.
+pub(super) async fn insert_rows(
+    tx: &mut Tx,
+    t: &Table,
+    cols: &[&str],
+    values: &[Vec<Arg>],
+    first: usize,
+) -> Result<()> {
+    if values.is_empty() {
+        return Ok(());
     }
-    if backend == Backend::Postgres {
+    let backend = tx.backend();
+    let sql = if t.name == "app_settings" {
+        let sets: Vec<String> = cols
+            .iter()
+            .enumerate()
+            .map(|(i, c)| format!("{c} = ${}", i + 1))
+            .collect();
+        format!("UPDATE app_settings SET {}", sets.join(", "))
+    } else {
+        let marks: Vec<String> = (1..=cols.len()).map(|i| format!("${i}")).collect();
+        // PostgreSQL makes its own ids for weight events unless told not to.
+        let overriding = if backend == Backend::Postgres && t.name == "spool_weight_events" {
+            " OVERRIDING SYSTEM VALUE"
+        } else {
+            ""
+        };
+        format!(
+            "INSERT INTO {} ({}){overriding} VALUES ({})",
+            t.name,
+            cols.join(", "),
+            marks.join(", ")
+        )
+    };
+    for (i, row) in values.iter().enumerate() {
+        let mut query = q(sql.clone());
+        for v in row {
+            query = query.bind(v.clone());
+        }
+        tx.run(query)
+            .await
+            .with_context(|| format!("restoring {} row {}", t.name, first + i))?;
+    }
+    Ok(())
+}
+
+/// What follows the rows: the counters PostgreSQL keeps, the accounts'
+/// roles, and drying sessions older backups lack.
+async fn finish_tables(tx: &mut Tx, has_roles: bool) -> Result<()> {
+    if tx.backend() == Backend::Postgres {
         tx.run(q(
             "SELECT setval(pg_get_serial_sequence('spool_weight_events', 'id'), \
              coalesce((SELECT max(id) FROM spool_weight_events), 0) + 1, false)",
@@ -663,7 +787,7 @@ pub(super) async fn write_tables(tx: &mut Tx, rows: &Rows) -> Result<()> {
             .await?;
         }
     }
-    settle_roles(tx, rows).await?;
+    settle_roles(tx, has_roles).await?;
     // A backup from before every way into Drying started a drying session
     // can have a spool drying without one: it gets one, as the database
     // migration gives it.
@@ -678,10 +802,7 @@ pub(super) async fn write_tables(tx: &mut Tx, rows: &Rows) -> Result<()> {
 /// from `is_admin`, and everyone else is a member. Either way `is_admin`
 /// then says what the role says, as it does everywhere else. (API tokens
 /// from such a backup come back with full access, as they had.)
-async fn settle_roles(tx: &mut Tx, rows: &Rows) -> Result<()> {
-    let has_roles = rows
-        .iter()
-        .any(|(t, cols, _)| t.name == "users" && cols.contains(&"role"));
+async fn settle_roles(tx: &mut Tx, has_roles: bool) -> Result<()> {
     if !has_roles {
         tx.run(q("UPDATE users SET role = 'admin' WHERE is_admin"))
             .await
