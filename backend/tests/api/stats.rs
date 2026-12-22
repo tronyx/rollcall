@@ -1256,6 +1256,20 @@ async fn records_count_successful_prints_only() {
     let (_, usage) = call(&app, Method::GET, "/stats/usage", None).await;
     assert_eq!(usage["records"]["shortest_print"]["name"], "Tag 2");
     assert_eq!(usage["records"]["least_filament"]["name"], "Tag 2");
+
+    // A print that took no time has no time to record: not the shortest.
+    record_print(
+        &app,
+        &spool,
+        "Zero",
+        &[(red, "50")],
+        "success",
+        Some(0),
+        None,
+    )
+    .await;
+    let (_, usage) = call(&app, Method::GET, "/stats/usage", None).await;
+    assert_eq!(usage["records"]["shortest_print"]["name"], "Tag 2");
 }
 
 #[tokio::test]
@@ -1328,6 +1342,19 @@ async fn printers_show_their_electricity() {
     put_on(ok.clone(), x1c.clone()).await;
     put_on(bad.clone(), x1c.clone()).await;
 
+    // A print left without a printer, logged while the X1C is the default:
+    // it is priced at the X1C's watts and shows on "Slicer or by hand".
+    let loose = record_print(
+        &app,
+        &spool,
+        "Loose",
+        &[(red, "10")],
+        "success",
+        Some(7200),
+        None,
+    )
+    .await;
+
     // A printer without watts, now the default: its print has no electricity.
     let (status, mk4) = call(
         &app,
@@ -1373,6 +1400,16 @@ async fn printers_show_their_electricity() {
     assert_eq!(x["power_kwh"], expected, "{x}");
     assert_eq!(x["power_cost"], 0.09, "{x}");
     assert_eq!(x["power_currency"], "USD", "{x}");
+    let (_, p) = call(&app, Method::GET, &format!("/prints/{loose}"), None).await;
+    let loose_kwh = (p["power_wh"].as_f64().expect("power_wh") / 1000.0 * 100.0).round() / 100.0;
+    assert!(loose_kwh > 0.0, "{p}");
+    let none = usage["by_printer"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["id"].is_null())
+        .unwrap_or_else(|| panic!("no row without a printer: {usage}"));
+    assert_eq!(none["power_kwh"], loose_kwh, "{none}");
     let m = row(&mk4);
     for key in ["power_kwh", "power_cost", "power_currency"] {
         assert_eq!(m[key], Value::Null, "{key}: {m}");

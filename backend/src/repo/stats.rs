@@ -336,7 +336,7 @@ pub async fn usage(pool: &Db, me: Uuid, months: u32, tz: FixedOffset) -> AppResu
     // only here when it took filament in range.
     let by_printer = super::power::by_printer(pool, me, Some(since)).await?;
     for g in &mut stats.by_printer {
-        let Some(p) = g.id.and_then(|id| by_printer.get(&id)) else {
+        let Some(p) = by_printer.get(&g.id) else {
             continue;
         };
         g.power_kwh = p.wh.map(|wh| {
@@ -539,7 +539,11 @@ async fn records(pool: &Db, me: Uuid, since: DateTime<Utc>) -> AppResult<UsageRe
         grams: p.grams.unwrap_or_default().round_dp(1),
     };
     let when = |p: &RecordPrint| (p.printed_at, p.id);
-    let timed = || prints.iter().filter(|p| p.duration_s.is_some());
+    let timed = || {
+        prints
+            .iter()
+            .filter(|p| p.duration_s.is_some_and(|d| d > 0))
+    };
     let weighed = || {
         prints
             .iter()

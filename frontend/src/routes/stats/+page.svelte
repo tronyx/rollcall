@@ -310,9 +310,15 @@
 							<div class="min-w-0">
 								<div class={muted}>{r.label}</div>
 								{#if r.href}
-									<a href={r.href} class="block truncate font-medium hover:underline">{r.name}</a>
+									<a
+										href={r.href}
+										title={r.name}
+										class="block truncate font-medium hover:underline"
+									>
+										{r.name}
+									</a>
 								{:else}
-									<span class="block truncate font-medium">{r.name}</span>
+									<span title={r.name} class="block truncate font-medium">{r.name}</span>
 								{/if}
 							</div>
 							<span class="shrink-0 text-right tabular-nums">{r.detail}</span>
