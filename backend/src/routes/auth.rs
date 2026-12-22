@@ -209,9 +209,12 @@ async fn register(
         let typed = body.setup_code.as_deref().unwrap_or_default();
         if !auth::setup_code_matches(code, typed) {
             tracing::warn!(ip = %caller.ip, "first account refused: wrong setup code");
-            return Err(AppError::Forbidden(
+            let mut res = AppError::Forbidden(
                 "That setup code isn't right. Rollcall writes it to its log when it starts.".into(),
-            ));
+            )
+            .into_response();
+            res.extensions_mut().insert(crate::ratelimit::CountedTry);
+            return Ok(res);
         }
     }
     let hash = auth::hash_password(&body.password).await?;
@@ -245,15 +248,17 @@ async fn login(
         None => auth::check_username(typed).ok(),
     };
     // A browser this account has signed in on isn't held up by its
-    // username's limit, whatever its address.
-    let device = found
-        .as_ref()
-        .and_then(|(user, _)| auth::device_token(&headers, user.id));
-    let known = match (&found, device) {
-        (Some((user, _)), Some(token)) => {
-            accounts::known_device(&s.pool, user.id, &auth::hash_secret(token)).await?
+    // username's limit, whatever its address. Looked up for a name with no
+    // account too (as no one's), so the time it takes doesn't tell which
+    // names have one.
+    let user_id = found.as_ref().map_or(Uuid::nil(), |(user, _)| user.id);
+    let device = auth::device_token(&headers, user_id);
+    let known = match device {
+        Some(token) => {
+            accounts::known_device(&s.pool, user_id, &auth::hash_secret(token)).await?
+                && found.is_some()
         }
-        _ => false,
+        None => false,
     };
     let tried = match (&name, known) {
         (Some(name), true) => Ok(limits.known_browser_try(name, caller.ip)),

@@ -163,7 +163,7 @@ fn usable_secrets(data: &Data, without: bool) -> AppResult<Vec<SavedSecret>> {
     if unreadable > 0 && !without {
         return Err(AppError::Conflict(format!(
             "This backup holds {unreadable} saved secrets (printer access codes, notification \
-             tokens, passwords) encrypted with a SECRET_KEY that isn't the one this server has. \
+             addresses and tokens, passwords) encrypted with a SECRET_KEY that isn't the one this server has. \
              Set the key the backup was made with (as SECRET_KEY, or as SECRET_KEY_OLD next to \
              a new one) and restore again, or restore without the saved secrets and enter them \
              again afterwards."

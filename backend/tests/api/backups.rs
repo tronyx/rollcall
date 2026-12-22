@@ -347,6 +347,64 @@ async fn an_older_backup_brings_its_nfc_tag() {
     std::fs::remove_dir_all(backups).ok();
 }
 
+/// A backup from before a channel's address was a saved secret has it in
+/// the channel's row; restoring it puts the address back.
+#[tokio::test]
+async fn an_older_backup_brings_its_channel_address() {
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    let backups = test_upload_dir();
+    st.backups = Arc::new(backups.clone());
+    st.uploads = Arc::new(test_upload_dir());
+    let app = signed_in(st).await;
+    let (status, channel) = call(
+        &app,
+        Method::POST,
+        "/notifications/channels",
+        Some(json!({ "kind": "discord", "name": "Shop", "url": "https://discord.example/api/webhooks/1/x" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{channel}");
+    let (status, file) = call(&app, Method::POST, "/admin/backups", None).await;
+    assert_eq!(status, StatusCode::CREATED, "{file}");
+    let zip = std::fs::read(backups.join(file["name"].as_str().unwrap())).unwrap();
+
+    // Made the way an older version made it: the address in the row.
+    let files: Vec<_> = unzip(&zip)
+        .into_iter()
+        .filter(|(n, _)| n != "manifest.json")
+        .map(|(n, d)| {
+            if n != "rollcall.json" {
+                return (n, d);
+            }
+            let mut data: Value = serde_json::from_slice(&d).unwrap();
+            for c in data["tables"]["notification_channels"]
+                .as_array_mut()
+                .unwrap()
+            {
+                c["url"] = json!("https://discord.example/api/webhooks/2/y");
+            }
+            (n, data.to_string().into_bytes())
+        })
+        .collect();
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/admin/restore")
+        .header("content-type", "application/zip")
+        .body(Body::from(rezip(&files)))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let status = resp.status();
+    let body = resp.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    let (_, channels) = call(&app, Method::GET, "/notifications/channels", None).await;
+    assert_eq!(
+        channels[0]["url"], "https://discord.example/api/webhooks/2/y",
+        "{channels}"
+    );
+    std::fs::remove_dir_all(backups).ok();
+}
+
 /// A backup from before dryers had their own list used an equipment item as
 /// the dryer; restoring it moves that item into the dryers.
 #[tokio::test]

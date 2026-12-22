@@ -150,9 +150,15 @@ async fn run() -> anyhow::Result<()> {
     // admin account, not whoever reaches the sign-in page first.
     let setup_code = if rollcall::repo::accounts::user_count(&pool).await? == 0 {
         let code = rollcall::auth::new_setup_code();
-        tracing::warn!(
+        let line = format!(
             "No account yet. To create the admin account, open Rollcall and enter the setup code {code}"
         );
+        tracing::warn!("{line}");
+        // Also straight to the console, so a log level set above warnings
+        // can't hide it and leave the install with no way to claim it.
+        if !tracing::enabled!(tracing::Level::WARN) {
+            eprintln!("{line}");
+        }
         Some(Arc::from(code))
     } else {
         None
