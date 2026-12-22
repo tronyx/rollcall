@@ -91,9 +91,18 @@
 				image_url: blank(form.image_url),
 				is_abrasive: form.is_abrasive
 			};
-			const updated = thisOnly
-				? await api.filament((await api.changeSpoolFilament(spoolId!, body)).filament_id)
-				: await api.updateFilament(filament.id, body);
+			let updated: Filament;
+			if (thisOnly) {
+				const id = (await api.changeSpoolFilament(spoolId!, body)).filament_id;
+				// The spool has moved by now: should reading its new filament
+				// back fail, the form closes on what it holds, and the page
+				// reads the spool and its filament again.
+				updated = await api
+					.filament(id)
+					.catch(() => ({ ...($state.snapshot(form) as Filament), id }));
+			} else {
+				updated = await api.updateFilament(filament.id, body);
+			}
 			done = true;
 			onSaved(updated);
 		} catch (err) {

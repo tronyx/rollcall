@@ -105,6 +105,16 @@ describe('workshop mode', () => {
 			expect(not).toContain(left);
 		}
 	});
+
+	// Decoration stops; a progress bar with no percentage keeps showing
+	// that the work is going on.
+	it('stops decorative animations, not the one that shows work going on', () => {
+		const rule = css.slice(css.indexOf('Nor does decoration move'));
+		const head = rule.slice(0, rule.indexOf('{'));
+		expect(head).toContain('.feed-in');
+		expect(head).toContain(".animate-pulse:not([role='progressbar'] > *)");
+		expect(rule.slice(0, rule.indexOf('}'))).toContain('animation: none !important');
+	});
 });
 
 describe('what is saved in the browser', () => {

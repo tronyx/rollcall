@@ -787,11 +787,18 @@ html[data-contrast='high'] {
 		text-decoration-line: underline;
 		text-underline-offset: 0.15em;
 	}
-	/* Nothing waits for an animation to show what changed. */
+	/* Nothing waits for a transition to show what changed. */
 	& *,
 	& ::before,
 	& ::after {
 		transition: none !important;
+	}
+	/* Nor does decoration move: new activity doesn't slide in, and loading
+	   outlines and live dots don't pulse. A progress bar with no percentage
+	   still does, since that is what shows the work is going on. */
+	& .feed-in,
+	& .animate-pulse:not([role='progressbar'] > *) {
+		animation: none !important;
 	}
 	/* Dimmed things, such as a used-up spool, stay readable. */
 	& .opacity-60 {
