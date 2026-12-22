@@ -100,6 +100,72 @@ pub async fn by_project(
     Ok(out)
 }
 
+/// What one printer's prints used in electricity.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PrinterPower {
+    /// Watt-hours, or `None` when none of its prints knew the watts.
+    pub wh: Option<Decimal>,
+    /// What that cost, by the currency each print was priced in. Not rounded.
+    pub costs: BTreeMap<String, Decimal>,
+}
+
+impl PrinterPower {
+    /// The costs as a [`Power`], to pick the one to show with [`Power::cost`].
+    pub fn power(&self) -> Power {
+        Power {
+            seconds: 0,
+            costs: self.costs.clone(),
+        }
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct PrinterRow {
+    printer_id: Option<Uuid>,
+    power_currency: Option<String>,
+    #[sqlx(try_from = "OptDec")]
+    wh: Option<Decimal>,
+    #[sqlx(try_from = "OptDec")]
+    cost: Option<Decimal>,
+}
+
+/// Your printers' electricity, since `since` (`None` for prints with no
+/// printer, from the slicer): every print, failed ones too, as they all used it. Added up in the database.
+pub async fn by_printer(
+    pool: &Db,
+    me: Uuid,
+    since: Option<DateTime<Utc>>,
+) -> AppResult<HashMap<Option<Uuid>, PrinterPower>> {
+    let rows: Vec<PrinterRow> = pool
+        .all(
+            q(format!(
+                r#"
+        SELECT p.printer_id, p.power_currency, sum(p.power_wh) AS wh,
+               sum(p.power_cost) AS cost
+        FROM prints p
+        WHERE p.owner_id = $1 AND NOT p.awaiting_print
+          AND ($2 IS NULL OR {PRINTED_AT} >= $2)
+        GROUP BY p.printer_id, p.power_currency
+        "#,
+                PRINTED_AT = super::prints::PRINTED_AT
+            ))
+            .bind(me)
+            .bind(since),
+        )
+        .await?;
+    let mut out: HashMap<Option<Uuid>, PrinterPower> = HashMap::new();
+    for r in rows {
+        let p = out.entry(r.printer_id).or_default();
+        if let Some(wh) = r.wh {
+            *p.wh.get_or_insert_default() += wh;
+        }
+        if let (Some(cost), Some(currency)) = (r.cost, r.power_currency) {
+            *p.costs.entry(currency.trim().to_string()).or_default() += cost;
+        }
+    }
+    Ok(out)
+}
+
 /// All of them together.
 pub async fn total(pool: &Db, me: Uuid, since: Option<DateTime<Utc>>) -> AppResult<Power> {
     let mut all = Power::default();

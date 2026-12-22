@@ -17,6 +17,7 @@ import {
 	eventLabel,
 	fromLocalInput,
 	grams,
+	kwh,
 	range,
 	signedGrams,
 	toLocalInput
@@ -169,5 +170,13 @@ describe('duration', () => {
 		expect(duration(7200)).toBe('2 h');
 		expect(duration(97200)).toBe('1 d 3 h');
 		expect(duration(86400)).toBe('1 d');
+	});
+});
+
+describe('kwh', () => {
+	it('keeps two decimals under 10 and one from 10', () => {
+		expect(kwh(1.94)).toBe('1.94 kWh');
+		expect(kwh(12.345)).toBe('12.3 kWh');
+		expect(kwh(0.3)).toBe('0.3 kWh');
 	});
 });

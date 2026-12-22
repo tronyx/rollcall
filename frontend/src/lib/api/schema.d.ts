@@ -4251,6 +4251,30 @@ export interface components {
             updated_at: string;
         };
         /**
+         * @description A filament, named like "Prusament PLA Blend · Jet Black", with what it
+         *     printed. The name is the filament's own, or as it was when the filament
+         *     was taken if it is gone.
+         */
+        FilamentRecord: {
+            color_hex: string | null;
+            /**
+             * Format: uuid
+             * @description None when the filament is gone.
+             */
+            filament_id: string | null;
+            /**
+             * Format: double
+             * @description Grams of it the prints took.
+             */
+            grams: number;
+            name: string;
+            /**
+             * Format: int64
+             * @description How many prints used it.
+             */
+            prints: number;
+        };
+        /**
          * @description Manufacturer-recommended print specs. Shared by the filament row, the
          *     create request and the URL parser output so the shapes always match.
          */
@@ -4880,6 +4904,14 @@ export interface components {
             source: string;
             /** @description `/api/model-files/{id}/file`. */
             url: string;
+        };
+        /** @description A model and how many times it was printed. */
+        ModelRecord: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: int64 */
+            prints: number;
         };
         /**
          * @description `POST /api/spools/{id}/move`: puts a spool in a location (or none) and,
@@ -5858,6 +5890,28 @@ export interface components {
          * @enum {string}
          */
         PrintOutcome: "success" | "failed";
+        /** @description One print that holds a record. */
+        PrintRecord: {
+            /**
+             * Format: int32
+             * @description Seconds it ran, when known.
+             */
+            duration_s: number | null;
+            /**
+             * Format: double
+             * @description Grams all its slots took.
+             */
+            grams: number;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: uuid
+             * @description None when the print has no model, or the model was deleted.
+             */
+            model_id: string | null;
+            name: string;
+            printer_name: string | null;
+        };
         /** @description One filament a print used, and the spool it was taken from. */
         PrintSlot: {
             color_hex: string | null;
@@ -7204,6 +7258,18 @@ export interface components {
              * @description Used other than by a logged print; always 0 for printers and projects.
              */
             other_grams: number;
+            /**
+             * Format: double
+             * @description What that cost in electricity, with its currency; null when unknown.
+             */
+            power_cost: number | null;
+            power_currency: string | null;
+            /**
+             * Format: double
+             * @description kWh its prints used, failed ones too. Only on printers, and null for
+             *     a printer without watts.
+             */
+            power_kwh: number | null;
             /** Format: int64 */
             prints: number;
         };
@@ -7229,6 +7295,18 @@ export interface components {
             prints: number;
         };
         /**
+         * @description The records of the range: each is null when there is nothing to show.
+         *     Only prints that succeeded count. A tie goes to the more recent print.
+         */
+        UsageRecords: {
+            favorite_filament: components["schemas"]["FilamentRecord"] | null;
+            least_filament: components["schemas"]["PrintRecord"] | null;
+            longest_print: components["schemas"]["PrintRecord"] | null;
+            most_filament: components["schemas"]["PrintRecord"] | null;
+            most_printed_model: components["schemas"]["ModelRecord"] | null;
+            shortest_print: components["schemas"]["PrintRecord"] | null;
+        };
+        /**
          * @description `GET /api/stats/usage`: what your prints took from your spools, and what
          *     left them some other way (`other_grams`: weigh-ins, quick deducts, "set
          *     remaining", a scale). The two are kept apart, so nothing counts twice.
@@ -7247,6 +7325,8 @@ export interface components {
             failure_reasons: components["schemas"]["FailureReasonCount"][];
             /** @description One per month from the first in range to now, oldest first. */
             months: components["schemas"]["UsageMonth"][];
+            /** @description Fun records over the same prints. Failed prints never hold one. */
+            records: components["schemas"]["UsageRecords"];
             top_projects: components["schemas"]["UsageGroup"][];
             totals: components["schemas"]["UsageTotals"];
         };
