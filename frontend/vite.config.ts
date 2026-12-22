@@ -4,8 +4,9 @@ import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import tailwindcss from '@tailwindcss/vite';
 import { svelteTesting } from '@testing-library/svelte/vite';
 import { readFileSync } from 'node:fs';
-import { searchForWorkspaceRoot } from 'vite';
+import { type Plugin, searchForWorkspaceRoot } from 'vite';
 import { defineConfig } from 'vitest/config';
+import { startupFiles } from './src/lib/util/appShell.ts';
 
 // The versions of the main pieces the web app is built with, for Settings ›
 // About: read from what is installed, so they follow the lock file.
@@ -18,6 +19,27 @@ const FRONTEND_SOFTWARE = [
 	['Tailwind CSS', 'tailwindcss'],
 	['Vite', 'vite']
 ].map(([name, pkg]) => ({ name, version: installed(pkg) }));
+
+// What every page starts with, for the service worker to keep when a
+// version is installed: read from the client build, which Vite builds before
+// the service worker, and handed to it as `virtual:rollcall-startup`.
+function rollcallStartup(): Plugin {
+	const ID = 'virtual:rollcall-startup';
+	let files: string[] = [];
+	return {
+		name: 'rollcall-startup',
+		resolveId: (id) => (id === ID ? '\0' + ID : undefined),
+		load: (id) => (id === '\0' + ID ? `export default ${JSON.stringify(files)};` : undefined),
+		generateBundle(_, bundle) {
+			if (this.environment.name !== 'client') return;
+			files = startupFiles(
+				Object.values(bundle).flatMap((c) =>
+					c.type === 'chunk' ? [{ fileName: c.fileName, imports: c.imports }] : []
+				)
+			);
+		}
+	};
+}
 
 export default defineConfig({
 	define: { __FRONTEND_SOFTWARE__: JSON.stringify(FRONTEND_SOFTWARE) },
@@ -33,7 +55,8 @@ export default defineConfig({
 		}),
 		// For the component tests: the browser build of Svelte, and each
 		// test's components taken down after it.
-		svelteTesting()
+		svelteTesting(),
+		rollcallStartup()
 	],
 	build: {
 		rollupOptions: {
