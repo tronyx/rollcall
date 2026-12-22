@@ -4,6 +4,24 @@ The notable changes to Rollcall, newest first.
 
 Rollcall uses [semantic versioning](https://semver.org). Each release is a merge of `develop` into `main`, with its own [GitHub release](https://github.com/tronyx/rollcall/releases) and Docker image tag (such as `:0.1.0`). Versions before 1.0 are betas: things can still change between them. Changes waiting on `develop` are in [changelog.d/](changelog.d/), one file each, until the next release lists them here.
 
+## 0.8.2 (beta), 2026-12-22
+
+### Fixed
+
+- **A planted sign-in cookie no longer signs you in on HTTPS**: at the site's root, Rollcall refuses a plain sign-in cookie, so another site under the same domain can't sign your browser into someone else's account. Sign-ins from before this version still work with theirs, and get the `__Host-` cookie the next time you use them. A later version will refuse those too; sign-ins last 90 days at most.
+- **A new password forgets the other browsers you signed in on**: they no longer skip the account's limit on failed sign-ins. The browser you changed it in stays known.
+- **Every account signed in on a browser keeps it known**: each account now has its own `rollcall_device_…` cookie, so signing in as a second account no longer failed to remember the browser for it. Registering marks the browser too, and so does opening Rollcall with a sign-in from before this cookie. A failure to remember a browser no longer fails the sign-in.
+- **Only this spool keeps the filament's settings**: the spool's new filament keeps the reorder level and tuned settings of the one it had. Photos, barcodes, the product page and remembered slicer presets stay with the other spools' filament, and the dialog says so.
+- **A product page shared by two finishes**: a new spool with the page joins the filament of its own finish, instead of either one, or failing with "already exists".
+- **A failed plate of a Slice all takes its own slice**: a print that stopped part way or had objects skipped is matched by its whole plate's grams and time, as the printer's file has them, and the plates before it stay waiting. Before, it took the first plate's slice, and each plate after it took the next one's.
+- **The print queue reads a sliced 3MF once**: what a 3MF added to a queued model takes to print is kept the first time the queue reads it, instead of on every visit until the model's page was opened.
+- **Very long search words**: only the first 100 characters of a search word count, so a pasted wall of text no longer slows a SQLite search or fails it.
+- **The installed app opens on its own files after an update**: installing a new version now keeps everything every page starts with, not only the first few files, so the first open after an update doesn't wait for them.
+- **A full disk or a sign-in page can't break a page's files**: a file the app keeps for later is stored after the page has it, so a full disk no longer fails it. A page put in its place by something in front of Rollcall (a proxy's sign-in page) is never kept as that file.
+- **Add spool ignores a late answer**: a product page or label that finishes reading after the dialog was closed, or after you moved on to typing it in, no longer fills in the form.
+- **Keyboard focus after choosing a shop or slicer**: the focus goes back to the button instead of the top of the page.
+- **Workshop mode**: a model's tag chips and the Download button in **Settings › Backups** are no longer underlined.
+
 ## 0.8.1 (beta), 2026-12-22
 
 ### Fixed
