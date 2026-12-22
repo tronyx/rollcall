@@ -410,6 +410,9 @@ jobs:
       # and saves a spool.
       - name: Run the image like a user
         run: |
+          # The code a new install writes to its log, which creating the first
+          # account asks for.
+          setup_code() { docker logs "$1" 2>&1 | grep -oE 'setup code [2-9A-Z]{4}-[2-9A-Z]{4}-[2-9A-Z]{4}' | tail -1 | cut -d' ' -f3; }
           docker network create rollcall
           docker run -d --name db --network rollcall \
             -e POSTGRES_USER=rollcall -e POSTGRES_PASSWORD=rollcall -e POSTGRES_DB=rollcall "$POSTGRES_IMAGE"
@@ -426,7 +429,7 @@ jobs:
           curl -fsS http://localhost:8080/some/client/route | grep -q '<title>Rollcall</title>'
           test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/api/stats)" = "401"
           curl -fsS -c jar -X POST http://localhost:8080/api/auth/register -H 'content-type: application/json' \
-            -d '{"username":"ci","password":"ci password"}' | grep -q '"is_admin":true'
+            -d "{\"username\":\"ci\",\"password\":\"ci password 12\",\"setup_code\":\"$(setup_code app)\"}" | grep -q '"is_admin":true'
           curl -fsS -b jar http://localhost:8080/api/materials | grep -q '"code":"PETG"'
           curl -fsS -b jar -X POST http://localhost:8080/api/spools -H 'content-type: application/json' \
             -d '{"filament":{"brand_name":"CI","material_code":"PLA","color_name":"Black"},"initial_weight_g":1000}' \
@@ -438,12 +441,15 @@ jobs:
       # the /app/data volume.
       - name: Run the image on SQLite
         run: |
+          # The code a new install writes to its log, which creating the first
+          # account asks for.
+          setup_code() { docker logs "$1" 2>&1 | grep -oE 'setup code [2-9A-Z]{4}-[2-9A-Z]{4}-[2-9A-Z]{4}' | tail -1 | cut -d' ' -f3; }
           docker run -d --name app-sqlite -p 8081:8080 \
             -e DATABASE_URL=sqlite:///app/data/rollcall.db "$IMAGE"
           for _ in $(seq 60); do curl -fsS http://localhost:8081/api/health && break; sleep 1; done
           echo
           curl -fsS -c jar-sqlite -X POST http://localhost:8081/api/auth/register -H 'content-type: application/json' \
-            -d '{"username":"ci","password":"ci password"}' | grep -q '"is_admin":true'
+            -d "{\"username\":\"ci\",\"password\":\"ci password 12\",\"setup_code\":\"$(setup_code app-sqlite)\"}" | grep -q '"is_admin":true'
           curl -fsS -b jar-sqlite -X POST http://localhost:8081/api/spools -H 'content-type: application/json' \
             -d '{"filament":{"brand_name":"CI","material_code":"PLA","color_name":"Black"},"initial_weight_g":1000}' \
             | grep -q '"brand_name":"CI"'
@@ -458,11 +464,14 @@ jobs:
           curl -fsS -b jar-sqlite -X DELETE "http://localhost:8081/api/spools/$spool"
           docker exec app-sqlite rollcall restore "$backup" | grep -q '1 spools'
           curl -fsS -c jar-sqlite -X POST http://localhost:8081/api/auth/login -H 'content-type: application/json' \
-            -d '{"username":"ci","password":"ci password"}' >/dev/null
+            -d '{"username":"ci","password":"ci password 12"}' >/dev/null
           curl -fsS -b jar-sqlite http://localhost:8081/api/stats | grep -q '"spools_in_stock":1'
       # PUID/PGID, BASE_PATH, and a variable read from a file (Docker secrets).
       - name: Run the image under a sub-path as another user
         run: |
+          # The code a new install writes to its log, which creating the first
+          # account asks for.
+          setup_code() { docker logs "$1" 2>&1 | grep -oE 'setup code [2-9A-Z]{4}-[2-9A-Z]{4}-[2-9A-Z]{4}' | tail -1 | cut -d' ' -f3; }
           echo "sqlite:///app/data/rollcall.db" > "$RUNNER_TEMP/db_url"
           docker run -d --name app-extras -p 8082:8080 -e PUID=1234 -e PGID=1234 \
             -e BASE_PATH=/rollcall -e DATABASE_URL_FILE=/run/secrets/db_url \
@@ -476,7 +485,7 @@ jobs:
           docker exec app-extras grep -Eq '^Uid:[[:space:]]+1234[[:space:]]' /proc/1/status
           test "$(docker exec app-extras stat -c %u:%g /app/data/rollcall.db)" = 1234:1234
           curl -fsS -X POST http://localhost:8082/rollcall/api/auth/register -H 'content-type: application/json' \
-            -d '{"username":"ci","password":"ci password"}' | grep -q '"is_admin":true'
+            -d "{\"username\":\"ci\",\"password\":\"ci password 12\",\"setup_code\":\"$(setup_code app-extras)\"}" | grep -q '"is_admin":true'
           docker exec app-extras rollcall reset-password ci | grep -q 'New password for ci'
           test "$(docker exec app-extras find /app/data ! -user 1234 | wc -l)" = 0
           docker exec app-extras rollcall health

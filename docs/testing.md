@@ -72,8 +72,8 @@ DATABASE_URL=sqlite:///tmp/rollcall-e2e.db BIND_ADDR=127.0.0.1:8099 \
   STATIC_DIR=../frontend/build UPLOAD_DIR=/tmp/rollcall-e2e-uploads \
   BACKUP_DIR=/tmp/rollcall-e2e-backups cargo run --release
 
-# Back in frontend/:
-E2E_BASE_URL=http://127.0.0.1:8099 npm run e2e
+# Back in frontend/, with the setup code the server logged at start-up:
+E2E_BASE_URL=http://127.0.0.1:8099 E2E_SETUP_CODE=XXXX-XXXX-XXXX npm run e2e
 ```
 
 Delete the database file before each run. CI doesn't run this test: it is for checking a larger change to the interface by hand before it is merged.

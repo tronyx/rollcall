@@ -2,13 +2,15 @@
 # Adds sample locations and spools through the API so the dashboard has data.
 # Usage: scripts/seed-dev.sh [http://localhost:8080]
 # Signs in as ROLLCALL_USER / ROLLCALL_PASSWORD (default dev / dev password),
-# creating that account first on a new install.
+# creating that account first on a new install, with the setup code from
+# Rollcall's log in ROLLCALL_SETUP_CODE.
 set -euo pipefail
 API="${1:-http://localhost:8080}/api"
 JAR="$(mktemp)"
 trap 'rm -f "$JAR"' EXIT
 CREDS="{\"username\":\"${ROLLCALL_USER:-dev}\",\"password\":\"${ROLLCALL_PASSWORD:-dev password}\"}"
-curl -sS -c "$JAR" -X POST "$API/auth/register" -H 'content-type: application/json' -d "$CREDS" >/dev/null || true
+REGISTER="{\"username\":\"${ROLLCALL_USER:-dev}\",\"password\":\"${ROLLCALL_PASSWORD:-dev password}\",\"setup_code\":\"${ROLLCALL_SETUP_CODE:-}\"}"
+curl -sS -c "$JAR" -X POST "$API/auth/register" -H 'content-type: application/json' -d "$REGISTER" >/dev/null || true
 curl -fsS -c "$JAR" -X POST "$API/auth/login" -H 'content-type: application/json' -d "$CREDS" >/dev/null
 post() { curl -fsS -b "$JAR" -X POST "$API/$1" -H 'content-type: application/json' -d "$2" >/dev/null; }
 

@@ -5,6 +5,8 @@
 import { expect, test } from '@playwright/test';
 
 const account = { username: 'smoke', password: 'a long enough password' };
+// The setup code the server wrote to its log when it started.
+const setupCode = process.env.E2E_SETUP_CODE ?? '';
 
 test('sign up, add a spool, log a print by hand, see it deducted', async ({ page }) => {
 	// Nobody is signed in, and there is no account yet: the first one is set up.
@@ -15,6 +17,8 @@ test('sign up, add a spool, log a print by hand, see it deducted', async ({ page
 		create,
 		'The server already has an account. Start it on an empty database for this test.'
 	).toBeVisible();
+	const code = page.getByLabel('Setup code');
+	if (await code.isVisible()) await code.fill(setupCode);
 	await page.getByLabel('Username').fill(account.username);
 	await page.getByLabel(/^Password(?! again)/).fill(account.password);
 	await page.getByLabel('Password again').fill(account.password);

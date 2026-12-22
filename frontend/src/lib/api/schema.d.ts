@@ -495,7 +495,7 @@ export interface paths {
         put?: never;
         /**
          * Create an account and sign in
-         * @description The first account becomes the admin. After that it works only while registration is on. Limited per address.
+         * @description The first account becomes the admin, and needs the setup code Rollcall wrote to its log when it started. After that it works only while registration is on. Passwords are 12 to 200 characters. Limited per address.
          */
         post: operations["signing_in_register"];
         delete?: never;
@@ -3534,6 +3534,11 @@ export interface components {
         /** @description What the login page needs before anyone is signed in. */
         AuthStatus: {
             registration_enabled: boolean;
+            /**
+             * @description Creating the first account asks for the setup code Rollcall wrote
+             *     to its log when it started.
+             */
+            setup_code_needed: boolean;
             /** @description No accounts yet: the next registration creates the admin. */
             setup_needed: boolean;
             user: components["schemas"]["User"] | null;
@@ -6139,6 +6144,13 @@ export interface components {
              */
             photos: components["schemas"]["LabelPhoto"][];
         };
+        /** @description `POST /api/auth/register`. */
+        Registration: {
+            password: string;
+            /** @description For the first account: the setup code from Rollcall's log. */
+            setup_code?: string | null;
+            username: string;
+        };
         /** @description A release on GitHub. */
         Release: {
             /** Format: date-time */
@@ -8262,7 +8274,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Credentials"];
+                "application/json": components["schemas"]["Registration"];
             };
         };
         responses: {

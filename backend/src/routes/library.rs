@@ -378,10 +378,20 @@ async fn save_field(
             ))),
             Ok(()) if zip => {
                 let (p, d) = (partial.clone(), saved.dir.clone());
-                let unpacked = tokio::task::spawn_blocking(move || model_files::unpack_zip(&p, &d))
-                    .await
-                    .map_err(anyhow::Error::from)?
-                    .map_err(|e| bad(format!("{}: {e:#}", model_files::base_name(&original))))?;
+                // Weighed while it unpacks, so a ZIP too big for the room
+                // left stops there instead of filling the disk first.
+                let room = saved.room.map(|r| r.saturating_sub(saved.kept()));
+                let unpacked =
+                    tokio::task::spawn_blocking(move || model_files::unpack_zip(&p, &d, room))
+                        .await
+                        .map_err(anyhow::Error::from)?
+                        .map_err(|e| {
+                            if e.is::<model_files::NoRoom>() {
+                                storage::full(true)
+                            } else {
+                                bad(format!("{}: {e:#}", model_files::base_name(&original)))
+                            }
+                        })?;
                 if unpacked.files.is_empty() {
                     Err(bad(format!(
                         "{} has no STL, 3MF, OBJ or STEP files in it",

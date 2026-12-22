@@ -200,7 +200,7 @@
 				bind:value={next}
 				autocomplete="new-password"
 				required
-				minlength="8"
+				minlength="12"
 				class="field mt-1 w-full"
 			/>
 		</label>

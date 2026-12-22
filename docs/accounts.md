@@ -6,7 +6,7 @@
 
 Rollcall asks you to sign in before it shows anything.
 
-- **The first account is the admin.** On a new install, or the first time you open Rollcall after updating to a version with sign-in, the login page asks you to create the admin account. Do it right away, before anyone else on your network can.
+- **The first account is the admin.** On a new install, or the first time you open Rollcall after updating to a version with sign-in, the login page asks you to create the admin account. It asks for the setup code Rollcall writes to its log while there is no account (`docker compose logs rollcall`, or `journalctl -u rollcall`), so only someone who can read the log can claim a new install. A new password has at least 12 characters; passwords set before this rule keep working.
 - **Registration is off by default.** The admin can turn on **Let people create their own accounts** in **Settings › Accounts**. While it's off, the login page has no sign-up, and only the admin can add accounts.
 - **The admin manages accounts** in **Settings › Accounts**: add one, pick its role, reset a password, or remove an account. There's always at least one admin, and you can't remove your own account.
 - **Roles**: every account is an **Admin**, a **Member** or **View only**, and an admin picks which next to the account's name. An admin does everything, including accounts, backups and the server's settings. A member has its own inventory and what others share with it; an account that registers itself is a member. A [view-only account](#-view-only-accounts) looks and changes nothing. The last admin can't be made anything else.

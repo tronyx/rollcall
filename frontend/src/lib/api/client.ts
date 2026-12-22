@@ -34,6 +34,7 @@ import type {
 	CreateApiToken,
 	AuthStatus,
 	Credentials,
+	Registration,
 	NewApiToken,
 	NewSpoolmanToken,
 	NewUser,
@@ -551,7 +552,7 @@ export const api = {
 	checkForUpdates: () => request<UpdateStatus>('POST', '/update/check'),
 	about: () => request<About>('GET', '/about'),
 	login: (body: Credentials) => request<User>('POST', '/auth/login', body),
-	register: (body: Credentials) => request<User>('POST', '/auth/register', body),
+	register: (body: Registration) => request<User>('POST', '/auth/register', body),
 	logout: () => request<void>('POST', '/auth/logout'),
 	changePassword: (current_password: string, new_password: string) =>
 		request<void>('PUT', '/account/password', { current_password, new_password }),

@@ -70,14 +70,52 @@ pub fn check_username(username: &str) -> AppResult<String> {
     Ok(u.to_string())
 }
 
+/// The fewest characters a new password may have. Passwords set before
+/// this rule keep working.
+pub const MIN_PASSWORD: usize = 12;
+
 pub fn check_password(password: &str) -> AppResult<()> {
     let n = password.chars().count();
-    if !(8..=200).contains(&n) {
-        return Err(AppError::BadRequest(
-            "Use a password of at least 8 characters.".into(),
-        ));
+    if !(MIN_PASSWORD..=200).contains(&n) {
+        return Err(AppError::BadRequest(format!(
+            "Use a password of at least {MIN_PASSWORD} characters."
+        )));
     }
     Ok(())
+}
+
+/// Letters and digits that can't be mistaken for one another (no 0, O, 1
+/// or I): 32 of them, so each random byte picks one evenly.
+const SETUP_LETTERS: &[u8; 32] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+
+/// A code for creating the first account, such as `7KQ2-MX9P-4TRD`: 60
+/// random bits, written to the log at start-up while there is no account,
+/// so only someone who can read the log can claim a new install.
+pub fn new_setup_code() -> String {
+    let mut bytes = [0u8; 12];
+    OsRng.fill_bytes(&mut bytes);
+    let letters: Vec<char> = bytes
+        .iter()
+        .map(|b| char::from(SETUP_LETTERS[usize::from(b % 32)]))
+        .collect();
+    letters
+        .chunks(4)
+        .map(|c| c.iter().collect::<String>())
+        .collect::<Vec<_>>()
+        .join("-")
+}
+
+/// Whether `typed` is the setup code, ignoring case, spaces and dashes.
+pub fn setup_code_matches(code: &str, typed: &str) -> bool {
+    let plain = |s: &str| -> Vec<u8> {
+        s.bytes()
+            .filter(|b| !matches!(b, b' ' | b'-'))
+            .map(|b| b.to_ascii_uppercase())
+            .collect()
+    };
+    let (want, got) = (plain(code), plain(typed));
+    // The same time whatever the typed code shares with the right one.
+    want.len() == got.len() && want.iter().zip(&got).fold(0, |d, (a, b)| d | (a ^ b)) == 0
 }
 
 /// Each Argon2 hash takes about 19 MiB and a core for a moment, so only a
