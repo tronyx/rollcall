@@ -1409,6 +1409,7 @@ async fn plates_printed_out_of_order_find_their_own_slice() {
         "job-3",
         "Gift Box_plate_3",
         &file,
+        &file,
         &Default::default(),
         true,
     )
@@ -1561,6 +1562,7 @@ async fn plates_of_a_slice_all_outlast_a_later_slice() {
         "job-x",
         "Something else",
         &file(500),
+        &file(500),
         &Default::default(),
         true,
     )
@@ -1582,6 +1584,7 @@ async fn plates_of_a_slice_all_outlast_a_later_slice() {
         printer_id,
         "job-4",
         "Gift Box_plate_4",
+        &file(151),
         &file(151),
         &Default::default(),
         true,
@@ -1639,12 +1642,13 @@ async fn a_stopped_plate_is_not_matched_by_what_it_used() {
             status == StatusCode::OK && p["awaiting_print"] == true
         }
     };
-    // The 80 g plate stopped half way, from its own file: 40 g used. The
-    // first plate's slice goes, by order, and the 40 g plate stays.
-    let half = SlicedPrint {
+    // The 80 g plate stopped half way, from its own file: 40 g used. Its
+    // file says 80 g, like the first plate's, so the first plate's slice
+    // goes, by order, and the 40 g plate stays.
+    let grams = |g: i64| SlicedPrint {
         slots: vec![SlotUsage {
             slot: 1,
-            grams: Decimal::from(40),
+            grams: Decimal::from(g),
             profile: None,
             filament_type: None,
             color_hex: None,
@@ -1657,7 +1661,8 @@ async fn a_stopped_plate_is_not_matched_by_what_it_used() {
         printer_id,
         "job-a",
         "Box_plate_2",
-        &half,
+        &grams(40),
+        &grams(80),
         &Default::default(),
         false,
     )
@@ -1685,4 +1690,98 @@ async fn a_stopped_plate_is_not_matched_by_what_it_used() {
     .unwrap()
     .unwrap();
     assert_eq!(print.id, plates[1], "{print:?}");
+}
+
+/// A plate of a Slice all that fails is told apart by its printer's copy of
+/// the file, the whole plate's grams, not what it used: its own slice goes
+/// (the printer's record takes its place), and the plates before it still
+/// wait, as they may print next.
+#[tokio::test]
+async fn a_failed_plate_takes_its_own_slice() {
+    use rollcall::{
+        gcode::{SlicedPrint, SlotUsage},
+        repo::prints::create_from_printer,
+    };
+    use rust_decimal::Decimal;
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+    let owner = rollcall::repo::accounts::find_by_username(&pool, "tester")
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    let (_, printer) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({"name": "X1C"})),
+    )
+    .await;
+    let printer_id = uuid::Uuid::parse_str(printer["id"].as_str().unwrap()).unwrap();
+    let mut plates = Vec::new();
+    for (n, grams) in [("1", "30"), ("2", "60"), ("3", "90")] {
+        let (_, p) = post_slice(
+            &app,
+            &format!(".555.{n}"),
+            &orca_gcode(&[("Generic PETG", grams)]),
+        )
+        .await;
+        plates.push(uuid::Uuid::parse_str(p["id"].as_str().unwrap()).unwrap());
+    }
+    let waiting = |id: uuid::Uuid| {
+        let app = app.clone();
+        async move {
+            let (status, p) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
+            status == StatusCode::OK && p["awaiting_print"] == true
+        }
+    };
+    let grams = |g: i64| SlicedPrint {
+        slots: vec![SlotUsage {
+            slot: 1,
+            grams: Decimal::from(g),
+            profile: None,
+            filament_type: None,
+            color_hex: None,
+        }],
+        ..Default::default()
+    };
+    // The third plate fails at 10%: 9 g of its 90.
+    create_from_printer(
+        &pool,
+        owner,
+        printer_id,
+        "job-3",
+        "Box_plate_3 (stopped at 10%)",
+        &grams(9),
+        &grams(90),
+        &Default::default(),
+        false,
+    )
+    .await
+    .unwrap();
+    assert!(!waiting(plates[2]).await, "the third plate's slice stayed");
+    assert!(
+        waiting(plates[0]).await,
+        "the first plate's slice was taken"
+    );
+    assert!(
+        waiting(plates[1]).await,
+        "the second plate's slice was taken"
+    );
+    // The first prints whole, then: its own slice goes.
+    create_from_printer(
+        &pool,
+        owner,
+        printer_id,
+        "job-1",
+        "Box_plate_1",
+        &grams(30),
+        &grams(30),
+        &Default::default(),
+        true,
+    )
+    .await
+    .unwrap();
+    assert!(!waiting(plates[0]).await, "the first plate's slice stayed");
+    assert!(waiting(plates[1]).await);
 }

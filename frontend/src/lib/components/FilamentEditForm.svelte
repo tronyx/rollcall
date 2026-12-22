@@ -153,7 +153,7 @@
 			{#if scope === 'this'}
 				<p class="mt-1 text-xs text-slate-600 dark:text-slate-400">
 					{otherFilament
-						? 'This spool gets a filament of its own with these details, or joins one of yours that already has them. The other spools keep the filament as it is.'
+						? 'This spool gets a filament of its own with these details, or joins one of yours that already has them. A new one keeps the reorder level and tuned settings; photos, barcodes, the product page and remembered slicer presets stay with the other spools, which keep the filament as it is.'
 						: 'Change the brand, material, product, color, diameter or finish to give this spool a filament of its own. Other details, such as temperatures, are the same for every spool of a filament.'}
 				</p>
 			{/if}
