@@ -1,3 +1,0 @@
-### Fixed
-
-- **Saved passwords and tokens survive a lost key file**: if the key Rollcall made (`/app/data/secret.key`) is missing while secrets saved with it are in the database, Rollcall no longer makes a new key, which made them unreadable for good. The log and **Settings › Email** name the missing file. Put it back and restart, or set what was in it as `SECRET_KEY_OLD`, and they read again. This could happen with a PostgreSQL or MariaDB compose file from an older version of the guide, where `/app/data` had no volume of its own: **give it one** (see **Upgrading from an older compose file** in the installation guide).

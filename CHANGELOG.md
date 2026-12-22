@@ -4,6 +4,15 @@ The notable changes to Rollcall, newest first.
 
 Rollcall uses [semantic versioning](https://semver.org). Each release is a merge of `develop` into `main`, with its own [GitHub release](https://github.com/tronyx/rollcall/releases) and Docker image tag (such as `:0.1.0`). Versions before 1.0 are betas: things can still change between them. Changes waiting on `develop` are in [changelog.d/](changelog.d/), one file each, until the next release lists them here.
 
+## 0.8.1 (beta), 2026-12-22
+
+### Fixed
+
+- **After an update**: on a page that was open when Rollcall was updated, Add spool, the order and file imports, Log print for several spools, and the Settings sections no longer fail without a word. A notice at the bottom says Rollcall was updated and offers Reload, and the button works again.
+- **Button borders in light mode**: buttons, chips and toggles with an outline now have the same darker line as fields, instead of a pale grey that was hard to see. In workshop mode their line is 2 px, like the other controls.
+- **Slice all**: plates still waiting for their prints are no longer dropped when something else is sliced (or one plate is sliced again) more than 15 minutes later. A new slice replaces only a waiting slice of the same name. A print takes the plate whose grams and time it matches, from any run of the slicer. A print the printer read from its own file never takes a slice that clearly isn't it, and a print started again from the printer doesn't take a slice it passed over last time. Slices under the slicer's temporary names that nothing takes go after a day.
+- **Saved passwords and tokens survive a lost key file**: if the key Rollcall made (`/app/data/secret.key`) is missing while secrets saved with it are in the database, Rollcall no longer makes a new key, which made them unreadable for good. The log and **Settings › Email** name the missing file. Put it back and restart, or set what was in it as `SECRET_KEY_OLD`, and they read again. This could happen with a PostgreSQL or MariaDB compose file from an older version of the guide, where `/app/data` had no volume of its own: **give it one** (see **Upgrading from an older compose file** in the installation guide).
+
 ## 0.8.0 (beta), 2026-12-21
 
 ### Added
