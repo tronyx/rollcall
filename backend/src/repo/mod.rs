@@ -65,16 +65,25 @@ pub async fn database_version(pool: &crate::db::Db) -> Option<String> {
         .map(|v| v.split_whitespace().next().unwrap_or(&v).to_string())
 }
 
+/// The longest search text, in characters, that [`contains_pattern`] uses.
+pub(crate) const SEARCH_CHARS: usize = 100;
+
 /// Turns user text into the pattern [`crate::db::ilike`] takes on
 /// `backend`: on SQLite a case-blind regular expression, elsewhere a
 /// lowercase `LIKE` pattern. Either way the text is matched as typed:
 /// `LIKE`'s wildcards are escaped with `!`, a regex's special characters
-/// with a backslash.
+/// with a backslash. Only the first [`SEARCH_CHARS`] characters count: on
+/// SQLite each pattern is a regex compiled for every place it is used, and
+/// a long one costs time or fails to compile.
 pub(crate) fn contains_pattern(backend: crate::db::Backend, input: &str) -> Option<String> {
     let t = input.trim();
     if t.is_empty() {
         return None;
     }
+    let t = match t.char_indices().nth(SEARCH_CHARS) {
+        Some((end, _)) => &t[..end],
+        None => t,
+    };
     if backend == crate::db::Backend::Sqlite {
         return Some(format!("(?i){}", regex::escape(t)));
     }
@@ -155,6 +164,17 @@ fn is_qualified(column: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_search_word_is_cut_to_its_first_characters() {
+        let long = "é".repeat(SEARCH_CHARS + 50);
+        let sqlite = contains_pattern(crate::db::Backend::Sqlite, &long).unwrap();
+        assert_eq!(sqlite, format!("(?i){}", "é".repeat(SEARCH_CHARS)));
+        let like = contains_pattern(crate::db::Backend::Postgres, &long).unwrap();
+        assert_eq!(like, format!("%{}%", "é".repeat(SEARCH_CHARS)));
+        let short = contains_pattern(crate::db::Backend::MySql, " PLA+ ").unwrap();
+        assert_eq!(short, "%pla+%");
+    }
 
     #[test]
     fn spool_access_compares_the_share_with_the_spool() {

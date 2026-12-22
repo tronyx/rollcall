@@ -13,10 +13,12 @@
 import { dev, version } from '$app/env';
 import { assets, immutable } from '$app/manifest';
 import { self } from '$app/service-worker';
+import startupFiles from 'virtual:rollcall-startup';
 import {
 	OFFLINE_PAGE,
 	cacheName,
 	handling,
+	keepable,
 	laterFiles,
 	serverDown,
 	shellFiles,
@@ -24,10 +26,13 @@ import {
 } from '../lib/util/appShell.ts';
 
 const CACHE = cacheName(version);
+// What the entry and the root layout import as they load, from the build
+// (vite.config.ts).
+const STARTUP = new Set(startupFiles);
 // Under the development server nothing is kept: files change as they're edited.
-const FILES = dev ? [] : shellFiles(immutable, assets);
+const FILES = dev ? [] : shellFiles(immutable, assets, STARTUP);
 const SHELL = new Set(FILES);
-const LATER = new Set(dev ? [] : laterFiles(immutable));
+const LATER = new Set(dev ? [] : laterFiles(immutable, STARTUP));
 
 // A new version: fetch its files into its own cache. It then waits until the
 // pages using the old version are gone, or until one of them says to go ahead.
@@ -53,7 +58,7 @@ self.addEventListener('message', (event) => {
 self.addEventListener('fetch', (event) => {
 	const how = handling(event.request, self.registration.scope, SHELL, LATER);
 	if (how === 'shell') event.respondWith(fromShell(event.request));
-	else if (how === 'later') event.respondWith(keptOnUse(event.request));
+	else if (how === 'later') event.respondWith(keptOnUse(event));
 	else if (how === 'page') event.respondWith(pageOrOffline(event.request));
 	// Anything else: not answered here, so the browser does what it always does.
 });
@@ -64,13 +69,17 @@ async function fromShell(request: Request): Promise<Response> {
 }
 
 // A built file not kept at install: named by its contents, so the one in
-// the cache is always right. Kept the first time it comes back whole.
-async function keptOnUse(request: Request): Promise<Response> {
+// the cache is always right. Kept the first time it comes back whole, after
+// the page has it: a cache that can't take it (a full disk) costs nothing.
+async function keptOnUse(event: FetchEvent): Promise<Response> {
+	const { request } = event;
 	const cache = await caches.open(CACHE);
 	const kept = await cache.match(request, { ignoreSearch: true });
 	if (kept) return kept;
 	const answer = await fetch(request);
-	if (answer.ok) await cache.put(request, answer.clone());
+	if (keepable(answer)) {
+		event.waitUntil(cache.put(request, answer.clone()).catch(() => {}));
+	}
 	return answer;
 }
 

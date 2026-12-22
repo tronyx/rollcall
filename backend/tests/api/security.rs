@@ -214,7 +214,8 @@ async fn the_https_session_cookie_is_host_only() {
     .await;
     assert_eq!(status, StatusCode::CREATED);
     let set = set_cookies(&h);
-    assert_eq!(set.len(), 2, "{set:?}");
+    assert_eq!(set.len(), 3, "and the known browser: {set:?}");
+    assert!(set[2].starts_with("__Host-rollcall_device_"), "{set:?}");
     assert!(
         set[0].starts_with("__Host-rollcall_session=")
             && set[0].contains("; Path=/;")
@@ -269,9 +270,85 @@ async fn the_https_session_cookie_is_host_only() {
     };
     assert_eq!(who(format!("{mallory}; {chris}")).await, "chris");
     assert_eq!(who(format!("{chris}; {mallory}")).await, "chris");
-    // A plain cookie alone still signs in: plain http, a base path, and
-    // sessions from before the `__Host-` name.
+    // A plain cookie alone still signs in on plain http and under a base
+    // path.
     assert_eq!(who(mallory.clone()).await, "mallory");
+
+    // On HTTPS at the root, a plain cookie for a session that was given
+    // the `__Host-` one was planted: it signs nobody in.
+    let (_, h, _) = send_from(
+        &app,
+        PROXY,
+        Method::POST,
+        "/auth/login",
+        creds("mallory"),
+        &https,
+    )
+    .await;
+    let host = set_cookies(&h)[0].split(';').next().unwrap().to_string();
+    let token = host.split_once('=').unwrap().1;
+    let planted = format!("rollcall_session={token}");
+    let on_https = |path: &'static str, cookies: String| {
+        let app = app.clone();
+        async move {
+            send_from(
+                &app,
+                PROXY,
+                Method::GET,
+                path,
+                None,
+                &[
+                    https[0],
+                    ("sec-fetch-site", "same-origin"),
+                    ("cookie", &cookies),
+                ],
+            )
+            .await
+        }
+    };
+    let (_, _, st) = on_https("/auth/status", planted.clone()).await;
+    assert_eq!(st["user"], Value::Null, "{st}");
+    let (status, ..) = on_https("/spools", planted.clone()).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    // So is one from a sign-in on plain http since then.
+    let token = mallory.split_once('=').unwrap().1.to_string();
+    let (_, _, st) = on_https("/auth/status", mallory.clone()).await;
+    assert_eq!(st["user"], Value::Null, "{st}");
+    // Where the browser doesn't say the page is HTTPS, it counts as before.
+    let (_, _, st) = send_from(
+        &app,
+        PROXY,
+        Method::GET,
+        "/auth/status",
+        None,
+        &[https[0], ("cookie", &mallory)],
+    )
+    .await;
+    assert_eq!(st["user"]["username"], "mallory", "{st}");
+    // A sign-in from before the `__Host-` name still counts with its plain
+    // cookie and gets the `__Host-` one. Once that comes back, the plain
+    // cookie is refused.
+    pool.run(
+        rollcall::db::q("UPDATE sessions SET host_cookie = $2 WHERE token_hash = $1")
+            .bind(rollcall::auth::hash_secret(&token))
+            .bind(false),
+    )
+    .await
+    .unwrap();
+    let (_, _, st) = on_https("/auth/status", mallory.clone()).await;
+    assert_eq!(st["user"]["username"], "mallory", "{st}");
+    let (status, h, _) = on_https("/spools", mallory.clone()).await;
+    assert_eq!(status, StatusCode::OK);
+    let set = set_cookies(&h);
+    assert!(
+        set.iter()
+            .any(|c| c.starts_with(&format!("__Host-rollcall_session={token};"))),
+        "{set:?}"
+    );
+    let (_, _, st) = on_https("/auth/status", format!("__Host-rollcall_session={token}")).await;
+    assert_eq!(st["user"]["username"], "mallory", "{st}");
+    let (_, _, st) = on_https("/auth/status", mallory.clone()).await;
+    assert_eq!(st["user"], Value::Null, "{st}");
 
     // Signing out on https clears both.
     let (status, h, _) = send_from(
@@ -485,7 +562,7 @@ async fn a_browser_signed_in_before_gets_past_the_username_limit() {
         h.get_all(header::SET_COOKIE)
             .iter()
             .map(|v| v.to_str().unwrap())
-            .find(|c| c.starts_with("rollcall_device="))
+            .find(|c| c.starts_with("rollcall_device_"))
             .unwrap_or_else(|| panic!("no device cookie: {h:?}"))
             .split(';')
             .next()
@@ -502,7 +579,7 @@ async fn a_browser_signed_in_before_gets_past_the_username_limit() {
         .map(|v| v.to_str().unwrap())
         .collect();
     assert!(
-        set.iter().any(|c| c.starts_with("rollcall_device=")
+        set.iter().any(|c| c.starts_with("rollcall_device_")
             && c.contains("HttpOnly")
             && c.contains(&format!("Max-Age={}", 400 * 24 * 60 * 60))),
         "{set:?}"
@@ -553,6 +630,147 @@ async fn a_browser_signed_in_before_gets_past_the_username_limit() {
     )
     .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+/// Every account signed in on a browser keeps it known, from registering
+/// on, and from before 0.8.1's cookies; a new password forgets the others.
+#[tokio::test]
+async fn each_account_on_a_browser_keeps_it_known() {
+    let pool = test_db().await;
+    let app = behind_proxy(pool.clone());
+    let devices = |h: &HeaderMap| -> Vec<String> {
+        h.get_all(header::SET_COOKIE)
+            .iter()
+            .map(|v| v.to_str().unwrap())
+            .filter(|c| c.starts_with("rollcall_device_"))
+            .map(|c| c.split(';').next().unwrap().to_string())
+            .collect()
+    };
+    let send = |method: Method, uri: &'static str, body: Option<Value>, cookies: String| {
+        let app = app.clone();
+        async move {
+            send_from(
+                &app,
+                PROXY,
+                method,
+                uri,
+                body,
+                &[("x-forwarded-for", "198.51.100.20"), ("cookie", &cookies)],
+            )
+            .await
+        }
+    };
+    let creds =
+        |name: &str, password: &str| Some(json!({ "username": name, "password": password }));
+    let known = |name: &str| {
+        let pool = pool.clone();
+        let name = name.to_string();
+        async move {
+            let user = rollcall::repo::accounts::find_by_username(&pool, &name)
+                .await
+                .unwrap()
+                .unwrap();
+            let n: i64 = pool
+                .scalar(
+                    rollcall::db::q("SELECT count(*) FROM known_devices WHERE user_id = $1")
+                        .bind(user.id),
+                )
+                .await
+                .unwrap();
+            n
+        }
+    };
+
+    // Registering marks the browser too.
+    let (status, h, _) = send_from(
+        &app,
+        PROXY,
+        Method::POST,
+        "/auth/register",
+        creds("chris", "correct horse"),
+        &[("x-forwarded-for", "198.51.100.1")],
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let chris_device = devices(&h);
+    assert_eq!(chris_device.len(), 1, "{h:?}");
+    let (_, chris_session) = cookie(&h);
+    let (status, ..) = send(
+        Method::PUT,
+        "/admin/settings",
+        Some(json!({ "registration_enabled": true })),
+        chris_session.clone(),
+    )
+    .await;
+    assert!(status.is_success(), "{status}");
+
+    // Sam signs in on the same browser: both accounts know it.
+    let (status, ..) = send(
+        Method::POST,
+        "/auth/register",
+        creds("sam", "correct horse"),
+        chris_device[0].clone(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, h, _) = send(
+        Method::POST,
+        "/auth/login",
+        creds("sam", "correct horse"),
+        chris_device[0].clone(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let sam_device = devices(&h);
+    assert_eq!(sam_device.len(), 1);
+    assert_ne!(sam_device[0], chris_device[0]);
+    assert_eq!(known("chris").await, 1);
+    assert_eq!(known("sam").await, 2, "registering, then signing in");
+
+    // A session from before the cookie gets one when the app opens, once.
+    let chris = rollcall::repo::accounts::find_by_username(&pool, "chris")
+        .await
+        .unwrap()
+        .unwrap();
+    pool.run(rollcall::db::q("DELETE FROM known_devices WHERE user_id = $1").bind(chris.id))
+        .await
+        .unwrap();
+    let (_, h, st) = send(Method::GET, "/auth/status", None, chris_session.clone()).await;
+    assert_eq!(st["user"]["username"], "chris");
+    let opened = devices(&h);
+    assert_eq!(opened.len(), 1, "{h:?}");
+    assert_eq!(known("chris").await, 1);
+    let both = format!("{chris_session}; {}", opened[0]);
+    let (_, h, _) = send(Method::GET, "/auth/status", None, both.clone()).await;
+    assert!(devices(&h).is_empty(), "{h:?}");
+    assert_eq!(known("chris").await, 1);
+
+    // A new password forgets every other browser, not this one.
+    let (_, h, _) = send(
+        Method::POST,
+        "/auth/login",
+        creds("chris", "correct horse"),
+        String::new(),
+    )
+    .await;
+    assert_eq!(devices(&h).len(), 1);
+    assert_eq!(known("chris").await, 2);
+    let (status, _, body) = send(
+        Method::PUT,
+        "/account/password",
+        Some(json!({ "current_password": "correct horse", "new_password": "battery staple" })),
+        both,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(known("chris").await, 1);
+    let kept = rollcall::auth::hash_secret(opened[0].split_once('=').unwrap().1);
+    assert!(
+        rollcall::repo::accounts::known_device(&pool, chris.id, &kept)
+            .await
+            .unwrap()
+    );
+    assert_eq!(known("sam").await, 2, "only Chris's");
 }
 
 /// Registers `name` through the proxy; the first account turns registration
@@ -707,8 +925,15 @@ async fn writes_from_another_sites_page_are_refused() {
         ],
         &[host],
     ];
+    // On the HTTPS page, the browser has the `__Host-` cookie.
+    let host_session = format!("__Host-{}", session.1);
     for (n, page) in pages.into_iter().enumerate() {
-        let mut headers = vec![session];
+        let https = page.iter().any(|(_, v)| v.starts_with("https://"));
+        let mut headers = vec![if https {
+            ("cookie", host_session.as_str())
+        } else {
+            session
+        }];
         headers.extend_from_slice(page);
         let (status, _, answer) = send_from(
             &app,
@@ -814,7 +1039,11 @@ async fn the_public_address_is_always_rollcalls_own() {
         .iter()
         .map(|v| v.to_str().unwrap())
         .collect();
-    assert_eq!(set.len(), 2, "{set:?}");
+    assert_eq!(set.len(), 3, "{set:?}");
+    assert!(
+        set[2].starts_with("rollcall_device_") && set[2].contains("Path=/rollcall;"),
+        "{set:?}"
+    );
     assert!(
         set[0].contains("Path=/rollcall;") && set[0].contains("; Secure"),
         "{set:?}"

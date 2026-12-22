@@ -83,8 +83,8 @@ async fn plates_of(
 
 /// The models in your print queue: each one's thumbnail and sliced 3MFs
 /// with their plates, in the order a model's page lists its files. Two
-/// reads for the whole queue. Reads a 3MF never read before without
-/// keeping what it found: adding to the queue keeps it (`with_plates`).
+/// reads for the whole queue. A 3MF never read before is read now, and
+/// what it takes is kept after the answer, so the next one needn't.
 pub async fn queued(
     pool: &Db,
     uploads: &Path,
@@ -133,8 +133,9 @@ pub async fn queued(
             .bind(me),
         )
         .await?;
+    let mut read = Vec::new();
     for r in rows {
-        let Some((plates, _)) = plates_of(
+        let Some((plates, json)) = plates_of(
             uploads,
             library,
             &r.file,
@@ -145,9 +146,29 @@ pub async fn queued(
         else {
             continue;
         };
+        if let Some(json) = json {
+            read.push((r.file.id, json));
+        }
         if let Some(m) = out.get_mut(&r.file.model_id) {
             m.files.push(ModelFile { plates, ..r.file });
         }
+    }
+    if !read.is_empty() {
+        let pool = pool.clone();
+        tokio::spawn(async move {
+            for (id, json) in read {
+                let kept = pool
+                    .run(
+                        q("UPDATE model_files SET print_info = $2 WHERE id = $1")
+                            .bind(id)
+                            .bind(json),
+                    )
+                    .await;
+                if let Err(e) = kept {
+                    tracing::warn!("could not keep what a 3MF takes to print: {e}");
+                }
+            }
+        });
     }
     Ok(out)
 }

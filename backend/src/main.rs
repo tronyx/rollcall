@@ -311,7 +311,7 @@ async fn reset_password(pool: &db::Db, username: &str) -> anyhow::Result<()> {
         .with_context(|| format!("no account named {username}"))?;
     let password = rollcall::auth::new_secret()[..16].to_string();
     let hash = rollcall::auth::hash_password(&password).await?;
-    rollcall::repo::accounts::set_password(pool, user.id, &hash, None).await?;
+    rollcall::repo::accounts::set_password(pool, user.id, &hash, None, None).await?;
     println!("New password for {}: {password}", user.username);
     Ok(())
 }

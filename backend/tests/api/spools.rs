@@ -1752,6 +1752,77 @@ async fn a_filament_changed_for_one_spool_only() {
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
+/// A filament of its own for one spool keeps the reorder level and tuned
+/// settings it had. Its product page stays with the original, and a new
+/// spool of either finish given that page joins the one of its finish.
+#[tokio::test]
+async fn a_filament_of_its_own_keeps_its_settings() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let page = "https://example.com/black-pla";
+    let spool = |finish: Value| {
+        let mut body = new_spool("Black", "111", 1000.0);
+        body["filament"]["finish"] = finish;
+        body["filament"]["source_url"] = json!(page);
+        body
+    };
+    let (status, a) = call(&app, Method::POST, "/spools", Some(spool(Value::Null))).await;
+    assert_eq!(status, StatusCode::CREATED, "{a}");
+    let plain = a["filament_id"].as_str().unwrap().to_string();
+    let (status, f) = call(
+        &app,
+        Method::PUT,
+        &format!("/filaments/{plain}/reorder"),
+        Some(json!({ "reorder_below": 2 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{f}");
+    let (status, t) = call(
+        &app,
+        Method::PUT,
+        &format!("/filaments/{plain}/tuned"),
+        Some(json!({ "nozzle_temp_c": 215, "notes": "dialled in" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{t}");
+
+    let (status, got) = call(
+        &app,
+        Method::PUT,
+        &format!("/spools/{}/filament", a["id"].as_str().unwrap()),
+        Some(spool(json!("matte"))["filament"].clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{got}");
+    let matte = got["filament_id"].as_str().unwrap().to_string();
+    assert_ne!(matte, plain);
+    let (_, f) = call(&app, Method::GET, &format!("/filaments/{matte}"), None).await;
+    assert_eq!(f["reorder_below"], 2, "{f}");
+    assert_eq!(f["source_url"], Value::Null, "{f}");
+    for id in [&matte, &plain] {
+        let (_, tuned) = call(&app, Method::GET, &format!("/filaments/{id}/tuned"), None).await;
+        let tuned = tuned.as_array().unwrap();
+        assert_eq!(tuned.len(), 1, "{id}: {tuned:?}");
+        assert_eq!(tuned[0]["nozzle_temp_c"], 215);
+        assert_eq!(tuned[0]["notes"], "dialled in");
+    }
+
+    // Both match the page; the finish decides, and the page stays put.
+    for _ in 0..3 {
+        let (status, m) = call(&app, Method::POST, "/spools", Some(spool(json!("matte")))).await;
+        assert_eq!(status, StatusCode::CREATED, "{m}");
+        assert_eq!(m["filament_id"], matte.as_str());
+        let (status, p) = call(&app, Method::POST, "/spools", Some(spool(Value::Null))).await;
+        assert_eq!(status, StatusCode::CREATED, "{p}");
+        assert_eq!(p["filament_id"], plain.as_str());
+    }
+    let (_, f) = call(&app, Method::GET, &format!("/filaments/{matte}"), None).await;
+    assert_eq!(f["source_url"], Value::Null, "{f}");
+    // A finish of neither still joins the page's filament, as before.
+    let (_, g) = call(&app, Method::POST, "/spools", Some(spool(json!("glossy")))).await;
+    assert_eq!(g["filament_id"], plain.as_str(), "{g}");
+}
+
 /// The brand filter lists the brands you have a spool of: one whose last
 /// spool moved to another brand drops out, though `/brands` keeps it.
 #[tokio::test]

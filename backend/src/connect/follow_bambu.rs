@@ -648,7 +648,7 @@ async fn log_bambu_job(
             })
             .collect();
         prints::create_from_printer(
-            pool, owner, printer_id, run, &title, &used, &spools, finished,
+            pool, owner, printer_id, run, &title, &used, &sliced, &spools, finished,
         )
         .await
         .map_err(|e| e.to_string())?;

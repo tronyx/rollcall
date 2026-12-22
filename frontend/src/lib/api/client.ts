@@ -734,10 +734,11 @@ export const api = {
 	/** Changes the filament of this spool only: it gets one of its own, or joins one like it. */
 	changeSpoolFilament: (spoolId: string, body: UpdateFilament) =>
 		request<Spool>('PUT', `/spools/${spoolId}/filament`, body),
-	parseUrl: (url: string) => request<ParseResult>('POST', '/filaments/parse-url', { url }, SLOW),
+	parseUrl: (url: string, opts?: RequestOptions) =>
+		request<ParseResult>('POST', '/filaments/parse-url', { url }, { ...SLOW, ...opts }),
 	/** Reads the text on photos of a label or box, with the AI step if set up; saves nothing. */
-	readLabel: (photos: LabelPhoto[]) =>
-		request<ParseResult>('POST', '/filaments/read-label', { photos }, LABEL),
+	readLabel: (photos: LabelPhoto[], opts?: RequestOptions) =>
+		request<ParseResult>('POST', '/filaments/read-label', { photos }, { ...LABEL, ...opts }),
 	/** Whether there is an AI step, for every account. */
 	aiStatus: (opts?: RequestOptions) => request<AiStatus>('GET', '/ai', undefined, opts),
 	/** The filament in a pasted order email; saves nothing. */

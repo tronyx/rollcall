@@ -296,6 +296,7 @@ pub async fn set_password(
     id: Uuid,
     password_hash: &str,
     keep: Option<&[u8]>,
+    keep_device: Option<&[u8]>,
 ) -> AppResult<()> {
     let mut tx = pool.begin().await?;
     let n = tx
@@ -319,6 +320,14 @@ pub async fn set_password(
         .await?;
     tx.run(q("DELETE FROM spoolman_tokens WHERE user_id = $1").bind(id))
         .await?;
+    // A browser known from the old password is known no longer: it isn't
+    // held up by the username's limit, and its user may be why it changed.
+    tx.run(
+        q("DELETE FROM known_devices WHERE user_id = $1 AND ($2 IS NULL OR token_hash <> $2)")
+            .bind(id)
+            .bind(keep_device.map(<[u8]>::to_vec)),
+    )
+    .await?;
     tx.commit().await?;
     Ok(())
 }
@@ -332,34 +341,49 @@ pub async fn create_session(
     pool.run(q("DELETE FROM sessions WHERE expires_at < $1").bind(now()))
         .await?;
     pool.run(
-        q("INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ($1, $2, $3, $4)")
-            .bind(token_hash)
-            .bind(user_id)
-            .bind(now())
-            .bind(expires_at),
+        q(
+            "INSERT INTO sessions (token_hash, user_id, created_at, expires_at, host_cookie) \
+           VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(token_hash)
+        .bind(user_id)
+        .bind(now())
+        .bind(expires_at)
+        .bind(true),
     )
     .await?;
     Ok(())
 }
 
-/// The most browsers remembered for one account; past it, the one that
-/// signed in longest ago is forgotten.
+/// The most browsers remembered for one account; past it, the one used
+/// longest ago is forgotten. A browser in use is noted when the app opens
+/// in it (`GET /api/auth/status`), so the owner's own outlasts sign-ins
+/// from scripts and private windows.
 const MAX_DEVICES: usize = 20;
 
 /// Whether `token_hash` is a browser `user_id` has signed in on, within
 /// [`crate::auth::DEVICE_DAYS`].
 pub async fn known_device(pool: &Db, user_id: Uuid, token_hash: &[u8]) -> AppResult<bool> {
+    Ok(device_last_used(pool, user_id, token_hash).await?.is_some())
+}
+
+/// When a browser known to `user_id` was last used, within
+/// [`crate::auth::DEVICE_DAYS`].
+pub async fn device_last_used(
+    pool: &Db,
+    user_id: Uuid,
+    token_hash: &[u8],
+) -> AppResult<Option<DateTime<Utc>>> {
     let since = now() - chrono::Duration::days(crate::auth::DEVICE_DAYS);
-    let found: i64 = pool
-        .scalar(
-            q("SELECT count(*) FROM known_devices \
+    Ok(pool
+        .scalar_opt(
+            q("SELECT last_used_at FROM known_devices \
                WHERE token_hash = $1 AND user_id = $2 AND last_used_at > $3")
             .bind(token_hash)
             .bind(user_id)
             .bind(since),
         )
-        .await?;
-    Ok(found > 0)
+        .await?)
 }
 
 /// Remembers a browser `user_id` signed in on, or notes that one already
@@ -367,12 +391,14 @@ pub async fn known_device(pool: &Db, user_id: Uuid, token_hash: &[u8]) -> AppRes
 /// are forgotten, and an account keeps at most [`MAX_DEVICES`].
 pub async fn remember_device(pool: &Db, user_id: Uuid, token_hash: &[u8]) -> AppResult<()> {
     let at = now();
-    let mut tx = pool.begin_write().await?;
-    tx.run(
+    // Outside the transaction: on MySQL the scan's gap locks deadlocked
+    // two first sign-ins on an empty table.
+    pool.run(
         q("DELETE FROM known_devices WHERE last_used_at <= $1")
             .bind(at - chrono::Duration::days(crate::auth::DEVICE_DAYS)),
     )
     .await?;
+    let mut tx = pool.begin_write().await?;
     let n = tx
         .run(
             q("UPDATE known_devices SET last_used_at = $3 WHERE token_hash = $1 AND user_id = $2")
@@ -420,22 +446,29 @@ struct SessionRow {
     user: User,
     started_at: DateTime<Utc>,
     expires_at: DateTime<Utc>,
+    host_cookie: bool,
 }
 
 /// The account behind a session, sliding its expiry forward to
 /// `expires_at` (at most once an hour), but never past
-/// `SESSION_MAX_DAYS` after it was started.
+/// `SESSION_MAX_DAYS` after it was started. `plain` is whether the token
+/// came in the plain cookie on HTTPS at the root, where it counts only for
+/// a session from before the `__Host-` name whose browser hasn't had that
+/// one back yet (see [`crate::auth::signed_in`]). `host` is whether it
+/// came in the `__Host-` cookie.
 pub async fn session_user(
     pool: &Db,
     token_hash: &[u8],
     expires_at: DateTime<Utc>,
+    plain: bool,
+    host: bool,
 ) -> AppResult<Option<User>> {
     let at = now();
     let row: Option<SessionRow> = pool
         .opt(
             q(r#"
             SELECT u.id, u.username, u.role, u.is_admin, u.created_at,
-                   s.created_at AS started_at, s.expires_at
+                   s.created_at AS started_at, s.expires_at, s.host_cookie
             FROM sessions s JOIN users u ON u.id = s.user_id
             WHERE s.token_hash = $1 AND s.expires_at > $2
             "#)
@@ -446,6 +479,17 @@ pub async fn session_user(
     let Some(row) = row else {
         return Ok(None);
     };
+    if plain && row.host_cookie {
+        return Ok(None);
+    }
+    if host && !row.host_cookie {
+        pool.run(
+            q("UPDATE sessions SET host_cookie = $2 WHERE token_hash = $1")
+                .bind(token_hash)
+                .bind(true),
+        )
+        .await?;
+    }
     let last_day = row.started_at + chrono::Duration::days(crate::auth::SESSION_MAX_DAYS);
     if at >= last_day {
         delete_session(pool, token_hash).await?;
