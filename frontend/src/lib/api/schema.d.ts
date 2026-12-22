@@ -8225,7 +8225,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The account, signed in: the answer sets the session cookie, and a `rollcall_device` cookie that lets this browser past the per-account limit on failed sign-ins. */
+            /** @description The account, signed in: the answer sets the session cookie, and a `rollcall_device_…` cookie (one for each account) that lets this browser past the account's limit on failed sign-ins. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8278,7 +8278,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The new account, signed in: the answer sets the session cookie. */
+            /** @description The new account, signed in: the answer sets the session cookie and the account's `rollcall_device_…` cookie. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -8299,7 +8299,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK. */
+            /** @description For a session, it may also set the account's `rollcall_device_…` cookie, as signing in does. */
             200: {
                 headers: {
                     [name: string]: unknown;
