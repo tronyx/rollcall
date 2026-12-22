@@ -222,7 +222,8 @@ pub async fn restore_opts(
 
 /// The most a backup's data (every table, as JSON) unpacks to when it's
 /// read whole (one made before 0.8.0, see [`plan`]), so a ZIP made to
-/// unpack to more can't fill the memory. A streamed one has no limit.
+/// unpack to more can't fill the memory. A streamed one is limited a row
+/// at a time instead (see `stream::MAX_ROW_BYTES`).
 const MAX_DATA_BYTES: u64 = 512 * 1024 * 1024;
 
 /// A backup file as the zip reader reads it: as it is, or decrypted a

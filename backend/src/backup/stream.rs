@@ -22,6 +22,7 @@ use chrono::{DateTime, Utc};
 use serde::de::{self, DeserializeSeed, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value};
 use std::{
+    cell::Cell,
     collections::{HashMap, HashSet},
     fmt,
     io::{BufReader, Read},
@@ -30,6 +31,32 @@ use std::{
 
 /// How many rows go to the database at a time.
 const BATCH: usize = 500;
+
+/// The most one row (or the saved secrets) may take in the file. Each is
+/// read whole, so a file made with one huge row can't fill the memory.
+const MAX_ROW_BYTES: u64 = 64 * 1024 * 1024;
+
+/// The file as it's read, refused once more than `limit` bytes come
+/// without a row ending (see [`MAX_ROW_BYTES`]).
+struct Limited<'a, R> {
+    inner: R,
+    used: &'a Cell<u64>,
+    limit: u64,
+}
+
+impl<R: Read> Read for Limited<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        self.used.set(self.used.get() + n as u64);
+        if self.used.get() > self.limit {
+            return Err(std::io::Error::other(format!(
+                "a row of this backup is larger than Rollcall restores ({} MB)",
+                self.limit / 1024 / 1024
+            )));
+        }
+        Ok(n)
+    }
+}
 
 /// What [`scan`] stops with for a backup to be read whole instead.
 #[derive(Debug)]
@@ -53,8 +80,14 @@ trait Sink {
 }
 
 /// Reads `rollcall.json` from `reader`, telling `sink` of each part.
-fn read<R: Read, S: Sink>(reader: R, sink: &mut S) -> Result<()> {
+fn read<R: Read, S: Sink>(reader: R, sink: &mut S, limit: u64) -> Result<()> {
     let mut failed = None;
+    let used = Cell::new(0);
+    let reader = Limited {
+        inner: reader,
+        used: &used,
+        limit,
+    };
     let mut de =
         serde_json::Deserializer::from_reader(BufReader::with_capacity(256 * 1024, reader));
     let read = de::Deserializer::deserialize_map(
@@ -62,6 +95,7 @@ fn read<R: Read, S: Sink>(reader: R, sink: &mut S) -> Result<()> {
         Top {
             sink,
             failed: &mut failed,
+            used: &used,
         },
     )
     .and_then(|()| de.end());
@@ -81,6 +115,8 @@ fn stop<E: de::Error>(failed: &mut Option<anyhow::Error>, e: anyhow::Error) -> E
 struct Top<'a, S> {
     sink: &'a mut S,
     failed: &'a mut Option<anyhow::Error>,
+    /// The bytes read since the last row ended (see [`Limited`]).
+    used: &'a Cell<u64>,
 }
 
 impl<'de, S: Sink> Visitor<'de> for Top<'_, S> {
@@ -92,17 +128,20 @@ impl<'de, S: Sink> Visitor<'de> for Top<'_, S> {
 
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
         let (mut format, mut version, mut created_at) = (None::<String>, None::<u32>, None);
+        let mut database = None::<String>;
         while let Some(key) = map.next_key::<String>()? {
             match key.as_str() {
                 "format" => format = Some(map.next_value()?),
                 "version" => version = Some(map.next_value()?),
                 "created_at" => created_at = Some(map.next_value()?),
+                "database" => database = Some(map.next_value()?),
                 "tables" => {
                     // A backup's own fields come first, so it's checked to
                     // be one this version restores before its rows are
                     // read. One written in name order (before 0.8.0) has
                     // some after: it's read whole, and checked then.
-                    let (Some(format), Some(version), Some(at)) = (&format, version, created_at)
+                    let (Some(format), Some(version), Some(at), Some(_)) =
+                        (&format, version, created_at, &database)
                     else {
                         return Err(stop(self.failed, NotStreamable.into()));
                     };
@@ -121,9 +160,11 @@ impl<'de, S: Sink> Visitor<'de> for Top<'_, S> {
                     map.next_value_seed(Tables {
                         sink: &mut *self.sink,
                         failed: &mut *self.failed,
+                        used: self.used,
                     })?;
                 }
                 "secrets" => {
+                    self.used.set(0);
                     let secrets: Vec<SavedSecret> = map.next_value()?;
                     self.sink
                         .secrets(secrets)
@@ -141,6 +182,8 @@ impl<'de, S: Sink> Visitor<'de> for Top<'_, S> {
 struct Tables<'a, S> {
     sink: &'a mut S,
     failed: &'a mut Option<anyhow::Error>,
+    /// The bytes read since the last row ended (see [`Limited`]).
+    used: &'a Cell<u64>,
 }
 
 impl<'de, S: Sink> DeserializeSeed<'de> for Tables<'_, S> {
@@ -160,10 +203,12 @@ impl<'de, S: Sink> Visitor<'de> for Tables<'_, S> {
 
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
         while let Some(name) = map.next_key::<String>()? {
+            self.used.set(0);
             self.sink.table(&name).map_err(|e| stop(self.failed, e))?;
             map.next_value_seed(Rows {
                 sink: &mut *self.sink,
                 failed: &mut *self.failed,
+                used: self.used,
             })?;
         }
         Ok(())
@@ -173,6 +218,8 @@ impl<'de, S: Sink> Visitor<'de> for Tables<'_, S> {
 struct Rows<'a, S> {
     sink: &'a mut S,
     failed: &'a mut Option<anyhow::Error>,
+    /// The bytes read since the last row ended (see [`Limited`]).
+    used: &'a Cell<u64>,
 }
 
 impl<'de, S: Sink> DeserializeSeed<'de> for Rows<'_, S> {
@@ -192,6 +239,7 @@ impl<'de, S: Sink> Visitor<'de> for Rows<'_, S> {
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
         while let Some(row) = seq.next_element::<Map<String, Value>>()? {
+            self.used.set(0);
             self.sink.row(row).map_err(|e| stop(self.failed, e))?;
         }
         Ok(())
@@ -236,6 +284,9 @@ struct Scanner {
     /// The place in [`TABLES`] of the last table read.
     last: usize,
     present: HashMap<&'static str, HashSet<&'static str>>,
+    /// Notification channel addresses found in their rows, which go after
+    /// the saved secrets, as a backup read whole puts them.
+    channel_urls: Vec<SavedSecret>,
 }
 
 impl Sink for Scanner {
@@ -245,6 +296,10 @@ impl Sink for Scanner {
     }
 
     fn table(&mut self, name: &str) -> Result<()> {
+        // A table twice: read whole, where the last one counts.
+        if self.scan.has(name) {
+            return Err(NotStreamable.into());
+        }
         self.scan.tables.push((name.to_string(), 0));
         let Some(at) = TABLES.iter().position(|t| t.name == name) else {
             if RETIRED.contains(&name) {
@@ -274,7 +329,7 @@ impl Sink for Scanner {
         if t.name == "notification_channels"
             && let Some(secret) = older_channel_url(&mut row)
         {
-            self.scan.secrets.push(secret);
+            self.channel_urls.push(secret);
         }
         let present = self.present.entry(t.name).or_default();
         for (col, value) in &row {
@@ -370,16 +425,25 @@ pub(super) fn scan(path: &Path, unlocked: &Unlocked) -> Result<Scan> {
 }
 
 fn scan_from<R: Read>(reader: R) -> Result<Scan> {
+    scan_within(reader, MAX_ROW_BYTES)
+}
+
+fn scan_within<R: Read>(reader: R, limit: u64) -> Result<Scan> {
     let mut scanner = Scanner {
         scan: Scan::default(),
         current: None,
         last: 0,
         present: HashMap::new(),
+        channel_urls: Vec::new(),
     };
-    read(reader, &mut scanner)?;
+    read(reader, &mut scanner, limit)?;
     let Scanner {
-        mut scan, present, ..
+        mut scan,
+        present,
+        channel_urls,
+        ..
     } = scanner;
+    scan.secrets.extend(channel_urls);
     // Tables worked out from others: read whole.
     if !scan.has("spool_tags") || (scan.has("drying_sessions") && !scan.has("dryers")) {
         return Err(NotStreamable.into());
@@ -440,6 +504,12 @@ impl<F: FnMut(Batch) -> Result<()>> Sink for Loader<'_, F> {
         self.flush()?;
         self.current = TABLES.iter().find(|t| t.name == name);
         self.first = 1;
+        // The file changed since it was checked.
+        if self.current.is_none() && !RETIRED.contains(&name) {
+            bail!(
+                "this backup has a table this version of Rollcall doesn't know ({name}); update Rollcall first"
+            );
+        }
         Ok(())
     }
 
@@ -484,7 +554,7 @@ fn load_from<R: Read>(
         first: 1,
         send,
     };
-    read(reader, &mut loader)?;
+    read(reader, &mut loader, MAX_ROW_BYTES)?;
     loader.flush()
 }
 
@@ -578,6 +648,60 @@ mod tests {
         let e =
             scan_from(backup(&[("users", users), ("spool_tags", "[]")]).as_bytes()).unwrap_err();
         assert!(e.to_string().contains("(users.shoe)"), "{e:#}");
+    }
+
+    #[test]
+    fn a_row_too_large_is_refused() {
+        let users = format!(
+            r#"[{{"id":"00000000-0000-0000-0000-000000000001","username":"{}"}}]"#,
+            "a".repeat(2000)
+        );
+        let text = backup(&[("users", &users), ("spool_tags", "[]")]);
+        let e = scan_within(text.as_bytes(), 1000).unwrap_err();
+        assert!(format!("{e:#}").contains("larger than"), "{e:#}");
+        assert!(scan_within(text.as_bytes(), 4000).is_ok());
+    }
+
+    #[test]
+    fn a_table_twice_is_read_whole() {
+        let text = backup(&[("users", USER), ("users", USER), ("spool_tags", "[]")]);
+        let e = scan_from(text.as_bytes()).unwrap_err();
+        assert!(e.is::<NotStreamable>(), "{e:#}");
+    }
+
+    #[test]
+    fn without_its_database_it_is_read_whole() {
+        let text =
+            backup(&[("users", USER), ("spool_tags", "[]")]).replace(r#""database":"sqlite","#, "");
+        let e = scan_from(text.as_bytes()).unwrap_err();
+        assert!(e.is::<NotStreamable>(), "{e:#}");
+    }
+
+    #[test]
+    fn a_channel_address_in_its_row_comes_after_the_saved_secrets() {
+        let id = "00000000-0000-0000-0000-00000000000c";
+        let channels = format!(r#"[{{"id":"{id}","url":"https://row.example"}}]"#);
+        let text = backup(&[
+            ("users", USER),
+            ("spool_tags", "[]"),
+            ("notification_channels", &channels),
+        ]);
+        let secrets = format!(
+            r#","secrets":[{{"table":"notification_channels","column":"url","row":"{id}","value":"sealed"}}]}}"#
+        );
+        let text = format!("{}{secrets}", &text[..text.len() - 1]);
+        let scan = scan_from(text.as_bytes()).unwrap();
+        let values: Vec<&str> = scan.secrets.iter().map(|s| s.value.as_str()).collect();
+        assert_eq!(values, vec!["sealed", "https://row.example"]);
+    }
+
+    #[test]
+    fn a_table_it_does_not_know_stops_the_second_reading() {
+        let ok = backup(&[("users", USER), ("spool_tags", "[]")]);
+        let scan = scan_from(ok.as_bytes()).unwrap();
+        let changed = backup(&[("users", USER), ("shoes", "[]")]);
+        let e = load_from(changed.as_bytes(), &scan.columns, |_| Ok(())).unwrap_err();
+        assert!(e.to_string().contains("(shoes)"), "{e:#}");
     }
 
     #[test]
