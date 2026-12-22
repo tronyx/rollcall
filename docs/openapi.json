@@ -3001,11 +3001,11 @@
             "type": "boolean"
           },
           "secrets_key": {
-            "description": "Where that key comes from: `secret_key`, `generated` (a file Rollcall\nmade, next to its data), or `none`.",
+            "description": "Where that key comes from: `secret_key`, `generated` (a file Rollcall\nmade, next to its data), `none`, or `missing`: the file of the key\nRollcall made is gone, and secrets saved with it are in the database,\nso no new key was made.",
             "type": "string"
           },
           "secrets_key_file": {
-            "description": "The file of the key Rollcall made, when that's the one in use.",
+            "description": "The file of the key Rollcall made, when that's the one in use or the\none missing.",
             "type": [
               "string",
               "null"
@@ -11129,7 +11129,7 @@
       "name": "AGPL-3.0-or-later"
     },
     "title": "Rollcall API",
-    "version": "0.8.0"
+    "version": "0.8.1"
   },
   "openapi": "3.1.0",
   "paths": {

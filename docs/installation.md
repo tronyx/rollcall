@@ -94,7 +94,7 @@ Rollcall keeps its files in two folders. Every example on this page mounts a vol
 | Folder | What's in it |
 | --- | --- |
 | `/app/uploads` | The photos and model files you upload |
-| `/app/data` | The backups (`/app/data/backups`), the log files, the catalog copies, and with SQLite the database file |
+| `/app/data` | The backups (`/app/data/backups`), the log files, the catalog copies, the key for saved passwords and tokens (`secret.key`), and with SQLite the database file |
 
 Mount both in your own setup too. The image declares both as volumes, so Docker gives a folder you leave out an anonymous volume: one with a random name that isn't in your compose file. `docker compose down` leaves it behind and the next start gets a new, empty one, and `docker compose down -v`, or a `docker volume prune` after a `down`, deletes it, backups included.
 
@@ -192,7 +192,7 @@ For MySQL, use `image: mysql:8.4`, rename the `MARIADB_` variables to `MYSQL_`, 
 
 ## 🚚 Upgrading from an older compose file
 
-Earlier versions of this page left `/app/data` out of the PostgreSQL and MariaDB examples, and had the password in `DATABASE_URL`. If your file came from there, two changes are worth making. Neither is needed for Rollcall to keep running.
+Earlier versions of this page left `/app/data` out of the PostgreSQL and MariaDB examples, and had the password in `DATABASE_URL`. If your file came from there, two changes are worth making. Make the first one: since 0.8.0, `/app/data` also holds the key Rollcall made for your saved passwords and tokens, and a new container without that volume starts without the key.
 
 ### Give `/app/data` a volume
 
@@ -224,6 +224,8 @@ If the old container is already gone (after a `docker compose down`, say), its v
 ```bash
 docker run --rm -v VOLUME_NAME:/old:ro -v "$PWD/rollcall-data-old:/out" debian:trixie-slim cp -a /old/. /out/
 ```
+
+If Rollcall says that its key for saved secrets is missing, this is where it is: copy `secret.key` back the same way, and restart Rollcall.
 
 With SQLite, `/app/data` already had a named volume, since the database is in it.
 

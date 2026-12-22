@@ -66,7 +66,7 @@
 <span class="relative inline-flex" bind:this={root} data-write>
 	<button
 		type="button"
-		class="rounded-l-lg px-2.5 py-1 text-xs font-semibold text-orange-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:text-orange-400 dark:ring-line-strong dark:hover:bg-slate-800"
+		class="rounded-l-lg px-2.5 py-1 text-xs font-semibold text-orange-700 ring-1 ring-line-strong hover:bg-slate-50 disabled:opacity-50 dark:text-orange-400 dark:hover:bg-slate-800"
 		disabled={busy}
 		onclick={() => openIn(last)}
 	>
@@ -74,7 +74,7 @@
 	</button>
 	<button
 		type="button"
-		class="-ml-px rounded-r-lg px-1.5 py-1 text-xs text-slate-600 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:text-slate-300 dark:ring-line-strong dark:hover:bg-slate-800"
+		class="-ml-px rounded-r-lg px-1.5 py-1 text-xs text-slate-600 ring-1 ring-line-strong hover:bg-slate-50 disabled:opacity-50 dark:text-slate-300 dark:hover:bg-slate-800"
 		aria-label="Other slicers"
 		bind:this={trigger}
 		aria-expanded={open}

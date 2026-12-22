@@ -799,8 +799,12 @@ html[data-contrast='high'] {
 		height: 0.75rem;
 	}
 	/* Controls drawn with a line, at 2 px, so they stand out in bright light;
-	   a focused field's line grows to 3 px. Cards keep their 1 px. */
-	& :is(.field, .btn-outline, .btn-press, .btn-add, .pill-tab) {
+	   a focused field's line grows to 3 px. Cards keep their 1 px. A control
+	   drawn by hand takes `ring-line-strong`, which cards don't use. */
+	& :is(.field, .btn-outline, .btn-press, .btn-add, .pill-tab, .ring-line-strong) {
+		--tw-ring-shadow: 0 0 0 2px var(--tw-ring-color, currentcolor);
+	}
+	& .file\:ring-line-strong::file-selector-button {
 		--tw-ring-shadow: 0 0 0 2px var(--tw-ring-color, currentcolor);
 	}
 	& .field:focus {

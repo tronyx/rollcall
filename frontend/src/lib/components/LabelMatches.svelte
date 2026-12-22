@@ -59,7 +59,7 @@
 		</button>
 		<button
 			type="button"
-			class="rounded-lg px-4 py-2.5 font-medium text-slate-700 ring-1 ring-slate-300 dark:text-slate-200 dark:ring-line-strong"
+			class="rounded-lg px-4 py-2.5 font-medium text-slate-700 ring-1 ring-line-strong dark:text-slate-200"
 			onclick={onback}
 		>
 			Back

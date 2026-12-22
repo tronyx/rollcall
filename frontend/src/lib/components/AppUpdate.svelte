@@ -15,14 +15,20 @@
 </script>
 
 {#if ready}
+	<!-- When something didn't open because of it, at the bottom of the screen
+	     where it's seen, not at the top of a page scrolled away from. -->
 	<div
-		class="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg px-3 py-2 text-sm {NOTICE_TINT} print:hidden"
+		class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg px-3 py-2 text-sm {NOTICE_TINT} print:hidden {install.partFailed
+			? 'fixed inset-x-4 bottom-4 z-50 mx-auto max-w-xl shadow-lg'
+			: 'mb-4'}"
 		role="status"
 	>
 		<NoticeIcon kind="info" />
 		<p class="min-w-0 flex-1 basis-48">
 			<span class="font-semibold">Rollcall has been updated.</span>
-			Reload to use the new version.
+			{install.partFailed
+				? "This page is the older version, so part of it couldn't open. Reload to use the new one."
+				: 'Reload to use the new version.'}
 		</p>
 		<button type="button" onclick={reloadForUpdate} class="btn-primary px-3 py-1.5 text-base">
 			Reload

@@ -1,7 +1,7 @@
 <!-- Says the signed-in account is view only: in the bar on every page, so
      nobody wonders why there is nothing to press. -->
 <span
-	class="inline-flex shrink-0 items-center gap-1 rounded-full bg-slate-200 px-2.5 py-1 text-xs font-semibold whitespace-nowrap text-slate-800 ring-1 ring-slate-300 dark:bg-slate-800 dark:text-slate-100 dark:ring-line-strong"
+	class="inline-flex shrink-0 items-center gap-1 rounded-full bg-slate-200 px-2.5 py-1 text-xs font-semibold whitespace-nowrap text-slate-800 ring-1 ring-line-strong dark:bg-slate-800 dark:text-slate-100"
 	title="This account is view only: it can look around, and can't change anything."
 >
 	<svg

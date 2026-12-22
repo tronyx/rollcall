@@ -8,6 +8,7 @@
 	import { session, viewOnly } from '#lib/state/session.svelte.ts';
 	import ReorderSettings from '#lib/components/ReorderSettings.svelte';
 	import { prefs } from '#lib/state/prefs.svelte.ts';
+	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import { onMount } from 'svelte';
 	import { okToLeave } from '#lib/state/unsaved.svelte.ts';
 
@@ -220,119 +221,119 @@
 			{:else if active === 'orders'}
 				<section class="card" data-write-all>
 					{#await import('#lib/components/OrdersSettings.svelte') then { default: OrdersSettings }}<OrdersSettings
-						/>{/await}
+						/>{:catch}<LoadFailed inline />{/await}
 				</section>
 				{#if prefs.orders}
 					<section class="card mt-4" data-write-all>
 						{#await import('#lib/components/InvoiceSettings.svelte') then { default: InvoiceSettings }}<InvoiceSettings
-							/>{/await}
+							/>{:catch}<LoadFailed inline />{/await}
 					</section>
 					<section class="card mt-4" data-write-all>
 						{#await import('#lib/components/InvoiceEmailSettings.svelte') then { default: InvoiceEmailSettings }}<InvoiceEmailSettings
-							/>{/await}
+							/>{:catch}<LoadFailed inline />{/await}
 					</section>
 					<section class="card mt-4" data-write-all>
 						{#await import('#lib/components/EtsySettings.svelte') then { default: EtsySettings }}<EtsySettings
-							/>{/await}
+							/>{:catch}<LoadFailed inline />{/await}
 					</section>
 					<section class="card mt-4" data-write-all>
 						{#await import('#lib/components/PaymentMethodsSettings.svelte') then { default: PaymentMethodsSettings }}<PaymentMethodsSettings
 								currency={settings?.default_currency}
-							/>{/await}
+							/>{:catch}<LoadFailed inline />{/await}
 					</section>
 				{/if}
 			{:else if active === 'appearance'}
 				<section class="card">
 					{#await import('#lib/components/AppearanceSettings.svelte') then { default: AppearanceSettings }}<AppearanceSettings
-						/>{/await}
+						/>{:catch}<LoadFailed inline />{/await}
 				</section>
 			{:else if active === 'locations'}
 				<section class="card" data-write-all>
 					{#await import('#lib/components/LocationsSettings.svelte') then { default: LocationsSettings }}<LocationsSettings
 							bind:locations
-						/>{/await}
+						/>{:catch}<LoadFailed inline />{/await}
 				</section>
 			{:else if active === 'account'}
 				<section class="card">
 					{#await import('#lib/components/AccountSettings.svelte') then { default: AccountSettings }}<AccountSettings
-						/>{/await}
+						/>{:catch}<LoadFailed inline />{/await}
 				</section>
 			{:else if active === 'notifications'}
 				<section class="card">
 					{#await import('#lib/components/NotificationsSettings.svelte') then { default: NotificationsSettings }}<NotificationsSettings
-						/>{/await}
+						/>{:catch}<LoadFailed inline />{/await}
 				</section>
 				<section class="card mt-4">
 					{#await import('#lib/components/MqttSensorsSettings.svelte') then { default: MqttSensorsSettings }}<MqttSensorsSettings
 							{locations}
-						/>{/await}
+						/>{:catch}<LoadFailed inline />{/await}
 				</section>
 			{:else if active === 'assistants'}
 				<section class="card">
 					{#await import('#lib/components/AssistantsSettings.svelte') then { default: AssistantsSettings }}<AssistantsSettings
-						/>{/await}
+						/>{:catch}<LoadFailed inline />{/await}
 				</section>
 			{:else if active === 'spoolman'}
 				<section class="card">
 					{#await import('#lib/components/SpoolmanSettings.svelte') then { default: SpoolmanSettings }}<SpoolmanSettings
-						/>{/await}
+						/>{:catch}<LoadFailed inline />{/await}
 				</section>
 			{:else if active === 'custom-fields'}
 				<section class="card">
 					{#await import('#lib/components/CustomFieldsSettings.svelte') then { default: CustomFieldsSettings }}<CustomFieldsSettings
-						/>{/await}
+						/>{:catch}<LoadFailed inline />{/await}
 				</section>
 			{:else if active === 'export'}
 				<section class="card">
 					{#await import('#lib/components/SpoolExportSettings.svelte') then { default: SpoolExportSettings }}<SpoolExportSettings
-						/>{/await}
+						/>{:catch}<LoadFailed inline />{/await}
 				</section>
 			{:else if active === 'accounts'}
 				<section class="card">
 					{#await import('#lib/components/UsersSettings.svelte') then { default: UsersSettings }}<UsersSettings
-						/>{/await}
+						/>{:catch}<LoadFailed inline />{/await}
 				</section>
 			{:else if active === 'materials'}
 				<section class="card">
 					{#await import('#lib/components/MaterialsSettings.svelte') then { default: MaterialsSettings }}<MaterialsSettings
-						/>{/await}
+						/>{:catch}<LoadFailed inline />{/await}
 				</section>
 			{:else if active === 'reusable-spools'}
 				<section class="card">
 					{#await import('#lib/components/ReusableSpoolsSettings.svelte') then { default: ReusableSpoolsSettings }}<ReusableSpoolsSettings
-						/>{/await}
+						/>{:catch}<LoadFailed inline />{/await}
 				</section>
 			{:else if active === 'backups'}
 				<section class="card">
 					{#await import('#lib/components/BackupsSettings.svelte') then { default: BackupsSettings }}<BackupsSettings
-						/>{/await}
+						/>{:catch}<LoadFailed inline />{/await}
 				</section>
 			{:else if active === 'ai'}
 				<section class="card">
 					{#await import('#lib/components/AiSettingsSection.svelte') then { default: AiSettingsSection }}<AiSettingsSection
-						/>{/await}
+						/>{:catch}<LoadFailed inline />{/await}
 				</section>
 			{:else if active === 'email'}
 				<section class="card">
 					{#await import('#lib/components/IntegrationsSettings.svelte') then { default: IntegrationsSettings }}<IntegrationsSettings
 							part="email"
-						/>{/await}
+						/>{:catch}<LoadFailed inline />{/await}
 				</section>
 			{:else if active === 'home-assistant'}
 				<section class="card">
 					{#await import('#lib/components/IntegrationsSettings.svelte') then { default: IntegrationsSettings }}<IntegrationsSettings
 							part="home-assistant"
-						/>{/await}
+						/>{:catch}<LoadFailed inline />{/await}
 				</section>
 			{:else if active === 'logging'}
 				<section class="card">
 					{#await import('#lib/components/LoggingSettings.svelte') then { default: LoggingSettings }}<LoggingSettings
-						/>{/await}
+						/>{:catch}<LoadFailed inline />{/await}
 				</section>
 			{:else if active === 'about'}
 				<section class="card">
 					{#await import('#lib/components/AboutSettings.svelte') then { default: AboutSettings }}<AboutSettings
-						/>{/await}
+						/>{:catch}<LoadFailed inline />{/await}
 				</section>
 			{/if}
 		</div>

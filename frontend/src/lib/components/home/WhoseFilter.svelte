@@ -19,7 +19,7 @@
 			type="button"
 			aria-pressed={whose === o.v}
 			onclick={() => (whose = o.v)}
-			class="rounded-lg px-3 py-1 text-xs font-medium whitespace-nowrap ring-1 ring-slate-300 dark:ring-line-strong {whose ===
+			class="rounded-lg px-3 py-1 text-xs font-medium whitespace-nowrap ring-1 ring-line-strong {whose ===
 			o.v
 				? 'toggle-on'
 				: 'text-slate-700 dark:text-slate-200'}"

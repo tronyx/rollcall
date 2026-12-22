@@ -8,7 +8,8 @@
 //! and uses that. A key kept elsewhere protects more, as the file sits next
 //! to the database; set as `SECRET_KEY`, it takes over: the made key reads
 //! the secrets one last time as the old key. With neither, they are stored
-//! as they were typed.
+//! as they were typed. If the made key's file goes missing while secrets
+//! saved with it are in the database, no new key is made (see [`resolve`]).
 //!
 //! - The key: PBKDF2-HMAC-SHA256 over `SECRET_KEY`, 600,000 rounds, with a
 //!   fixed salt (there is nowhere to keep a random one that a restore into
@@ -190,6 +191,10 @@ pub enum KeySource {
     Env,
     /// The key Rollcall made itself, in this file (`SECRET_KEY_AUTO`).
     Generated(PathBuf),
+    /// The key Rollcall made is missing from this file, and secrets saved
+    /// with it are in the database: none is in use until the file is back,
+    /// `SECRET_KEY_OLD` reads them, or they're entered again.
+    Missing(PathBuf),
 }
 
 static SOURCE: RwLock<KeySource> = RwLock::new(KeySource::None);
@@ -211,10 +216,16 @@ pub fn source() -> KeySource {
 /// else the key in the file `generated`, made there when it's missing.
 /// `SECRET_KEY_OLD` is the old key; without it, and with `SECRET_KEY` set,
 /// a made key still in its file is, so secrets move over to `SECRET_KEY`.
+/// `sealed` is the encrypted values saved in the database. When the file is
+/// missing and some of them no key reads, the key that did is lost (a
+/// container replaced with its data folder in an unnamed volume): a new
+/// one would leave them unreadable for good, so none is made, and putting
+/// the file back brings them back.
 pub fn resolve(
     now: Option<&str>,
     old: Option<&str>,
     generated: Option<&Path>,
+    sealed: &[String],
 ) -> Result<(Option<Key>, Option<Key>, KeySource)> {
     let derive =
         |name: &str, k: &str| Key::derive(k.trim()).with_context(|| format!("reading {name}"));
@@ -240,6 +251,19 @@ pub fn resolve(
     };
     let made = match read_key_file(file)? {
         Some(k) => k,
+        None if lost(sealed, old.as_ref()) > 0 => {
+            tracing::error!(
+                "The key Rollcall made for saved secrets, {0}, is missing, and {1} saved \
+                 secrets (printer access codes, notification tokens or passwords) were \
+                 encrypted with it. No new key was made. Put the file back, from a copy of \
+                 the data folder, and restart; or set what was in it as SECRET_KEY_OLD; or \
+                 enter those secrets again in Settings. In Docker, give /app/data a volume \
+                 of its own, so the key outlives the container.",
+                file.display(),
+                lost(sealed, old.as_ref()),
+            );
+            return Ok((None, old, KeySource::Missing(file.to_path_buf())));
+        }
         None => match make_key_file(file) {
             Ok(k) => {
                 tracing::info!(
@@ -259,6 +283,15 @@ pub fn resolve(
     };
     let key = Key::derive(&made).with_context(|| format!("reading {}", file.display()))?;
     Ok((Some(key), old, KeySource::Generated(file.to_path_buf())))
+}
+
+/// How many of the encrypted values `sealed` no key here reads: there's no
+/// key yet but `old`.
+fn lost(sealed: &[String], old: Option<&Key>) -> usize {
+    sealed
+        .iter()
+        .filter(|v| is_sealed(v) && old.is_none_or(|k| k.open(v).is_none()))
+        .count()
 }
 
 /// The key in a key file, or None when there's no file. An empty one, or
@@ -313,15 +346,26 @@ fn make_key_file(file: &Path) -> Result<String> {
 
 /// Reads `SECRET_KEY` and `SECRET_KEY_OLD` (or the files `..._FILE` name),
 /// and `SECRET_KEY_AUTO`, the file of the key Rollcall makes without them.
-pub fn install_from_env() -> Result<()> {
+pub async fn install_from_env(pool: &Db) -> Result<()> {
     let read = |name: &str| -> Result<Option<String>> {
         Ok(crate::config::var(name)?.filter(|k| !k.trim().is_empty()))
     };
     let generated = read("SECRET_KEY_AUTO")?.map(|p| PathBuf::from(p.trim()));
+    let mut sealed = Vec::new();
+    for (table, id, column) in COLUMNS {
+        sealed.extend(
+            stored(pool, table, *id, column)
+                .await?
+                .into_iter()
+                .map(|(_, v)| v)
+                .filter(|v| is_sealed(v)),
+        );
+    }
     let (now, old, from) = resolve(
         read("SECRET_KEY")?.as_deref(),
         read("SECRET_KEY_OLD")?.as_deref(),
         generated.as_deref(),
+        &sealed,
     )?;
     install(now, old);
     if let Ok(mut s) = SOURCE.write() {
@@ -478,10 +522,14 @@ pub async fn migrate_and_log(pool: &Db) {
                         format!("encrypted with the key in {}", file.display())
                     }
                     KeySource::None => "stored plain again (no SECRET_KEY)".to_string(),
+                    KeySource::Missing(file) => {
+                        format!("stored plain again ({} is missing)", file.display())
+                    }
                 };
                 tracing::info!("saved secrets: {} {how}", r.changed);
             }
-            if r.unreadable > 0 {
+            // A missing key file was said already, with what to do.
+            if r.unreadable > 0 && !matches!(source(), KeySource::Missing(_)) {
                 tracing::error!(
                     "{} saved secrets (printer access codes, notification tokens or passwords) \
                      are encrypted with a SECRET_KEY that isn't the one set now. Set that key \
@@ -544,7 +592,7 @@ mod tests {
         let dir = scratch("key");
         // In a folder not made yet, as on a new volume.
         let file = dir.join("data").join("secret.key");
-        let (now, old, source) = resolve(None, None, Some(&file)).unwrap();
+        let (now, old, source) = resolve(None, None, Some(&file), &[]).unwrap();
         assert_eq!(source, KeySource::Generated(file.clone()));
         assert!(old.is_none());
         let sealed = now.unwrap().seal("bblp access code");
@@ -558,7 +606,7 @@ mod tests {
             assert_eq!(mode & 0o777, 0o600);
         }
         // The next start reads the same key.
-        let (again, ..) = resolve(None, None, Some(&file)).unwrap();
+        let (again, ..) = resolve(None, None, Some(&file), &[]).unwrap();
         assert_eq!(
             again.unwrap().open(&sealed).as_deref(),
             Some("bblp access code")
@@ -568,8 +616,49 @@ mod tests {
         assert_eq!(moved.open(&sealed).as_deref(), Some("bblp access code"));
         // SECRET_KEY_OLD still reads secrets from before.
         let old_key = "correct horse battery staple";
-        let (_, old, _) = resolve(None, Some(old_key), Some(&file)).unwrap();
+        let (_, old, _) = resolve(None, Some(old_key), Some(&file), &[]).unwrap();
         assert!(old.is_some());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// The made key's file gone, with secrets saved with it in the
+    /// database: no new key, until the file is back or the old key reads
+    /// them. With none saved, a new one is made as on a first start.
+    #[test]
+    fn a_missing_key_file_is_not_replaced_while_secrets_need_it() {
+        let dir = scratch("lost");
+        let file = dir.join("secret.key");
+        let (made, ..) = resolve(None, None, Some(&file), &[]).unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        let sealed = vec![made.unwrap().seal("bblp access code"), "plain".to_string()];
+        std::fs::remove_file(&file).unwrap();
+
+        let (now, old, source) = resolve(None, None, Some(&file), &sealed).unwrap();
+        assert_eq!(source, KeySource::Missing(file.clone()));
+        assert!(now.is_none() && old.is_none());
+        assert!(!file.exists(), "a new key was made over the lost one");
+
+        // What was in the file, as SECRET_KEY_OLD: a new key, and the old
+        // one reads them, to be encrypted again.
+        let (now, old, source) = resolve(None, Some(text.trim()), Some(&file), &sealed).unwrap();
+        assert_eq!(source, KeySource::Generated(file.clone()));
+        assert!(now.is_some());
+        assert_eq!(
+            old.unwrap().open(&sealed[0]).as_deref(),
+            Some("bblp access code")
+        );
+        std::fs::remove_file(&file).unwrap();
+
+        // The file put back: the secrets read again.
+        std::fs::write(&file, &text).unwrap();
+        let (now, _, source) = resolve(None, None, Some(&file), &sealed).unwrap();
+        assert_eq!(source, KeySource::Generated(file.clone()));
+        assert!(now.unwrap().open(&sealed[0]).is_some());
+        std::fs::remove_file(&file).unwrap();
+
+        // Nothing encrypted saved: a new key, as on a first start.
+        let (_, _, source) = resolve(None, None, Some(&file), &sealed[1..]).unwrap();
+        assert_eq!(source, KeySource::Generated(file.clone()));
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -577,10 +666,10 @@ mod tests {
     fn secret_key_wins_and_takes_over_from_the_made_key() {
         let dir = scratch("takeover");
         let file = dir.join("secret.key");
-        let (made, ..) = resolve(None, None, Some(&file)).unwrap();
+        let (made, ..) = resolve(None, None, Some(&file), &[]).unwrap();
         let sealed = made.unwrap().seal("smtp password");
         let mine = "correct horse battery staple";
-        let (now, old, source) = resolve(Some(mine), None, Some(&file)).unwrap();
+        let (now, old, source) = resolve(Some(mine), None, Some(&file), &[]).unwrap();
         assert_eq!(source, KeySource::Env);
         let now = now.unwrap();
         assert_eq!(now.open(&sealed), None);
@@ -588,19 +677,24 @@ mod tests {
         // over to SECRET_KEY by itself.
         assert_eq!(old.unwrap().open(&sealed).as_deref(), Some("smtp password"));
         // SECRET_KEY_OLD, when given, is the old one instead.
-        let (_, old, _) =
-            resolve(Some(mine), Some("another long enough key"), Some(&file)).unwrap();
+        let (_, old, _) = resolve(
+            Some(mine),
+            Some("another long enough key"),
+            Some(&file),
+            &[],
+        )
+        .unwrap();
         assert_eq!(old.unwrap().open(&sealed), None);
         // SECRET_KEY makes no file.
         let other = dir.join("never.key");
-        resolve(Some(mine), None, Some(&other)).unwrap();
+        resolve(Some(mine), None, Some(&other), &[]).unwrap();
         assert!(!other.exists());
         std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn with_no_key_file_set_secrets_stay_plain() {
-        let (now, old, source) = resolve(None, None, None).unwrap();
+        let (now, old, source) = resolve(None, None, None, &[]).unwrap();
         assert!(now.is_none() && old.is_none());
         assert_eq!(source, KeySource::None);
     }
@@ -610,7 +704,7 @@ mod tests {
         let dir = scratch("empty");
         let file = dir.join("secret.key");
         std::fs::write(&file, "\n").unwrap();
-        let e = resolve(None, None, Some(&file)).err().unwrap();
+        let e = resolve(None, None, Some(&file), &[]).err().unwrap();
         assert!(format!("{e:#}").contains("secret.key"), "{e:#}");
         std::fs::remove_dir_all(dir).unwrap();
     }

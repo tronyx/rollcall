@@ -4343,10 +4343,15 @@ export interface components {
             secrets_encrypted: boolean;
             /**
              * @description Where that key comes from: `secret_key`, `generated` (a file Rollcall
-             *     made, next to its data), or `none`.
+             *     made, next to its data), `none`, or `missing`: the file of the key
+             *     Rollcall made is gone, and secrets saved with it are in the database,
+             *     so no new key was made.
              */
             secrets_key: string;
-            /** @description The file of the key Rollcall made, when that's the one in use. */
+            /**
+             * @description The file of the key Rollcall made, when that's the one in use or the
+             *     one missing.
+             */
             secrets_key_file: string | null;
             /** @description Saved secrets no key here reads: `SECRET_KEY` is missing or changed. */
             secrets_unreadable: number;

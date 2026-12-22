@@ -272,7 +272,7 @@
 	const input = 'field mt-1 w-full';
 	const label = 'field-label';
 	const button =
-		'rounded-lg px-3 py-1.5 text-sm font-medium ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:ring-line-strong dark:hover:bg-slate-800';
+		'rounded-lg px-3 py-1.5 text-sm font-medium ring-1 ring-line-strong hover:bg-slate-50 disabled:opacity-50 dark:hover:bg-slate-800';
 	const primary = 'btn-primary px-3 py-1.5';
 	const danger =
 		'rounded-lg bg-red-600 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50';
@@ -513,7 +513,7 @@
 					upload = (e.currentTarget as HTMLInputElement).files?.[0] ?? null;
 					restoreName = upload ? UPLOAD : null;
 				}}
-				class="mt-1 block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-white file:px-3 file:py-1.5 file:text-sm file:font-medium file:ring-1 file:ring-slate-300 dark:file:bg-slate-800 dark:file:text-slate-100 dark:file:ring-line-strong"
+				class="mt-1 block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-white file:px-3 file:py-1.5 file:text-sm file:font-medium file:ring-1 file:ring-line-strong dark:file:bg-slate-800 dark:file:text-slate-100"
 			/>
 		</label>
 		{#if upload && restoreName === UPLOAD}

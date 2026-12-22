@@ -74,7 +74,9 @@ pub async fn create_from_printer(
         // the same print waiting here. Taken away once the record is there,
         // and only then: asked again for the same job (a printer connection
         // tries again after a failure), no other slice goes.
-        if let Some(slice) = waiting_slice(pool, me, printer_id, name, hint).await? {
+        if let Some(slice) =
+            waiting_slice(pool, me, printer_id, name, hint, Some(created.0.id)).await?
+        {
             pool.run(q("DELETE FROM prints WHERE id = $1").bind(slice))
                 .await?;
         }
@@ -280,7 +282,7 @@ pub async fn create_needing_grams(
         seconds: None,
         exact: false,
     };
-    if let Some(slice) = waiting_slice(pool, me, printer_id, name, hint).await? {
+    if let Some(slice) = waiting_slice(pool, me, printer_id, name, hint, None).await? {
         let print = get(pool, me, slice).await?;
         // With one filament, the tray it fed from is its spool.
         let mut spools = HashMap::new();
