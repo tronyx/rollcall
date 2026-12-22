@@ -4,6 +4,63 @@ The notable changes to Rollcall, newest first.
 
 Rollcall uses [semantic versioning](https://semver.org). Each release is a merge of `develop` into `main`, with its own [GitHub release](https://github.com/tronyx/rollcall/releases) and Docker image tag (such as `:0.1.0`). Versions before 1.0 are betas: things can still change between them. Changes waiting on `develop` are in [changelog.d/](changelog.d/), one file each, until the next release lists them here.
 
+## 0.8.0 (beta), 2026-12-21
+
+### Added
+
+- **A filament for one spool**: editing a filament that other entries share asks whether the change is for **All N spools** or **Only this spool**. Only this spool gives it a filament of its own, such as the one roll that's matte, or moves it to one of yours that already matches; the others keep theirs. `PUT /api/spools/{id}/filament` is new.
+- **Merge from Select mode**: on the Spools page, select two or more sealed entries of the same filament, then **Merge…**. They go into the oldest one, as **Merge into this one** on a spool's page does, after a word saying what that does and what spools with no price count at.
+- **Spoolman addresses that expire**: **It lasts** under **Settings › Apps and printers** makes an address that stops working after 7, 30 or 90 days or a year, as API tokens can. The list marks one past its last day **Expired**.
+- **Docs**: the Spoolman API section shows an nginx access log that leaves out an address's secret, the reverse proxy guide shows how to add `Strict-Transport-Security` in nginx and Caddy, and troubleshooting says the sign-in limits are counted in memory, by each copy of Rollcall.
+- **`DATABASE_MAX_CONNECTIONS`**: sets how many database connections Rollcall keeps open. The default stays 10, or 5 on SQLite.
+
+### Changed
+
+- **Contributing**: a pull request adds its changelog lines in a file of its own in `changelog.d/`, and a release moves them into `CHANGELOG.md` with `scripts/changelog.py`, so pull requests no longer conflict over the changelog.
+- **Filaments**: the finish is part of what makes a filament one, so a matte and a Standard spool of the same product are two filaments. Adding a spool, importing and the catalog match a filament with the same finish, where before a matte spool joined the Standard filament (as a Spoolman import with both did). A filament with no finish set now says **Standard** instead of **Not set**.
+- **Spools**: sorting by **Brand and material** (the usual order) lists spools by brand, then material and color, whatever their status. Before, open spools came first, then drying, sealed and used-up ones, each sorted by brand. The status now decides only between spools of the same filament.
+- **Spool names** in pickers and lists put the material right after the brand every time: a product line that doesn't name it reads "Snapmaker PLA SnapSpeed · Black" where it was "Snapmaker SnapSpeed (PLA) · Black", like "Deeplee PLA · Galaxy Black" beside it.
+- **Faster lists on shared servers**: spool lists, the dashboard numbers, brand lists, tag and scale lookups and the Spoolman API now find the spools you can see through indexes, instead of reading every account's spools each time.
+- **Faster Prints page**: prints are kept in the order they were printed by an index (a new `printed_at` column the database works out), so a page no longer sorts all of an account's prints.
+- **Lighter wear checks**: with wear limits set, the notification check reads only the prints since your parts went on or were last reset, not every print the account ever logged. During a print it ran every few seconds.
+- **Lighter print queue**: the queue reads its models' thumbnails and sliced plates in two queries for the whole queue instead of several for each model, and showing it no longer writes to the database. What a 3MF's plates take is kept when you add the model to the queue.
+- **Easier to see controls on light pages**: the edges of outline buttons, pill tabs and the −10 g buttons are darker, at 3:1 against a card, as WCAG asks. They were 1.5:1.
+- **Lighter app install**: installing or updating the app fetches the 11 files that start it, about 350 KiB, instead of all 3.5 MiB. The 3D viewer, the camera scanner, invoices and the other pages are kept the first time you open them.
+- **Faster Spools page**: the add-spool, order import, file import and log-print dialogs load the first time you open one instead of with the page.
+- **Backups use less memory**: a backup is written one table at a time instead of reading the whole database into memory first. The file is the same as before, and an encrypted backup still never writes the plain data to disk.
+- **Faster lists on large databases**: the foreign keys that had no index now have one on SQLite and PostgreSQL. The Spoolman `GET /spool` list leaves out used-up and archived spools in the database query, and builds only the page asked for when sorted by number, which is what Spoolman clients ask for.
+- **Dark mode surfaces**: cards stand a little further off the page, and raised surfaces off cards. Grey text on a raised surface such as a field now reads at 4.7:1, above the 4.5:1 WCAG asks for. Menus and popovers have their own surface, a step above the card they open over.
+- **Fields look the same everywhere**: the last seven fields with their own styling, in backup settings, the sort menu, the print weight, the "keep" count and the spool picker, now use the shared field style. The sort menu no longer disappears into the card in dark mode.
+- **Light-mode icons**: the drag handle in Locations and the chevron on print cards are darker, at 3:1 or better against white.
+- **Notifications keep up while a channel is slow**: the checks that send notifications run in their own task. A channel that takes a long time to answer delays the next check, but no longer stops Rollcall from hearing about changes, which could make it miss some and check every account again.
+- **Workshop mode borders**: fields, outline buttons and tabs get a 2 px line instead of 1 px, so they stand out in bright light, and a field you're typing in gets a 3 px one. Cards keep their thin line.
+- **Workshop mode, easier at the printer**: every link in the text is underlined, not only some. The focus outline sits 3 px off the control it marks. Nothing fades or slides, so what changed shows at once. On light pages the bar of what's left on a spool is darker, at 4.9:1 or better against its track. On dark pages the main buttons are brighter in each theme, standing out from the near-black cards at 4.3:1 or better, with their white text still at 4.6:1.
+
+### Fixed
+
+- **Brand filter**: the Spools page lists only the brands you have a spool of. A brand whose last spool you changed to another brand drops out (it stays while it's ticked, so you can clear it), and brands that only other accounts on the server use aren't listed. `GET /api/brands` takes `used=true` for this.
+- **Merging spools** with and without a price no longer spreads the known prices over every spool, which made each look cheaper: a spool with no price now counts at the priced ones' average per gram. Entries priced in different currencies can no longer be merged, where before their amounts were added as if in one currency.
+- **What's new** and the changelog under **Settings › About** show the unreleased changes again on a develop build. Since they moved into `changelog.d/`, the app only showed released versions.
+- **Slice all** in Bambu Studio and OrcaSlicer: every plate the slicer script sends now waits for its print. Before, each plate replaced the one before it, and only the last plate was recorded. Each print a printer reports takes the plate it matches by grams and print time, else the first plate still waiting. A plate only sliced to look at, and passed over for a later plate, is removed once the printer's own file shows which plate it printed.
+- The slicer script's help and the docs say when the slicer runs it: Bambu Studio, and OrcaSlicer for a Bambu Lab printer, run it on every slice, including one you only look at. They said it ran only on export. They now also warn against `--printed` with a Bambu Lab printer.
+- **View-only accounts**: pages no longer tell a view-only account how to add things it can't add. The Models page's drop zone, the slicer script panel on Prints, and the "add" hints on empty Prints, Queue, Equipment, Orders, Customers and Wall pages are hidden for it, and the Orders notice no longer points it to a Settings section it can't open.
+- **Searching on SQLite ignores case for every letter**: "écru" now finds a color named "ÉCRU". Before, SQLite matched case only for A to Z. The designer, license and printer filters in the model library also find names that start with a letter like "É".
+- **Weight changes check access inside their transaction**: a spool unshared or unloaded from a printer while its weight was being changed is no longer changed.
+- **Find it and slicer menus and the keyboard**: Escape closes them and puts the focus back on their button, instead of losing it. Screen readers no longer announce them as menus, since they are lists of links and buttons.
+- **Add spool, opened again quickly**: closing the dialog cancels what it was loading, so an answer from an earlier opening can't fill in the location of the next.
+- **Installed app and Python leftovers**: a `__pycache__` folder left in `frontend/static` by running the slicer script from there is no longer downloaded by the installed app. The Docker image already left it out.
+
+### Security
+
+- Saved passwords and tokens (printer access codes, notification tokens, the AI, mail and MQTT passwords, Etsy) are encrypted by default. Without `SECRET_KEY`, Rollcall makes a key of its own in `/app/data/secret.key` (`SECRET_KEY_AUTO`) and encrypts them at the next start, and backups then carry them encrypted. Keep `secret.key` with your backups. A `SECRET_KEY` kept elsewhere protects more and takes over from the made key by itself. **Settings › Email** says which key is in use.
+- **Local network addresses**: on a new install, accounts that aren't admins can't point printer connections or notification channels at addresses on your network until an admin turns on **Let everyone connect to addresses on the local network** in **Settings › Accounts**. This stops a member of a server with open registration from making Rollcall reach your router or NAS. Installs already in use keep the setting they have. The message a member sees now says where it's turned on.
+- **Sign-in cookie on HTTPS**: at the root of an HTTPS site the sign-in cookie is now `__Host-rollcall_session`. Browsers take a `__Host-` cookie only from Rollcall's own host, so another site under the same domain can't plant one that signs you into its account. Sign-ins from before keep working, and signing in again switches to the new cookie.
+- **Docker start-up**: when the container drops root it also clears the capabilities a program could inherit and sets `no_new_privs`, and, unless the container's capabilities were already cut down, empties the bounding set. Rollcall already ran with no capabilities. These flags also keep a program run by Rollcall from gaining any.
+- **Your own browser gets past the per-account sign-in limit**: after 30 wrong passwords for one account in 15 minutes, signing in to it waits, so a password can't be guessed from many addresses. Until now, only an address the account had signed in from since Rollcall started was exempt, so after a restart someone who knew a username could keep its owner out. A sign-in that works now also sets a `rollcall_device` cookie (`__Host-rollcall_device` at the root of an HTTPS site), remembered in the database for 400 days, and a browser that has one for the account isn't held up. The per-address limit still applies to it, and each account keeps at most 20 browsers.
+- **A setup code for a new install**: while there is no account, Rollcall writes a one-time setup code to its log when it starts, and creating the first account asks for it. Someone else who reaches a new install first can no longer make themselves its admin. Read it with `docker compose logs rollcall`, or `journalctl -u rollcall` for a native install.
+- **Passwords of 12 characters or more**: new and changed passwords need at least 12 characters, up from 8. Passwords set before keep working.
+- **ZIP uploads and the storage limit**: a ZIP of model files stops unpacking as soon as it passes the storage left for the account, instead of unpacking up to 8 GB and being turned away after.
+
 ## 0.7.4 (beta), 2026-12-20
 
 ### Added

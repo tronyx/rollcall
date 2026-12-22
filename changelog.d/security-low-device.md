@@ -1,3 +1,0 @@
-### Security
-
-- **Your own browser gets past the per-account sign-in limit**: after 30 wrong passwords for one account in 15 minutes, signing in to it waits, so a password can't be guessed from many addresses. Until now, only an address the account had signed in from since Rollcall started was exempt, so after a restart someone who knew a username could keep its owner out. A sign-in that works now also sets a `rollcall_device` cookie (`__Host-rollcall_device` at the root of an HTTPS site), remembered in the database for 400 days, and a browser that has one for the account isn't held up. The per-address limit still applies to it, and each account keeps at most 20 browsers.
