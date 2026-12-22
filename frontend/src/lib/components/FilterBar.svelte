@@ -245,7 +245,7 @@
 		<span class="mr-auto"></span>
 		<select
 			bind:value={sort}
-			class="hidden rounded-lg sm:block border-0 bg-white py-1 pr-8 pl-3 text-xs font-medium text-slate-700 shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-900 dark:text-slate-200 dark:ring-line-strong"
+			class="field hidden py-1 pr-8 text-xs font-medium text-slate-700 sm:block dark:text-slate-200"
 			aria-label="Sort by"
 		>
 			{#each SORTS as o (o.value)}<option value={o.value}>Sort: {o.label}</option>{/each}

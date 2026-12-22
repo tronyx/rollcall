@@ -205,7 +205,7 @@
 				<ul
 					id="nav-more"
 					hidden={!moreOpen}
-					class="absolute top-full right-0 z-40 mt-1 w-48 rounded-xl bg-white p-1 shadow-lg ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-line-strong"
+					class="absolute top-full right-0 z-40 mt-1 w-48 rounded-xl bg-white p-1 shadow-lg ring-1 ring-slate-200 dark:bg-overlay dark:ring-line-strong"
 				>
 					{#each extras as l (l.href)}
 						{@const active = l.match(current)}
@@ -278,7 +278,7 @@
 					<ul
 						id="nav-account"
 						hidden={!accountOpen}
-						class="absolute top-full right-0 z-40 mt-1 w-56 rounded-xl bg-white p-1 shadow-lg ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-line-strong"
+						class="absolute top-full right-0 z-40 mt-1 w-56 rounded-xl bg-white p-1 shadow-lg ring-1 ring-slate-200 dark:bg-overlay dark:ring-line-strong"
 					>
 						<li class="px-3 py-2 text-sm text-slate-600 dark:text-slate-300">
 							Signed in as

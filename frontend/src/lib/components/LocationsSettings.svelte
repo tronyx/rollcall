@@ -458,7 +458,7 @@
 						<button
 							type="button"
 							data-handle
-							class="-ml-1 flex size-8 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-600 active:cursor-grabbing dark:hover:bg-slate-800 dark:hover:text-slate-300"
+							class="-ml-1 flex size-8 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-600 active:cursor-grabbing dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-300"
 							aria-label="Move {l.name}: drag, or use the up and down arrow keys"
 							title="Drag to move"
 							disabled={busy && dragId !== l.id}

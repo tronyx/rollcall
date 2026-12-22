@@ -156,7 +156,7 @@
 		onclick={show}
 		onblur={close}
 		onkeydown={key}
-		class="w-full truncate rounded-lg border-0 bg-white py-2 pr-8 pl-3 text-sm shadow-sm ring-1 ring-slate-300 placeholder:text-slate-500 focus:ring-2 focus:ring-orange-500 disabled:opacity-50 dark:bg-slate-800 dark:ring-line-strong dark:placeholder:text-slate-400"
+		class="field w-full truncate pr-8 placeholder:text-slate-500 disabled:opacity-50 dark:placeholder:text-slate-400"
 	/>
 	<svg
 		class="pointer-events-none absolute top-1/2 right-2.5 size-4 -translate-y-1/2 text-slate-500"

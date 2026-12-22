@@ -269,9 +269,8 @@
 		return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 	}
 
-	const input =
-		'mt-1 w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-line-strong';
-	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
+	const input = 'field mt-1 w-full';
+	const label = 'field-label';
 	const button =
 		'rounded-lg px-3 py-1.5 text-sm font-medium ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:ring-line-strong dark:hover:bg-slate-800';
 	const primary = 'btn-primary px-3 py-1.5';
