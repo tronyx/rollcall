@@ -1,4 +1,4 @@
-use super::{prints::PRINTED_AT, spool_access, spools};
+use super::{prints::PRINTED_AT, spool_visible, spools};
 use crate::{
     db::{Db, Dec, OptDec, q},
     error::{AppError, AppResult},
@@ -23,7 +23,7 @@ pub async fn inventory_stats(pool: &Db, me: Uuid) -> AppResult<InventoryStats> {
                    {low} AS is_low_stock
             FROM spools s
             JOIN user_settings st ON st.user_id = s.owner_id
-            WHERE {} IS NOT NULL
+            WHERE {}
         )
         SELECT
             count(CASE WHEN status NOT IN ('empty', 'archived') THEN 1 END) AS spools_in_stock,
@@ -43,7 +43,7 @@ pub async fn inventory_stats(pool: &Db, me: Uuid) -> AppResult<InventoryStats> {
                                                                             AS low_stock_threshold_g
         FROM v
         "#,
-        spool_access("s.owner_id", "s.location_id", "$1"),
+        spool_visible("s.owner_id", "s.location_id", "$1"),
         low = super::LOW_STOCK,
     );
     let mut stats: InventoryStats = pool.one(q(sql).bind(me)).await?;
@@ -55,11 +55,11 @@ pub async fn inventory_stats(pool: &Db, me: Uuid) -> AppResult<InventoryStats> {
         SELECT s.remaining_weight_g, s.initial_weight_g, s.spool_count,
                (s.owner_id <> $1) AS shared
         FROM spools s
-        WHERE {} IS NOT NULL
+        WHERE {}
           AND s.spool_count > 1
           AND s.status NOT IN ('empty', 'archived')
         "#,
-        spool_access("s.owner_id", "s.location_id", "$1")
+        spool_visible("s.owner_id", "s.location_id", "$1")
     );
     let rows: Vec<Several> = pool.all(q(several).bind(me)).await?;
     for r in rows {

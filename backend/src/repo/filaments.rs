@@ -1,6 +1,6 @@
 use super::{
     lookups::{material_id_by_code, upsert_brand},
-    spool_access,
+    spool_visible,
 };
 use crate::{
     db::{Db, Tx, new_id, now, q},
@@ -28,10 +28,10 @@ async fn query_filaments(pool: &Db, me: Uuid, id: Option<Uuid>) -> AppResult<Vec
         WHERE ($1 IS NULL AND f.owner_id = $2)
            OR (f.id = $1 AND (f.owner_id = $2 OR EXISTS (
                 SELECT 1 FROM spools s WHERE s.filament_id = f.id
-                  AND {} IS NOT NULL)))
+                  AND {})))
         ORDER BY lower(b.name), m.code, lower(f.color_name)
         "#,
-        spool_access("s.owner_id", "s.location_id", "$2")
+        spool_visible("s.owner_id", "s.location_id", "$2")
     );
     let rows: Vec<Filament> = pool.all(q(sql).bind(id).bind(me)).await?;
     Ok(rows.into_iter().map(Filament::computed).collect())

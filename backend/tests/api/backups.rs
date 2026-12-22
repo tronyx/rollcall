@@ -566,14 +566,16 @@ async fn backups_cover_the_schema() {
     use rollcall::db::{Backend, q};
     use std::collections::BTreeSet;
     let pool = test_db().await;
-    // The tables (not views) of this database and their columns. MySQL's
-    // generated columns, which only back its indexes, hold no data.
+    // The tables (not views) of this database and their columns. Generated
+    // columns, which only back indexes, hold no data: the database works
+    // them out again. (SQLite's table_info leaves them out itself.)
     let sql = match pool.backend() {
         Backend::Postgres => {
             "SELECT c.table_name::text, c.column_name::text FROM information_schema.columns c \
              JOIN information_schema.tables t \
                ON t.table_schema = c.table_schema AND t.table_name = c.table_name \
-             WHERE c.table_schema = current_schema() AND t.table_type = 'BASE TABLE'"
+             WHERE c.table_schema = current_schema() AND t.table_type = 'BASE TABLE' \
+               AND c.is_generated = 'NEVER'"
         }
         Backend::MySql => {
             "SELECT CAST(c.table_name AS CHAR), CAST(c.column_name AS CHAR) \

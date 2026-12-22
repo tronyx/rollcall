@@ -91,7 +91,7 @@ pub(crate) fn contains_pattern(input: &str) -> Option<String> {
 ///
 /// The subquery returns at most one row: `location_shares` has the primary
 /// key `(location_id, user_id)` and both are fixed by the comparison.
-pub(crate) fn spool_access(owner: &str, location: &str, me: &str) -> String {
+pub fn spool_access(owner: &str, location: &str, me: &str) -> String {
     assert!(
         is_qualified(owner) && is_qualified(location),
         "spool_access needs table-qualified columns, got {owner:?} and {location:?}"
@@ -100,6 +100,33 @@ pub(crate) fn spool_access(owner: &str, location: &str, me: &str) -> String {
         "(CASE WHEN {owner} = {me} THEN 'owner' ELSE \
          (SELECT ls.access FROM location_shares ls \
           WHERE ls.location_id = {location} AND ls.user_id = {me}) END)"
+    )
+}
+
+/// SQL that is true for the spools account `me` can see: its own, and those
+/// in locations shared with it. The same spools `spool_access` gives an
+/// access for, but in a form the indexes on `spools.owner_id`,
+/// `spools.location_id` and `location_shares.user_id` serve, so a list
+/// doesn't read every account's spools. Columns as for `spool_access`.
+pub fn spool_visible(owner: &str, location: &str, me: &str) -> String {
+    shared_with(owner, location, me, "")
+}
+
+/// SQL that is true for the spools account `me` may change: its own, and
+/// those in locations shared with it to edit. `spool_access` in
+/// `('owner', 'edit')`, in a form the indexes serve.
+pub fn spool_editable(owner: &str, location: &str, me: &str) -> String {
+    shared_with(owner, location, me, " AND ls.access = 'edit'")
+}
+
+fn shared_with(owner: &str, location: &str, me: &str, and: &str) -> String {
+    assert!(
+        is_qualified(owner) && is_qualified(location),
+        "spool filters need table-qualified columns, got {owner:?} and {location:?}"
+    );
+    format!(
+        "({owner} = {me} OR {location} IN \
+         (SELECT ls.location_id FROM location_shares ls WHERE ls.user_id = {me}{and}))"
     )
 }
 

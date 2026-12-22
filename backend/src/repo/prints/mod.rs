@@ -33,8 +33,9 @@ async fn price_power(pool: &Db, id: Uuid) -> AppResult<()> {
 /// When a print was printed, for putting prints in order and telling
 /// recent ones: when it finished, or for a slice still waiting (and a
 /// record from a backup made before prints had a finish time) when it was
-/// made. For the `prints` table as `p`.
-pub(crate) const PRINTED_AT: &str = "coalesce(p.finished_at, p.created_at)";
+/// made. For the `prints` table as `p`. The database works the column out
+/// as `coalesce(finished_at, created_at)`, and indexes it with the owner.
+pub(crate) const PRINTED_AT: &str = "p.printed_at";
 
 /// Removes a print, giving back the filament it took.
 pub async fn delete(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {

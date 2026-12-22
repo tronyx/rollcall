@@ -3,7 +3,7 @@
 //! spools, filaments and brands, the NFC tags a printer links, and the
 //! filament a printer reports using.
 
-use super::{snapshots, spool_access, spool_tags, spools};
+use super::{snapshots, spool_tags, spool_visible, spools};
 use crate::{
     db::{Db, OptDec, Tx, insert_ignore, new_id, now, q},
     error::{AppError, AppResult},
@@ -347,9 +347,9 @@ pub async fn listed_filaments(
          JOIN materials m ON m.id = f.material_id \
          WHERE ($2 IS NULL OR f.id = $2) \
            AND (f.owner_id = $1 OR EXISTS (SELECT 1 FROM spools s \
-                WHERE s.filament_id = f.id AND {} IS NOT NULL)) \
+                WHERE s.filament_id = f.id AND {})) \
          ORDER BY f.created_at, f.id",
-        spool_access("s.owner_id", "s.location_id", "$1")
+        spool_visible("s.owner_id", "s.location_id", "$1")
     );
     Ok(pool.all(q(sql).bind(me).bind(id)).await?)
 }

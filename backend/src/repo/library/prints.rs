@@ -6,13 +6,13 @@ use crate::{
     db::{Db, q},
     error::{AppError, AppResult},
     model_files,
-    models::{LibraryModelDetail, SlicedPlate},
+    models::{LibraryModelDetail, ModelFile, SlicedPlate},
 };
-use std::path::Path;
+use std::{collections::HashMap, path::Path};
 use uuid::Uuid;
 
 /// Fills in what each sliced 3MF takes to print, reading a file the first
-/// time it's asked for.
+/// time it's asked for and keeping what it found.
 pub async fn with_plates(
     pool: &Db,
     uploads: &Path,
@@ -31,33 +31,132 @@ pub async fn with_plates(
         else {
             continue;
         };
-        let plates = match info
-            .print_info
-            .as_deref()
-            .filter(|j| counts_objects(j))
-            .map(serde_json::from_str)
-        {
-            Some(Ok(p)) => p,
-            _ => {
-                let Some(path) = file_path(uploads, library, f, &info.file_name) else {
-                    continue;
-                };
-                let plates = tokio::task::spawn_blocking(move || model_files::sliced_plates(&path))
-                    .await
-                    .unwrap_or_default();
-                let json = serde_json::to_string(&plates).map_err(anyhow::Error::from)?;
-                pool.run(
-                    q("UPDATE model_files SET print_info = $2 WHERE id = $1")
-                        .bind(f.id)
-                        .bind(json),
-                )
-                .await?;
-                plates
-            }
+        let Some((plates, read)) = plates_of(
+            uploads,
+            library,
+            f,
+            &info.file_name,
+            info.print_info.as_deref(),
+        )
+        .await?
+        else {
+            continue;
         };
+        if let Some(json) = read {
+            pool.run(
+                q("UPDATE model_files SET print_info = $2 WHERE id = $1")
+                    .bind(f.id)
+                    .bind(json),
+            )
+            .await?;
+        }
         f.plates = plates;
     }
     Ok(d)
+}
+
+/// What the plates of a sliced 3MF take: what was read from it before,
+/// else read from the file now, with what to keep of it. None when the
+/// file can't be found.
+async fn plates_of(
+    uploads: &Path,
+    library: &Path,
+    f: &ModelFile,
+    file_name: &str,
+    print_info: Option<&str>,
+) -> AppResult<Option<(Vec<SlicedPlate>, Option<String>)>> {
+    if let Some(Ok(plates)) = print_info
+        .filter(|j| counts_objects(j))
+        .map(serde_json::from_str)
+    {
+        return Ok(Some((plates, None)));
+    }
+    let Some(path) = file_path(uploads, library, f, file_name) else {
+        return Ok(None);
+    };
+    let plates = tokio::task::spawn_blocking(move || model_files::sliced_plates(&path))
+        .await
+        .unwrap_or_default();
+    let json = serde_json::to_string(&plates).map_err(anyhow::Error::from)?;
+    Ok(Some((plates, Some(json))))
+}
+
+/// The models in your print queue: each one's thumbnail and sliced 3MFs
+/// with their plates, in the order a model's page lists its files. Two
+/// reads for the whole queue. Reads a 3MF never read before without
+/// keeping what it found: adding to the queue keeps it (`with_plates`).
+pub async fn queued(
+    pool: &Db,
+    uploads: &Path,
+    library: &Path,
+    me: Uuid,
+) -> AppResult<HashMap<Uuid, Queued>> {
+    let models: Vec<(Uuid, Option<String>)> = pool
+        .all(
+            q("SELECT m.id, m.thumbnail FROM models m \
+               WHERE m.owner_id = $1 \
+                 AND m.id IN (SELECT model_id FROM print_queue WHERE owner_id = $1)")
+            .bind(me),
+        )
+        .await?;
+    let mut out: HashMap<Uuid, Queued> = models
+        .into_iter()
+        .map(|(id, thumbnail)| {
+            (
+                id,
+                Queued {
+                    thumbnail_url: super::thumbnail_url(id, thumbnail.as_deref()),
+                    files: Vec::new(),
+                },
+            )
+        })
+        .collect();
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        #[sqlx(flatten)]
+        file: ModelFile,
+        file_name: String,
+        print_info: Option<String>,
+    }
+    let rows: Vec<Row> = pool
+        .all(
+            q(
+                "SELECT f.id, f.model_id, f.source, f.original_name, f.format, f.size_bytes, \
+                      f.sha256, f.created_at, f.print_printer, f.print_nozzle_mm, \
+                      f.print_layer_mm, f.print_bed_type, f.size_x_mm, f.size_y_mm, f.size_z_mm, \
+                      f.file_name, f.print_info \
+               FROM model_files f JOIN models m ON m.id = f.model_id \
+               WHERE m.owner_id = $1 AND f.format = '3mf' \
+                 AND f.model_id IN (SELECT model_id FROM print_queue WHERE owner_id = $1) \
+               ORDER BY lower(f.original_name), f.id",
+            )
+            .bind(me),
+        )
+        .await?;
+    for r in rows {
+        let Some((plates, _)) = plates_of(
+            uploads,
+            library,
+            &r.file,
+            &r.file_name,
+            r.print_info.as_deref(),
+        )
+        .await?
+        else {
+            continue;
+        };
+        if let Some(m) = out.get_mut(&r.file.model_id) {
+            m.files.push(ModelFile { plates, ..r.file });
+        }
+    }
+    Ok(out)
+}
+
+/// A model in the print queue, as `queued` reads it.
+pub struct Queued {
+    pub thumbnail_url: Option<String>,
+    /// Its sliced 3MFs, with their plates.
+    pub files: Vec<ModelFile>,
 }
 
 /// Whether what was read from a 3MF before says how many objects its
