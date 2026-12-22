@@ -117,7 +117,7 @@
 	{:else}
 		<p class={hint}>Nothing paid yet.</p>
 	{/if}
-	<dl class="mt-3 space-y-1 border-t border-slate-200 pt-3 text-sm dark:border-slate-700">
+	<dl class="mt-3 space-y-1 border-t border-slate-200 pt-3 text-sm dark:border-line-strong">
 		<div class="flex justify-between">
 			<dt>Paid</dt>
 			<dd class="tabular-nums">{money(order.amount_paid, order.currency)}</dd>

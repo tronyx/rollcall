@@ -168,7 +168,7 @@
 			return 'bg-emerald-500 ring-emerald-200 dark:bg-emerald-400 dark:ring-emerald-900';
 		if (state === 'offline') return 'bg-red-500 ring-red-200 dark:bg-red-400 dark:ring-red-900';
 		if (state) return 'bg-amber-500 ring-amber-200 dark:bg-amber-400 dark:ring-amber-900';
-		return 'bg-slate-300 ring-slate-200 dark:bg-slate-600 dark:ring-slate-800';
+		return 'bg-slate-300 ring-slate-200 dark:bg-slate-600 dark:ring-line';
 	}
 
 	const nozzlesOf = (p: Printer) =>
@@ -329,7 +329,7 @@
 			<button
 				type="button"
 				onclick={() => (editingId = null)}
-				class="rounded-lg px-4 py-2 text-sm font-semibold ring-1 ring-slate-300 dark:ring-slate-700"
+				class="rounded-lg px-4 py-2 text-sm font-semibold ring-1 ring-slate-300 dark:ring-line-strong"
 			>
 				Cancel
 			</button>
@@ -431,7 +431,7 @@
 										? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200'
 										: linked[p.id]
 											? 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200'
-											: 'text-slate-600 ring-1 ring-slate-300 dark:text-slate-300 dark:ring-slate-600'}"
+											: 'text-slate-600 ring-1 ring-slate-300 dark:text-slate-300 dark:ring-line-strong'}"
 								>
 									{linked[p.id] === 'online'
 										? 'connected'
@@ -490,7 +490,7 @@
 						</span>
 					</button>
 					<div
-						class="flex flex-wrap items-center justify-end gap-1 border-t border-slate-100 px-2 py-1 dark:border-slate-800"
+						class="flex flex-wrap items-center justify-end gap-1 border-t border-slate-100 px-2 py-1 dark:border-line-soft"
 					>
 						{#if confirmId === p.id}
 							<ConfirmInline

@@ -729,7 +729,7 @@
 				<button
 					type="button"
 					disabled={readingLabel || parsing}
-					class="flex w-full items-center justify-center gap-2 rounded-lg px-4 py-2.5 font-medium text-slate-700 ring-1 ring-slate-300 disabled:opacity-60 dark:text-slate-200 dark:ring-slate-700"
+					class="flex w-full items-center justify-center gap-2 rounded-lg px-4 py-2.5 font-medium text-slate-700 ring-1 ring-slate-300 disabled:opacity-60 dark:text-slate-200 dark:ring-line-strong"
 					onclick={() => labelInput?.click()}
 				>
 					<svg
@@ -795,7 +795,7 @@
 				</button>
 				<button
 					type="button"
-					class="rounded-lg px-4 py-2.5 font-medium text-slate-700 ring-1 ring-slate-300 dark:text-slate-200 dark:ring-slate-700"
+					class="rounded-lg px-4 py-2.5 font-medium text-slate-700 ring-1 ring-slate-300 dark:text-slate-200 dark:ring-line-strong"
 					onclick={() => (step = 'review')}
 				>
 					Enter manually
@@ -845,7 +845,7 @@
 				it is, and the lot number comes along.
 			</p>
 			<ul
-				class="divide-y divide-slate-200 rounded-xl bg-white ring-1 ring-slate-200 dark:divide-slate-700 dark:bg-slate-800 dark:ring-slate-700"
+				class="divide-y divide-slate-200 rounded-xl bg-white ring-1 ring-slate-200 dark:divide-line-soft dark:bg-slate-800 dark:ring-line-strong"
 			>
 				{#each labelFound as e, i (i)}
 					<li class="flex items-start gap-3 px-3 py-2">
@@ -874,7 +874,7 @@
 				</button>
 				<button
 					type="button"
-					class="rounded-lg px-4 py-2.5 font-medium text-slate-700 ring-1 ring-slate-300 dark:text-slate-200 dark:ring-slate-700"
+					class="rounded-lg px-4 py-2.5 font-medium text-slate-700 ring-1 ring-slate-300 dark:text-slate-200 dark:ring-line-strong"
 					onclick={reset}
 				>
 					Back
@@ -912,7 +912,7 @@
 			{/if}
 			{#if parsed}
 				<div
-					class="flex gap-3 rounded-xl bg-white p-3 ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-slate-700"
+					class="flex gap-3 rounded-xl bg-white p-3 ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-line-strong"
 				>
 					{#if form.image_url}
 						<img
@@ -944,7 +944,7 @@
 				{/each}
 			{:else if fromCatalog}
 				<p
-					class="rounded-lg bg-white px-3 py-2 text-sm ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-slate-700"
+					class="rounded-lg bg-white px-3 py-2 text-sm ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-line-strong"
 				>
 					Filled in from {catalogName(fromCatalog.source)}: {fromCatalog.brand_name}
 					{fromCatalog.product_name}, {fromCatalog.color_name}{#if labelRead}, with the lot number
@@ -1049,7 +1049,7 @@
 
 			<details
 				open={!!parsed}
-				class="rounded-xl bg-white p-3 ring-1 ring-slate-200 dark:bg-slate-800/50 dark:ring-slate-700"
+				class="rounded-xl bg-white p-3 ring-1 ring-slate-200 dark:bg-slate-800/50 dark:ring-line-strong"
 			>
 				<summary class="cursor-pointer text-sm font-semibold">Manufacturer print settings</summary>
 				<div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -1256,12 +1256,12 @@
 
 			{#if error}{@render problem(error)}{/if}
 			<div
-				class="sticky bottom-0 -mx-4 flex gap-2 border-t border-slate-200 bg-slate-50/95 px-4 py-3 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95"
+				class="sticky bottom-0 -mx-4 flex gap-2 border-t border-slate-200 bg-slate-50/95 px-4 py-3 backdrop-blur dark:border-line-soft dark:bg-slate-900/95"
 			>
 				<button
 					type="button"
 					onclick={reset}
-					class="rounded-lg px-4 py-2.5 font-medium ring-1 ring-slate-300 dark:ring-slate-700"
+					class="rounded-lg px-4 py-2.5 font-medium ring-1 ring-slate-300 dark:ring-line-strong"
 				>
 					Back
 				</button>

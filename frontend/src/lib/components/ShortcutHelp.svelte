@@ -41,12 +41,12 @@
 
 <dialog
 	bind:this={dialog}
-	class="m-auto w-[min(28rem,calc(100%-2rem))] rounded-2xl bg-white p-0 text-slate-900 shadow-xl ring-1 ring-slate-200 backdrop:bg-black/40 dark:bg-slate-900 dark:text-slate-100 dark:ring-slate-800"
+	class="m-auto w-[min(28rem,calc(100%-2rem))] rounded-2xl bg-white p-0 text-slate-900 shadow-xl ring-1 ring-slate-200 backdrop:bg-black/40 dark:bg-slate-900 dark:text-slate-100 dark:ring-line"
 	aria-labelledby="shortcuts-title"
 	closedby="any"
 >
 	<div
-		class="flex items-center justify-between border-b border-slate-200 px-4 py-3 dark:border-slate-800"
+		class="flex items-center justify-between border-b border-slate-200 px-4 py-3 dark:border-line-soft"
 	>
 		<h2 id="shortcuts-title" class="font-semibold">Keyboard shortcuts</h2>
 		<button
@@ -63,7 +63,7 @@
 			<dt>
 				{#each s.keys.split(' ') as k, i (i)}
 					<kbd
-						class="rounded border border-slate-300 bg-slate-50 px-1.5 py-0.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-800"
+						class="rounded border border-slate-300 bg-slate-50 px-1.5 py-0.5 font-mono text-xs dark:border-line-strong dark:bg-slate-800"
 					>
 						{k}
 					</kbd>{' '}

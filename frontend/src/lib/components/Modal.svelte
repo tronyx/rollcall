@@ -54,7 +54,7 @@
 	aria-labelledby="{uid}-title"
 >
 	<div
-		class="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/95 px-4 py-3 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95"
+		class="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/95 px-4 py-3 backdrop-blur dark:border-line-soft dark:bg-slate-900/95"
 	>
 		<h2 id="{uid}-title" class="min-w-0 text-lg font-semibold">
 			{#if heading}{@render heading()}{:else}{title}{/if}

@@ -5,7 +5,7 @@
 	import { retrySlow, slowRequests, stopWaiting } from '#lib/api/client.ts';
 
 	const button =
-		'rounded-lg bg-white px-3 py-1.5 text-sm font-semibold text-slate-900 ring-1 ring-slate-300 hover:bg-slate-100 dark:bg-slate-800 dark:text-slate-100 dark:ring-slate-600 dark:hover:bg-slate-700';
+		'rounded-lg bg-white px-3 py-1.5 text-sm font-semibold text-slate-900 ring-1 ring-slate-300 hover:bg-slate-100 dark:bg-slate-800 dark:text-slate-100 dark:ring-line-strong dark:hover:bg-slate-700';
 </script>
 
 {#if $slowRequests.reads + $slowRequests.writes > 0}

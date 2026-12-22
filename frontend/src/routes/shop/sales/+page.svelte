@@ -172,7 +172,7 @@
 					<span class={muted}>Point at a month for its numbers.</span>
 				{/if}
 			</p>
-			<div class="flex h-40 items-end gap-0.5 border-b border-slate-200 dark:border-slate-700">
+			<div class="flex h-40 items-end gap-0.5 border-b border-slate-200 dark:border-line-strong">
 				{#each s.months as m, i (m.month)}
 					<button
 						type="button"
@@ -211,7 +211,7 @@
 					</thead>
 					<tbody>
 						{#each s.months.toReversed() as m (m.month)}
-							<tr class="border-t border-slate-100 dark:border-slate-800">
+							<tr class="border-t border-slate-100 dark:border-line-soft">
 								<td class="py-1">{monthLabel(m.month, true)}</td>
 								<td class="py-1 text-right">{m.orders}</td>
 								<td class="py-1 text-right">{m$(m.amount)}</td>
@@ -224,7 +224,7 @@
 
 		{#if !s.orders}
 			<div
-				class="rounded-2xl border-2 border-dashed border-slate-300 px-4 py-10 text-center dark:border-slate-700"
+				class="rounded-2xl border-2 border-dashed border-slate-300 px-4 py-10 text-center dark:border-line-strong"
 			>
 				<p class="font-medium">No orders sold in this time yet.</p>
 				<p class="mx-auto mt-1 max-w-md text-sm text-slate-500 dark:text-slate-400">

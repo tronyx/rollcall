@@ -82,7 +82,7 @@
 </script>
 
 <div
-	class="mt-4 grid grid-cols-1 gap-2 border-t border-slate-100 pt-3 sm:grid-cols-2 dark:border-slate-800"
+	class="mt-4 grid grid-cols-1 gap-2 border-t border-slate-100 pt-3 sm:grid-cols-2 dark:border-line-soft"
 >
 	<label>
 		<span class="field-label"> Status </span>

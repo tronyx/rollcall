@@ -157,7 +157,7 @@
 			</p>
 		{/if}
 		{#if view.canEdit && spool.spool_count > 1 && spool.spools_left > 1}
-			<div class="mt-3 border-t border-slate-100 pt-3 dark:border-slate-800">
+			<div class="mt-3 border-t border-slate-100 pt-3 dark:border-line-soft">
 				<button type="button" class="btn-press" disabled={view.busy} onclick={takeOneOut}>
 					Take one out
 				</button>

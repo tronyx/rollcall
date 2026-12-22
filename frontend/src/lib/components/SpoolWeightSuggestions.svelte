@@ -46,7 +46,7 @@
 				<button
 					type="button"
 					onclick={() => (weight = Number(k.weight_g))}
-					class="rounded-full px-2.5 py-1 ring-1 ring-slate-300 hover:bg-slate-100 dark:ring-slate-700 dark:hover:bg-slate-800 {Number(
+					class="rounded-full px-2.5 py-1 ring-1 ring-slate-300 hover:bg-slate-100 dark:ring-line-strong dark:hover:bg-slate-800 {Number(
 						weight
 					) === Number(k.weight_g)
 						? 'bg-orange-50 ring-orange-400 dark:bg-slate-800 dark:ring-orange-500'

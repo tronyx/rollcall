@@ -245,7 +245,7 @@
 		<div class="flex justify-end gap-2 pt-1">
 			<button
 				type="button"
-				class="rounded-lg px-4 py-2 text-sm font-semibold ring-1 ring-slate-300 dark:ring-slate-700"
+				class="rounded-lg px-4 py-2 text-sm font-semibold ring-1 ring-slate-300 dark:ring-line-strong"
 				onclick={() => (open = false)}
 			>
 				Cancel

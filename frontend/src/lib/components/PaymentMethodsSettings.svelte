@@ -184,7 +184,7 @@
 </p>
 {#if methods?.length}
 	<ul
-		class="mb-3 divide-y divide-slate-100 rounded-lg ring-1 ring-slate-200 dark:divide-slate-800 dark:ring-slate-700"
+		class="mb-3 divide-y divide-slate-100 rounded-lg ring-1 ring-slate-200 dark:divide-line-soft dark:ring-line-strong"
 	>
 		{#each methods as m (m.id)}
 			<li class="px-3 py-2 text-sm">
@@ -237,7 +237,7 @@
 	</ul>
 {/if}
 {#if editing === 'new'}
-	<div class="mb-3 rounded-lg p-3 ring-1 ring-slate-200 dark:ring-slate-700">
+	<div class="mb-3 rounded-lg p-3 ring-1 ring-slate-200 dark:ring-line-strong">
 		{@render editor()}
 	</div>
 {:else}

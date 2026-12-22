@@ -96,7 +96,7 @@
 	// On a phone the drop-downs fold away so the spools show first.
 	let open = $state(false);
 	const field =
-		'w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-200 focus:ring-2 focus:ring-orange-500 dark:bg-slate-900 dark:ring-slate-700';
+		'w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-200 focus:ring-2 focus:ring-orange-500 dark:bg-slate-900 dark:ring-line-strong';
 </script>
 
 <div class="space-y-2">
@@ -111,7 +111,7 @@
 		/>
 		<button
 			type="button"
-			class="shrink-0 rounded-lg px-3 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 sm:hidden dark:text-slate-200 dark:ring-slate-700"
+			class="shrink-0 rounded-lg px-3 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 sm:hidden dark:text-slate-200 dark:ring-line-strong"
 			aria-expanded={open}
 			aria-controls="spool-filters"
 			onclick={() => (open = !open)}
@@ -134,7 +134,7 @@
 					class="flex shrink-0 items-center gap-1.5 rounded-full py-1 pr-3 pl-1.5 text-xs font-medium ring-1 {hue ===
 					c.id
 						? 'bg-orange-50 text-orange-900 ring-orange-400 dark:bg-orange-950/60 dark:text-orange-100 dark:ring-orange-600'
-						: 'text-slate-700 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800'}"
+						: 'text-slate-700 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-line-strong dark:hover:bg-slate-800'}"
 				>
 					<ColorSwatch hex={c.swatch} size="custom" class="size-4" />
 					{c.label}
@@ -245,14 +245,14 @@
 		<span class="mr-auto"></span>
 		<select
 			bind:value={sort}
-			class="hidden rounded-lg sm:block border-0 bg-white py-1 pr-8 pl-3 text-xs font-medium text-slate-700 shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700"
+			class="hidden rounded-lg sm:block border-0 bg-white py-1 pr-8 pl-3 text-xs font-medium text-slate-700 shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-900 dark:text-slate-200 dark:ring-line-strong"
 			aria-label="Sort by"
 		>
 			{#each SORTS as o (o.value)}<option value={o.value}>Sort: {o.label}</option>{/each}
 		</select>
 		{@render actions?.()}
 		<div
-			class="flex rounded-lg ring-1 ring-slate-300 dark:ring-slate-700"
+			class="flex rounded-lg ring-1 ring-slate-300 dark:ring-line-strong"
 			role="group"
 			aria-label="View"
 		>

@@ -167,7 +167,7 @@
 	{/if}
 
 	{#if past.length}
-		<ul class="divide-y divide-slate-100 text-sm dark:divide-slate-800 {running ? 'mt-3' : ''}">
+		<ul class="divide-y divide-slate-100 text-sm dark:divide-line-soft {running ? 'mt-3' : ''}">
 			{#each shown as s (s.id)}
 				<li class="flex items-center justify-between gap-2 py-1.5">
 					<span class="min-w-0">

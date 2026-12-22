@@ -91,7 +91,7 @@
 	}
 </script>
 
-<div class="mt-3 border-t border-slate-200 pt-3 dark:border-slate-800">
+<div class="mt-3 border-t border-slate-200 pt-3 dark:border-line-soft">
 	<div class="flex flex-wrap items-center justify-between gap-2">
 		<h3 class="text-sm font-semibold">Planned filament</h3>
 		{#if !adding}
@@ -110,7 +110,7 @@
 		</Notice>
 	{/if}
 	{#if planned.length}
-		<ul class="mt-2 divide-y divide-slate-200 text-sm dark:divide-slate-800">
+		<ul class="mt-2 divide-y divide-slate-200 text-sm dark:divide-line-soft">
 			{#each planned as p (p.filament_id)}
 				<li class="flex items-center gap-2 py-1.5">
 					<ColorSwatch hex={p.color_hex} size="sm" label={p.color_name} />
@@ -149,7 +149,7 @@
 				<select
 					bind:value={filamentId}
 					required
-					class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
+					class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm dark:border-line-strong dark:bg-slate-900"
 				>
 					<option value="" disabled>Pick one of yours</option>
 					{#each choices as s (s.filament_id)}
@@ -166,13 +166,13 @@
 					step="any"
 					required
 					bind:value={amount}
-					class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
+					class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm dark:border-line-strong dark:bg-slate-900"
 				/>
 			</label>
 			<button type="submit" disabled={busy} class="btn-primary px-3 py-1.5"> Add </button>
 			<button
 				type="button"
-				class="rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-slate-300 dark:ring-slate-700"
+				class="rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-slate-300 dark:ring-line-strong"
 				onclick={() => (adding = false)}
 			>
 				Cancel

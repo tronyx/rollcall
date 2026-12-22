@@ -130,7 +130,7 @@
 				<p id="openspool-fits" class="field-label">Your spools that fit, closest first</p>
 				<ul
 					aria-labelledby="openspool-fits"
-					class="divide-y divide-slate-200 dark:divide-slate-800"
+					class="divide-y divide-slate-200 dark:divide-line-soft"
 				>
 					{#each matches as s (s.id)}
 						<li>

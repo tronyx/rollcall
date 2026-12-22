@@ -46,7 +46,7 @@
 
 <dialog
 	bind:this={dialog}
-	class="m-auto w-[min(32rem,calc(100%-2rem))] rounded-2xl bg-white p-0 text-slate-900 shadow-xl ring-1 ring-slate-200 backdrop:bg-black/40 dark:bg-slate-900 dark:text-slate-100 dark:ring-slate-800"
+	class="m-auto w-[min(32rem,calc(100%-2rem))] rounded-2xl bg-white p-0 text-slate-900 shadow-xl ring-1 ring-slate-200 backdrop:bg-black/40 dark:bg-slate-900 dark:text-slate-100 dark:ring-line"
 	aria-labelledby="duplicate-title"
 	closedby="any"
 	onclose={() => {
@@ -55,7 +55,7 @@
 	}}
 >
 	{#if conflict}
-		<div class="border-b border-slate-200 px-4 py-3 dark:border-slate-800">
+		<div class="border-b border-slate-200 px-4 py-3 dark:border-line-soft">
 			<h2 id="duplicate-title" class="font-semibold">
 				{sameFile ? 'You already have this model' : 'A model with this name already exists'}
 			</h2>
@@ -134,7 +134,7 @@
 				</p>
 			{/if}
 		</div>
-		<div class="flex justify-end border-t border-slate-200 px-4 py-3 dark:border-slate-800">
+		<div class="flex justify-end border-t border-slate-200 px-4 py-3 dark:border-line-soft">
 			<button
 				type="button"
 				class="btn-outline py-2 font-semibold text-slate-700 dark:text-slate-200"

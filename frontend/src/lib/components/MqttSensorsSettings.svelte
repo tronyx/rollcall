@@ -142,7 +142,7 @@
 {#if open}
 	<form
 		onsubmit={add}
-		class="mb-3 space-y-3 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200 dark:bg-slate-800/50 dark:ring-slate-700"
+		class="mb-3 space-y-3 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200 dark:bg-slate-800/50 dark:ring-line-strong"
 	>
 		<fieldset>
 			<legend class="field-label">It is a</legend>
@@ -267,7 +267,7 @@
 {:else if !inputs.length && !open}
 	<p class="text-sm text-slate-500 dark:text-slate-400">None yet.</p>
 {:else}
-	<ul class="divide-y divide-slate-200 dark:divide-slate-800">
+	<ul class="divide-y divide-slate-200 dark:divide-line-soft">
 		{#each inputs as i (i.id)}
 			<li class="flex flex-wrap items-start justify-between gap-2 py-2.5">
 				<div class="min-w-0">

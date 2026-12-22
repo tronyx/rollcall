@@ -181,7 +181,7 @@
 				<button
 					type="button"
 					onclick={() => (open = false)}
-					class="rounded-lg px-4 py-2 text-sm font-semibold ring-1 ring-slate-300 dark:ring-slate-700"
+					class="rounded-lg px-4 py-2 text-sm font-semibold ring-1 ring-slate-300 dark:ring-line-strong"
 				>
 					Cancel
 				</button>

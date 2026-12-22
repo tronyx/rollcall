@@ -432,7 +432,7 @@
 {#if fromOrders.length}
 	<section class="mt-8">
 		<h2 class="stat-label mb-2">For your orders</h2>
-		<ul class="card divide-y divide-slate-200 dark:divide-slate-800">
+		<ul class="card divide-y divide-slate-200 dark:divide-line-soft">
 			{#each fromOrders as l (l.line_id)}
 				<li class="flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
 					<span>

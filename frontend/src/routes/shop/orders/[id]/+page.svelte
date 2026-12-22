@@ -680,7 +680,7 @@
 				<ul class="space-y-3">
 					{#each draft.items ?? [] as item, i (i)}
 						{@const saved = order?.items.find((x) => x.id === item.id)}
-						<li class="rounded-lg p-3 ring-1 ring-slate-200 dark:ring-slate-700">
+						<li class="rounded-lg p-3 ring-1 ring-slate-200 dark:ring-line-strong">
 							<div class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_5rem_7rem_auto] sm:items-end">
 								<label class="block">
 									<span class="field-label">What</span>
@@ -884,7 +884,7 @@
 			{#if write}
 				<div
 					class="flex flex-wrap items-center gap-3 {dirty && !isNew
-						? 'sticky bottom-0 z-10 -mx-2 rounded-t-xl border-t border-slate-200 bg-white/95 px-2 py-2 shadow-lg backdrop-blur-sm dark:border-slate-700 dark:bg-slate-900/95'
+						? 'sticky bottom-0 z-10 -mx-2 rounded-t-xl border-t border-slate-200 bg-white/95 px-2 py-2 shadow-lg backdrop-blur-sm dark:border-line-strong dark:bg-slate-900/95'
 						: ''}"
 				>
 					<button type="submit" class="btn-primary" disabled={busy}>
@@ -953,14 +953,14 @@
 						</div>
 					{/if}
 					<div
-						class="flex justify-between border-t border-slate-200 pt-1 font-semibold dark:border-slate-700"
+						class="flex justify-between border-t border-slate-200 pt-1 font-semibold dark:border-line-strong"
 					>
 						<dt>Total</dt>
 						<dd class="tabular-nums">{money(sums.total, draft.currency || 'USD')}</dd>
 					</div>
 				</dl>
 				{#if order}
-					<dl class="mt-3 space-y-1 border-t border-slate-200 pt-3 text-sm dark:border-slate-700">
+					<dl class="mt-3 space-y-1 border-t border-slate-200 pt-3 text-sm dark:border-line-strong">
 						<div class="flex justify-between">
 							<dt>Printed</dt>
 							<dd class="tabular-nums">{order.printed} of {order.pieces}</dd>

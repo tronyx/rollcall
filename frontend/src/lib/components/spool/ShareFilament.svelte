@@ -45,7 +45,7 @@
 </script>
 
 {#if link}
-	<div class="mt-3 border-t border-slate-100 pt-3 text-sm dark:border-slate-800">
+	<div class="mt-3 border-t border-slate-100 pt-3 text-sm dark:border-line-soft">
 		<a
 			href={link.href}
 			target="_blank"

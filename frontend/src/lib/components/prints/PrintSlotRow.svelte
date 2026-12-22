@@ -104,7 +104,7 @@
 								const v = e.currentTarget.valueAsNumber;
 								view.typed[k] = Number.isNaN(v) ? null : v;
 							}}
-							class="w-28 rounded-lg border-0 bg-white px-3 py-1.5 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700"
+							class="w-28 rounded-lg border-0 bg-white px-3 py-1.5 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-line-strong"
 						/>
 						g
 					</span>
@@ -139,7 +139,7 @@
 					</button>
 					<button
 						type="button"
-						class="rounded-lg px-3 py-2 text-sm font-semibold ring-1 ring-slate-300 dark:ring-slate-700"
+						class="rounded-lg px-3 py-2 text-sm font-semibold ring-1 ring-slate-300 dark:ring-line-strong"
 						disabled={view.busy === k}
 						onclick={() => view.act(k, () => api.assignPrintSlot(p.id, s.slot, { skip: true }))}
 					>

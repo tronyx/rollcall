@@ -71,12 +71,12 @@
 			{/if}
 			{#if compact}
 				<div
-					class="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800"
+					class="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-line"
 				>
 					<!-- Column names, lined up with SpoolRow's columns. Each row already says
 					     what its values are, so a screen reader skips these. -->
 					<div
-						class="flex items-center gap-3 border-b border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 dark:border-slate-800 dark:text-slate-400"
+						class="flex items-center gap-3 border-b border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 dark:border-line-soft dark:text-slate-400"
 						aria-hidden="true"
 					>
 						{#if selecting}<span class="w-5 shrink-0"></span>{/if}
@@ -86,7 +86,7 @@
 						<span class="hidden w-16 shrink-0 text-right md:block">Length</span>
 						<span class="w-24 shrink-0 text-right">Left</span>
 					</div>
-					<ul class="divide-y divide-slate-100 dark:divide-slate-800">
+					<ul class="divide-y divide-slate-100 dark:divide-line-soft">
 						{#each g.spools as spool (spool.id)}
 							<SpoolRow {spool} {selecting} selected={picked.has(spool.id)} onSelect={onpick} />
 						{/each}

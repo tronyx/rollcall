@@ -250,7 +250,7 @@
 		</form>
 	{/if}
 
-	<ul class="mt-3 divide-y divide-slate-200 text-sm dark:divide-slate-800">
+	<ul class="mt-3 divide-y divide-slate-200 text-sm dark:divide-line-soft">
 		{#each users as u (u.id)}
 			{@const me = u.id === session.user?.id}
 			<li class="py-2">
@@ -299,7 +299,7 @@
 									// A refused change (the last admin, say) puts the picker back.
 									picker.value = users.find((x) => x.id === u.id)?.role ?? u.role;
 								}}
-								class="rounded-lg border-0 bg-white py-1.5 pr-8 pl-3 text-sm font-medium ring-1 ring-slate-300 disabled:opacity-50 dark:bg-slate-800 dark:ring-slate-700"
+								class="rounded-lg border-0 bg-white py-1.5 pr-8 pl-3 text-sm font-medium ring-1 ring-slate-300 disabled:opacity-50 dark:bg-slate-800 dark:ring-line-strong"
 							>
 								{#each ROLES as r (r.value)}<option value={r.value}>{r.label}</option>{/each}
 							</select>

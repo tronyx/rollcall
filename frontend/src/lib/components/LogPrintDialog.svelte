@@ -136,7 +136,7 @@
 					{@const s = r.spool ? byId.get(r.spool) : undefined}
 					{@const state = check(r)}
 					<div
-						class="rounded-xl bg-white p-3 ring-1 ring-slate-200 dark:bg-slate-800/60 dark:ring-slate-700"
+						class="rounded-xl bg-white p-3 ring-1 ring-slate-200 dark:bg-slate-800/60 dark:ring-line-strong"
 					>
 						<div class="flex flex-wrap items-end gap-2">
 							<div class="min-w-0 flex-1 basis-56">

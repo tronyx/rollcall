@@ -456,7 +456,7 @@
 
 		<ul class="space-y-3">
 			{#each rows as row (row.id)}
-				<li class="rounded-xl ring-1 ring-slate-200 dark:ring-slate-800">
+				<li class="rounded-xl ring-1 ring-slate-200 dark:ring-line">
 					{#if editingId === row.id}
 						{@render editor(row.printer_name, true, row.nozzle_diameter_mm)}
 					{:else}

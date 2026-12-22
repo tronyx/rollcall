@@ -434,7 +434,7 @@
 			? 'Edit the printer to give it more filament slots, such as 4 for an AMS.'
 			: 'Edit the printer to change how many filament slots it has.'}
 	</p>
-	<ul class="mt-1 divide-y divide-slate-100 dark:divide-slate-800">
+	<ul class="mt-1 divide-y divide-slate-100 dark:divide-line-soft">
 		{#each handSlots as t (t.slot)}
 			{@const current = loadedIn(t.slot)}
 			<li class="flex flex-wrap items-center gap-3 py-2 text-sm">
@@ -480,7 +480,7 @@
 					: 'The slots show once the printer is connected.'}
 		</p>
 	{:else}
-		<ul class="divide-y divide-slate-100 dark:divide-slate-800">
+		<ul class="divide-y divide-slate-100 dark:divide-line-soft">
 			{#each trays as t, i (t.slot)}
 				{@const current = connection.slots.find((s) => s.slot === t.slot)?.spool_id}
 				{@const unit = t.unit != null && trays[i - 1]?.unit !== t.unit ? unitOf(t.unit) : null}

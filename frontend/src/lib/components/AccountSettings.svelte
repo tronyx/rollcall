@@ -240,7 +240,7 @@
 			</div>
 		{/if}
 		{#if tokens.length}
-			<ul class="divide-y divide-slate-200 text-sm dark:divide-slate-800">
+			<ul class="divide-y divide-slate-200 text-sm dark:divide-line-soft">
 				{#each tokens as t (t.id)}
 					<li class="flex flex-wrap items-center justify-between gap-2 py-2">
 						<div class="min-w-0">

@@ -415,7 +415,7 @@
 			<button
 				type="button"
 				onclick={() => (editingId = null)}
-				class="rounded-lg px-4 py-2 text-sm font-semibold ring-1 ring-slate-300 dark:ring-slate-700"
+				class="rounded-lg px-4 py-2 text-sm font-semibold ring-1 ring-slate-300 dark:ring-line-strong"
 			>
 				Cancel
 			</button>
@@ -443,7 +443,7 @@
 {#if own.length === 0 && editingId !== 'new'}
 	<p class="py-2 text-sm text-slate-500 dark:text-slate-400">No locations yet.</p>
 {/if}
-<ul class="divide-y divide-slate-100 dark:divide-slate-800" bind:this={listEl}>
+<ul class="divide-y divide-slate-100 dark:divide-line-soft" bind:this={listEl}>
 	{#each tree as { location: l, depth } (l.id)}
 		<li
 			style:padding-left="{depth * 1.25}rem"
@@ -534,7 +534,7 @@
 									aria-label="Access for {sh.username}"
 									onchange={(e) =>
 										changeShare(l.id, sh.username, e.currentTarget.value as ShareAccess)}
-									class="rounded-lg border-0 bg-white px-2 py-1 text-sm ring-1 ring-slate-300 dark:bg-slate-800 dark:ring-slate-700"
+									class="rounded-lg border-0 bg-white px-2 py-1 text-sm ring-1 ring-slate-300 dark:bg-slate-800 dark:ring-line-strong"
 								>
 									<option value="view">Can view</option>
 									<option value="edit">Can edit and add</option>
@@ -583,7 +583,7 @@
 />
 {#if shared.length}
 	<h3 class="mt-4 mb-1 text-sm font-semibold">Shared with you</h3>
-	<ul class="divide-y divide-slate-100 dark:divide-slate-800">
+	<ul class="divide-y divide-slate-100 dark:divide-line-soft">
 		{#each shared as l (l.id)}
 			<li class="flex items-center gap-3 py-2 text-sm">
 				<div class="min-w-0 flex-1">
