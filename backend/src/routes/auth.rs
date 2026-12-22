@@ -5,8 +5,8 @@ use crate::{
     error::{AppError, AppResult},
     models::{
         AdminSettings, ApiToken, AuthStatus, ChangePassword, CreateApiToken, CreateSpoolmanToken,
-        Credentials, NewApiToken, NewSpoolmanToken, NewUser, Role, SetPassword, SpoolmanToken,
-        TokenScope, UpdateAdminSettings, UpdateUser, User,
+        Credentials, NewApiToken, NewSpoolmanToken, NewUser, Registration, Role, SetPassword,
+        SpoolmanToken, TokenScope, UpdateAdminSettings, UpdateUser, User,
     },
     repo::{
         accounts::{self, RoleChange},
@@ -78,8 +78,10 @@ pub fn routes() -> OpenApiRouter<AppState> {
     responses((status = 200, body = AuthStatus)),
 )]
 async fn status(State(s): State<AppState>, headers: HeaderMap) -> AppResult<Json<AuthStatus>> {
+    let setup_needed = accounts::user_count(&s.pool).await? == 0;
     Ok(Json(AuthStatus {
-        setup_needed: accounts::user_count(&s.pool).await? == 0,
+        setup_needed,
+        setup_code_needed: setup_needed && s.setup_code.is_some(),
         registration_enabled: accounts::registration_enabled(&s.pool).await?,
         user: auth::user_from_headers(&s, &headers).await?,
     }))
@@ -112,22 +114,32 @@ async fn sign_in(
     post,
     path = "/auth/register",
     summary = "Create an account and sign in",
-    description = "The first account becomes the admin. After that it works only while registration is on. Limited per address.",
+    description = "The first account becomes the admin, and needs the setup code Rollcall wrote to its log when it started. After that it works only while registration is on. Passwords are 12 to 200 characters. Limited per address.",
     responses((status = 201, description = "The new account, signed in: the answer sets the session cookie.", body = User)),
 )]
 async fn register(
     State(s): State<AppState>,
     caller: Caller,
-    Json(body): Json<Credentials>,
+    Json(body): Json<Registration>,
 ) -> AppResult<Response> {
     let username = auth::check_username(&body.username)?;
     auth::check_password(&body.password)?;
     // Refused before hashing, so a closed server does no work for it.
     // create_user checks again, in its transaction.
-    if accounts::user_count(&s.pool).await? > 0 && !accounts::registration_enabled(&s.pool).await? {
+    let first = accounts::user_count(&s.pool).await? == 0;
+    if !first && !accounts::registration_enabled(&s.pool).await? {
         return Err(AppError::Forbidden(
             "Registration is turned off. Ask the admin for an account.".into(),
         ));
+    }
+    if let (true, Some(code)) = (first, &s.setup_code) {
+        let typed = body.setup_code.as_deref().unwrap_or_default();
+        if !auth::setup_code_matches(code, typed) {
+            tracing::warn!(ip = %caller.ip, "first account refused: wrong setup code");
+            return Err(AppError::Forbidden(
+                "That setup code isn't right. Rollcall writes it to its log when it starts.".into(),
+            ));
+        }
     }
     let hash = auth::hash_password(&body.password).await?;
     let user = accounts::create_user(&s.pool, &username, &hash, false).await?;

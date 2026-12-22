@@ -226,7 +226,7 @@
 					type="text"
 					bind:value={newPassword}
 					required
-					minlength="8"
+					minlength="12"
 					autocomplete="off"
 					class="field mt-1 w-full"
 				/>
@@ -329,7 +329,7 @@
 								type="text"
 								bind:value={resetPassword}
 								required
-								minlength="8"
+								minlength="12"
 								autocomplete="off"
 								class="field mt-1 w-full"
 							/>

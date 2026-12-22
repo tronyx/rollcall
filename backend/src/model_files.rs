@@ -113,16 +113,30 @@ pub struct UnpackedZip {
     pub image: Option<Vec<u8>>,
 }
 
+/// A ZIP that unpacks to more than the account has room for.
+#[derive(Debug)]
+pub struct NoRoom;
+
+impl std::fmt::Display for NoRoom {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("that ZIP unpacks to more than the storage left")
+    }
+}
+
+impl std::error::Error for NoRoom {}
+
 /// Unpacks the model files in the ZIP at `zip_path` into `dir`, skipping
-/// everything else. Undoes itself on error.
-pub fn unpack_zip(zip_path: &Path, dir: &Path) -> Result<UnpackedZip> {
+/// everything else. Undoes itself on error. `room` is the most its model
+/// files may come to, for an account with a storage limit: past it, it
+/// stops with [`NoRoom`] as soon as that many bytes have come out.
+pub fn unpack_zip(zip_path: &Path, dir: &Path, room: Option<u64>) -> Result<UnpackedZip> {
     let file = std::fs::File::open(zip_path)?;
     let mut zip = zip::ZipArchive::new(file).context("that ZIP file can't be opened")?;
     if zip.len() > MAX_ZIP_ENTRIES {
         bail!("that ZIP has more than {MAX_ZIP_ENTRIES} files in it");
     }
     let mut out = UnpackedZip::default();
-    let result = unpack_into(&mut zip, dir, &mut out);
+    let result = unpack_into(&mut zip, dir, room, &mut out);
     if result.is_err() {
         for f in &out.files {
             let _ = std::fs::remove_file(dir.join(&f.file_name));
@@ -134,6 +148,7 @@ pub fn unpack_zip(zip_path: &Path, dir: &Path) -> Result<UnpackedZip> {
 fn unpack_into(
     zip: &mut zip::ZipArchive<std::fs::File>,
     dir: &Path,
+    room: Option<u64>,
     out: &mut UnpackedZip,
 ) -> Result<()> {
     let mut total = 0u64;
@@ -180,10 +195,13 @@ fn unpack_into(
             }
             size += n as u64;
             total += n as u64;
-            if total > MAX_UNPACKED_BYTES {
+            if total > MAX_UNPACKED_BYTES || room.is_some_and(|r| total > r) {
                 drop(w);
                 let _ = std::fs::remove_file(&target);
-                bail!("that ZIP unpacks to more than 8 GB");
+                if total > MAX_UNPACKED_BYTES {
+                    bail!("that ZIP unpacks to more than 8 GB");
+                }
+                return Err(NoRoom.into());
             }
             hasher.update(&buf[..n]);
             w.write_all(&buf[..n])?;
@@ -559,6 +577,38 @@ fn relative(root: &Path, path: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A ZIP that unpacks to more than the account has room for stops as
+    /// soon as it passes it, leaving nothing behind, rather than unpacking
+    /// up to 8 GB first and being turned away after.
+    #[test]
+    fn a_zip_stops_unpacking_at_the_room_left() {
+        let dir = std::env::temp_dir().join(format!("rollcall-zip-{}", Uuid::now_v7()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("parts.zip");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        let deflate = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        // Four parts of 1 MiB each, which compress to almost nothing.
+        for n in 0..4 {
+            zip.start_file(format!("part{n}.stl"), deflate).unwrap();
+            zip.write_all(&vec![b'a'; 1 << 20]).unwrap();
+        }
+        zip.finish().unwrap();
+        let out = dir.join("out");
+        std::fs::create_dir_all(&out).unwrap();
+
+        let err = unpack_zip(&path, &out, Some(2_500_000)).unwrap_err();
+        assert!(err.is::<NoRoom>(), "{err:#}");
+        assert_eq!(std::fs::read_dir(&out).unwrap().count(), 0, "left nothing");
+        // With room, or no limit, it all unpacks.
+        assert_eq!(
+            unpack_zip(&path, &out, Some(4 << 20)).unwrap().files.len(),
+            4
+        );
+        assert_eq!(unpack_zip(&path, &out, None).unwrap().files.len(), 4);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn names_and_formats() {

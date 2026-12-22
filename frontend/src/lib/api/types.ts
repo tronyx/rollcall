@@ -159,6 +159,7 @@ export type User = S['User'];
 export type NewUser = S['NewUser'];
 export type AuthStatus = S['AuthStatus'];
 export type Credentials = S['Credentials'];
+export type Registration = S['Registration'];
 export type TokenScope = S['TokenScope'];
 export type ApiToken = S['ApiToken'];
 export type CreateApiToken = S['CreateApiToken'];

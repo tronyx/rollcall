@@ -621,6 +621,10 @@
           "registration_enabled": {
             "type": "boolean"
           },
+          "setup_code_needed": {
+            "description": "Creating the first account asks for the setup code Rollcall wrote\nto its log when it started.",
+            "type": "boolean"
+          },
           "setup_needed": {
             "description": "No accounts yet: the next registration creates the admin.",
             "type": "boolean"
@@ -639,6 +643,7 @@
         },
         "required": [
           "registration_enabled",
+          "setup_code_needed",
           "setup_needed",
           "user"
         ],
@@ -7721,6 +7726,29 @@
         ],
         "type": "object"
       },
+      "Registration": {
+        "description": "`POST /api/auth/register`.",
+        "properties": {
+          "password": {
+            "type": "string"
+          },
+          "setup_code": {
+            "description": "For the first account: the setup code from Rollcall's log.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "username": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "password"
+        ],
+        "type": "object"
+      },
       "Release": {
         "description": "A release on GitHub.",
         "properties": {
@@ -12588,13 +12616,13 @@
     },
     "/api/auth/register": {
       "post": {
-        "description": "The first account becomes the admin. After that it works only while registration is on. Limited per address.",
+        "description": "The first account becomes the admin, and needs the setup code Rollcall wrote to its log when it started. After that it works only while registration is on. Passwords are 12 to 200 characters. Limited per address.",
         "operationId": "signing_in_register",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Credentials"
+                "$ref": "#/components/schemas/Registration"
               }
             }
           },

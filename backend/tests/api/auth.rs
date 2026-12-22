@@ -2,6 +2,71 @@
 
 use super::*;
 
+/// While there is no account, Rollcall writes a setup code to its log, and
+/// only someone who can read the log can create the admin account. A
+/// password must be 12 characters or more.
+#[tokio::test]
+async fn the_first_account_needs_the_setup_code() {
+    let pool = test_db().await;
+    let mut st = state(pool);
+    st.setup_code = Some("ABCD-EFGH-JKMN".into());
+    let app = routes::api(st);
+    let register = |body: Value| {
+        let app = app.clone();
+        async move { send(&app, Method::POST, "/auth/register", Some(body), None).await }
+    };
+    let (_, _, status) = send(&app, Method::GET, "/auth/status", None, None).await;
+    assert_eq!(status["setup_needed"], true);
+    assert_eq!(status["setup_code_needed"], true);
+
+    for code in [None, Some("ABCD-EFGH-JKMP"), Some("")] {
+        let (st, _, body) = register(
+            json!({ "username": "mallory", "password": "correct horse", "setup_code": code }),
+        )
+        .await;
+        assert_eq!(st, StatusCode::FORBIDDEN, "{code:?}: {body}");
+        assert!(
+            body["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("setup code"),
+            "{body}"
+        );
+    }
+    // Eleven characters is too short, before the code is even looked at.
+    let (st, _, body) = register(
+        json!({ "username": "chris", "password": "eleven char", "setup_code": "ABCD-EFGH-JKMN" }),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{body}");
+    assert!(
+        body["error"]["message"].as_str().unwrap().contains("12"),
+        "{body}"
+    );
+    // Case, spaces and dashes don't matter.
+    let (st, h, admin) = register(
+        json!({ "username": "chris", "password": "twelve chars", "setup_code": " abcd efgh-jkmn " }),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED, "{admin}");
+    assert_eq!(admin["is_admin"], true);
+    let (_, _, status) = send(&app, Method::GET, "/auth/status", None, Some(cookie(&h))).await;
+    assert_eq!(status["setup_needed"], false);
+    assert_eq!(status["setup_code_needed"], false);
+    // Later accounts never need it: registration being on is what counts.
+    let (st, _, _) = send(
+        &app,
+        Method::PUT,
+        "/admin/settings",
+        Some(json!({ "registration_enabled": true })),
+        Some(cookie(&h)),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let (st, _, body) = register(json!({ "username": "sam", "password": "sam password" })).await;
+    assert_eq!(st, StatusCode::CREATED, "{body}");
+}
+
 #[tokio::test]
 async fn accounts_and_sign_in() {
     let pool = test_db().await;
@@ -84,7 +149,7 @@ async fn accounts_and_sign_in() {
         &app,
         Method::POST,
         "/auth/register",
-        creds("SAM", "another one"),
+        creds("SAM", "another password"),
         None,
     )
     .await;
@@ -1333,7 +1398,7 @@ async fn api_token_scopes() {
         (
             Method::POST,
             "/users",
-            Some(json!({ "username": "eve", "password": "long enough" })),
+            Some(json!({ "username": "eve", "password": "long enough now" })),
         ),
     ] {
         let (status, _, answer) = send(&app, method.clone(), uri, body, Some(write.clone())).await;

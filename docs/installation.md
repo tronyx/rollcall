@@ -80,7 +80,7 @@ Then start it:
 docker compose up -d
 ```
 
-Open <http://localhost:8080> and create the first account, which is the admin. Rollcall creates and updates its tables when it starts. If you make Rollcall reachable from the internet, put it behind a [reverse proxy](reverse-proxy.md) with HTTPS. See the [security policy](../.github/SECURITY.md), and [hardening](#-hardening) below for a tighter container.
+Open <http://localhost:8080> and create the first account, which is the admin. It asks for the setup code in Rollcall's log: `docker compose logs rollcall` shows it. Rollcall creates and updates its tables when it starts. If you make Rollcall reachable from the internet, put it behind a [reverse proxy](reverse-proxy.md) with HTTPS. See the [security policy](../.github/SECURITY.md), and [hardening](#-hardening) below for a tighter container.
 
 > [!NOTE]
 > PostgreSQL 18 images keep their data under `/var/lib/postgresql/18/docker`, so the volume is mounted at `/var/lib/postgresql`, not at `/var/lib/postgresql/data` as with older versions.

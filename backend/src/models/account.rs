@@ -60,6 +60,9 @@ impl User {
 pub struct AuthStatus {
     /// No accounts yet: the next registration creates the admin.
     pub setup_needed: bool,
+    /// Creating the first account asks for the setup code Rollcall wrote
+    /// to its log when it started.
+    pub setup_code_needed: bool,
     pub registration_enabled: bool,
     /// The signed-in account, if any.
     pub user: Option<User>,
@@ -69,6 +72,16 @@ pub struct AuthStatus {
 pub struct Credentials {
     pub username: String,
     pub password: String,
+}
+
+/// `POST /api/auth/register`.
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub struct Registration {
+    pub username: String,
+    pub password: String,
+    /// For the first account: the setup code from Rollcall's log.
+    #[serde(default)]
+    pub setup_code: Option<String>,
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
