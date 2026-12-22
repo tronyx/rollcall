@@ -22,14 +22,15 @@ mod make;
 pub mod remote;
 mod restore;
 mod schedule;
+mod stream;
 mod tables;
 mod values;
 
 pub(crate) use make::name_order;
 pub use make::{backup_name_ok, create, create_with, list, prune};
 use make::{model_files, photo_name_ok, prune_but};
+use restore::{Plan, check, open_zip, plan, write_plan};
 pub use restore::{RestoreOptions, restore, restore_opts, restore_with};
-use restore::{Rows, check, open_zip, read_data, write_tables};
 pub(crate) use restore::{Unlocked, unlock};
 use schedule::saved_password;
 pub use schedule::{
@@ -142,10 +143,10 @@ async fn read_secrets(db: &Db) -> Result<Vec<SavedSecret>> {
 /// A backup's secrets as they go into this database: each readable one,
 /// encrypted with the key this server has now. One this server can't read
 /// refuses the restore, unless it was asked to go without them.
-fn usable_secrets(data: &Data, without: bool) -> AppResult<Vec<SavedSecret>> {
+fn usable_secrets(secrets: &[SavedSecret], without: bool) -> AppResult<Vec<SavedSecret>> {
     let mut out = Vec::new();
     let mut unreadable = 0;
-    for s in &data.secrets {
+    for s in secrets {
         let known = crate::secrets::COLUMNS
             .iter()
             .any(|(t, id, c)| *t == s.table && *c == s.column && id.is_some() == s.row.is_some());
