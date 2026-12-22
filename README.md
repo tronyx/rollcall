@@ -49,7 +49,7 @@ The image is on Docker Hub as `tronyx/rollcall` and on GitHub as `ghcr.io/tronyx
 docker compose up -d
 ```
 
-Open <http://localhost:8080> and create the first account, which is the admin. Rollcall sets up its database tables when it starts.
+Open <http://localhost:8080> and create the first account, which is the admin, with the setup code from `docker compose logs rollcall`. Rollcall sets up its database tables when it starts.
 
 Without Docker, Rollcall runs as a service on Linux or FreeBSD: see [Installing without Docker](docs/native-install.md). To build it yourself, see [From source](docs/installation.md#-from-source).
 

@@ -235,7 +235,7 @@
 				<button
 					type="button"
 					onclick={() => (adding = false)}
-					class="rounded-lg px-4 py-2 text-sm font-semibold ring-1 ring-slate-300 dark:ring-slate-700"
+					class="rounded-lg px-4 py-2 text-sm font-semibold ring-1 ring-slate-300 dark:ring-line-strong"
 				>
 					Cancel
 				</button>
@@ -287,7 +287,7 @@
 				? ` · measured in ${latest.location_name}`
 				: ''}
 		</p>
-		<ul class="mt-3 divide-y divide-slate-100 text-sm dark:divide-slate-800">
+		<ul class="mt-3 divide-y divide-slate-100 text-sm dark:divide-line-soft">
 			{#each shown as r (r.id)}
 				<li class="flex items-center justify-between gap-2 py-1.5">
 					<span class="min-w-0">

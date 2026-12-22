@@ -15,9 +15,9 @@ The API tests run on the database that `TEST_DATABASE_URL` names (or `DATABASE_U
 
 | Database | `TEST_DATABASE_URL` | Each test gets |
 | --- | --- | --- |
-| PostgreSQL | `postgres://rollcall:rollcall@localhost:5432/rollcall` (`docker compose up -d db`) | A new database `rc_test_<random>` |
+| PostgreSQL | `postgres://rollcall:rollcall@localhost:5432/rollcall` (`docker compose up -d db`) | A new database `rc_test_<random>`, copied by the server from one migrated once per run (`CREATE DATABASE ... TEMPLATE`) |
 | SQLite | `sqlite:` | A new file in the temp folder |
-| MySQL/MariaDB | `mysql://root:password@localhost:3306/` | A new database `rc_test_<random>` |
+| MySQL/MariaDB | `mysql://root:password@localhost:3306/` | A new database `rc_test_<random>`, a copy of one migrated once per run (the migrations are slow there). A test checks that a copy matches its template table for table and row for row |
 
 The user needs permission to create databases. The test databases are left behind, so use a throwaway server.
 
@@ -35,7 +35,7 @@ The OpenAPI document is made from the code (see [the architecture](architecture.
 - **A description says what its handler does**: the answer type in `responses(...)` must be the `Json<...>` the function returns, and a `Query<...>` it takes must be in `params(...)` (`openapi::tests::a_description_says_what_its_handler_takes_and_answers`).
 - **The frontend's generated types are current**: `npm run lint` ends with `npm run check:api`, which fails when `src/lib/api/schema.d.ts` isn't what `docs/openapi.json` gives.
 
-Queries aren't checked when the code compiles, since one query runs on three databases. The API tests are what catch a broken query, so a change to a query or the schema should be tested on all of them; CI does that on every push. A schema change needs a migration for each database: a new file in `backend/migrations/postgres/`, `sqlite/` and `mysql/`.
+Queries aren't checked when the code compiles, since one query runs on three databases. The API tests are what catch a broken query, so a change to a query or the schema should be tested on all of them; CI does that on every pull request. A schema change needs a migration for each database: a new file in `backend/migrations/postgres/`, `sqlite/` and `mysql/`.
 
 ## 💻 Frontend
 
@@ -72,20 +72,20 @@ DATABASE_URL=sqlite:///tmp/rollcall-e2e.db BIND_ADDR=127.0.0.1:8099 \
   STATIC_DIR=../frontend/build UPLOAD_DIR=/tmp/rollcall-e2e-uploads \
   BACKUP_DIR=/tmp/rollcall-e2e-backups cargo run --release
 
-# Back in frontend/:
-E2E_BASE_URL=http://127.0.0.1:8099 npm run e2e
+# Back in frontend/, with the setup code the server logged at start-up:
+E2E_BASE_URL=http://127.0.0.1:8099 E2E_SETUP_CODE=XXXX-XXXX-XXXX npm run e2e
 ```
 
 Delete the database file before each run. CI doesn't run this test: it is for checking a larger change to the interface by hand before it is merged.
 
 ## 🔧 On GitHub
 
-`.github/workflows/tests.yml` runs on every push and pull request:
+`.github/workflows/tests.yml` runs on every pull request, and on every push to `develop`, `main` and `preview/` branches. Other branches are tested by their pull request's run, and a new commit on a pull request stops the run for the one before it:
 
 | Job | What it checks |
 | --- | --- |
 | Lint | actionlint (with shellcheck) on the workflows, shellcheck on the shell scripts, hadolint on the Dockerfile, and markdownlint on the documentation |
-| Backend | rustfmt, clippy, and the API tests on PostgreSQL 18, SQLite, MariaDB 11.4 and MySQL 8.4 |
+| Backend | The API tests on PostgreSQL 18, SQLite, MariaDB 11.4 and MySQL 8.4, as four jobs side by side, each server keeping its data in memory. The PostgreSQL job also runs rustfmt, clippy and the unit tests. **Backend (Rust)** passes when all four do |
 | Frontend | The four checks above (not the end-to-end test) |
 | Dependency advisories | `cargo audit` on the backend's crates and `npm audit` on the frontend's packages, for known vulnerabilities. A finding fails the job, on a pull request too; an unmaintained or yanked crate is only listed. No other job waits for it, so it never holds back an image. An advisory with no fix yet, or about code Rollcall doesn't use, gets an `--ignore` for exactly that id in the workflow, with the reason |
 | Docker image | Builds the image on `amd64` and `arm64`, starts it next to PostgreSQL 18 and on its own with SQLite, checks the API, the web interface, saving a spool and the health check, and scans it with Trivy |

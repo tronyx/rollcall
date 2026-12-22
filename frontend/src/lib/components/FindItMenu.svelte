@@ -12,14 +12,19 @@
 	const uid = $props.id();
 	let open = $state(false);
 	let root = $state<HTMLElement>();
+	let trigger = $state<HTMLButtonElement>();
 	// Read when opened, so a change in Settings counts without a reload.
 	const links = $derived(open ? shopLinks(what, amazonDomain()) : []);
 
 	function outside(e: MouseEvent) {
 		if (open && root && !root.contains(e.target as Node)) open = false;
 	}
+	// The list is a disclosure, not a menu: Escape closes it, and when the
+	// focus was in it, gives the focus back to the button so it isn't lost.
 	function key(e: KeyboardEvent) {
-		if (open && e.key === 'Escape') open = false;
+		if (!open || e.key !== 'Escape') return;
+		open = false;
+		if (root?.contains(document.activeElement)) trigger?.focus();
 	}
 </script>
 
@@ -29,7 +34,7 @@
 	<button
 		type="button"
 		class="{cls} inline-flex items-center gap-1.5"
-		aria-haspopup="true"
+		bind:this={trigger}
 		aria-expanded={open}
 		aria-controls="find-{uid}"
 		title="Shop for this filament"
@@ -52,7 +57,7 @@
 	<ul
 		id="find-{uid}"
 		hidden={!open}
-		class="absolute right-0 z-30 mt-1 w-64 rounded-xl bg-white p-1 text-left text-sm shadow-lg ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700"
+		class="absolute right-0 z-30 mt-1 w-64 rounded-xl bg-white p-1 text-left text-sm shadow-lg ring-1 ring-slate-200 dark:bg-overlay dark:ring-line-strong"
 	>
 		{#each links as link (link.href)}
 			<li>

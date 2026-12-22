@@ -4,6 +4,7 @@ import {
 	SERVER_PATHS,
 	cacheName,
 	handling,
+	laterFiles,
 	serverDown,
 	shellFiles,
 	staleCaches
@@ -31,9 +32,17 @@ describe('cacheName and staleCaches', () => {
 });
 
 describe('shellFiles', () => {
-	it('keeps the build and the static files the interface uses', () => {
+	it('keeps what starts the app and the static files the interface uses', () => {
 		const files = shellFiles(
-			[{ path: '_app/immutable/entry/start.abc123.js' }, { path: '/_app/immutable/x.js' }],
+			[
+				{ path: '_app/immutable/entry/start.abc123.js' },
+				{ path: '/_app/immutable/entry/app.def.js' },
+				{ path: '_app/immutable/nodes/0.aaa.js' },
+				{ path: '_app/immutable/nodes/1.bbb.js' },
+				{ path: '_app/immutable/assets/0.ccc.css' },
+				{ path: '_app/immutable/assets/inter-latin-wght-normal.ddd.woff2' },
+				{ path: '_app/immutable/assets/inter-latin-ext-wght-normal.eee.woff2' }
+			],
 			[
 				{ path: 'favicon.svg' },
 				{ path: '/icon-192.png' },
@@ -44,22 +53,72 @@ describe('shellFiles', () => {
 		);
 		expect(files).toEqual([
 			'_app/immutable/entry/start.abc123.js',
-			'_app/immutable/x.js',
+			'_app/immutable/entry/app.def.js',
+			'_app/immutable/nodes/0.aaa.js',
+			'_app/immutable/nodes/1.bbb.js',
+			'_app/immutable/assets/0.ccc.css',
+			'_app/immutable/assets/inter-latin-wght-normal.ddd.woff2',
+			'_app/immutable/assets/inter-latin-ext-wght-normal.eee.woff2',
 			'favicon.svg',
 			'icon-192.png',
 			OFFLINE_PAGE
 		]);
 	});
 
+	it('leaves the rest of the build until it is used', () => {
+		// The 3D viewer, the camera scanner and invoices are big, and most
+		// people never open them; other pages and alphabets likewise.
+		const files = shellFiles(
+			[
+				{ path: '_app/immutable/chunks/three.abc.js' },
+				{ path: '_app/immutable/nodes/12.abc.js' },
+				{ path: '_app/immutable/assets/inter-cyrillic-wght-normal.abc.woff2' },
+				{ path: '_app/immutable/assets/jetbrains-mono-greek-wght-normal.abc.woff2' }
+			],
+			[]
+		);
+		expect(files).toEqual([]);
+	});
+
+	it('leaves out what Python leaves beside the slicer script', () => {
+		// Running rollcall-print.py from static/ writes a __pycache__ there,
+		// which the build copies with the rest.
+		const statics = [
+			{ path: 'favicon.svg' },
+			{ path: '__pycache__/rollcall-print.cpython-313.pyc' },
+			{ path: 'stray.pyc' }
+		];
+		expect(shellFiles([], statics)).toEqual(['favicon.svg']);
+	});
+
 	it('lists a file once and leaves source maps out', () => {
-		expect(shellFiles([{ path: 'a.js' }, { path: 'a.js' }, { path: 'a.js.map' }], [])).toEqual([
-			'a.js'
-		]);
+		const css = '_app/immutable/assets/a.css';
+		expect(shellFiles([{ path: css }, { path: css }, { path: `${css}.map` }], [])).toEqual([css]);
 	});
 });
 
 describe('handling', () => {
 	const scope = 'https://rollcall.example/';
+
+	it('keeps the rest of this build once it is used', () => {
+		const later = new Set(
+			laterFiles([
+				{ path: '_app/immutable/chunks/three.abc.js' },
+				{ path: '_app/immutable/nodes/12.abc.js' },
+				{ path: '_app/immutable/entry/start.abc123.js' }
+			])
+		);
+		expect([...later]).toEqual([
+			'_app/immutable/chunks/three.abc.js',
+			'_app/immutable/nodes/12.abc.js'
+		]);
+		const how = (path: string) => handling(get(`${scope}${path}`), scope, shell, later);
+		expect(how('_app/immutable/chunks/three.abc.js')).toBe('later');
+		expect(how('_app/immutable/nodes/12.abc.js')).toBe('later');
+		// Another build's file, or not the build's at all: the server's to answer.
+		expect(how('_app/immutable/chunks/old.js')).toBe('network');
+		expect(how('_app/version.json')).toBe('network');
+	});
 
 	it('answers its own files from the cache', () => {
 		expect(handling(get(`${scope}_app/immutable/assets/0.def456.css`), scope, shell)).toBe('shell');

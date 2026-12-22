@@ -176,7 +176,7 @@
 		</button>
 		{#if choosing}
 			<div
-				class="absolute right-0 z-40 mt-2 w-72 rounded-xl bg-white p-1 text-left text-sm shadow-lg ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-slate-700"
+				class="absolute right-0 z-40 mt-2 w-72 rounded-xl bg-white p-1 text-left text-sm shadow-lg ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-line-strong"
 				role="menu"
 				tabindex="-1"
 				use:focusFirst

@@ -324,7 +324,7 @@
 	<ListSkeleton label="Loading equipment…" />
 {:else if !shown.length}
 	<div
-		class="rounded-2xl border-2 border-dashed border-slate-300 py-12 text-center dark:border-slate-700"
+		class="rounded-2xl border-2 border-dashed border-slate-300 py-12 text-center dark:border-line-strong"
 	>
 		{#if items.length && (filtered || filter.category)}
 			<p class="font-medium">Nothing matches.</p>
@@ -333,7 +333,7 @@
 			</p>
 		{:else}
 			<p class="font-medium">No equipment yet.</p>
-			<p class="mt-1 text-sm text-slate-500 dark:text-slate-400">
+			<p class="mt-1 text-sm text-slate-500 dark:text-slate-400" data-write>
 				Add nozzles, AMS units, dryers, build plates, tools and spares to keep track of them.
 			</p>
 		{/if}
@@ -364,14 +364,14 @@
 				onDeleted={deleted}
 				onCancel={() => (editing = null)}
 			/>
-			<div class="mt-4 border-t border-slate-200 pt-4 dark:border-slate-800">
+			<div class="mt-4 border-t border-slate-200 pt-4 dark:border-line-soft">
 				<WearSection
 					item={editingItem}
 					wear={wear[editingItem.id]}
 					onchanged={(w) => (wear = { ...wear, [w.equipment_id]: w })}
 				/>
 			</div>
-			<div class="mt-4 border-t border-slate-200 pt-4 dark:border-slate-800">
+			<div class="mt-4 border-t border-slate-200 pt-4 dark:border-line-soft">
 				<PhotosSection
 					owner={{ equipment_id: editingItem.id }}
 					onchange={(photos) => photosChanged(editingItem.id, photos)}

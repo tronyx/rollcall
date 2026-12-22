@@ -57,4 +57,9 @@ pub struct AppState {
     pub notify: Arc<notify::Notifier>,
     /// The log's level and files, changeable from Settings › Logging.
     pub logging: Arc<logging::Logging>,
+    /// The code that creating the first account asks for, made at start-up
+    /// when there was no account and written to the log
+    /// ([`auth::new_setup_code`]). `None` when there were accounts already,
+    /// and in tests that don't set one.
+    pub setup_code: Option<Arc<str>>,
 }

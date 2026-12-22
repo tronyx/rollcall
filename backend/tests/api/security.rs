@@ -187,6 +187,112 @@ fn behind_proxy(pool: Db) -> Router {
 
 const PROXY: &str = "172.18.0.2";
 
+/// On HTTPS at the root, the session cookie is the `__Host-` one: a host
+/// beside Rollcall under the same domain can set a plain `rollcall_session`
+/// for the whole domain, but never a `__Host-` cookie, so the browser's own
+/// session wins over one planted to sign it into someone else's account.
+#[tokio::test]
+async fn the_https_session_cookie_is_host_only() {
+    let pool = test_db().await;
+    let app = behind_proxy(pool.clone());
+    let https = [("x-forwarded-proto", "https")];
+    let set_cookies = |h: &HeaderMap| -> Vec<String> {
+        h.get_all(header::SET_COOKIE)
+            .iter()
+            .map(|v| v.to_str().unwrap().to_string())
+            .collect()
+    };
+    let creds = |name: &str| Some(json!({ "username": name, "password": "correct horse" }));
+    let (status, h, _) = send_from(
+        &app,
+        PROXY,
+        Method::POST,
+        "/auth/register",
+        creds("chris"),
+        &https,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let set = set_cookies(&h);
+    assert_eq!(set.len(), 2, "{set:?}");
+    assert!(
+        set[0].starts_with("__Host-rollcall_session=")
+            && set[0].contains("; Path=/;")
+            && set[0].contains("; Secure")
+            && !set[0].contains("Domain"),
+        "{set:?}"
+    );
+    // A plain cookie from before is cleared, so it can't linger.
+    assert!(
+        set[1].starts_with("rollcall_session=;") && set[1].contains("Max-Age=0"),
+        "{set:?}"
+    );
+    let chris = set[0].split(';').next().unwrap().to_string();
+
+    // Someone else's session, as a sibling host would plant it.
+    let hash = rollcall::auth::hash_password("correct horse")
+        .await
+        .unwrap();
+    rollcall::repo::accounts::create_user(&pool, "mallory", &hash, true)
+        .await
+        .unwrap();
+    let (status, h, _) = send_from(
+        &app,
+        PROXY,
+        Method::POST,
+        "/auth/login",
+        creds("mallory"),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let mallory = set_cookies(&h)[0].split(';').next().unwrap().to_string();
+    assert!(
+        mallory.starts_with("rollcall_session="),
+        "plain http: {mallory}"
+    );
+
+    let who = |cookies: String| {
+        let app = app.clone();
+        async move {
+            let (_, _, st) = send_from(
+                &app,
+                PROXY,
+                Method::GET,
+                "/auth/status",
+                None,
+                &[("cookie", &cookies)],
+            )
+            .await;
+            st["user"]["username"].clone()
+        }
+    };
+    assert_eq!(who(format!("{mallory}; {chris}")).await, "chris");
+    assert_eq!(who(format!("{chris}; {mallory}")).await, "chris");
+    // A plain cookie alone still signs in: plain http, a base path, and
+    // sessions from before the `__Host-` name.
+    assert_eq!(who(mallory.clone()).await, "mallory");
+
+    // Signing out on https clears both.
+    let (status, h, _) = send_from(
+        &app,
+        PROXY,
+        Method::POST,
+        "/auth/logout",
+        None,
+        &[https[0], ("cookie", &chris)],
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let set = set_cookies(&h);
+    assert!(
+        set[0].starts_with("__Host-rollcall_session=;") && set[0].contains("Max-Age=0"),
+        "{set:?}"
+    );
+    assert!(set[1].starts_with("rollcall_session=;"), "{set:?}");
+    assert_eq!(who(chris).await, Value::Null);
+}
+
 /// `X-Forwarded-For` and `X-Forwarded-Proto` count only from a proxy in
 /// TRUSTED_PROXIES. From anyone else they are something the client made up.
 #[tokio::test]
@@ -349,6 +455,104 @@ async fn one_account_cannot_be_guessed_from_many_addresses() {
     assert_eq!(status, StatusCode::OK);
     let (status, _, _) = login("chris", "correct horse", home).await;
     assert_eq!(status, StatusCode::OK);
+}
+
+/// The addresses an account signed in from are forgotten when Rollcall
+/// restarts, but a browser it signed in on is remembered in the database:
+/// someone who knows the username still can't lock its owner out there.
+#[tokio::test]
+async fn a_browser_signed_in_before_gets_past_the_username_limit() {
+    let pool = test_db().await;
+    let app = behind_proxy(pool.clone());
+    for name in ["chris", "sam"] {
+        assert_eq!(with_registration(&app, name).await, StatusCode::CREATED);
+    }
+    let login =
+        |app: &Router, user: &str, password: &str, client: String, device: Option<String>| {
+            let app = app.clone();
+            let body = Some(json!({ "username": user, "password": password }));
+            async move {
+                let mut headers = vec![("x-forwarded-for", client)];
+                if let Some(device) = device {
+                    headers.push(("cookie", device));
+                }
+                let headers: Vec<(&str, &str)> =
+                    headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
+                send_from(&app, PROXY, Method::POST, "/auth/login", body, &headers).await
+            }
+        };
+    let device = |h: &HeaderMap| -> String {
+        h.get_all(header::SET_COOKIE)
+            .iter()
+            .map(|v| v.to_str().unwrap())
+            .find(|c| c.starts_with("rollcall_device="))
+            .unwrap_or_else(|| panic!("no device cookie: {h:?}"))
+            .split(';')
+            .next()
+            .unwrap()
+            .to_string()
+    };
+    let home = "198.51.100.20".to_string();
+    let (status, h, _) = login(&app, "chris", "correct horse", home.clone(), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let chris = device(&h);
+    let set: Vec<&str> = h
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .map(|v| v.to_str().unwrap())
+        .collect();
+    assert!(
+        set.iter().any(|c| c.starts_with("rollcall_device=")
+            && c.contains("HttpOnly")
+            && c.contains(&format!("Max-Age={}", 400 * 24 * 60 * 60))),
+        "{set:?}"
+    );
+    let (_, h, _) = login(&app, "sam", "correct horse", home.clone(), None).await;
+    let sam = device(&h);
+
+    // Rollcall restarts: the same database, new limits.
+    let app = behind_proxy(pool);
+    for n in 0..rollcall::ratelimit::USERNAME_FAILURES {
+        let (status, _, _) = login(
+            &app,
+            "chris",
+            "wrong password",
+            format!("203.0.113.{n}"),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "guess {n}");
+    }
+    // Home's address is forgotten, so without the browser Chris waits too.
+    let (status, _, _) = login(&app, "chris", "correct horse", home.clone(), None).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    // Another account's browser, or a made-up one, doesn't count.
+    let (status, _, _) = login(&app, "chris", "correct horse", home.clone(), Some(sam)).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    let made_up = format!("rollcall_device={}", "ab".repeat(32));
+    let (status, _, _) = login(&app, "chris", "correct horse", home.clone(), Some(made_up)).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    // Chris's own browser gets in, from any address, and keeps its cookie.
+    let (status, h, _) = login(
+        &app,
+        "chris",
+        "correct horse",
+        "192.0.2.50".into(),
+        Some(chris.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(device(&h), chris);
+    // A wrong password from it is still wrong, and counts for its address.
+    let (status, _, _) = login(
+        &app,
+        "chris",
+        "wrong password",
+        "192.0.2.50".into(),
+        Some(chris),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
 
 /// Registers `name` through the proxy; the first account turns registration
@@ -690,6 +894,36 @@ async fn the_public_address_is_always_rollcalls_own() {
     );
 }
 
+/// An install already in use keeps local network addresses on for
+/// everyone, as they were before new installs started with them off.
+#[tokio::test]
+async fn an_install_in_use_keeps_local_network_addresses_on() {
+    let pool = empty_db().await;
+    // Every migration before the one that turns it off for new installs.
+    let before = match &pool {
+        Db::Pg(p) => sqlx::migrate!("./migrations/postgres").run_to(92, p).await,
+        Db::Sqlite(p) => sqlx::migrate!("./migrations/sqlite").run_to(81, p).await,
+        Db::MySql(p) => sqlx::migrate!("./migrations/mysql").run_to(83, p).await,
+    };
+    before.unwrap();
+    pool.run(
+        rollcall::db::q(
+            "INSERT INTO users (id, username, password_hash, is_admin, created_at, updated_at) \
+             VALUES ($1, 'alice', 'x', true, $2, $2)",
+        )
+        .bind(uuid::Uuid::new_v4())
+        .bind(rollcall::db::now()),
+    )
+    .await
+    .unwrap();
+    rollcall::db::migrate(&pool).await.unwrap();
+    assert!(
+        rollcall::repo::accounts::local_network_for_all(&pool)
+            .await
+            .unwrap()
+    );
+}
+
 #[tokio::test]
 async fn local_network_addresses_for_non_admins() {
     let pool = test_db().await;
@@ -698,8 +932,33 @@ async fn local_network_addresses_for_non_admins() {
     let (sam, _) = as_user_in(shared, "sam").await;
     let ntfy = |url: &str| Some(json!({ "kind": "ntfy", "name": "Phone", "url": url }));
 
-    // On by default: anyone can use the local network.
+    // Off on a new install: only admins reach the local network until an
+    // admin allows it.
     let (_, settings) = call(&admin, Method::GET, "/admin/settings", None).await;
+    assert_eq!(settings["local_network_for_all"], false);
+    let (status, body) = call(
+        &sam,
+        Method::POST,
+        "/notifications/channels",
+        ntfy("http://192.168.1.5/rollcall"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Settings › Accounts"),
+        "{body}"
+    );
+    let (status, settings) = call(
+        &admin,
+        Method::PUT,
+        "/admin/settings",
+        Some(json!({ "local_network_for_all": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
     assert_eq!(settings["local_network_for_all"], true);
     let (status, local) = call(
         &sam,
@@ -943,6 +1202,8 @@ async fn saved_secrets_are_encrypted_with_a_key() {
         .await;
         assert_eq!(status, StatusCode::OK, "{i}");
         assert_eq!(i["secrets_encrypted"], true);
+        assert_eq!(i["secrets_key"], "secret_key");
+        assert_eq!(i["secrets_key_file"], Value::Null);
         assert_eq!(i["secrets_unreadable"], 0);
 
         // Not one of them is in the database as it was typed.
@@ -997,6 +1258,7 @@ async fn saved_secrets_are_encrypted_with_a_key() {
     // Without the key nothing reads them, and the admin is told how many.
     let (_, i) = call(&app, Method::GET, "/admin/integrations", None).await;
     assert_eq!(i["secrets_encrypted"], false);
+    assert_eq!(i["secrets_key"], "none");
     assert_eq!(i["secrets_unreadable"], 5);
     assert_eq!(i["smtp_password_set"], false);
     let (_, connections) = call(&app, Method::GET, "/printer-connections", None).await;

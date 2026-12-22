@@ -21,6 +21,7 @@
 	let open = $state(false);
 	let busy = $state(false);
 	let root = $state<HTMLElement>();
+	let trigger = $state<HTMLButtonElement>();
 
 	async function openIn(s: Slicer) {
 		open = false;
@@ -51,8 +52,12 @@
 	function outside(e: MouseEvent) {
 		if (open && root && !root.contains(e.target as Node)) open = false;
 	}
+	// The list is a disclosure, not a menu: Escape closes it, and when the
+	// focus was in it, gives the focus back to the button so it isn't lost.
 	function key(e: KeyboardEvent) {
-		if (open && e.key === 'Escape') open = false;
+		if (!open || e.key !== 'Escape') return;
+		open = false;
+		if (root?.contains(document.activeElement)) trigger?.focus();
 	}
 </script>
 
@@ -61,7 +66,7 @@
 <span class="relative inline-flex" bind:this={root} data-write>
 	<button
 		type="button"
-		class="rounded-l-lg px-2.5 py-1 text-xs font-semibold text-orange-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:text-orange-400 dark:ring-slate-700 dark:hover:bg-slate-800"
+		class="rounded-l-lg px-2.5 py-1 text-xs font-semibold text-orange-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:text-orange-400 dark:ring-line-strong dark:hover:bg-slate-800"
 		disabled={busy}
 		onclick={() => openIn(last)}
 	>
@@ -69,9 +74,9 @@
 	</button>
 	<button
 		type="button"
-		class="-ml-px rounded-r-lg px-1.5 py-1 text-xs text-slate-600 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:text-slate-300 dark:ring-slate-700 dark:hover:bg-slate-800"
+		class="-ml-px rounded-r-lg px-1.5 py-1 text-xs text-slate-600 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:text-slate-300 dark:ring-line-strong dark:hover:bg-slate-800"
 		aria-label="Other slicers"
-		aria-haspopup="true"
+		bind:this={trigger}
 		aria-expanded={open}
 		aria-controls="slicers-{uid}"
 		disabled={busy}
@@ -88,7 +93,7 @@
 	<ul
 		id="slicers-{uid}"
 		hidden={!open}
-		class="absolute top-full left-0 z-30 mt-1 w-72 rounded-xl bg-white p-1 text-left text-sm shadow-lg ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700"
+		class="absolute top-full left-0 z-30 mt-1 w-72 rounded-xl bg-white p-1 text-left text-sm shadow-lg ring-1 ring-slate-200 dark:bg-overlay dark:ring-line-strong"
 	>
 		{#each SLICERS as s (s.id)}
 			<li>

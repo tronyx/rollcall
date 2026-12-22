@@ -90,7 +90,7 @@
 					<img
 						src={form.logo}
 						alt="Your logo"
-						class="h-16 max-w-48 rounded-md bg-white object-contain p-1 ring-1 ring-slate-200 dark:ring-slate-700"
+						class="h-16 max-w-48 rounded-md bg-white object-contain p-1 ring-1 ring-slate-200 dark:ring-line-strong"
 					/>
 				{/if}
 				<label class="btn-outline cursor-pointer">

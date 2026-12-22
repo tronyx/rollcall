@@ -257,7 +257,8 @@
 	<p class="py-12 text-center text-slate-500 dark:text-slate-400">Loading…</p>
 {:else if !queue.length}
 	<p class="card p-6 text-center text-slate-600 dark:text-slate-400">
-		Nothing queued. Add a model above, or with <strong>Add to queue</strong> on its page.
+		Nothing queued.
+		<span data-write>Add a model above, or with <strong>Add to queue</strong> on its page.</span>
 	</p>
 {:else}
 	<ol class="space-y-3">
@@ -431,7 +432,7 @@
 {#if fromOrders.length}
 	<section class="mt-8">
 		<h2 class="stat-label mb-2">For your orders</h2>
-		<ul class="card divide-y divide-slate-200 dark:divide-slate-800">
+		<ul class="card divide-y divide-slate-200 dark:divide-line-soft">
 			{#each fromOrders as l (l.line_id)}
 				<li class="flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
 					<span>

@@ -530,8 +530,14 @@ pub struct Integrations {
     pub mqtt_ca: Option<String>,
     /// The broker connection now: `off`, `connecting`, `connected`, or the error.
     pub mqtt_status: String,
-    /// Saved secrets are encrypted in the database (`SECRET_KEY` is set).
+    /// Saved secrets are encrypted in the database: with `SECRET_KEY`, or
+    /// with the key Rollcall made itself.
     pub secrets_encrypted: bool,
+    /// Where that key comes from: `secret_key`, `generated` (a file Rollcall
+    /// made, next to its data), or `none`.
+    pub secrets_key: String,
+    /// The file of the key Rollcall made, when that's the one in use.
+    pub secrets_key_file: Option<String>,
     /// Saved secrets no key here reads: `SECRET_KEY` is missing or changed.
     pub secrets_unreadable: usize,
 }
@@ -576,6 +582,16 @@ pub fn pem_certs(pem: &str) -> Result<Vec<rustls::pki_types::CertificateDer<'sta
 pub fn integrations(r: ServerRow, mqtt_status: String, secrets_unreadable: usize) -> Integrations {
     Integrations {
         secrets_encrypted: crate::secrets::enabled(),
+        secrets_key: match crate::secrets::source() {
+            crate::secrets::KeySource::Env => "secret_key",
+            crate::secrets::KeySource::Generated(_) => "generated",
+            crate::secrets::KeySource::None => "none",
+        }
+        .into(),
+        secrets_key_file: match crate::secrets::source() {
+            crate::secrets::KeySource::Generated(f) => Some(f.display().to_string()),
+            _ => None,
+        },
         secrets_unreadable,
         mqtt_tls: r.mqtt_tls,
         mqtt_ca: r.mqtt_ca,

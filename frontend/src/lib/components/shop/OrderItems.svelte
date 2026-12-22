@@ -1,0 +1,195 @@
+<script lang="ts" module>
+	import type { Filament } from '#lib/api/types.ts';
+
+	/** How a filament is named in an item's list. */
+	export function filamentLabel(f: Filament): string {
+		return `${f.brand_name} ${f.material_code} ${f.color_name}`;
+	}
+</script>
+
+<script lang="ts">
+	// An order's items, as the form edits them: what, how many, the price,
+	// and the filament and model each is printed from.
+	import { api } from '#lib/api/client.ts';
+	import type { LibraryModel, NewOrder, Order, OrderLine } from '#lib/api/types.ts';
+	import Help from '#lib/components/Help.svelte';
+	import { money } from '#lib/util/format.ts';
+	import { slicedPlates } from '#lib/util/orders.ts';
+
+	let {
+		draft = $bindable(),
+		order,
+		filaments,
+		models,
+		past,
+		busy,
+		write,
+		onprinted
+	}: {
+		/** The order's form. */
+		draft: NewOrder;
+		/** The order as saved; null while a new one is being made. */
+		order: Order | null;
+		filaments: Filament[];
+		models: LibraryModel[];
+		/** Items sold before, offered while typing an item's name. */
+		past: { description: string; unit_price: number }[];
+		busy: boolean;
+		write: boolean;
+		/** A saved item was ticked printed, or not: how many of it are now. */
+		onprinted: (item: OrderLine, printed: number) => void;
+	} = $props();
+
+	const uid = $props.id();
+
+	/** A name picked from earlier items brings its last price, if none is set yet. */
+	function pickedPast(i: number) {
+		const item = draft.items?.[i];
+		if (!item || Number(item.unit_price) > 0) return;
+		const hit = past.find((p) => p.description === item.description.trim());
+		if (hit) item.unit_price = hit.unit_price;
+	}
+
+	function addItem() {
+		draft.items?.push({ id: null, description: '', quantity: 1, plates: 1, unit_price: 0 });
+	}
+	function removeItem(i: number) {
+		draft.items?.splice(i, 1);
+	}
+	async function pickModel(i: number, modelId: string) {
+		const item = draft.items?.[i];
+		if (!item) return;
+		item.model_id = modelId || null;
+		const m = models.find((x) => x.id === modelId);
+		if (m && !item.description.trim()) item.description = m.name;
+		if (!m) return;
+		// A model sliced into several plates brings how many.
+		try {
+			const plates = slicedPlates((await api.model(m.id)).files);
+			if (plates && item.model_id === m.id) item.plates = plates;
+		} catch {
+			// Without its files, the plates stay as they are.
+		}
+	}
+</script>
+
+<fieldset class="card" disabled={!write}>
+	<legend class="sr-only">Items</legend>
+	<h2 class="mb-2 font-semibold">Items</h2>
+	<datalist id="past-items">
+		{#each past as p (p.description)}
+			<option value={p.description}>
+				{money(p.unit_price, draft.currency || 'USD')} each
+			</option>
+		{/each}
+	</datalist>
+	<ul class="space-y-3">
+		{#each draft.items ?? [] as item, i (i)}
+			{@const saved = order?.items.find((x) => x.id === item.id)}
+			<li class="rounded-lg p-3 ring-1 ring-slate-200 dark:ring-line-strong">
+				<div class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_5rem_7rem_auto] sm:items-end">
+					<label class="block">
+						<span class="field-label">What</span>
+						<input
+							bind:value={item.description}
+							onchange={() => pickedPast(i)}
+							list="past-items"
+							required
+							placeholder="Articulated dragon"
+							class="field mt-1 w-full"
+						/>
+					</label>
+					<label class="block">
+						<span class="field-label">How many</span>
+						<input
+							type="number"
+							min="1"
+							step="1"
+							bind:value={item.quantity}
+							class="field mt-1 w-full"
+						/>
+					</label>
+					<label class="block">
+						<span class="field-label">Price each</span>
+						<input
+							type="number"
+							min="0"
+							step="0.01"
+							bind:value={item.unit_price}
+							class="field mt-1 w-full"
+						/>
+					</label>
+					<button
+						type="button"
+						class="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+						aria-label="Remove {item.description || 'this item'}"
+						onclick={() => removeItem(i)}
+					>
+						Remove
+					</button>
+				</div>
+				<div class="mt-2 grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_5rem] sm:items-end">
+					<label class="block">
+						<span class="field-label">Filament</span>
+						<select bind:value={item.filament_id} class="field mt-1 w-full">
+							<option value={null}>Not chosen</option>
+							{#each filaments as f (f.id)}
+								<option value={f.id}>{filamentLabel(f)}</option>
+							{/each}
+						</select>
+					</label>
+					{#if models.length}
+						<label class="block">
+							<span class="field-label">Model</span>
+							<select
+								value={item.model_id ?? ''}
+								onchange={(e) => pickModel(i, e.currentTarget.value)}
+								class="field mt-1 w-full"
+							>
+								<option value="">None</option>
+								{#each models as m (m.id)}<option value={m.id}>{m.name}</option>{/each}
+							</select>
+						</label>
+					{/if}
+					<div class="block">
+						<span class="flex items-center gap-1">
+							<label for="{uid}-order-plates-{i}" class="field-label">
+								Plates<span class="sr-only"> per piece</span>
+							</label>
+							<Help id="order.plates" label="Plates per piece" />
+						</span>
+						<input
+							id="{uid}-order-plates-{i}"
+							type="number"
+							min="1"
+							max="100"
+							step="1"
+							bind:value={item.plates}
+							class="field mt-1 w-full"
+						/>
+					</div>
+				</div>
+				{#if saved}
+					<label class="mt-2 flex w-fit items-center gap-2 text-sm">
+						<input
+							type="checkbox"
+							class="size-4 accent-emerald-600"
+							checked={saved.printed >= saved.quantity}
+							disabled={busy}
+							onchange={(e) => onprinted(saved, e.currentTarget.checked ? saved.quantity : 0)}
+						/>
+						<span class="font-medium">Printed</span>
+						<span
+							class="tabular-nums {saved.printed >= saved.quantity
+								? 'text-emerald-700 dark:text-emerald-400'
+								: 'text-slate-500 dark:text-slate-400'}"
+						>
+							{Math.min(saved.printed, saved.quantity)} of {saved.quantity}
+						</span>
+					</label>
+				{/if}
+			</li>
+		{/each}
+	</ul>
+	<button type="button" class="btn-add mt-3" onclick={addItem}>+ Add item</button>
+</fieldset>

@@ -17,6 +17,23 @@ pub async fn list_brands(pool: &Db) -> AppResult<Vec<Brand>> {
         .await?)
 }
 
+/// The brands of the spools you can see: your own, empty and archived ones
+/// too, and the ones in locations shared with you.
+pub async fn brands_in_use(pool: &Db, me: Uuid) -> AppResult<Vec<Brand>> {
+    let seen = super::spool_visible("s.owner_id", "s.location_id", "$1");
+    Ok(pool
+        .all(
+            q(format!(
+                "SELECT b.id, b.name, b.website FROM brands b \
+                 WHERE EXISTS (SELECT 1 FROM spools s JOIN filaments f ON f.id = s.filament_id \
+                               WHERE f.brand_id = b.id AND {seen}) \
+                 ORDER BY lower(b.name)"
+            ))
+            .bind(me),
+        )
+        .await?)
+}
+
 /// Finds a brand by case-insensitive name, creating it if needed.
 pub async fn upsert_brand(tx: &mut Tx, name: &str) -> AppResult<Uuid> {
     let name = name.trim();

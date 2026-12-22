@@ -21,17 +21,34 @@
 }
 
 /* Names for what a color is for, the same in light and dark, so new code can
-   say `bg-card ring-1 ring-line` and skip the `dark:` pair. Three surfaces
-   (the page, a card on it, something raised on a card such as a field) and
-   three lines (between rows, around a card, around a control). The values are
-   further down, with the themes. */
+   say `bg-card ring-1 ring-line` and skip the `dark:` pair. Four surfaces
+   (the page, a card on it, something raised on a card such as a field, and a
+   menu or popover that opens over a card) and three lines (between rows,
+   around a card, around a control). The values are further down, with the
+   themes.
+
+   `accent-*` is the theme's accent: Rollcall's orange, or a maker theme's own
+   color, which the themes put in the `orange-*` steps. New code can say
+   `bg-accent-700` for what is the accent rather than orange as such. */
 @theme inline {
 	--color-page: var(--surface-page);
 	--color-card: var(--surface-card);
 	--color-raised: var(--surface-raised);
+	--color-overlay: var(--surface-overlay);
 	--color-line-soft: var(--line-soft);
 	--color-line: var(--line);
 	--color-line-strong: var(--line-strong);
+	--color-accent-50: var(--color-orange-50);
+	--color-accent-100: var(--color-orange-100);
+	--color-accent-200: var(--color-orange-200);
+	--color-accent-300: var(--color-orange-300);
+	--color-accent-400: var(--color-orange-400);
+	--color-accent-500: var(--color-orange-500);
+	--color-accent-600: var(--color-orange-600);
+	--color-accent-700: var(--color-orange-700);
+	--color-accent-800: var(--color-orange-800);
+	--color-accent-900: var(--color-orange-900);
+	--color-accent-950: var(--color-orange-950);
 }
 
 /* A checkbox's label is only as wide as the box and its words, so the empty
@@ -552,7 +569,7 @@ html[data-width='full'] {
 /* Primary buttons on dark pages: the 700 step is too close to the card in most
    themes, so each theme says how much of its accent the fill keeps. The result
    is 3:1 or better against the card with white text still at 4.5:1 or better. */
-.dark[data-theme] :is(.bg-orange-700, .btn-primary, .pill-tab-on) {
+.dark[data-theme] :is(.bg-orange-700, .bg-accent-700, .btn-primary, .pill-tab-on) {
 	--color-orange-700: color-mix(in oklab, var(--accent) var(--dark-fill), black);
 	--color-orange-800: color-mix(in oklab, var(--color-orange-700) 88%, black);
 }
@@ -561,36 +578,42 @@ html[data-width='full'] {
 	--accent: #00ae42;
 	--hue: 150;
 	--dark-fill: 78%;
+	--workshop-fill: 83%;
 }
 
 [data-theme='prusa'] {
 	--accent: #fa6831;
 	--hue: 40;
 	--dark-fill: 78%;
+	--workshop-fill: 83%;
 }
 
 [data-theme='snapmaker'] {
 	--accent: #00a0d2;
 	--hue: 225;
 	--dark-fill: 80%;
+	--workshop-fill: 84%;
 }
 
 [data-theme='elegoo'] {
 	--accent: #2f6fed;
 	--hue: 262;
 	--dark-fill: 94%;
+	--workshop-fill: 99%;
 }
 
 [data-theme='creality'] {
 	--accent: #00b39b;
 	--hue: 180;
 	--dark-fill: 76%;
+	--workshop-fill: 80%;
 }
 
 [data-theme='anycubic'] {
 	--accent: #7b4fd6;
 	--hue: 295;
 	--dark-fill: 100%;
+	--workshop-fill: 100%;
 }
 
 /* What each surface and line is, on light pages: as the pages have always
@@ -599,9 +622,12 @@ html[data-width='full'] {
 	--surface-page: var(--color-slate-50);
 	--surface-card: #fff;
 	--surface-raised: var(--color-slate-100);
+	--surface-overlay: #fff;
 	--line-soft: var(--color-slate-100);
 	--line: var(--color-slate-200);
-	--line-strong: var(--color-slate-300);
+	/* Around a control, such as an outline button or a pill tab: 3:1
+	   against a card, as WCAG 1.4.11 asks. */
+	--line-strong: oklch(64% 0.03 257);
 
 	/* The colors the printer and dryer drawings use (src/lib/drawings). */
 	--pic-body: #e7eaee;
@@ -622,27 +648,30 @@ html[data-width='full'] {
 	--color-slate-200: oklch(92.5% 0.006 var(--h));
 	--color-slate-300: oklch(86.5% 0.01 var(--h));
 	--color-slate-400: oklch(75% 0.014 var(--h));
-	--color-slate-500: oklch(64% 0.016 var(--h));
+	/* Muted text: 4.5:1 or better on a raised surface as well as a card. */
+	--color-slate-500: oklch(67% 0.016 var(--h));
 	--color-slate-600: oklch(53% 0.016 var(--h));
 	/* Something pressed or pointed at on a raised surface. */
 	--color-slate-700: oklch(34.5% 0.015 var(--h));
 	/* Raised: fields, chips, the track of a bar, a row pointed at. */
-	--color-slate-800: oklch(27.5% 0.014 var(--h));
+	--color-slate-800: oklch(29% 0.014 var(--h));
 	/* Cards and dialogs. */
-	--color-slate-900: oklch(20.5% 0.012 var(--h));
+	--color-slate-900: oklch(21.5% 0.012 var(--h));
 	/* The page. */
-	--color-slate-950: oklch(14% 0.01 var(--h));
+	--color-slate-950: oklch(13% 0.01 var(--h));
 
 	--surface-page: var(--color-slate-950);
 	--surface-card: var(--color-slate-900);
 	--surface-raised: var(--color-slate-800);
+	/* Menus and popovers: a step above the card they open over. */
+	--surface-overlay: oklch(25% 0.013 var(--h));
 	/* Between rows: quiet, but lighter than a raised surface so it shows on one. */
-	--line-soft: oklch(32.5% 0.014 var(--h));
+	--line-soft: oklch(35% 0.014 var(--h));
 	/* Around a card. */
-	--line: oklch(48.5% 0.015 var(--h));
+	--line: oklch(50% 0.015 var(--h));
 	/* Around a control, such as a button or a field: 3:1 against the card and
 	   against a raised surface. */
-	--line-strong: oklch(57% 0.016 var(--h));
+	--line-strong: oklch(58% 0.016 var(--h));
 
 	--pic-body: #334155;
 	--pic-dark: #94a3b8;
@@ -651,37 +680,10 @@ html[data-width='full'] {
 	--pic-screen: #020617;
 }
 
-/* The pages write their dark lines with the same grey steps as their dark
-   surfaces (`dark:ring-slate-800` around a card, `dark:bg-slate-800` in a
-   field), so a step can't be both a surface you can tell from its neighbor and
-   a line you can see. Here the line utilities get the line colors instead.
-   Each selector is exactly Tailwind's own, so these replace the plain utility
-   and still give way to a state such as `dark:focus:ring-orange-400`. */
+/* Lines on dark pages take the line colors, never a surface's grey step:
+   `dark:ring-line`, `dark:border-line-soft`, `dark:ring-line-strong` and the
+   like, or the plain `ring-line` where light and dark agree. */
 @layer utilities {
-	.dark\:ring-slate-800:where(.dark, .dark *) {
-		--tw-ring-color: var(--line);
-	}
-	.dark\:border-slate-800:where(.dark, .dark *) {
-		border-color: var(--line-soft);
-	}
-	:where(.dark\:divide-slate-800:where(.dark, .dark *) > :not(:last-child)) {
-		border-color: var(--line-soft);
-	}
-	:where(.dark\:divide-slate-700:where(.dark, .dark *) > :not(:last-child)) {
-		border-color: var(--line-soft);
-	}
-	.dark\:ring-slate-700:where(.dark, .dark *),
-	.dark\:ring-slate-600:where(.dark, .dark *) {
-		--tw-ring-color: var(--line-strong);
-	}
-	.dark\:border-slate-700:where(.dark, .dark *),
-	.dark\:border-slate-600:where(.dark, .dark *) {
-		border-color: var(--line-strong);
-	}
-	.dark\:file\:ring-slate-700:where(.dark, .dark *)::file-selector-button {
-		--tw-ring-color: var(--line-strong);
-	}
-
 	/* Raised things on dark pages: a shadow can't be seen against a dark page
 	   unless it is deep, and a dialog gets an edge as well. */
 	:where(.dark) :is(.shadow-lg, .shadow-xl, .shadow-2xl) {
@@ -734,6 +736,7 @@ html[data-contrast='high'] {
 
 	& :focus-visible {
 		outline-width: 3px;
+		outline-offset: 3px;
 	}
 	& :is(input, select, textarea):focus-visible {
 		outline-offset: 0;
@@ -759,10 +762,33 @@ html[data-contrast='high'] {
 	& :is(.text-xs, .field-label, .stat-label, .eyebrow) {
 		font-size: 0.8125rem;
 	}
-	/* A link looks like one without pointing at it. */
-	& .hover\:underline {
+	/* A link looks like one without pointing at it: every link in the text,
+	   not the ones laid out as a button, a card, a tile or a menu item. */
+	&
+		:is(
+			.hover\:underline,
+			a:not(
+				[class*='btn'],
+				[aria-current],
+				.flex,
+				.inline-flex,
+				.grid,
+				.block,
+				.card,
+				.stat-tile,
+				header a,
+				nav a,
+				:has(img, svg:only-child)
+			)
+		) {
 		text-decoration-line: underline;
 		text-underline-offset: 0.15em;
+	}
+	/* Nothing waits for an animation to show what changed. */
+	& *,
+	& ::before,
+	& ::after {
+		transition: none !important;
 	}
 	/* Dimmed things, such as a used-up spool, stay readable. */
 	& .opacity-60 {
@@ -772,9 +798,21 @@ html[data-contrast='high'] {
 	& [role='progressbar'] {
 		height: 0.75rem;
 	}
+	/* Controls drawn with a line, at 2 px, so they stand out in bright light;
+	   a focused field's line grows to 3 px. Cards keep their 1 px. */
+	& :is(.field, .btn-outline, .btn-press, .btn-add, .pill-tab) {
+		--tw-ring-shadow: 0 0 0 2px var(--tw-ring-color, currentcolor);
+	}
+	& .field:focus {
+		--tw-ring-shadow: 0 0 0 3px var(--tw-ring-color, currentcolor);
+	}
 }
 
 html[data-contrast='high']:not(.dark) {
+	/* How much is left, at 4.9:1 or better against the bar's track. */
+	--level-ok: var(--color-emerald-700);
+	--level-mid: var(--color-amber-700);
+	--level-low: var(--color-red-700);
 	--color-slate-50: #fff;
 	--color-slate-100: oklch(95% 0.005 var(--h));
 	--color-slate-200: oklch(90% 0.008 var(--h));
@@ -809,6 +847,15 @@ html[data-contrast='high'] .dark {
 	--line-soft: oklch(42% 0.012 var(--h));
 	--line: oklch(60% 0.012 var(--h));
 	--line-strong: oklch(74% 0.012 var(--h));
+}
+
+/* Primary buttons on workshop mode's near-black dark pages: the brightest
+   fill of each theme's accent that keeps white text at 4.6:1, which stands
+   out from the card at 4.3:1 or better (the plain dark fill gives 3.7 to
+   3.9). Anycubic's fill is its full accent already. */
+html.dark[data-contrast='high'] :is(.bg-orange-700, .bg-accent-700, .btn-primary, .pill-tab-on) {
+	--color-orange-700: color-mix(in oklab, var(--a) var(--workshop-fill, 82%), black);
+	--color-orange-800: color-mix(in oklab, var(--color-orange-700) 88%, black);
 }
 
 /* The picked toggle in workshop mode's dark pages: its grey is lighter

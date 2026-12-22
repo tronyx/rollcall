@@ -159,7 +159,7 @@
 	<ListSkeleton rows count={4} label="Loading prints…" />
 {:else if !view.shown.length}
 	<div
-		class="rounded-2xl border-2 border-dashed border-slate-300 py-12 text-center dark:border-slate-700"
+		class="rounded-2xl border-2 border-dashed border-slate-300 py-12 text-center dark:border-line-strong"
 	>
 		<p class="font-medium">
 			{view.onlyPending
@@ -173,7 +173,7 @@
 				Pick this project on a print under Every project.
 			</p>
 		{:else if !view.onlyPending}
-			<p class="mt-1 text-sm text-slate-500 dark:text-slate-400">
+			<p class="mt-1 text-sm text-slate-500 dark:text-slate-400" data-write>
 				Set up the slicer script above, or add a G-code file you printed.
 			</p>
 		{/if}

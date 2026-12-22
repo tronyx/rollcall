@@ -18,25 +18,15 @@
 	} from '#lib/api/types.ts';
 	import AddressDialog from '#lib/components/AddressDialog.svelte';
 	import EmailInvoiceDialog from '#lib/components/EmailInvoiceDialog.svelte';
-	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import OrderPayments from '#lib/components/OrderPayments.svelte';
+	import OrderHeader from '#lib/components/shop/OrderHeader.svelte';
+	import OrderItems, { filamentLabel } from '#lib/components/shop/OrderItems.svelte';
+	import OrderPrinted from '#lib/components/shop/OrderPrinted.svelte';
+	import OrderStatusCard from '#lib/components/shop/OrderStatusCard.svelte';
+	import OrderTotals from '#lib/components/shop/OrderTotals.svelte';
 	import { canWrite } from '#lib/state/session.svelte.ts';
-	import { dateTime, dayOf, grams, money, printedAt } from '#lib/util/format.ts';
-	import {
-		blankOrder,
-		discountTooBig,
-		nextStep,
-		otherStep,
-		orderName,
-		pastItems,
-		platesDone,
-		slicedPlates,
-		STATUSES,
-		statusOf,
-		toDraft,
-		totals
-	} from '#lib/util/orders.ts';
+	import { blankOrder, discountTooBig, orderName, pastItems, toDraft } from '#lib/util/orders.ts';
 	import { onMount } from 'svelte';
 	import Help from '#lib/components/Help.svelte';
 	const uid = $props.id();
@@ -106,44 +96,7 @@
 			.catch(() => {});
 	});
 
-	/** A name picked from earlier items brings its last price, if none is set yet. */
-	function pickedPast(i: number) {
-		const item = draft?.items?.[i];
-		if (!item || Number(item.unit_price) > 0) return;
-		const hit = past.find((p) => p.description === item.description.trim());
-		if (hit) item.unit_price = hit.unit_price;
-	}
-
-	function filamentLabel(f: Filament): string {
-		return `${f.brand_name} ${f.material_code} ${f.color_name}`;
-	}
-
-	const sums = $derived(draft ? totals(draft) : { subtotal: 0, total: 0 });
 	const overDiscount = $derived(draft ? discountTooBig(draft) : false);
-	const step = $derived(order ? nextStep(order) : null);
-	const other = $derived(order ? otherStep(order) : null);
-
-	function addItem() {
-		draft?.items?.push({ id: null, description: '', quantity: 1, plates: 1, unit_price: 0 });
-	}
-	function removeItem(i: number) {
-		draft?.items?.splice(i, 1);
-	}
-	async function pickModel(i: number, modelId: string) {
-		const item = draft?.items?.[i];
-		if (!item) return;
-		item.model_id = modelId || null;
-		const m = models.find((x) => x.id === modelId);
-		if (m && !item.description.trim()) item.description = m.name;
-		if (!m) return;
-		// A model sliced into several plates brings how many.
-		try {
-			const plates = slicedPlates((await api.model(m.id)).files);
-			if (plates && item.model_id === m.id) item.plates = plates;
-		} catch {
-			// Without its files, the plates stay as they are.
-		}
-	}
 
 	/** The form as it's sent: numbers as numbers, blanks as nothing. */
 	function bodyOf(d: NewOrder): NewOrder {
@@ -365,24 +318,17 @@
 		}
 	}
 
-	// Prints counted toward an item.
-	let linkPrint = $state<Record<string, string>>({});
-	let linkPieces = $state<Record<string, number>>({});
-	async function link(itemId: string) {
-		if (!order || !linkPrint[itemId]) return;
+	/** Counts a print toward an item; true when it went through. */
+	async function link(itemId: string, printId: string, pieces: number): Promise<boolean> {
+		if (!order) return false;
 		busy = true;
 		error = null;
 		try {
-			order = await api.linkOrderPrint(
-				order.id,
-				itemId,
-				linkPrint[itemId],
-				Math.max(1, Math.round(Number(linkPieces[itemId]) || 1))
-			);
-			linkPrint[itemId] = '';
-			linkPieces[itemId] = 1;
+			order = await api.linkOrderPrint(order.id, itemId, printId, pieces);
+			return true;
 		} catch (err) {
 			error = err instanceof ApiError ? err.message : 'Could not link the print.';
+			return false;
 		} finally {
 			busy = false;
 		}
@@ -398,8 +344,6 @@
 			busy = false;
 		}
 	}
-	// Prints a slice still waits on can't be counted yet; newest first.
-	const linkable = $derived(prints.filter((p) => !p.awaiting_print));
 
 	const hint = 'text-xs text-slate-500 dark:text-slate-400';
 	const write = $derived(canWrite());
@@ -418,74 +362,15 @@
 {:else if !draft}
 	<p class="py-12 text-center text-slate-500 dark:text-slate-400">Loading…</p>
 {:else}
-	<header class="mb-4 flex flex-wrap items-end justify-between gap-3">
-		<div>
-			<p class="eyebrow">Order</p>
-			<div class="flex flex-wrap items-center gap-3">
-				<h1 class="text-2xl font-extrabold tracking-tight sm:text-3xl">
-					{order ? `Order ${orderName(order)}` : 'New order'}
-				</h1>
-				{#if order}
-					{@const s = statusOf(order.status)}
-					<span class="rounded-full px-2.5 py-0.5 text-sm font-semibold {s.badge}">{s.label}</span>
-					{#if order.paid_at}
-						<span
-							class="rounded-full px-2.5 py-0.5 text-sm font-semibold text-emerald-800 ring-1 ring-emerald-300 dark:text-emerald-300 dark:ring-emerald-800"
-						>
-							Paid
-						</span>
-					{:else if order.amount_paid > 0}
-						<span
-							class="rounded-full px-2.5 py-0.5 text-sm font-semibold text-amber-800 ring-1 ring-amber-300 dark:text-amber-300 dark:ring-amber-800"
-						>
-							<span aria-hidden="true">◐</span> Part paid
-						</span>
-					{/if}
-				{/if}
-			</div>
-		</div>
-		{#if order}
-			<div class="flex flex-wrap gap-2">
-				<a
-					href={resolve('/shop/orders/[id]/invoice', { id: order.id })}
-					class="btn-outline font-semibold"
-					onclick={openInvoice}
-				>
-					{order.status === 'quote' ? 'Quote' : 'Invoice'}
-				</a>
-				{#if write}
-					<button
-						type="button"
-						class="btn-outline font-semibold"
-						disabled={busy}
-						onclick={openEmail}
-					>
-						Email
-					</button>
-				{/if}
-				{#if step && write}
-					<button
-						type="button"
-						class="btn-primary"
-						disabled={busy}
-						onclick={() => stepOn(step.status)}
-					>
-						{step.label}
-					</button>
-				{/if}
-				{#if other && write}
-					<button
-						type="button"
-						class="btn-outline font-semibold"
-						disabled={busy}
-						onclick={() => setStatus(other.status)}
-					>
-						{other.label}
-					</button>
-				{/if}
-			</div>
-		{/if}
-	</header>
+	<OrderHeader
+		{order}
+		{busy}
+		{write}
+		oninvoice={openInvoice}
+		onemail={openEmail}
+		onstep={stepOn}
+		onstatus={(s) => setStatus(s)}
+	/>
 
 	{#if error}<div class="mb-3"><Notice kind="error">{error}</Notice></div>{/if}
 	{#if shipping && order}
@@ -667,129 +552,16 @@
 				</div>
 			</fieldset>
 
-			<fieldset class="card" disabled={!write}>
-				<legend class="sr-only">Items</legend>
-				<h2 class="mb-2 font-semibold">Items</h2>
-				<datalist id="past-items">
-					{#each past as p (p.description)}
-						<option value={p.description}>
-							{money(p.unit_price, draft.currency || 'USD')} each
-						</option>
-					{/each}
-				</datalist>
-				<ul class="space-y-3">
-					{#each draft.items ?? [] as item, i (i)}
-						{@const saved = order?.items.find((x) => x.id === item.id)}
-						<li class="rounded-lg p-3 ring-1 ring-slate-200 dark:ring-slate-700">
-							<div class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_5rem_7rem_auto] sm:items-end">
-								<label class="block">
-									<span class="field-label">What</span>
-									<input
-										bind:value={item.description}
-										onchange={() => pickedPast(i)}
-										list="past-items"
-										required
-										placeholder="Articulated dragon"
-										class="field mt-1 w-full"
-									/>
-								</label>
-								<label class="block">
-									<span class="field-label">How many</span>
-									<input
-										type="number"
-										min="1"
-										step="1"
-										bind:value={item.quantity}
-										class="field mt-1 w-full"
-									/>
-								</label>
-								<label class="block">
-									<span class="field-label">Price each</span>
-									<input
-										type="number"
-										min="0"
-										step="0.01"
-										bind:value={item.unit_price}
-										class="field mt-1 w-full"
-									/>
-								</label>
-								<button
-									type="button"
-									class="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-									aria-label="Remove {item.description || 'this item'}"
-									onclick={() => removeItem(i)}
-								>
-									Remove
-								</button>
-							</div>
-							<div
-								class="mt-2 grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_5rem] sm:items-end"
-							>
-								<label class="block">
-									<span class="field-label">Filament</span>
-									<select bind:value={item.filament_id} class="field mt-1 w-full">
-										<option value={null}>Not chosen</option>
-										{#each filaments as f (f.id)}
-											<option value={f.id}>{filamentLabel(f)}</option>
-										{/each}
-									</select>
-								</label>
-								{#if models.length}
-									<label class="block">
-										<span class="field-label">Model</span>
-										<select
-											value={item.model_id ?? ''}
-											onchange={(e) => pickModel(i, e.currentTarget.value)}
-											class="field mt-1 w-full"
-										>
-											<option value="">None</option>
-											{#each models as m (m.id)}<option value={m.id}>{m.name}</option>{/each}
-										</select>
-									</label>
-								{/if}
-								<div class="block">
-									<span class="flex items-center gap-1">
-										<label for="{uid}-order-plates-{i}" class="field-label">
-											Plates<span class="sr-only"> per piece</span>
-										</label>
-										<Help id="order.plates" label="Plates per piece" />
-									</span>
-									<input
-										id="{uid}-order-plates-{i}"
-										type="number"
-										min="1"
-										max="100"
-										step="1"
-										bind:value={item.plates}
-										class="field mt-1 w-full"
-									/>
-								</div>
-							</div>
-							{#if saved}
-								<label class="mt-2 flex w-fit items-center gap-2 text-sm">
-									<input
-										type="checkbox"
-										class="size-4 accent-emerald-600"
-										checked={saved.printed >= saved.quantity}
-										disabled={busy}
-										onchange={(e) =>
-											markPrinted(saved, e.currentTarget.checked ? saved.quantity : 0)}
-									/>
-									<span class="font-medium">Printed</span>
-									<span
-										class="tabular-nums {saved.printed >= saved.quantity
-											? 'text-emerald-700 dark:text-emerald-400'
-											: 'text-slate-500 dark:text-slate-400'}"
-									>
-										{Math.min(saved.printed, saved.quantity)} of {saved.quantity}
-									</span>
-								</label>
-							{/if}
-						</li>
-					{/each}
-				</ul>
-				<button type="button" class="btn-add mt-3" onclick={addItem}>+ Add item</button>
-			</fieldset>
+			<OrderItems
+				bind:draft
+				{order}
+				{filaments}
+				{models}
+				{past}
+				{busy}
+				{write}
+				onprinted={markPrinted}
+			/>
 
 			<fieldset class="card space-y-3" disabled={!write}>
 				<legend class="sr-only">Money and shipping</legend>
@@ -884,7 +656,7 @@
 			{#if write}
 				<div
 					class="flex flex-wrap items-center gap-3 {dirty && !isNew
-						? 'sticky bottom-0 z-10 -mx-2 rounded-t-xl border-t border-slate-200 bg-white/95 px-2 py-2 shadow-lg backdrop-blur-sm dark:border-slate-700 dark:bg-slate-900/95'
+						? 'sticky bottom-0 z-10 -mx-2 rounded-t-xl border-t border-slate-200 bg-white/95 px-2 py-2 shadow-lg backdrop-blur-sm dark:border-line-strong dark:bg-slate-900/95'
 						: ''}"
 				>
 					<button type="submit" class="btn-primary" disabled={busy}>
@@ -926,259 +698,35 @@
 		</form>
 
 		<aside class="space-y-4">
-			<section class="card" aria-label="Totals">
-				<dl class="space-y-1 text-sm">
-					<div class="flex justify-between">
-						<dt>Items</dt>
-						<dd class="tabular-nums">{money(sums.subtotal, draft.currency || 'USD')}</dd>
-					</div>
-					{#if Number(draft.discount)}
-						<div class="flex justify-between">
-							<dt>Discount</dt>
-							<dd class="tabular-nums">
-								−{money(Number(draft.discount), draft.currency || 'USD')}
-							</dd>
-						</div>
-					{/if}
-					{#if Number(draft.shipping)}
-						<div class="flex justify-between">
-							<dt>Shipping</dt>
-							<dd class="tabular-nums">{money(Number(draft.shipping), draft.currency || 'USD')}</dd>
-						</div>
-					{/if}
-					{#if Number(draft.tax)}
-						<div class="flex justify-between">
-							<dt>Tax</dt>
-							<dd class="tabular-nums">{money(Number(draft.tax), draft.currency || 'USD')}</dd>
-						</div>
-					{/if}
-					<div
-						class="flex justify-between border-t border-slate-200 pt-1 font-semibold dark:border-slate-700"
-					>
-						<dt>Total</dt>
-						<dd class="tabular-nums">{money(sums.total, draft.currency || 'USD')}</dd>
-					</div>
-				</dl>
-				{#if order}
-					<dl class="mt-3 space-y-1 border-t border-slate-200 pt-3 text-sm dark:border-slate-700">
-						<div class="flex justify-between">
-							<dt>Printed</dt>
-							<dd class="tabular-nums">{order.printed} of {order.pieces}</dd>
-						</div>
-						{#if order.cost != null}
-							<div class="flex justify-between">
-								<dt>Filament and power</dt>
-								<dd class="tabular-nums">
-									{money(order.cost, order.currency)}
-									<span class={hint}>({grams(order.grams)})</span>
-								</dd>
-							</div>
-							<div class="flex justify-between font-semibold">
-								<dt>Made</dt>
-								<dd
-									class="tabular-nums {order.profit != null && order.profit < 0
-										? 'text-rose-700 dark:text-rose-400'
-										: ''}"
-								>
-									{money(order.profit ?? 0, order.currency)}
-								</dd>
-							</div>
-							<p class={hint}>
-								The items, less the discount and what the linked prints cost. Shipping and tax pass
-								through.
-							</p>
-						{:else}
-							<p class={hint}>
-								Link the prints you make for it to see what it cost and what you made.
-							</p>
-						{/if}
-					</dl>
-				{/if}
-			</section>
+			<OrderTotals {draft} {order} />
 
 			{#if order}
 				<OrderPayments {order} {methods} {write} onchanged={(o) => (order = o)} />
 			{/if}
 
-			{#if order && write}
-				<section class="card" aria-label="Status">
-					<h2 class="mb-2 font-semibold">Status</h2>
-					<div class="grid gap-2">
-						<select bind:value={moveTo} class="field" aria-label="Move to">
-							{#each STATUSES as s (s.value)}<option value={s.value}>{s.label}</option>{/each}
-						</select>
-						<input
-							bind:value={note}
-							placeholder="Note (optional)"
-							aria-label="Note"
-							class="field"
-						/>
-						<button
-							type="button"
-							class="btn-outline font-semibold"
-							disabled={busy}
-							onclick={() => setStatus(moveTo, note)}
-						>
-							Set status
-						</button>
-					</div>
-				</section>
-			{/if}
-
-			{#if order?.events.length}
-				<section class="card" aria-label="History">
-					<h2 class="mb-2 font-semibold">History</h2>
-					<ol class="space-y-2 text-sm">
-						{#each [...order.events].reverse() as ev, n (n)}
-							<li>
-								<span class="font-medium">{statusOf(ev.status).label}</span>
-								<span class={hint}>{dateTime(ev.created_at)}</span>
-								{#if ev.note}<p class="text-slate-600 dark:text-slate-300">{ev.note}</p>{/if}
-							</li>
-						{/each}
-					</ol>
-				</section>
+			{#if order}
+				<OrderStatusCard
+					{order}
+					bind:moveTo
+					bind:note
+					{busy}
+					{write}
+					onstatus={(s, n) => setStatus(s, n)}
+				/>
 			{/if}
 		</aside>
 	</div>
 
 	{#if order?.items.length}
-		<section class="card mt-4" aria-label="What's printed">
-			<h2 class="mb-1 font-semibold">What's printed</h2>
-			<p class="mb-3 {hint}">
-				Tick an item off when it's printed, or say how many are done. You can also count a print
-				toward an item, with how many of it the print made; what the print took and cost goes toward
-				the order. For a model printed one plate at a time, give the item its plates: each print
-				counted toward it is then a plate, and a piece is printed once all its plates are.
-			</p>
-			<ul class="space-y-4">
-				{#each order.items as item (item.id)}
-					{@const plateText = platesDone(item)}
-					{@const unit = item.plates > 1 ? 'plate' : 'piece'}
-					<li>
-						<div class="flex flex-wrap items-center gap-2">
-							{#if write}
-								<input
-									type="checkbox"
-									class="size-5 accent-emerald-600"
-									checked={item.printed >= item.quantity}
-									disabled={busy}
-									aria-label="{item.description} printed"
-									onchange={(e) => markPrinted(item, e.currentTarget.checked ? item.quantity : 0)}
-								/>
-							{/if}
-							{#if item.color_hex}<ColorSwatch
-									hex={item.color_hex}
-									size="custom"
-									class="size-4"
-								/>{/if}
-							<span class="font-medium">{item.description}</span>
-							<span
-								class="flex items-center gap-1 text-sm tabular-nums {item.printed >= item.quantity
-									? 'text-emerald-700 dark:text-emerald-400'
-									: 'text-slate-600 dark:text-slate-300'}"
-							>
-								{#if write && item.quantity > 1}
-									<input
-										type="number"
-										min={item.printed - item.printed_by_hand}
-										max={item.quantity}
-										step="1"
-										value={Math.min(item.printed, item.quantity)}
-										disabled={busy}
-										aria-label="How many {item.description} are printed"
-										class="field w-20 py-1"
-										onchange={(e) => markPrinted(item, Number(e.currentTarget.value))}
-									/>
-								{:else}
-									{Math.min(item.printed, item.quantity)}
-								{/if}
-								of {item.quantity} printed
-							</span>
-							{#if plateText}<span class="text-sm tabular-nums {hint}">{plateText}</span>{/if}
-							{#if item.filament_name}<span class={hint}>{item.filament_name}</span>{/if}
-						</div>
-						{#if item.prints.length}
-							<ul class="mt-1 ml-1 space-y-1 text-sm">
-								{#each item.prints as p (p.print_id)}
-									<li class="flex flex-wrap items-center gap-2">
-										<span class={p.failed ? 'line-through' : ''}>{p.name}</span>
-										<!-- Its pieces of all the plate made, and its share of the
-										     plate's grams. -->
-										<span
-											class={hint}
-											title={p.share_grams !== p.grams
-												? `This order's share of the print's ${grams(p.grams)}`
-												: undefined}
-										>
-											{p.pieces}{p.plate_pieces != null ? ` of ${p.plate_pieces}` : ''}
-											{(p.plate_pieces ?? p.pieces) === 1 ? unit : `${unit}s`} · {grams(
-												p.share_grams
-											)}{p.finished_at ? ` · ${dayOf(p.finished_at)}` : ''}{p.failed
-												? ' · failed'
-												: ''}
-										</span>
-										{#if p.plate_objects != null && item.plates <= 1}
-											<!-- Found, not set: the order is charged the whole plate
-											     until the print's pieces are. -->
-											<a
-												href={resolve('/prints')}
-												class="text-xs font-medium text-orange-700 hover:underline dark:text-orange-400"
-											>
-												{p.plate_objects}
-												{p.plate_objects === 1 ? 'object' : 'objects'} on the plate: set its pieces to
-												share the plate
-											</a>
-										{/if}
-										{#if write}
-											<button
-												type="button"
-												class="text-xs font-medium text-slate-500 hover:underline dark:text-slate-400"
-												disabled={busy}
-												onclick={() => unlink(item.id, p.print_id)}
-											>
-												Unlink
-											</button>
-										{/if}
-									</li>
-								{/each}
-							</ul>
-						{/if}
-						{#if write}
-							<div class="mt-2 flex flex-wrap items-center gap-2">
-								<select
-									bind:value={linkPrint[item.id]}
-									class="field max-w-80 min-w-0 flex-1"
-									aria-label="Print for {item.description}"
-								>
-									<option value="">Pick a print…</option>
-									{#each linkable as p (p.id)}
-										<option value={p.id}>{p.name} · {dayOf(printedAt(p))}</option>
-									{/each}
-								</select>
-								<input
-									type="number"
-									min="1"
-									step="1"
-									placeholder="1"
-									bind:value={linkPieces[item.id]}
-									class="field w-20"
-									aria-label={item.plates > 1 ? 'Plates it printed' : 'Pieces it made'}
-								/>
-								<button
-									type="button"
-									class="btn-outline font-semibold"
-									disabled={busy || !linkPrint[item.id]}
-									onclick={() => link(item.id)}
-								>
-									Count it
-								</button>
-							</div>
-						{/if}
-					</li>
-				{/each}
-			</ul>
-		</section>
+		<OrderPrinted
+			{order}
+			{prints}
+			{busy}
+			{write}
+			onprinted={markPrinted}
+			onlink={link}
+			onunlink={unlink}
+		/>
 	{/if}
 {/if}
 

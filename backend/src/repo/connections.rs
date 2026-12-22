@@ -363,10 +363,10 @@ async fn tagged_spools(
     let marks: Vec<String> = (0..tags.len()).map(|i| format!("${}", i + 2)).collect();
     let mut query = q(format!(
         "SELECT s.printer_tag, s.id FROM spools s \
-         WHERE s.printer_tag IN ({}) AND {} IN ('owner', 'edit') \
+         WHERE s.printer_tag IN ({}) AND {} \
          ORDER BY (s.owner_id = $1) DESC, s.updated_at DESC",
         marks.join(", "),
-        super::spool_access("s.owner_id", "s.location_id", "$1")
+        super::spool_editable("s.owner_id", "s.location_id", "$1")
     ))
     .bind(owner);
     for (_, tag) in tags {

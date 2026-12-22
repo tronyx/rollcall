@@ -384,6 +384,7 @@
 <div
 	role="region"
 	aria-label="Drop model files here"
+	data-write
 	class="mb-4 rounded-2xl border-2 border-dashed px-4 py-5 text-center text-sm transition-colors {dragging
 		? 'border-orange-500 bg-orange-50 dark:bg-orange-950'
 		: 'border-line-strong bg-card/60'}"
@@ -699,7 +700,7 @@
 			<p class="mt-1 text-sm text-slate-500 dark:text-slate-400">Try another search or filter.</p>
 		{:else}
 			<p class="font-medium">No models yet.</p>
-			<p class="mt-1 text-sm text-slate-500 dark:text-slate-400">
+			<p class="mt-1 text-sm text-slate-500 dark:text-slate-400" data-write>
 				Add STL, 3MF, OBJ or STEP files above{session.user?.is_admin
 					? ', or scan your library folder'
 					: ''}.

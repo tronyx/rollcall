@@ -34,6 +34,7 @@ import type {
 	CreateApiToken,
 	AuthStatus,
 	Credentials,
+	Registration,
 	NewApiToken,
 	NewSpoolmanToken,
 	NewUser,
@@ -551,7 +552,7 @@ export const api = {
 	checkForUpdates: () => request<UpdateStatus>('POST', '/update/check'),
 	about: () => request<About>('GET', '/about'),
 	login: (body: Credentials) => request<User>('POST', '/auth/login', body),
-	register: (body: Credentials) => request<User>('POST', '/auth/register', body),
+	register: (body: Registration) => request<User>('POST', '/auth/register', body),
 	logout: () => request<void>('POST', '/auth/logout'),
 	changePassword: (current_password: string, new_password: string) =>
 		request<void>('PUT', '/account/password', { current_password, new_password }),
@@ -559,8 +560,13 @@ export const api = {
 	createToken: (body: CreateApiToken) => request<NewApiToken>('POST', '/account/tokens', body),
 	deleteToken: (id: string) => request<void>('DELETE', `/account/tokens/${id}`),
 	spoolmanTokens: () => request<SpoolmanToken[]>('GET', '/account/spoolman-tokens'),
-	createSpoolmanToken: (name: string, client: SpoolmanClient) =>
-		request<NewSpoolmanToken>('POST', '/account/spoolman-tokens', { name, client }),
+	/** `days` 0 makes an address that doesn't expire. */
+	createSpoolmanToken: (name: string, client: SpoolmanClient, days = 0) =>
+		request<NewSpoolmanToken>('POST', '/account/spoolman-tokens', {
+			name,
+			client,
+			...(days > 0 ? { expires_in_days: days } : {})
+		}),
 	deleteSpoolmanToken: (id: string) => request<void>('DELETE', `/account/spoolman-tokens/${id}`),
 	users: () => request<User[]>('GET', '/users'),
 	addUser: (body: NewUser) => request<User>('POST', '/users', body),
@@ -725,16 +731,21 @@ export const api = {
 	reorders: () => request<Reorder[]>('GET', '/reorder'),
 	updateFilament: (id: string, body: UpdateFilament) =>
 		request<Filament>('PUT', `/filaments/${id}`, body),
+	/** Changes the filament of this spool only: it gets one of its own, or joins one like it. */
+	changeSpoolFilament: (spoolId: string, body: UpdateFilament) =>
+		request<Spool>('PUT', `/spools/${spoolId}/filament`, body),
 	parseUrl: (url: string) => request<ParseResult>('POST', '/filaments/parse-url', { url }, SLOW),
 	/** Reads the text on photos of a label or box, with the AI step if set up; saves nothing. */
 	readLabel: (photos: LabelPhoto[]) =>
 		request<ParseResult>('POST', '/filaments/read-label', { photos }, LABEL),
 	/** Whether there is an AI step, for every account. */
-	aiStatus: () => request<AiStatus>('GET', '/ai'),
+	aiStatus: (opts?: RequestOptions) => request<AiStatus>('GET', '/ai', undefined, opts),
 	/** The filament in a pasted order email; saves nothing. */
 	parseOrder: (text: string) =>
 		request<{ items: OrderItem[] }>('POST', '/orders/parse', { text }, SLOW),
 	brands: () => request<Brand[]>('GET', '/brands'),
+	/** The brands of the spools you can see, for the brand filter. */
+	brandsInUse: () => request<Brand[]>('GET', '/brands?used=true'),
 	materials: () => request<Material[]>('GET', '/materials'),
 	spoolWeights: () => request<KnownSpool[]>('GET', '/spool-weights'),
 	reusableSpools: () => request<ReusableSpool[]>('GET', '/reusable-spools'),
@@ -774,7 +785,7 @@ export const api = {
 	unshareAllLocations: (username: string) =>
 		request<void>('DELETE', `/locations/shares/${encodeURIComponent(username)}`),
 	/** Your shelf, where new spools go; made the first time it's asked for. */
-	shelf: () => request<Location>('POST', '/locations/shelf'),
+	shelf: (opts?: RequestOptions) => request<Location>('POST', '/locations/shelf', undefined, opts),
 	printers: () => request<Printer[]>('GET', '/printers'),
 	createPrinter: (body: NewPrinter) => request<Printer>('POST', '/printers', body),
 	updatePrinter: (id: string, body: NewPrinter) => request<Printer>('PUT', `/printers/${id}`, body),

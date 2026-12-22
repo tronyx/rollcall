@@ -178,7 +178,7 @@
 
 {#if loaded}
 	{#if fields.length}
-		<ul class="mt-3 divide-y divide-slate-200 text-sm dark:divide-slate-800">
+		<ul class="mt-3 divide-y divide-slate-200 text-sm dark:divide-line-soft">
 			{#each fields as f (f.id)}
 				<li class="py-2">
 					{#if editId === f.id}

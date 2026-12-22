@@ -99,7 +99,7 @@
 		hidden={!open}
 		role="group"
 		aria-label={label}
-		class="absolute left-0 z-30 mt-1 max-h-72 w-full overflow-y-auto rounded-xl bg-white p-1 text-sm shadow-lg ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700"
+		class="absolute left-0 z-30 mt-1 max-h-72 w-full overflow-y-auto rounded-xl bg-white p-1 text-sm shadow-lg ring-1 ring-slate-200 dark:bg-overlay dark:ring-line-strong"
 	>
 		{#each choices as c (c.value)}
 			<label

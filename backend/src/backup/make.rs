@@ -13,15 +13,55 @@ use anyhow::{Context, Result, bail};
 use chrono::{DateTime, Utc};
 use serde_json::{Map, Value};
 use std::{collections::BTreeMap, io::Write, path::Path, time::Duration};
+use tokio::sync::mpsc;
 use uuid::Uuid;
+
+/// What reading the database hands the zip writer: the data file a piece
+/// at a time, then what the manifest and the file list need.
+enum Part {
+    Bytes(Vec<u8>),
+    End(Read),
+}
+
+/// What was read, besides the data file itself.
+struct Read {
+    /// Rows in each table.
+    counts: BTreeMap<String, usize>,
+    /// The photos and model files the rows name, in the zip's order.
+    files: Vec<String>,
+}
+
+/// About how much of the data file is gathered before it's handed on.
+const PIECE: usize = 256 * 1024;
+/// How many pieces may wait for the writer, so reading stays only a little
+/// ahead of it.
+const PIECES_AHEAD: usize = 4;
 
 /// Reads every table in one transaction that sees them all as of one
 /// moment ([`Db::begin_snapshot`]), so the copy is consistent: a print
 /// logged while the backup runs is in it whole or not at all.
-async fn read_tables(db: &Db) -> Result<Data> {
+///
+/// The data file ([`Data`] as JSON) is written out a table at a time and
+/// handed to the zip writer in pieces, so only one table is held in memory
+/// at once, never the whole database.
+async fn read_tables(db: &Db, created_at: DateTime<Utc>, out: mpsc::Sender<Part>) -> Result<()> {
+    let send = |bytes: Vec<u8>| {
+        let out = out.clone();
+        async move { out.send(Part::Bytes(bytes)).await.map_err(|_| WriterGone) }
+    };
+    let mut buf = Vec::with_capacity(PIECE);
+    buf.push(b'{');
+    field(&mut buf, "format", FORMAT)?;
+    field(&mut buf, "version", &VERSION)?;
+    field(&mut buf, "created_at", &created_at)?;
+    field(&mut buf, "database", db.backend().name())?;
+    buf.extend_from_slice(br#""tables":{"#);
+
+    let mut counts = BTreeMap::new();
+    let mut photos = Vec::new();
+    let mut models = Vec::new();
     let mut tx = db.begin_snapshot().await?;
-    let mut tables = BTreeMap::new();
-    for t in TABLES {
+    for (i, t) in TABLES.iter().enumerate() {
         let cols: Vec<&str> = t.columns.iter().map(|(c, _)| *c).collect();
         let kinds: Vec<Kind> = t.columns.iter().map(|(_, k)| *k).collect();
         let sql = format!("SELECT {} FROM {}", cols.join(", "), t.name);
@@ -29,26 +69,94 @@ async fn read_tables(db: &Db) -> Result<Data> {
             .rows(q(sql), &kinds)
             .await
             .with_context(|| format!("reading {}", t.name))?;
-        let rows = rows
-            .into_iter()
-            .map(|row| {
-                cols.iter()
-                    .map(|c| c.to_string())
-                    .zip(row.into_iter().map(to_json))
-                    .collect::<Map<_, _>>()
-            })
-            .collect();
-        tables.insert(t.name.to_string(), rows);
+        counts.insert(t.name.to_string(), rows.len());
+        if i > 0 {
+            buf.push(b',');
+        }
+        serde_json::to_writer(&mut buf, t.name)?;
+        buf.extend_from_slice(b":[");
+        for (n, row) in rows.into_iter().enumerate() {
+            let row: Map<String, Value> = cols
+                .iter()
+                .map(|c| c.to_string())
+                .zip(row.into_iter().map(to_json))
+                .collect();
+            files_of(t.name, &row, &mut photos, &mut models);
+            if n > 0 {
+                buf.push(b',');
+            }
+            serde_json::to_writer(&mut buf, &row)?;
+            if buf.len() >= PIECE {
+                send(std::mem::replace(&mut buf, Vec::with_capacity(PIECE))).await?;
+            }
+        }
+        buf.push(b']');
     }
     drop(tx);
-    Ok(Data {
-        format: FORMAT.into(),
-        version: VERSION,
-        created_at: now(),
-        database: db.backend().name().into(),
-        tables,
-        secrets: read_secrets(db).await?,
-    })
+    buf.push(b'}');
+    // As `Data` writes them: left out when there are none.
+    let secrets = read_secrets(db).await?;
+    if !secrets.is_empty() {
+        buf.extend_from_slice(br#","secrets":"#);
+        serde_json::to_writer(&mut buf, &secrets)?;
+    }
+    buf.push(b'}');
+    send(buf).await?;
+    photos.extend(models.into_iter().map(|n| format!("models/{n}")));
+    out.send(Part::End(Read {
+        counts,
+        files: photos,
+    }))
+    .await
+    .map_err(|_| WriterGone)?;
+    Ok(())
+}
+
+/// The zip writer stopped taking the data file: it failed, or the backup
+/// was cancelled, and says why itself.
+#[derive(Debug)]
+struct WriterGone;
+
+impl std::fmt::Display for WriterGone {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the backup stopped writing")
+    }
+}
+
+impl std::error::Error for WriterGone {}
+
+/// Notes the files a row names: a photo, an uploaded model file, a model's
+/// thumbnail. As [`model_files`] finds them in a backup that's read back.
+fn files_of(
+    table: &str,
+    row: &Map<String, Value>,
+    photos: &mut Vec<String>,
+    models: &mut Vec<String>,
+) {
+    let text = |k: &str| row.get(k).and_then(Value::as_str);
+    match table {
+        "photos" => photos.extend(text("file_name").map(str::to_string)),
+        "model_files" if text("source") == Some("upload") => models.extend(
+            text("file_name")
+                .filter(|n| photo_name_ok(n))
+                .map(str::to_string),
+        ),
+        "models" => models.extend(
+            text("thumbnail")
+                .filter(|n| photo_name_ok(n))
+                .map(str::to_string),
+        ),
+        _ => {}
+    }
+}
+
+/// `"key":value,` at the head of the data file.
+fn field<T: serde::Serialize + ?Sized>(buf: &mut Vec<u8>, key: &str, value: &T) -> Result<()> {
+    serde_json::to_writer(&mut *buf, key)?;
+    buf.push(b':');
+    serde_json::to_writer(&mut *buf, value)?;
+    buf.push(b',');
+    Ok(())
 }
 
 /// A photo's file name, as Rollcall writes them: `<uuid>.<ext>`.
@@ -135,29 +243,21 @@ pub async fn create_with(
     // Before anything is read: a password that can't be used stops the
     // backup rather than letting it be written unprotected.
     let password = saved_password(db).await?;
-    let data = read_tables(db).await?;
-    let mut photos: Vec<String> = data.tables["photos"]
-        .iter()
-        .filter_map(|r| r.get("file_name")?.as_str().map(str::to_string))
-        .collect();
-    photos.extend(model_files(&data));
     tracing::debug!(
-        "backup: read {} tables, {} rows; {} files to add; {}",
-        data.tables.len(),
-        data.tables.values().map(Vec::len).sum::<usize>(),
-        photos.len(),
+        "backup: {}",
         if password.is_some() {
             "protected with the backup password"
         } else {
             "not protected"
         }
     );
+    let created_at = now();
     let ending = if password.is_some() {
         format!(".zip{PROTECTED_SUFFIX}")
     } else {
         ".zip".to_string()
     };
-    let stamp = data.created_at.format("%Y%m%d-%H%M%S").to_string();
+    let stamp = created_at.format("%Y%m%d-%H%M%S").to_string();
     let taken = |stem: &str| {
         // A name is taken whichever way the file with it ends.
         let plain = dir.join(format!("{stem}.zip"));
@@ -177,16 +277,31 @@ pub async fn create_with(
     let path = dir.join(&name);
     let partial = dir.join(format!(".{name}.partial"));
     let uploads = uploads.to_path_buf();
-    let created_at = data.created_at;
     let written = partial.clone();
     let told = progress.clone();
-    tokio::task::spawn_blocking(move || {
+    let database = db.backend().name().to_string();
+    // The database is read here while the zip is written beside it, a
+    // piece of the data file at a time.
+    let (parts, from_db) = mpsc::channel(PIECES_AHEAD);
+    let writing = tokio::task::spawn_blocking(move || {
         // Deriving the key is slow on purpose, so it's done here.
         let key = password.as_deref().map(crypt::Key::new);
-        write_zip(&written, &data, &uploads, &photos, key, &told)
-    })
-    .await?
-    .inspect_err(|_| {
+        let head = Head {
+            created_at,
+            database,
+        };
+        write_zip(&written, &head, from_db, &uploads, key, &told)
+    });
+    let (read, written) = tokio::join!(read_tables(db, created_at, parts), writing);
+    // When one side fails the other stops too, for want of the first:
+    // the first's error is the one that says why.
+    let done = match (read, written) {
+        (_, Err(panicked)) => Err(panicked.into()),
+        (Ok(()), Ok(w)) => w,
+        (Err(r), Ok(Err(w))) if r.is::<WriterGone>() => Err(w),
+        (Err(r), Ok(_)) => Err(r),
+    };
+    done.inspect_err(|_| {
         let _ = std::fs::remove_file(&partial);
     })?;
     tokio::fs::rename(&partial, &path).await?;
@@ -244,11 +359,17 @@ impl<W: Write> Write for Hashing<'_, W> {
     }
 }
 
+/// What the manifest says of the backup as a whole.
+struct Head {
+    created_at: DateTime<Utc>,
+    database: String,
+}
+
 fn write_zip(
     path: &Path,
-    data: &Data,
+    head: &Head,
+    parts: mpsc::Receiver<Part>,
     uploads: &Path,
-    photos: &[String],
     key: Option<crypt::Key>,
     progress: &Progress,
 ) -> Result<()> {
@@ -264,7 +385,7 @@ fn write_zip(
     match key {
         None => {
             let mut zip = zip::ZipWriter::new(file);
-            fill_zip(&mut zip, data, uploads, photos, progress)?;
+            fill_zip(&mut zip, head, parts, uploads, progress)?;
             zip.finish()?.flush()?;
         }
         // A protected backup is encrypted as it is written, so the plain
@@ -272,7 +393,7 @@ fn write_zip(
         // back, without going back to fill in sizes.
         Some(key) => {
             let mut zip = zip::ZipWriter::new_stream(crypt::Writer::new(file, key));
-            fill_zip(&mut zip, data, uploads, photos, progress)?;
+            fill_zip(&mut zip, head, parts, uploads, progress)?;
             zip.finish()?.into_inner().finish()?.flush()?;
         }
     }
@@ -281,9 +402,9 @@ fn write_zip(
 
 fn fill_zip<W: Write + std::io::Seek>(
     zip: &mut zip::ZipWriter<W>,
-    data: &Data,
+    head: &Head,
+    mut parts: mpsc::Receiver<Part>,
     uploads: &Path,
-    photos: &[String],
     progress: &Progress,
 ) -> Result<()> {
     let deflate = zip::write::SimpleFileOptions::default()
@@ -294,8 +415,19 @@ fn fill_zip<W: Write + std::io::Seek>(
         inner: &mut *zip,
         hash: sha2::Digest::new(),
     };
-    serde_json::to_writer(&mut hashing, data)?;
+    let read = loop {
+        if progress.cancelled() {
+            bail!("cancelled");
+        }
+        match parts.blocking_recv() {
+            Some(Part::Bytes(bytes)) => hashing.write_all(&bytes)?,
+            Some(Part::End(read)) => break read,
+            // Reading failed, and says why itself.
+            None => bail!("reading the database stopped"),
+        }
+    };
     let data_sha256 = crate::secrets::hex(&sha2::Digest::finalize(hashing.hash));
+    let photos = &read.files;
     // Photos are compressed already.
     let stored = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Stored)
@@ -326,14 +458,10 @@ fn fill_zip<W: Write + std::io::Seek>(
     let manifest = Manifest {
         format: MANIFEST_FORMAT.into(),
         version: VERSION,
-        created_at: data.created_at,
+        created_at: head.created_at,
         app_version: env!("CARGO_PKG_VERSION").into(),
-        database: data.database.clone(),
-        tables: data
-            .tables
-            .iter()
-            .map(|(name, rows)| (name.clone(), rows.len()))
-            .collect(),
+        database: head.database.clone(),
+        tables: read.counts,
         data_sha256,
         files,
     };

@@ -111,7 +111,7 @@
 						viewBox="0 0 20 20"
 						fill="currentColor"
 						aria-hidden="true"
-						class="mt-0.5 size-4 shrink-0 text-slate-400 transition-transform group-hover:text-current {open
+						class="mt-0.5 size-4 shrink-0 text-slate-500 transition-transform dark:text-slate-400 group-hover:text-current {open
 							? 'rotate-90'
 							: ''}"
 					>
@@ -265,7 +265,7 @@
 					</p>
 				{/if}
 			{/if}
-			<ul class="mt-3 divide-y divide-slate-200 dark:divide-slate-800">
+			<ul class="mt-3 divide-y divide-slate-200 dark:divide-line-soft">
 				{#each p.slots as s (s.slot)}
 					<PrintSlotRow {view} print={p} slot={s} />
 				{/each}
@@ -306,7 +306,7 @@
 						</span>
 						<button
 							type="button"
-							class="rounded-lg px-3 py-1 font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
+							class="rounded-lg px-3 py-1 font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:text-slate-200 dark:ring-line-strong dark:hover:bg-slate-800"
 							disabled={view.busy === p.id}
 							title="Count each object as a piece. For pairs, type half instead."
 							onclick={() => view.setPrint(p, { pieces: p.objects })}
@@ -318,7 +318,7 @@
 			{/if}
 
 			<div
-				class="mt-2 flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3 text-sm dark:border-slate-800"
+				class="mt-2 flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3 text-sm dark:border-line-soft"
 			>
 				{#if naming}
 					<form
@@ -341,7 +341,7 @@
 						</button>
 						<button
 							type="button"
-							class="rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-slate-300 dark:ring-slate-700"
+							class="rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-slate-300 dark:ring-line-strong"
 							onclick={() => (naming = false)}
 						>
 							Cancel
@@ -442,7 +442,7 @@
 					{#if !p.awaiting_print}
 						<button
 							type="button"
-							class="rounded-lg px-3 py-1.5 font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
+							class="rounded-lg px-3 py-1.5 font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:text-slate-200 dark:ring-line-strong dark:hover:bg-slate-800"
 							disabled={view.busy === p.id || p.slots.length >= 32}
 							title="Add a filament this print used that isn't listed, then enter its grams and spool."
 							onclick={() => view.act(p.id, () => api.addPrintSlot(p.id))}
@@ -454,8 +454,8 @@
 							aria-pressed={p.outcome === 'failed'}
 							class="rounded-lg px-3 py-1.5 font-medium ring-1 disabled:opacity-50 {p.outcome ===
 							'failed'
-								? 'bg-slate-700 text-white ring-slate-700 dark:bg-slate-600 dark:text-white dark:ring-slate-600'
-								: 'text-slate-700 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800'}"
+								? 'bg-slate-700 text-white ring-slate-700 dark:bg-slate-600 dark:text-white dark:ring-line-strong'
+								: 'text-slate-700 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-line-strong dark:hover:bg-slate-800'}"
 							disabled={view.busy === p.id}
 							title="A failed print still used its filament; Stats shows how much went to waste."
 							onclick={() => view.setPrint(p, { failed: p.outcome !== 'failed' })}
@@ -464,7 +464,7 @@
 						</button>
 						<button
 							type="button"
-							class="rounded-lg px-3 py-1.5 font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
+							class="rounded-lg px-3 py-1.5 font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:text-slate-200 dark:ring-line-strong dark:hover:bg-slate-800"
 							disabled={view.busy === p.id}
 							title="Log this print once more, taking the same filament from the same spools."
 							onclick={() => view.printAgain(p)}
@@ -473,7 +473,7 @@
 						</button>
 						<button
 							type="button"
-							class="rounded-lg px-3 py-1.5 font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
+							class="rounded-lg px-3 py-1.5 font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:text-slate-200 dark:ring-line-strong dark:hover:bg-slate-800"
 							disabled={view.busy === p.id}
 							title="How long it ran, for what it cost in power."
 							onclick={() => (timing ? (timing = false) : startTiming())}
@@ -483,7 +483,7 @@
 						<button
 							type="button"
 							aria-expanded={showPhotos}
-							class="rounded-lg px-3 py-1.5 font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
+							class="rounded-lg px-3 py-1.5 font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-line-strong dark:hover:bg-slate-800"
 							title="Photos of how it came out."
 							onclick={() => (showPhotos = !showPhotos)}
 						>
@@ -545,7 +545,7 @@
 							min="0"
 							step="1"
 							bind:value={hours}
-							class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
+							class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm dark:border-line-strong dark:bg-slate-900"
 						/>
 					</label>
 					<label class="w-20">
@@ -557,7 +557,7 @@
 							max="59"
 							step="1"
 							bind:value={minutes}
-							class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
+							class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm dark:border-line-strong dark:bg-slate-900"
 						/>
 					</label>
 					<button type="submit" disabled={view.busy === p.id} class="btn-primary px-3 py-1.5">
@@ -565,7 +565,7 @@
 					</button>
 					<button
 						type="button"
-						class="rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-slate-300 dark:ring-slate-700"
+						class="rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-slate-300 dark:ring-line-strong"
 						onclick={() => (timing = false)}
 					>
 						Cancel

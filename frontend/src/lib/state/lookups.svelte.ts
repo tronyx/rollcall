@@ -146,6 +146,11 @@ export const lookups = {
 	),
 	materials: new Lookup<Material>(() => api.materials(), ['materials'], ['spools', 'filaments']),
 	brands: new Lookup<Brand>(() => api.brands(), ['brands'], ['spools', 'filaments', 'equipment']),
+	/** Only the brands you have a spool of, for the dashboard's brand filter. */
+	brandsInUse: new Lookup<Brand>(
+		() => api.brandsInUse(),
+		['brands', 'spools', 'filaments', 'locations', 'users']
+	),
 	customFields: new Lookup<CustomField>(() => api.customFields(), ['custom-fields'])
 };
 

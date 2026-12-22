@@ -218,7 +218,7 @@
 	// The surface the labels lie on, so white paper stands out: a slate bench
 	// with a faint dot grid. Printed, it is just the page.
 	const bench =
-		'rounded-2xl bg-slate-200 shadow-inner ring-1 ring-slate-300 [background-image:radial-gradient(var(--color-slate-400)_1px,transparent_1px)] [background-size:14px_14px] dark:bg-slate-950 dark:ring-slate-800 dark:[background-image:radial-gradient(var(--color-slate-700)_1px,transparent_1px)]';
+		'rounded-2xl bg-slate-200 shadow-inner ring-1 ring-slate-300 [background-image:radial-gradient(var(--color-slate-400)_1px,transparent_1px)] [background-size:14px_14px] dark:bg-slate-950 dark:ring-line dark:[background-image:radial-gradient(var(--color-slate-700)_1px,transparent_1px)]';
 	const benchPrint =
 		'print:rounded-none print:bg-transparent! print:p-0! print:shadow-none print:ring-0 print:[background-image:none]!';
 </script>
@@ -378,7 +378,7 @@
 							<button
 								type="button"
 								onclick={() => (confirmDeleteTemplate = true)}
-								class="rounded-lg px-3 py-2 text-sm font-medium text-red-700 ring-1 ring-slate-300 hover:bg-red-50 dark:text-red-400 dark:ring-slate-700 dark:hover:bg-red-950"
+								class="rounded-lg px-3 py-2 text-sm font-medium text-red-700 ring-1 ring-slate-300 hover:bg-red-50 dark:text-red-400 dark:ring-line-strong dark:hover:bg-red-950"
 							>
 								Delete
 							</button>

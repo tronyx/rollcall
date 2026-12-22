@@ -52,7 +52,7 @@ async fn add(
     CurrentUser(me): CurrentUser,
     Json(body): Json<NewQueueEntry>,
 ) -> AppResult<(StatusCode, Json<QueueEntry>)> {
-    let id = queue::add(&s.pool, me.id, &body).await?;
+    let id = queue::add(&s.pool, &s.uploads, &s.library, me.id, &body).await?;
     let entry = queue::get(&s.pool, &s.uploads, &s.library, me.id, id).await?;
     Ok((StatusCode::CREATED, Json(entry)))
 }

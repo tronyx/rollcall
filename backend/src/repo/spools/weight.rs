@@ -1,7 +1,7 @@
 //! Weight changes: deductions, weigh-ins and corrections, the events they log,
 //! and the status a spool has afterwards.
 
-use super::{MAX_OVERFILL, access, get_spool, per_spool, require_edit, unopened_weight};
+use super::{MAX_OVERFILL, access, get_spool, per_spool, require_edit_in, unopened_weight};
 use crate::{
     db::{Db, Dec, OptDec, Tx, now, q},
     error::{AppError, AppResult},
@@ -43,14 +43,17 @@ pub async fn adjust_weight(
     spool_id: Uuid,
     input: WeightAdjustment,
 ) -> AppResult<WeightChange> {
-    require_edit(pool, me, spool_id).await?;
+    let mut tx = pool.begin().await?;
+    // Checked against the locked row, so a spool unshared or taken out of
+    // its printer while this runs isn't changed all the same.
+    lock(&mut tx, spool_id).await?;
+    require_edit_in(&mut tx, me, spool_id).await?;
     if matches!(
         input.kind,
         WeightEventKind::QuickAdjust | WeightEventKind::Print
     ) {
-        check_in_printer(pool, spool_id).await?;
+        check_in_printer(&mut tx, spool_id).await?;
     }
-    let mut tx = pool.begin().await?;
     let event = adjust_weight_in(&mut tx, spool_id, input).await?;
     // No print explains this change, so the usage stats count it as
     // filament used some other way. (A print's own changes go through
@@ -68,8 +71,8 @@ pub async fn adjust_weight(
 /// can't come off a box of sealed spools or one in a dry box. Weighing it
 /// and setting what's left still work anywhere. Someone with no printers
 /// at all has no slots to put a spool in, so it doesn't apply to them.
-pub(crate) async fn check_in_printer(pool: &Db, spool_id: Uuid) -> AppResult<()> {
-    let has_printers: bool = pool
+pub(crate) async fn check_in_printer(tx: &mut Tx, spool_id: Uuid) -> AppResult<()> {
+    let has_printers: bool = tx
         .scalar(
             q(
                 "SELECT EXISTS (SELECT 1 FROM printers p JOIN spools s ON s.owner_id = p.owner_id \
@@ -78,7 +81,7 @@ pub(crate) async fn check_in_printer(pool: &Db, spool_id: Uuid) -> AppResult<()>
             .bind(spool_id),
         )
         .await?;
-    let in_slot: bool = pool
+    let in_slot: bool = tx
         .scalar(q("SELECT EXISTS (SELECT 1 FROM printer_slots WHERE spool_id = $1)").bind(spool_id))
         .await?;
     if has_printers && !in_slot {
@@ -123,12 +126,7 @@ pub(crate) async fn adjust_weight_in(
 ) -> AppResult<WeightEvent> {
     let at = now();
     // Writing the row first locks it until the transaction ends.
-    tx.run(
-        q("UPDATE spools SET updated_at = $2 WHERE id = $1")
-            .bind(spool_id)
-            .bind(at),
-    )
-    .await?;
+    lock(tx, spool_id).await?;
     let cur: CurrentWeight = tx
         .opt(
             q(r#"

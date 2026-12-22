@@ -7,7 +7,8 @@
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { NewSpoolmanToken, SpoolmanClient, SpoolmanToken } from '#lib/api/types.ts';
-	import { dateTime } from '#lib/util/format.ts';
+	import { dateTime, dayOf } from '#lib/util/format.ts';
+	import { TOKEN_LIFETIMES, expiryNote, tokenExpired } from '#lib/util/auth.ts';
 	import { moonrakerConfig, spoolmanServer } from '#lib/util/spoolman.ts';
 	import { viewOnly } from '#lib/state/session.svelte.ts';
 	import { onMount } from 'svelte';
@@ -30,6 +31,7 @@
 	let tokens = $state<SpoolmanToken[]>([]);
 	let name = $state('');
 	let client = $state<SpoolmanClient | ''>('');
+	let days = $state(0);
 	let created = $state<NewSpoolmanToken | null>(null);
 	let copied = $state<string | null>(null);
 	let confirmToken = $state<string | null>(null);
@@ -61,10 +63,11 @@
 		busy = true;
 		error = null;
 		try {
-			created = await api.createSpoolmanToken(name.trim(), client);
+			created = await api.createSpoolmanToken(name.trim(), client, days);
 			tokens = [...tokens, created];
 			name = '';
 			client = '';
+			days = 0;
 			copied = null;
 		} catch (err) {
 			error = message(err, 'Could not make the address.');
@@ -182,15 +185,23 @@
 {/if}
 
 {#if tokens.length}
-	<ul class="mb-4 divide-y divide-slate-200 text-sm dark:divide-slate-800">
+	<ul class="mb-4 divide-y divide-slate-200 text-sm dark:divide-line-soft">
 		{#each tokens as t (t.id)}
 			<li class="py-2">
 				<div class="flex flex-wrap items-center justify-between gap-2">
 					<div class="min-w-0">
-						<div class="font-medium">{t.name}</div>
+						<div class="font-medium">
+							{t.name}
+							{#if tokenExpired(t)}<span
+									class="ml-1 rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-800 dark:bg-red-950 dark:text-red-200"
+								>
+									Expired
+								</span>{/if}
+						</div>
 						<div class="text-xs text-slate-500 dark:text-slate-400">
 							{clientLabel(t.client)} ·
 							{t.last_used_at ? `Last used ${dateTime(t.last_used_at)}` : 'Not used yet'}
+							{#if expiryNote(t, dayOf)}· {expiryNote(t, dayOf)}{/if}
 						</div>
 					</div>
 					{#if confirmToken === t.id}
@@ -264,9 +275,18 @@
 				class="field mt-1 w-full"
 			/>
 		</div>
+		<label class="block">
+			<span class="field-label">It lasts</span>
+			<select bind:value={days} class="field mt-1 w-full">
+				{#each TOKEN_LIFETIMES as l (l.days)}<option value={l.days}>{l.label}</option>{/each}
+			</select>
+		</label>
 		<p class="text-xs text-slate-500 dark:text-slate-400">
-			You paste the address Rollcall makes into the printer or app. It works until you delete it or
-			change your password. Delete one and that printer or app stops reaching Rollcall.
+			You paste the address Rollcall makes into the printer or app.
+			{days > 0
+				? 'After its last day it stops working, and you make a new one.'
+				: 'It works until you delete it or change your password.'}
+			Delete one and that printer or app stops reaching Rollcall.
 		</p>
 		<button type="submit" disabled={busy || !name.trim() || !client} class="btn-primary">
 			Make an address

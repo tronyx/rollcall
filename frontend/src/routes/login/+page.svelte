@@ -14,6 +14,7 @@
 	let username = $state('');
 	let password = $state('');
 	let confirm = $state('');
+	let setupCode = $state('');
 	let busy = $state(false);
 	let error = $state<string | null>(null);
 
@@ -22,6 +23,9 @@
 	const next = $derived(safeNext(page.url.searchParams.get('next'), resolve('/')));
 	const setup = $derived(status?.setup_needed ?? false);
 	const registering = $derived(setup || mode === 'register');
+	// A new install asks for the code Rollcall wrote to its log, so only
+	// someone who can read the log can claim it.
+	const askCode = $derived(setup && (status?.setup_code_needed ?? false));
 
 	onMount(async () => {
 		try {
@@ -51,7 +55,9 @@
 		busy = true;
 		try {
 			const body = { username: username.trim(), password };
-			session.user = registering ? await api.register(body) : await api.login(body);
+			session.user = registering
+				? await api.register({ ...body, setup_code: askCode ? setupCode.trim() : null })
+				: await api.login(body);
 			await goto(next, { replaceState: true });
 		} catch (err) {
 			error = err instanceof ApiError ? err.message : 'Something went wrong. Try again.';
@@ -100,6 +106,25 @@
 						</p>
 					{/if}
 				</div>
+				{#if askCode}
+					<label class="block">
+						<span class="field-label">Setup code</span>
+						<input
+							type="text"
+							bind:value={setupCode}
+							autocomplete="off"
+							autocapitalize="characters"
+							spellcheck="false"
+							required
+							placeholder="XXXX-XXXX-XXXX"
+							class="field mt-1 w-full font-mono uppercase"
+						/>
+						<span class="mt-1 block text-xs text-slate-500 dark:text-slate-400">
+							Rollcall wrote it to its log when it started: run
+							<code>docker compose logs rollcall</code>, or look in the service's log.
+						</span>
+					</label>
+				{/if}
 				<label class="block">
 					<span class="field-label">Username</span>
 					<input
@@ -120,12 +145,12 @@
 						bind:value={password}
 						autocomplete={registering ? 'new-password' : 'current-password'}
 						required
-						minlength={registering ? 8 : undefined}
+						minlength={registering ? 12 : undefined}
 						class="field mt-1 w-full"
 					/>
 					{#if registering}
 						<span class="mt-1 block text-xs text-slate-500 dark:text-slate-400">
-							At least 8 characters.
+							At least 12 characters.
 						</span>
 					{/if}
 				</label>

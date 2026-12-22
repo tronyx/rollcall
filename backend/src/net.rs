@@ -286,7 +286,7 @@ pub async fn reaches_local_network(target: &str) -> bool {
 }
 
 /// Why a non-admin can't connect to a local network address.
-pub const LOCAL_OFF: &str = "an admin has turned off local network addresses for non-admins";
+pub const LOCAL_OFF: &str = "local network addresses are off for non-admins; an admin can turn them on in Settings › Accounts";
 
 /// A client for `public_only` connections: the `PublicOnly` resolver, no
 /// redirects, since a redirect could name a local address, and no proxy

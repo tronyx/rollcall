@@ -5,8 +5,8 @@ use crate::{
     error::{AppError, AppResult},
     models::{
         AdminSettings, ApiToken, AuthStatus, ChangePassword, CreateApiToken, CreateSpoolmanToken,
-        Credentials, NewApiToken, NewSpoolmanToken, NewUser, Role, SetPassword, SpoolmanToken,
-        TokenScope, UpdateAdminSettings, UpdateUser, User,
+        Credentials, NewApiToken, NewSpoolmanToken, NewUser, Registration, Role, SetPassword,
+        SpoolmanToken, TokenScope, UpdateAdminSettings, UpdateUser, User,
     },
     repo::{
         accounts::{self, RoleChange},
@@ -78,8 +78,10 @@ pub fn routes() -> OpenApiRouter<AppState> {
     responses((status = 200, body = AuthStatus)),
 )]
 async fn status(State(s): State<AppState>, headers: HeaderMap) -> AppResult<Json<AuthStatus>> {
+    let setup_needed = accounts::user_count(&s.pool).await? == 0;
     Ok(Json(AuthStatus {
-        setup_needed: accounts::user_count(&s.pool).await? == 0,
+        setup_needed,
+        setup_code_needed: setup_needed && s.setup_code.is_some(),
         registration_enabled: accounts::registration_enabled(&s.pool).await?,
         user: auth::user_from_headers(&s, &headers).await?,
     }))
@@ -112,22 +114,32 @@ async fn sign_in(
     post,
     path = "/auth/register",
     summary = "Create an account and sign in",
-    description = "The first account becomes the admin. After that it works only while registration is on. Limited per address.",
+    description = "The first account becomes the admin, and needs the setup code Rollcall wrote to its log when it started. After that it works only while registration is on. Passwords are 12 to 200 characters. Limited per address.",
     responses((status = 201, description = "The new account, signed in: the answer sets the session cookie.", body = User)),
 )]
 async fn register(
     State(s): State<AppState>,
     caller: Caller,
-    Json(body): Json<Credentials>,
+    Json(body): Json<Registration>,
 ) -> AppResult<Response> {
     let username = auth::check_username(&body.username)?;
     auth::check_password(&body.password)?;
     // Refused before hashing, so a closed server does no work for it.
     // create_user checks again, in its transaction.
-    if accounts::user_count(&s.pool).await? > 0 && !accounts::registration_enabled(&s.pool).await? {
+    let first = accounts::user_count(&s.pool).await? == 0;
+    if !first && !accounts::registration_enabled(&s.pool).await? {
         return Err(AppError::Forbidden(
             "Registration is turned off. Ask the admin for an account.".into(),
         ));
+    }
+    if let (true, Some(code)) = (first, &s.setup_code) {
+        let typed = body.setup_code.as_deref().unwrap_or_default();
+        if !auth::setup_code_matches(code, typed) {
+            tracing::warn!(ip = %caller.ip, "first account refused: wrong setup code");
+            return Err(AppError::Forbidden(
+                "That setup code isn't right. Rollcall writes it to its log when it starts.".into(),
+            ));
+        }
     }
     let hash = auth::hash_password(&body.password).await?;
     let user = accounts::create_user(&s.pool, &username, &hash, false).await?;
@@ -140,13 +152,14 @@ async fn register(
     path = "/auth/login",
     summary = "Sign in",
     responses(
-        (status = 200, description = "The account, signed in: the answer sets the session cookie.", body = User),
+        (status = 200, description = "The account, signed in: the answer sets the session cookie, and a `rollcall_device` cookie that lets this browser past the per-account limit on failed sign-ins.", body = User),
         (status = 429, description = "Too many tries. `Retry-After` says how long to wait.", body = crate::openapi::ApiError),
     ),
 )]
 async fn login(
     State(s): State<AppState>,
     caller: Caller,
+    headers: HeaderMap,
     Extension(limits): Extension<crate::ratelimit::AuthLimits>,
     Json(body): Json<Credentials>,
 ) -> AppResult<Response> {
@@ -158,7 +171,20 @@ async fn login(
         Some((user, _)) => Some(user.username.clone()),
         None => auth::check_username(typed).ok(),
     };
-    let attempt = match limits.username_try(name.as_deref(), caller.ip, Instant::now()) {
+    // A browser this account has signed in on isn't held up by its
+    // username's limit, whatever its address.
+    let device = auth::device_token(&headers).filter(|t| t.len() == 64);
+    let known = match (&found, device) {
+        (Some((user, _)), Some(token)) => {
+            accounts::known_device(&s.pool, user.id, &auth::hash_secret(token)).await?
+        }
+        _ => false,
+    };
+    let tried = match (&name, known) {
+        (Some(name), true) => Ok(limits.known_browser_try(name, caller.ip)),
+        _ => limits.username_try(name.as_deref(), caller.ip, Instant::now()),
+    };
+    let attempt = match tried {
         Ok(attempt) => attempt,
         Err(wait) => {
             tracing::warn!(ip = %caller.ip, "too many failed sign-ins for one account");
@@ -181,7 +207,15 @@ async fn login(
     }
     attempt.signed_in();
     let user = user.expect("verified against a stored hash");
-    sign_in(&s, &caller, user, StatusCode::OK).await
+    let device = match device.filter(|_| known) {
+        Some(token) => token.to_string(),
+        None => auth::new_secret(),
+    };
+    accounts::remember_device(&s.pool, user.id, &auth::hash_secret(&device)).await?;
+    let mut res = sign_in(&s, &caller, user, StatusCode::OK).await?;
+    let (name, value) = auth::device_cookie(&device, &caller);
+    res.headers_mut().append(name, value);
+    Ok(res)
 }
 
 #[utoipa::path(
@@ -266,6 +300,20 @@ async fn tokens(
 /// The longest a token can be set to last: ten years.
 const MAX_TOKEN_DAYS: i64 = 3650;
 
+/// When a token made now to last `days` stops working: never when left out.
+fn token_expiry(days: Option<i64>) -> AppResult<Option<chrono::DateTime<chrono::Utc>>> {
+    match days {
+        None => Ok(None),
+        Some(days) if (1..=MAX_TOKEN_DAYS).contains(&days) => {
+            Ok(Some(crate::db::now() + chrono::Duration::days(days)))
+        }
+        Some(_) => Err(AppError::BadRequest(format!(
+            "A token lasts between 1 and {MAX_TOKEN_DAYS} days, or leave it out for one \
+             that doesn't expire."
+        ))),
+    }
+}
+
 /// A new token is `write` unless it says otherwise: enough for the slicer
 /// script and a scale, and not for backups, accounts or server settings.
 #[utoipa::path(
@@ -303,18 +351,7 @@ async fn create_token(
             message: "An API token can't make a token with more access than it has.".into(),
         });
     }
-    let expires_at = match body.expires_in_days {
-        None => None,
-        Some(days) if (1..=MAX_TOKEN_DAYS).contains(&days) => {
-            Some(crate::db::now() + chrono::Duration::days(days))
-        }
-        Some(_) => {
-            return Err(AppError::BadRequest(format!(
-                "A token lasts between 1 and {MAX_TOKEN_DAYS} days, or leave it out for one \
-                 that doesn't expire."
-            )));
-        }
-    };
+    let expires_at = token_expiry(body.expires_in_days)?;
     let secret = format!("{}{}", auth::TOKEN_PREFIX, auth::new_secret());
     let token = accounts::create_token_with(
         &s.pool,
@@ -348,7 +385,7 @@ async fn spoolman_tokens(
     post,
     path = "/account/spoolman-tokens",
     summary = "Make a Spoolman token",
-    description = "The printer or app is given `<Rollcall's address>/spoolman/<secret>` as its Spoolman server. With it, it reads your spools, reports the filament it uses and links NFC tags; it works nowhere else. `client` says which printer or app it's for, for its setup steps. A view-only account can't make one.",
+    description = "The printer or app is given `<Rollcall's address>/spoolman/<secret>` as its Spoolman server. With it, it reads your spools, reports the filament it uses and links NFC tags; it works nowhere else. `client` says which printer or app it's for, for its setup steps. With `expires_in_days` it stops working after that many days. A view-only account can't make one.",
     responses((status = 201, description = "The token. Its secret is shown this once.", body = NewSpoolmanToken)),
 )]
 async fn create_spoolman_token(
@@ -360,6 +397,7 @@ async fn create_spoolman_token(
     if name.is_empty() {
         return Err(AppError::BadRequest("Give the token a name.".into()));
     }
+    let expires_at = token_expiry(body.expires_in_days)?;
     let secret = format!("{}{}", crate::spoolman::TOKEN_PREFIX, auth::new_secret());
     let token = spoolman::create_token(
         &s.pool,
@@ -367,6 +405,7 @@ async fn create_spoolman_token(
         name,
         body.client,
         &auth::hash_secret(&secret),
+        expires_at,
     )
     .await?;
     Ok((

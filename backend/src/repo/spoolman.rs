@@ -3,7 +3,7 @@
 //! spools, filaments and brands, the NFC tags a printer links, and the
 //! filament a printer reports using.
 
-use super::{snapshots, spool_access, spool_tags, spools};
+use super::{snapshots, spool_tags, spool_visible, spools};
 use crate::{
     db::{Db, OptDec, Tx, insert_ignore, new_id, now, q},
     error::{AppError, AppResult},
@@ -22,7 +22,16 @@ use uuid::Uuid;
 // Tokens
 // ---------------------------------------------------------------------------
 
-const TOKEN_COLUMNS: &str = "id, name, client, created_at, last_used_at";
+const TOKEN_COLUMNS: &str = "id, name, client, created_at, last_used_at, expires_at";
+
+/// Marks the tokens that are past their last day.
+fn with_expiry(mut tokens: Vec<SpoolmanToken>) -> Vec<SpoolmanToken> {
+    let at = now();
+    for t in &mut tokens {
+        t.expired = t.expires_at.is_some_and(|end| end <= at);
+    }
+    tokens
+}
 
 /// How far a token's last use can lag before a request writes it again, as
 /// for the API tokens: a printer calls every few seconds.
@@ -34,19 +43,20 @@ pub async fn create_token(
     name: &str,
     client: Option<SpoolmanClient>,
     token_hash: &[u8],
+    expires_at: Option<DateTime<Utc>>,
 ) -> AppResult<SpoolmanToken> {
     let id = new_id();
     pool.run(
-        q(
-            "INSERT INTO spoolman_tokens (id, user_id, name, client, token_hash, created_at) \
-           VALUES ($1, $2, $3, $4, $5, $6)",
-        )
+        q("INSERT INTO spoolman_tokens \
+             (id, user_id, name, client, token_hash, created_at, expires_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7)")
         .bind(id)
         .bind(user_id)
         .bind(name)
         .bind(client)
         .bind(token_hash)
-        .bind(now()),
+        .bind(now())
+        .bind(expires_at),
     )
     .await?;
     Ok(pool
@@ -60,15 +70,16 @@ pub async fn create_token(
 }
 
 pub async fn list_tokens(pool: &Db, user_id: Uuid) -> AppResult<Vec<SpoolmanToken>> {
-    Ok(pool
-        .all(
+    Ok(with_expiry(
+        pool.all(
             q(format!(
                 "SELECT {TOKEN_COLUMNS} FROM spoolman_tokens WHERE user_id = $1 \
                  ORDER BY created_at, id"
             ))
             .bind(user_id),
         )
-        .await?)
+        .await?,
+    ))
 }
 
 pub async fn delete_token(pool: &Db, user_id: Uuid, id: Uuid) -> AppResult<()> {
@@ -91,6 +102,7 @@ struct TokenRow {
     user: User,
     token_hash: Vec<u8>,
     last_used_at: Option<DateTime<Utc>>,
+    expires_at: Option<DateTime<Utc>>,
 }
 
 /// Whether two hashes are the same, in a time that doesn't depend on where
@@ -101,13 +113,13 @@ fn same(a: &[u8], b: &[u8]) -> bool {
 
 /// The account behind a Spoolman token, by the SHA-256 of its secret,
 /// noting when it was used (to the nearest few minutes). None for a token
-/// that doesn't exist or was deleted.
+/// that doesn't exist, was deleted or is past its last day.
 pub async fn token_user(pool: &Db, token_hash: &[u8]) -> AppResult<Option<User>> {
     let row: Option<TokenRow> = pool
         .opt(
             q(r#"
             SELECT u.id, u.username, u.role, u.is_admin, u.created_at,
-                   t.token_hash, t.last_used_at
+                   t.token_hash, t.last_used_at, t.expires_at
             FROM spoolman_tokens t JOIN users u ON u.id = t.user_id
             WHERE t.token_hash = $1
             "#)
@@ -120,6 +132,9 @@ pub async fn token_user(pool: &Db, token_hash: &[u8]) -> AppResult<Option<User>>
         return Ok(None);
     };
     let at = now();
+    if row.expires_at.is_some_and(|end| end <= at) {
+        return Ok(None);
+    }
     if row.last_used_at.is_none_or(|used| used < at - TOKEN_USE) {
         pool.run(
             q("UPDATE spoolman_tokens SET last_used_at = $2 WHERE token_hash = $1")
@@ -347,9 +362,9 @@ pub async fn listed_filaments(
          JOIN materials m ON m.id = f.material_id \
          WHERE ($2 IS NULL OR f.id = $2) \
            AND (f.owner_id = $1 OR EXISTS (SELECT 1 FROM spools s \
-                WHERE s.filament_id = f.id AND {} IS NOT NULL)) \
+                WHERE s.filament_id = f.id AND {})) \
          ORDER BY f.created_at, f.id",
-        spool_access("s.owner_id", "s.location_id", "$1")
+        spool_visible("s.owner_id", "s.location_id", "$1")
     );
     Ok(pool.all(q(sql).bind(me).bind(id)).await?)
 }

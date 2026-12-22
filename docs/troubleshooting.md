@@ -48,7 +48,9 @@ After 10 failed sign-ins from one address in 15 minutes, Rollcall stops checking
 
 Behind a reverse proxy, set `TRUSTED_PROXIES` to the proxy's address and make sure the proxy sets `X-Forwarded-For`; otherwise everyone shares the proxy's address, and ten wrong passwords by anyone make everyone wait (see [reverse proxy](reverse-proxy.md#-tell-rollcall-about-the-proxy)). When Rollcall gets an `X-Forwarded-For` header from an address that isn't in `TRUSTED_PROXIES`, its log says so once, with that address.
 
-"Too many failed sign-ins for this account" means 30 wrong passwords for that one username in 15 minutes, from any number of addresses. That stops someone guessing one account's password from many addresses. It doesn't apply from an address the account has signed in from since Rollcall last started, so the account's owner can usually still sign in from home. Signed-in browsers and API tokens aren't affected either way.
+"Too many failed sign-ins for this account" means 30 wrong passwords for that one username in 15 minutes, from any number of addresses. That stops someone guessing one account's password from many addresses. It doesn't apply in a browser the account has signed in on in the last 400 days, which Rollcall marks with a `rollcall_device` cookie and remembers across restarts, or from an address the account has signed in from since Rollcall last started. So the account's owner can still sign in from their own browser. Signed-in browsers and API tokens aren't affected either way.
+
+Rollcall keeps these counts, and the addresses, in memory. A restart clears them, and if you run several copies of Rollcall behind one load balancer, each copy counts on its own.
 
 "Too many wrong passwords" on **Change password** means 10 wrong current passwords for your account in 15 minutes. Wait for the 15 minutes, or restart Rollcall.
 
@@ -56,9 +58,9 @@ Behind a reverse proxy, set `TRUSTED_PROXIES` to the proxy's address and make su
 
 Rollcall refuses a change that a browser says another site's page sent. If you see it on Rollcall's own pages, your reverse proxy changes the `Host` header. Pass `Host` through, or set `PUBLIC_URL` to the address you open Rollcall at. See [requests from other sites](configuration.md#-requests-from-other-sites).
 
-## 🌐 "An admin has turned off local network addresses for non-admins"
+## 🌐 "Local network addresses are off for non-admins"
 
-An admin turned off **Let everyone connect to addresses on the local network** in **Settings › Accounts**. Ask an admin to turn it on, to set up the printer or channel for you, or use a public address.
+**Let everyone connect to addresses on the local network** in **Settings › Accounts** is off: it starts off on a new install, and an admin can turn it off later. Ask an admin to turn it on, to set up the printer or channel for you, or use a public address.
 
 ## 💻 "Only an admin can use an address on the machine Rollcall runs on"
 
@@ -66,7 +68,7 @@ A printer connection or notification channel of an account that isn't an admin c
 
 ## 🧾 The slicer script doesn't run
 
-The slicer runs post-processing scripts when it exports the G-code, not when it slices. Snapmaker Orca also skips them when you press **Print**. Export the file instead, or [connect the printer to Rollcall](prints.md#-straight-from-a-klipper-printer), which logs a print however it was sent.
+When the slicer runs post-processing scripts depends on the slicer and the printer. Bambu Studio runs them each time it slices a plate. OrcaSlicer does too for a Bambu Lab printer; for other printers it runs them when you export the G-code or send it to the printer, not when you only slice. Snapmaker Orca skips them when you press **Print**. If yours doesn't run it, export the file instead, or [connect the printer to Rollcall](prints.md#-straight-from-a-klipper-printer), which logs a print however it was sent.
 
 To see what the script says, export a G-code file and run the script's line on it yourself. In PowerShell, put `&` in front of the line, since it starts with a quoted path:
 
@@ -142,7 +144,7 @@ Rollcall caps what it reads so that one large or broken file can't use up the se
 
 ## 🔑 "Saved passwords and tokens can't be read"
 
-Rollcall encrypts the passwords and tokens it saves for printers, notifications, AI, mail and MQTT when [`SECRET_KEY`](configuration.md#-saved-passwords-and-tokens) is set. If the key is missing or was changed, they can't be read: printers stop connecting and notifications fail, and **Settings › Email** says how many are affected. Start Rollcall with the key they were saved with again (check that `SECRET_KEY` or `SECRET_KEY_FILE` still reaches the container), or enter each one again.
+Rollcall encrypts the passwords and tokens it saves for printers, notifications, AI, mail and MQTT, with [`SECRET_KEY`](configuration.md#-saved-passwords-and-tokens) or with the key it made in `/app/data/secret.key`. If the key is missing or was changed, they can't be read: printers stop connecting and notifications fail, and **Settings › Email** says how many are affected. Start Rollcall with the key they were saved with again (check that `SECRET_KEY` or `SECRET_KEY_FILE` still reaches the container, or that `secret.key` is still in the data folder after a new volume or a restore), or enter each one again.
 
 To change the key on purpose, set the new one as `SECRET_KEY` and the old one as `SECRET_KEY_OLD` for one start.
 

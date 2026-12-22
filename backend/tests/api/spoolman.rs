@@ -131,6 +131,62 @@ async fn a_spoolman_token_is_made_listed_and_deleted() {
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
+/// An address can be made to stop working after a number of days: past its
+/// last day it is refused like one that was deleted, and the list says so.
+#[tokio::test]
+async fn a_spoolman_token_can_expire() {
+    let (st, app, smr) = setup().await;
+    for days in [0, 3651] {
+        let (status, t) = call(
+            &app,
+            Method::POST,
+            "/account/spoolman-tokens",
+            Some(json!({ "name": "U1", "expires_in_days": days })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{days}: {t}");
+    }
+    let (status, made) = call(
+        &app,
+        Method::POST,
+        "/account/spoolman-tokens",
+        Some(json!({ "name": "U1", "expires_in_days": 30 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    assert!(made["expires_at"].is_string(), "{made}");
+    assert_eq!(made["expired"], false);
+    let secret = made["secret"].as_str().unwrap();
+    let (status, _, _) = sm(&smr, secret, Method::GET, "/health", None).await;
+    assert_eq!(status, StatusCode::OK);
+    // One made without a lifetime never expires.
+    let (_, forever) = call(
+        &app,
+        Method::POST,
+        "/account/spoolman-tokens",
+        Some(json!({ "name": "Voron" })),
+    )
+    .await;
+    assert!(forever["expires_at"].is_null(), "{forever}");
+
+    // Its last day comes.
+    st.pool
+        .run(
+            q("UPDATE spoolman_tokens SET expires_at = $1 WHERE name = 'U1'")
+                .bind(rollcall::db::now() - chrono::Duration::minutes(1)),
+        )
+        .await
+        .unwrap();
+    let (status, _, body) = sm(&smr, secret, Method::GET, "/health", None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+    let (_, list) = call(&app, Method::GET, "/account/spoolman-tokens", None).await;
+    assert_eq!(
+        (&list[0]["name"], &list[0]["expired"], &list[1]["expired"]),
+        (&json!("U1"), &json!(true), &json!(false)),
+        "{list}"
+    );
+}
+
 #[tokio::test]
 async fn a_wrong_token_says_nothing_about_why() {
     let st = state(test_db().await);
@@ -593,6 +649,46 @@ async fn the_list_pages_sorts_and_hides_used_up_spools() {
     .await;
     assert_eq!(page[0]["remaining_weight"], 300.0);
     assert_eq!(page.as_array().unwrap().len(), 1);
+
+    // By number, either way, a page at a time: the same spools as the
+    // whole list in that order.
+    let ids = |list: &Value| -> Vec<i64> {
+        list.as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["id"].as_i64().unwrap())
+            .collect()
+    };
+    let (_, _, every) = sm(&smr, &t, Method::GET, "/spool?allow_archived=true", None).await;
+    let every = ids(&every);
+    assert!(every.is_sorted(), "{every:?}");
+    for (sort, order) in [
+        ("", every.clone()),
+        ("sort=id:desc&", {
+            let mut d = every.clone();
+            d.reverse();
+            d
+        }),
+    ] {
+        let (_, h, first) = sm(
+            &smr,
+            &t,
+            Method::GET,
+            &format!("/spool?{sort}allow_archived=true&limit=3"),
+            None,
+        )
+        .await;
+        assert_eq!(h["x-total-count"], "4");
+        let (_, _, rest) = sm(
+            &smr,
+            &t,
+            Method::GET,
+            &format!("/spool?{sort}allow_archived=true&limit=3&offset=3"),
+            None,
+        )
+        .await;
+        assert_eq!([ids(&first), ids(&rest)].concat(), order, "{sort}");
+    }
 
     let (status, _, e) = sm(&smr, &t, Method::GET, "/spool?location=Shelf", None).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
@@ -1604,6 +1700,7 @@ async fn served_under_spoolman_with_the_base_path() {
     let t = token(&app).await;
     let config = rollcall::config::Config {
         database_url: String::new(),
+        database_max_connections: None,
         bind_addr: String::new(),
         static_dir: None,
         cors_origin: None,

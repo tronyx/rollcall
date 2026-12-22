@@ -121,17 +121,37 @@ fn over(value: Decimal, limit: Option<Decimal>, unit: &str) -> Option<String> {
     })
 }
 
-/// The wear of your items that have been on a printer or have a limit;
-/// `only` asks for one.
-async fn wear(pool: &Db, me: Uuid, only: Option<Uuid>) -> AppResult<Vec<Wear>> {
+/// Which items `wear` works out.
+#[derive(Clone, Copy)]
+enum Scope {
+    /// Every item that has been on a printer or has a limit.
+    All,
+    /// This one.
+    One(Uuid),
+    /// The ones in use with a limit, which can come due.
+    Limited,
+}
+
+/// The wear of the items `scope` names.
+async fn wear(pool: &Db, me: Uuid, scope: Scope) -> AppResult<Vec<Wear>> {
+    let only = match scope {
+        Scope::One(id) => Some(id),
+        _ => None,
+    };
+    let with_limit = if matches!(scope, Scope::Limited) {
+        " AND NOT e.retired AND (e.replace_after_hours IS NOT NULL \
+           OR e.replace_after_g IS NOT NULL OR e.replace_after_abrasive_g IS NOT NULL)"
+    } else {
+        ""
+    };
     let items: Vec<Item> = pool
         .all(
-            q(r#"
-        SELECT e.id, e.name, e.retired, e.replace_after_hours, e.replace_after_g,
-               e.replace_after_abrasive_g, e.wear_reset_at
-        FROM equipment e
-        WHERE e.owner_id = $1 AND ($2 IS NULL OR e.id = $2)
-        "#)
+            q(format!(
+                "SELECT e.id, e.name, e.retired, e.replace_after_hours, e.replace_after_g, \
+                        e.replace_after_abrasive_g, e.wear_reset_at \
+                 FROM equipment e \
+                 WHERE e.owner_id = $1 AND ($2 IS NULL OR e.id = $2){with_limit}"
+            ))
             .bind(me)
             .bind(only),
         )
@@ -155,11 +175,19 @@ async fn wear(pool: &Db, me: Uuid, only: Option<Uuid>) -> AppResult<Vec<Wear>> {
     for p in periods {
         by_item.entry(p.equipment_id).or_default().push(p);
     }
-    // The prints are only read when something was ever on a printer.
-    let (printed, loads) = if by_item.is_empty() {
-        (Vec::new(), HashMap::new())
-    } else {
-        prints_of(pool, me).await?
+    // A print counts for an item from its first time on a printer, or from
+    // its reset when that's later: only prints since the earliest of those
+    // are read, and none when nothing here was ever on a printer.
+    let since = items
+        .iter()
+        .filter_map(|item| {
+            let first = by_item.get(&item.id)?.first()?.installed_at;
+            Some(item.wear_reset_at.map_or(first, |r| r.max(first)))
+        })
+        .min();
+    let (printed, loads) = match since {
+        Some(since) => prints_of(pool, me, since).await?,
+        None => (Vec::new(), HashMap::new()),
     };
     let mut out = Vec::new();
     for item in items {
@@ -222,16 +250,22 @@ async fn wear(pool: &Db, me: Uuid, only: Option<Uuid>) -> AppResult<Vec<Wear>> {
     Ok(out)
 }
 
-/// Every print one of your printers logged, and the grams each took.
-async fn prints_of(pool: &Db, me: Uuid) -> AppResult<(Vec<Printed>, HashMap<Uuid, Load>)> {
+/// The prints your printers logged since `since`, and the grams each took.
+async fn prints_of(
+    pool: &Db,
+    me: Uuid,
+    since: DateTime<Utc>,
+) -> AppResult<(Vec<Printed>, HashMap<Uuid, Load>)> {
     let printed: Vec<Printed> = pool
         .all(
             q(format!(
                 "SELECT p.id, p.printer_id, {PRINTED_AT} AS printed_at, p.duration_s \
                  FROM prints p \
-                 WHERE p.owner_id = $1 AND p.printer_id IS NOT NULL AND NOT p.awaiting_print"
+                 WHERE p.owner_id = $1 AND {PRINTED_AT} >= $2 \
+                   AND p.printer_id IS NOT NULL AND NOT p.awaiting_print"
             ))
-            .bind(me),
+            .bind(me)
+            .bind(since),
         )
         .await?;
     // A slot that was skipped took nothing; one still waiting for its
@@ -246,10 +280,12 @@ async fn prints_of(pool: &Db, me: Uuid) -> AppResult<(Vec<Printed>, HashMap<Uuid
         LEFT JOIN spools s ON s.id = ps.spool_id
         LEFT JOIN filaments f ON f.id = s.filament_id
         LEFT JOIN materials m ON m.id = f.material_id
-        WHERE p.owner_id = $1 AND p.printer_id IS NOT NULL AND NOT p.awaiting_print
+        WHERE p.owner_id = $1 AND p.printed_at >= $2
+          AND p.printer_id IS NOT NULL AND NOT p.awaiting_print
           AND ps.grams IS NOT NULL AND ps.status <> 'skipped'
         "#)
-            .bind(me),
+            .bind(me)
+            .bind(since),
         )
         .await?;
     let mut loads: HashMap<Uuid, Load> = HashMap::new();
@@ -275,7 +311,7 @@ async fn prints_of(pool: &Db, me: Uuid) -> AppResult<(Vec<Printed>, HashMap<Uuid
 
 /// The wear of your items that have been on a printer or have a limit.
 pub async fn list(pool: &Db, me: Uuid) -> AppResult<Vec<Wear>> {
-    wear(pool, me, None).await
+    wear(pool, me, Scope::All).await
 }
 
 /// Your items past a limit, for telling. Reads no prints when no item has one.
@@ -294,7 +330,7 @@ pub async fn due(pool: &Db, me: Uuid) -> AppResult<Vec<Wear>> {
     if !limited {
         return Ok(Vec::new());
     }
-    Ok(list(pool, me)
+    Ok(wear(pool, me, Scope::Limited)
         .await?
         .into_iter()
         .filter(|w| w.due && !w.retired)
@@ -302,7 +338,7 @@ pub async fn due(pool: &Db, me: Uuid) -> AppResult<Vec<Wear>> {
 }
 
 pub async fn get(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Wear> {
-    wear(pool, me, Some(id))
+    wear(pool, me, Scope::One(id))
         .await?
         .into_iter()
         .next()

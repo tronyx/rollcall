@@ -49,6 +49,27 @@ async fn print_queue() {
     assert_eq!(needs[1]["short_g"], 9.0);
     let first_id = first["id"].as_str().unwrap().to_string();
 
+    // Adding it kept what the 3MF takes. Showing the queue reads it from
+    // the file when it isn't kept, but writes nothing.
+    let kept = || {
+        let pool = pool.clone();
+        async move {
+            pool.scalar::<Option<String>>(rollcall::db::q(
+                "SELECT max(print_info) FROM model_files WHERE format = '3mf'",
+            ))
+            .await
+            .unwrap()
+        }
+    };
+    assert!(kept().await.is_some());
+    pool.run(rollcall::db::q("UPDATE model_files SET print_info = NULL"))
+        .await
+        .unwrap();
+    let (status, q) = call(&app, Method::GET, "/queue", None).await;
+    assert_eq!(status, StatusCode::OK, "{q}");
+    assert_eq!(q[0]["needs"][0]["grams"], 31.5, "{q}");
+    assert_eq!(kept().await, None);
+
     // All plates, once: the red left after the first entry is none.
     let (_, second) = call(
         &app,

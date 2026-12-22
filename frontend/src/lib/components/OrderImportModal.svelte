@@ -199,7 +199,7 @@
 			<ul class="space-y-3">
 				{#each rows as r, i (i)}
 					<li
-						class="rounded-xl bg-white p-3 ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-slate-700 {r.include
+						class="rounded-xl bg-white p-3 ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-line-strong {r.include
 							? ''
 							: 'opacity-60'}"
 					>
@@ -342,7 +342,7 @@
 				</button>
 				<button
 					type="button"
-					class="rounded-lg px-4 py-2.5 font-medium text-slate-700 ring-1 ring-slate-300 dark:text-slate-200 dark:ring-slate-700"
+					class="rounded-lg px-4 py-2.5 font-medium text-slate-700 ring-1 ring-slate-300 dark:text-slate-200 dark:ring-line-strong"
 					onclick={() => (rows = null)}
 				>
 					Back

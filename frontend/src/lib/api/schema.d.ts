@@ -56,7 +56,7 @@ export interface paths {
         put?: never;
         /**
          * Make a Spoolman token
-         * @description The printer or app is given `<Rollcall's address>/spoolman/<secret>` as its Spoolman server. With it, it reads your spools, reports the filament it uses and links NFC tags; it works nowhere else. `client` says which printer or app it's for, for its setup steps. A view-only account can't make one.
+         * @description The printer or app is given `<Rollcall's address>/spoolman/<secret>` as its Spoolman server. With it, it reads your spools, reports the filament it uses and links NFC tags; it works nowhere else. `client` says which printer or app it's for, for its setup steps. With `expires_in_days` it stops working after that many days. A view-only account can't make one.
          */
         post: operations["accounts_create_spoolman_token"];
         delete?: never;
@@ -495,7 +495,7 @@ export interface paths {
         put?: never;
         /**
          * Create an account and sign in
-         * @description The first account becomes the admin. After that it works only while registration is on. Limited per address.
+         * @description The first account becomes the admin, and needs the setup code Rollcall wrote to its log when it started. After that it works only while registration is on. Passwords are 12 to 200 characters. Limited per address.
          */
         post: operations["signing_in_register"];
         delete?: never;
@@ -547,7 +547,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Every brand */
+        /** Every brand, or the ones of your spools */
         get: operations["brands_and_materials_brands"];
         put?: never;
         post?: never;
@@ -2919,6 +2919,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/spools/{id}/filament": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change the filament of this spool only */
+        put: operations["spools_own_filament"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/spools/{id}/humidity": {
         parameters: {
             query?: never;
@@ -3517,6 +3534,11 @@ export interface components {
         /** @description What the login page needs before anyone is signed in. */
         AuthStatus: {
             registration_enabled: boolean;
+            /**
+             * @description Creating the first account asks for the setup code Rollcall wrote
+             *     to its log when it started.
+             */
+            setup_code_needed: boolean;
             /** @description No accounts yet: the next registration creates the admin. */
             setup_needed: boolean;
             user: components["schemas"]["User"] | null;
@@ -3859,6 +3881,11 @@ export interface components {
         /** @description `POST /api/account/spoolman-tokens`. */
         CreateSpoolmanToken: {
             client?: components["schemas"]["SpoolmanClient"] | null;
+            /**
+             * Format: int64
+             * @description How many days the address works for. Left out, it doesn't expire.
+             */
+            expires_in_days?: number | null;
             name: string;
         };
         Credentials: {
@@ -4309,8 +4336,18 @@ export interface components {
             /** @description `off`, `on` or `insecure`. */
             mqtt_tls: string;
             mqtt_username: string | null;
-            /** @description Saved secrets are encrypted in the database (`SECRET_KEY` is set). */
+            /**
+             * @description Saved secrets are encrypted in the database: with `SECRET_KEY`, or
+             *     with the key Rollcall made itself.
+             */
             secrets_encrypted: boolean;
+            /**
+             * @description Where that key comes from: `secret_key`, `generated` (a file Rollcall
+             *     made, next to its data), or `none`.
+             */
+            secrets_key: string;
+            /** @description The file of the key Rollcall made, when that's the one in use. */
+            secrets_key_file: string | null;
             /** @description Saved secrets no key here reads: `SECRET_KEY` is missing or changed. */
             secrets_unreadable: number;
             smtp_from: string | null;
@@ -6107,6 +6144,13 @@ export interface components {
              */
             photos: components["schemas"]["LabelPhoto"][];
         };
+        /** @description `POST /api/auth/register`. */
+        Registration: {
+            password: string;
+            /** @description For the first account: the setup code from Rollcall's log. */
+            setup_code?: string | null;
+            username: string;
+        };
         /** @description A release on GitHub. */
         Release: {
             /** Format: date-time */
@@ -6778,6 +6822,13 @@ export interface components {
             client: components["schemas"]["SpoolmanClient"] | null;
             /** Format: date-time */
             created_at: string;
+            /** @description Past `expires_at`: it is refused until it is replaced. */
+            expired: boolean;
+            /**
+             * Format: date-time
+             * @description When it stops working. Null means never.
+             */
+            expires_at: string | null;
             /** Format: uuid */
             id: string;
             /**
@@ -8174,7 +8225,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The account, signed in: the answer sets the session cookie. */
+            /** @description The account, signed in: the answer sets the session cookie, and a `rollcall_device` cookie that lets this browser past the per-account limit on failed sign-ins. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8223,7 +8274,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Credentials"];
+                "application/json": components["schemas"]["Registration"];
             };
         };
         responses: {
@@ -8333,7 +8384,13 @@ export interface operations {
     };
     brands_and_materials_brands: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description Only the brands of spools you can see (yours, and those in locations
+                 *     shared with you), as the dashboard's brand filter lists them.
+                 */
+                used?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -13320,6 +13377,33 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["FavoriteSpool"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpoolView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    spools_own_filament: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewFilament"];
             };
         };
         responses: {

@@ -143,7 +143,7 @@
 	</p>
 	<form
 		onsubmit={save}
-		class="mt-3 grid grid-cols-2 gap-3 rounded-xl bg-white p-3 ring-1 ring-slate-200 dark:bg-slate-800/50 dark:ring-slate-800"
+		class="mt-3 grid grid-cols-2 gap-3 rounded-xl bg-white p-3 ring-1 ring-slate-200 dark:bg-slate-800/50 dark:ring-line"
 	>
 		<label class="col-span-2">
 			<span class="field-label">When</span>
@@ -191,7 +191,7 @@
 	{:else if readings && !readings.length}
 		<p class="mt-3 text-sm text-slate-500 dark:text-slate-400">No readings yet.</p>
 	{:else if readings}
-		<ul class="mt-3 divide-y divide-slate-100 text-sm dark:divide-slate-800">
+		<ul class="mt-3 divide-y divide-slate-100 text-sm dark:divide-line-soft">
 			{#each readings.slice(0, 30) as r (r.id)}
 				<li class="flex items-center justify-between gap-2 py-1.5">
 					<span class="min-w-0">

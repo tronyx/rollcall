@@ -76,6 +76,8 @@
 					...saved,
 					mqtt_status: i.mqtt_status,
 					secrets_encrypted: i.secrets_encrypted,
+					secrets_key: i.secrets_key,
+					secrets_key_file: i.secrets_key_file,
 					secrets_unreadable: i.secrets_unreadable
 				};
 			else show(i);
@@ -357,9 +359,19 @@
 			{/if}
 		</div>
 		<p class="text-xs text-slate-500 dark:text-slate-400">
-			{saved.secrets_encrypted
-				? 'The passwords and tokens saved here, for notifications, AI and printers are encrypted in the database with this server’s SECRET_KEY.'
-				: 'The passwords and tokens saved here are kept in the database as they are. Set SECRET_KEY on the server to encrypt them.'}
+			{#if saved.secrets_key === 'generated'}
+				The passwords and tokens saved here, for notifications, AI and printers, are encrypted in
+				the database with a key Rollcall made in <code>{saved.secrets_key_file}</code>. Anyone with
+				a copy of that folder can read them too. For more protection, keep a key somewhere else,
+				such as a Docker secret, and point <code>SECRET_KEY_FILE</code> at it: Rollcall moves them to
+				it when it starts.
+			{:else if saved.secrets_encrypted}
+				The passwords and tokens saved here, for notifications, AI and printers, are encrypted in
+				the database with this server’s <code>SECRET_KEY</code>.
+			{:else}
+				The passwords and tokens saved here are kept in the database as they are. Set
+				<code>SECRET_KEY</code> on the server to encrypt them.
+			{/if}
 		</p>
 	</form>
 {/if}

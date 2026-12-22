@@ -59,6 +59,8 @@
 			{filament}
 			materials={view.materials}
 			spoolCount={view.sharedCount}
+			spoolId={spool.id}
+			othersShare={view.sharedCount !== null && view.sharedCount > spool.spool_count}
 			onSaved={filamentSaved}
 			onCancel={() => (view.editing = null)}
 		/>
@@ -83,7 +85,7 @@
 				{/if}
 			</dd>
 			<dt class="text-slate-500 dark:text-slate-400">Finish</dt>
-			<dd>{finishLabel(filament.finish) || '—'}</dd>
+			<dd>{finishLabel(filament.finish) || 'Standard'}</dd>
 			<dt class="text-slate-500 dark:text-slate-400">Nozzle</dt>
 			<dd>{range(filament.nozzle_temp_min_c, filament.nozzle_temp_max_c, '°C') ?? '—'}</dd>
 			<dt class="text-slate-500 dark:text-slate-400">Bed</dt>
@@ -119,7 +121,7 @@
 								step="1"
 								placeholder="—"
 								bind:value={keep}
-								class="w-16 rounded-md border-0 bg-white px-2 py-1 text-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700"
+								class="field w-16 px-2 py-1"
 							/>
 							<span>spools</span>
 						</label>

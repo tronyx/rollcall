@@ -186,7 +186,7 @@
 {:else if !customers.length}
 	<div class="card py-10 text-center">
 		<p class="font-semibold">No customers yet</p>
-		<p class="mt-1 text-sm text-slate-600 dark:text-slate-300">
+		<p class="mt-1 text-sm text-slate-600 dark:text-slate-300" data-write>
 			Add the people you sell to, or add them as you go from a new order.
 		</p>
 	</div>
@@ -224,7 +224,7 @@
 						<span class="text-slate-500 dark:text-slate-400" aria-hidden="true">›</span>
 					</span>
 					<span
-						class="mt-auto flex w-full flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t border-slate-100 pt-3 dark:border-slate-800"
+						class="mt-auto flex w-full flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t border-slate-100 pt-3 dark:border-line-soft"
 					>
 						<span
 							class="font-mono text-sm font-semibold text-slate-700 tabular-nums dark:text-slate-200"
@@ -286,7 +286,7 @@
 					{#if c.addresses.length}
 						<ul class="mt-1 grid gap-2 sm:grid-cols-2">
 							{#each c.addresses as a (a.id)}
-								<li class="rounded-lg px-3 py-2 ring-1 ring-slate-200 dark:ring-slate-700">
+								<li class="rounded-lg px-3 py-2 ring-1 ring-slate-200 dark:ring-line-strong">
 									{@render addressCard(a, c)}
 								</li>
 							{/each}
@@ -355,7 +355,7 @@
 				{@const c = editing}
 				<ul class="mt-1 grid gap-2 text-sm sm:grid-cols-2">
 					{#each c.addresses as a (a.id)}
-						<li class="rounded-lg px-3 py-2 ring-1 ring-slate-200 dark:ring-slate-700">
+						<li class="rounded-lg px-3 py-2 ring-1 ring-slate-200 dark:ring-line-strong">
 							{@render addressCard(a, c)}
 							<div class="mt-1 flex flex-wrap gap-3 text-xs">
 								{#if deletingAddress === a.id}

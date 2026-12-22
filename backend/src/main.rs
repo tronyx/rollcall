@@ -54,7 +54,7 @@ async fn run() -> anyhow::Result<()> {
     let _flush = rollcall::logging::Flush(logging.clone());
 
     let config = Config::from_env()?;
-    let pool = db::connect(&config.database_url).await?;
+    let pool = db::connect_sized(&config.database_url, config.database_max_connections).await?;
     db::migrate(&pool).await?;
     // How often a new log file starts and how many are kept, as saved in Settings.
     logging.load(&pool).await;
@@ -146,6 +146,17 @@ async fn run() -> anyhow::Result<()> {
     notify.watch_printers(printers.clone());
     notify.start(&events);
     rollcall::metrics::set_token(rollcall::config::var("METRICS_TOKEN")?);
+    // A new install: only someone who can read this log may create the
+    // admin account, not whoever reaches the sign-in page first.
+    let setup_code = if rollcall::repo::accounts::user_count(&pool).await? == 0 {
+        let code = rollcall::auth::new_setup_code();
+        tracing::warn!(
+            "No account yet. To create the admin account, open Rollcall and enter the setup code {code}"
+        );
+        Some(Arc::from(code))
+    } else {
+        None
+    };
     let state = AppState {
         notify,
         pool,
@@ -164,6 +175,7 @@ async fn run() -> anyhow::Result<()> {
         events,
         printers,
         logging,
+        setup_code,
     };
     state.logging.spawn();
     state.printers.start_all().await;

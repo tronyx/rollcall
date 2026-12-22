@@ -50,19 +50,69 @@ mod spools;
 mod stats;
 
 /// A new, migrated database for one test.
+///
+/// Running the 80-odd migrations takes a second or more a test on MySQL and
+/// MariaDB, and about half a second on PostgreSQL. So on those servers the
+/// first test migrates a template database the usual way, and each test
+/// after it starts from a copy of that. PostgreSQL copies it itself
+/// (`CREATE DATABASE ... TEMPLATE`, file for file); on MySQL it's the
+/// template's own `CREATE TABLE` statements and its rows (see
+/// [`MySqlTemplate`]), and `a_copied_database_is_the_migrated_template`
+/// checks a copy against it. `migrate` still runs on every copy, and checks
+/// its migration records against the code. `empty_db` with `migrate` is
+/// still the way to test the migrations themselves.
 pub(crate) async fn test_db() -> Db {
-    let db = empty_db().await;
+    let (url, backend) = match rollcall::db::Backend::from_url(&server_url()).unwrap() {
+        rollcall::db::Backend::Postgres => new_database(Some(pg_template().await)).await,
+        _ => new_database(None).await,
+    };
+    if backend == rollcall::db::Backend::MySql {
+        MySqlTemplate::get().await.copy_to(&url).await;
+    }
+    let db = rollcall::db::connect(&url).await.unwrap();
     rollcall::db::migrate(&db).await.unwrap();
     db
 }
 
 /// A new database for one test, with no migrations applied.
 pub(crate) async fn empty_db() -> Db {
-    let base = std::env::var("TEST_DATABASE_URL")
+    let (url, _) = new_database(None).await;
+    rollcall::db::connect(&url).await.unwrap()
+}
+
+/// The test server's address, from `TEST_DATABASE_URL` or `DATABASE_URL`.
+fn server_url() -> String {
+    std::env::var("TEST_DATABASE_URL")
         .or_else(|_| std::env::var("DATABASE_URL"))
-        .expect("set TEST_DATABASE_URL (or DATABASE_URL) to run the API tests");
+        .expect("set TEST_DATABASE_URL (or DATABASE_URL) to run the API tests")
+}
+
+/// The name of a PostgreSQL database migrated once for the whole test run,
+/// which [`new_database`] copies. Nothing stays connected to it, as
+/// PostgreSQL requires of a template.
+async fn pg_template() -> &'static str {
+    static NAME: tokio::sync::OnceCell<String> = tokio::sync::OnceCell::const_new();
+    NAME.get_or_init(|| async {
+        let (url, _) = new_database(None).await;
+        let db = rollcall::db::connect(&url).await.unwrap();
+        rollcall::db::migrate(&db).await.unwrap();
+        db.close().await;
+        url::Url::parse(&url)
+            .unwrap()
+            .path()
+            .trim_start_matches('/')
+            .to_owned()
+    })
+    .await
+}
+
+/// Makes a new database on the test server, empty or (on PostgreSQL) a copy
+/// of `template`, and returns its address.
+async fn new_database(template: Option<&str>) -> (String, rollcall::db::Backend) {
+    let base = server_url();
     let name = format!("rc_test_{}", uuid::Uuid::new_v4().simple());
-    let url = match rollcall::db::Backend::from_url(&base).unwrap() {
+    let backend = rollcall::db::Backend::from_url(&base).unwrap();
+    let url = match backend {
         rollcall::db::Backend::Sqlite => {
             let path = std::env::temp_dir().join(format!("{name}.db"));
             format!("sqlite://{}", path.display())
@@ -73,7 +123,10 @@ pub(crate) async fn empty_db() -> Db {
                 rollcall::db::Backend::MySql => {
                     format!("CREATE DATABASE {name} CHARACTER SET utf8mb4")
                 }
-                _ => format!("CREATE DATABASE {name}"),
+                _ => match template {
+                    Some(template) => format!("CREATE DATABASE {name} TEMPLATE {template}"),
+                    None => format!("CREATE DATABASE {name}"),
+                },
             };
             admin.run(rollcall::db::q(create)).await.unwrap();
             admin.close().await;
@@ -82,7 +135,220 @@ pub(crate) async fn empty_db() -> Db {
             url.to_string()
         }
     };
-    rollcall::db::connect(&url).await.unwrap()
+    (url, backend)
+}
+
+/// A MySQL or MariaDB database migrated once for the whole test run, and
+/// what it takes to copy it: each table's `CREATE TABLE` as the server
+/// shows it (columns, keys, foreign keys and generated columns), and the
+/// columns that hold data. Only names and text are kept, no connection, so
+/// it works from every test's own runtime.
+pub(crate) struct MySqlTemplate {
+    database: String,
+    tables: Vec<TemplateTable>,
+}
+
+struct TemplateTable {
+    name: String,
+    create: String,
+    /// The stored columns, quoted and comma-separated; `None` when the
+    /// template table has no rows to copy.
+    columns: Option<String>,
+}
+
+static MYSQL_TEMPLATE: tokio::sync::OnceCell<MySqlTemplate> = tokio::sync::OnceCell::const_new();
+
+impl MySqlTemplate {
+    pub(crate) async fn get() -> &'static Self {
+        MYSQL_TEMPLATE.get_or_init(Self::make).await
+    }
+
+    async fn make() -> Self {
+        use sqlx::Connection;
+        let (url, _) = new_database(None).await;
+        let db = rollcall::db::connect(&url).await.unwrap();
+        rollcall::db::migrate(&db).await.unwrap();
+        db.close().await;
+
+        let mut c = sqlx::MySqlConnection::connect(&url).await.unwrap();
+        let database: String = sqlx::query_scalar("SELECT DATABASE()")
+            .fetch_one(&mut c)
+            .await
+            .unwrap();
+        let names: Vec<String> = sqlx::query_scalar(
+            "SELECT table_name FROM information_schema.tables \
+             WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE' \
+             ORDER BY table_name",
+        )
+        .fetch_all(&mut c)
+        .await
+        .unwrap();
+        let mut tables = Vec::new();
+        for name in names {
+            let (_, create): (String, String) =
+                sqlx::query_as(sqlx::AssertSqlSafe(format!("SHOW CREATE TABLE `{name}`")))
+                    .fetch_one(&mut c)
+                    .await
+                    .unwrap();
+            let has_rows: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+                "SELECT EXISTS (SELECT 1 FROM `{name}`)"
+            )))
+            .fetch_one(&mut c)
+            .await
+            .unwrap();
+            let columns = if has_rows {
+                // A generated column is worked out again, and can't be
+                // given a value. (Not `extra LIKE '%GENERATED%'`: MySQL
+                // says DEFAULT_GENERATED for a DEFAULT CURRENT_TIMESTAMP.)
+                let columns: Vec<String> = sqlx::query_scalar(
+                    "SELECT column_name FROM information_schema.columns \
+                     WHERE table_schema = DATABASE() AND table_name = ? \
+                       AND coalesce(generation_expression, '') = '' \
+                     ORDER BY ordinal_position",
+                )
+                .bind(&name)
+                .fetch_all(&mut c)
+                .await
+                .unwrap();
+                Some(
+                    columns
+                        .iter()
+                        .map(|c| format!("`{c}`"))
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                )
+            } else {
+                None
+            };
+            tables.push(TemplateTable {
+                name,
+                create,
+                columns,
+            });
+        }
+        c.close().await.unwrap();
+        Self { database, tables }
+    }
+
+    /// Makes the template's tables and rows in the empty database at `url`.
+    /// Foreign keys are checked off only on this connection, which is
+    /// closed after, so tables can be made and filled in any order.
+    pub(crate) async fn copy_to(&self, url: &str) {
+        use sqlx::Connection;
+        let mut c = sqlx::MySqlConnection::connect(url).await.unwrap();
+        sqlx::raw_sql("SET FOREIGN_KEY_CHECKS = 0")
+            .execute(&mut c)
+            .await
+            .unwrap();
+        for t in &self.tables {
+            sqlx::raw_sql(sqlx::AssertSqlSafe(t.create.as_str()))
+                .execute(&mut c)
+                .await
+                .unwrap();
+            if let Some(columns) = &t.columns {
+                let copy = format!(
+                    "INSERT INTO `{}` ({columns}) SELECT {columns} FROM `{}`.`{}`",
+                    t.name, self.database, t.name
+                );
+                sqlx::raw_sql(sqlx::AssertSqlSafe(copy))
+                    .execute(&mut c)
+                    .await
+                    .unwrap();
+            }
+        }
+        c.close().await.unwrap();
+    }
+}
+
+/// A copy of the MySQL template is the same as the template, which is a
+/// database migrated the usual way: the same tables, each made the same way,
+/// with the same rows. (Two databases migrated apart can't be compared row
+/// for row: the seed rows get random ids and the time they were made.)
+/// Elsewhere there's no template, and this has nothing to check.
+#[tokio::test]
+async fn a_copied_database_is_the_migrated_template() {
+    use sqlx::Connection;
+    let (copied, backend) = new_database(None).await;
+    if backend != rollcall::db::Backend::MySql {
+        return;
+    }
+    let template = MySqlTemplate::get().await;
+    template.copy_to(&copied).await;
+    let mut migrated = url::Url::parse(&copied).unwrap();
+    migrated.set_path(&template.database);
+
+    // Each table's definition, with the next AUTO_INCREMENT value left out,
+    // and its rows' values, one hash a row, sorted. (Not CHECKSUM TABLE: it
+    // reads how a row is stored, and a column added since a row was written
+    // can be stored differently with the same value.)
+    async fn describe(url: &str) -> Vec<(String, String, Vec<String>)> {
+        let mut c = sqlx::MySqlConnection::connect(url).await.unwrap();
+        let names: Vec<String> = sqlx::query_scalar(
+            "SELECT table_name FROM information_schema.tables \
+             WHERE table_schema = DATABASE() ORDER BY table_name",
+        )
+        .fetch_all(&mut c)
+        .await
+        .unwrap();
+        let auto = regex::Regex::new(r" AUTO_INCREMENT=\d+").unwrap();
+        let mut out = Vec::new();
+        for name in names {
+            let (_, create): (String, String) =
+                sqlx::query_as(sqlx::AssertSqlSafe(format!("SHOW CREATE TABLE `{name}`")))
+                    .fetch_one(&mut c)
+                    .await
+                    .unwrap();
+            let columns: Vec<String> = sqlx::query_scalar(
+                "SELECT column_name FROM information_schema.columns \
+                 WHERE table_schema = DATABASE() AND table_name = ? \
+                 ORDER BY ordinal_position",
+            )
+            .bind(&name)
+            .fetch_all(&mut c)
+            .await
+            .unwrap();
+            let values = columns
+                .iter()
+                .map(|c| format!("IFNULL(HEX(CAST(`{c}` AS BINARY)), 'NULL')"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let mut rows: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+                "SELECT MD5(CONCAT_WS('|', {values})) FROM `{name}`"
+            )))
+            .fetch_all(&mut c)
+            .await
+            .unwrap();
+            rows.sort();
+            out.push((name, auto.replace_all(&create, "").into_owned(), rows));
+        }
+        c.close().await.unwrap();
+        out
+    }
+    let copied = describe(&copied).await;
+    let migrated = describe(migrated.as_str()).await;
+    assert!(migrated.len() > 50, "{} tables", migrated.len());
+    let names =
+        |d: &[(String, String, Vec<String>)]| d.iter().map(|t| t.0.clone()).collect::<Vec<_>>();
+    assert_eq!(names(&copied), names(&migrated));
+    let differ: Vec<_> = copied
+        .iter()
+        .zip(&migrated)
+        .filter(|(c, m)| c != m)
+        .map(|(c, m)| {
+            format!(
+                "{}:\n  copied:   {:?}\n  migrated: {:?}",
+                m.0,
+                (&c.1, &c.2),
+                (&m.1, &m.2)
+            )
+        })
+        .collect();
+    assert!(
+        differ.is_empty(),
+        "{} tables differ:\n{}",
+        differ.len(),
+        differ.join("\n")
+    );
 }
 
 /// A fresh, empty folder for one test's uploads.
@@ -144,6 +410,7 @@ pub(crate) fn state(pool: Db) -> AppState {
         printers: rollcall::connect::Connections::new(pool.clone(), Default::default()),
         notify: rollcall::notify::Notifier::new(pool.clone(), Some("http://rollcall.test".into())),
         logging: rollcall::logging::Logging::detached(Default::default()),
+        setup_code: None,
     }
 }
 

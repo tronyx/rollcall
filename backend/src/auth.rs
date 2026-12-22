@@ -22,6 +22,18 @@ use std::sync::OnceLock;
 use tokio::sync::Semaphore;
 
 pub const SESSION_COOKIE: &str = "rollcall_session";
+/// The session cookie's name on HTTPS at the site's root. A browser takes a
+/// `__Host-` cookie only from this host itself, so another host under the
+/// same domain can't plant one to sign the browser into its own account.
+pub const HOST_SESSION_COOKIE: &str = "__Host-rollcall_session";
+/// The cookie that marks a browser the account has signed in on (see
+/// [`crate::repo::accounts::known_device`]), and its `__Host-` name on
+/// HTTPS at the site's root.
+pub const DEVICE_COOKIE: &str = "rollcall_device";
+pub const HOST_DEVICE_COOKIE: &str = "__Host-rollcall_device";
+/// A browser is remembered this long after it last signed in: the most a
+/// browser keeps a cookie.
+pub const DEVICE_DAYS: i64 = 400;
 /// A session lasts this long after it was last used.
 pub const SESSION_DAYS: i64 = 30;
 /// However much it is used, a session ends this long after signing in.
@@ -58,14 +70,52 @@ pub fn check_username(username: &str) -> AppResult<String> {
     Ok(u.to_string())
 }
 
+/// The fewest characters a new password may have. Passwords set before
+/// this rule keep working.
+pub const MIN_PASSWORD: usize = 12;
+
 pub fn check_password(password: &str) -> AppResult<()> {
     let n = password.chars().count();
-    if !(8..=200).contains(&n) {
-        return Err(AppError::BadRequest(
-            "Use a password of at least 8 characters.".into(),
-        ));
+    if !(MIN_PASSWORD..=200).contains(&n) {
+        return Err(AppError::BadRequest(format!(
+            "Use a password of at least {MIN_PASSWORD} characters."
+        )));
     }
     Ok(())
+}
+
+/// Letters and digits that can't be mistaken for one another (no 0, O, 1
+/// or I): 32 of them, so each random byte picks one evenly.
+const SETUP_LETTERS: &[u8; 32] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+
+/// A code for creating the first account, such as `7KQ2-MX9P-4TRD`: 60
+/// random bits, written to the log at start-up while there is no account,
+/// so only someone who can read the log can claim a new install.
+pub fn new_setup_code() -> String {
+    let mut bytes = [0u8; 12];
+    OsRng.fill_bytes(&mut bytes);
+    let letters: Vec<char> = bytes
+        .iter()
+        .map(|b| char::from(SETUP_LETTERS[usize::from(b % 32)]))
+        .collect();
+    letters
+        .chunks(4)
+        .map(|c| c.iter().collect::<String>())
+        .collect::<Vec<_>>()
+        .join("-")
+}
+
+/// Whether `typed` is the setup code, ignoring case, spaces and dashes.
+pub fn setup_code_matches(code: &str, typed: &str) -> bool {
+    let plain = |s: &str| -> Vec<u8> {
+        s.bytes()
+            .filter(|b| !matches!(b, b' ' | b'-'))
+            .map(|b| b.to_ascii_uppercase())
+            .collect()
+    };
+    let (want, got) = (plain(code), plain(typed));
+    // The same time whatever the typed code shares with the right one.
+    want.len() == got.len() && want.iter().zip(&got).fold(0, |d, (a, b)| d | (a ^ b)) == 0
 }
 
 /// Each Argon2 hash takes about 19 MiB and a core for a moment, so only a
@@ -131,16 +181,47 @@ fn dummy_hash() -> &'static str {
     })
 }
 
-/// The session cookie's token, if the request has one.
+/// The session cookie's token, if the request has one: the `__Host-` cookie
+/// first, then the plain one (under a base path, on plain HTTP, and from
+/// before the `__Host-` name).
 pub fn session_token(headers: &HeaderMap) -> Option<&str> {
+    cookie_value(headers, HOST_SESSION_COOKIE).or_else(|| cookie_value(headers, SESSION_COOKIE))
+}
+
+/// The known-browser cookie's token, if the request has one.
+pub fn device_token(headers: &HeaderMap) -> Option<&str> {
+    cookie_value(headers, HOST_DEVICE_COOKIE).or_else(|| cookie_value(headers, DEVICE_COOKIE))
+}
+
+/// The value of the cookie called `name`.
+fn cookie_value<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers
         .get_all(header::COOKIE)
         .iter()
         .filter_map(|v| v.to_str().ok())
         .flat_map(|v| v.split(';'))
         .filter_map(|pair| pair.trim().split_once('='))
-        .find(|(k, _)| *k == SESSION_COOKIE)
+        .find(|(k, _)| *k == name)
         .map(|(_, v)| v)
+}
+
+/// The `Set-Cookie` header that marks this browser as one the account has
+/// signed in on, with the same rules as the session cookie's.
+pub fn device_cookie(token: &str, caller: &Caller) -> (HeaderName, HeaderValue) {
+    let secure = if caller.https { "; Secure" } else { "" };
+    let path = caller.cookie_path.as_str();
+    let name = if caller.https && path == "/" {
+        HOST_DEVICE_COOKIE
+    } else {
+        DEVICE_COOKIE
+    };
+    let max_age = DEVICE_DAYS * 24 * 60 * 60;
+    let text =
+        format!("{name}={token}; Path={path}; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}");
+    (
+        header::SET_COOKIE,
+        HeaderValue::from_str(&text).expect("cookie is ASCII"),
+    )
 }
 
 /// The API token a request carries. When there is one, the session cookie
@@ -158,16 +239,19 @@ pub(crate) fn bearer_token(headers: &HeaderMap) -> Option<&str> {
 ///
 /// The cookie is kept to Rollcall's own path (`BASE_PATH`), and marked
 /// `Secure` when the page is on HTTPS (see [`crate::site::Site::is_https`]).
-/// Under a base path, a cookie from before it was kept to that path is
-/// cleared as well, so it can't shadow the new one.
+/// On HTTPS at the root it is the `__Host-` cookie. The plain cookie at the
+/// root is cleared whenever another is set, so one from before (from before
+/// the base path, or the `__Host-` name) can't shadow the new one.
 pub fn session_cookies(
     token: Option<&str>,
     caller: &Caller,
 ) -> AppendHeaders<Vec<(HeaderName, HeaderValue)>> {
     let secure = if caller.https { "; Secure" } else { "" };
-    let cookie = |value: &str, path: &str, max_age: i64| {
+    let path = caller.cookie_path.as_str();
+    let host = caller.https && path == "/";
+    let cookie = |name: &str, value: &str, path: &str, max_age: i64| {
         let text = format!(
-            "{SESSION_COOKIE}={value}; Path={path}; HttpOnly; SameSite=Lax; \
+            "{name}={value}; Path={path}; HttpOnly; SameSite=Lax; \
              Max-Age={max_age}{secure}"
         );
         (
@@ -175,13 +259,17 @@ pub fn session_cookies(
             HeaderValue::from_str(&text).expect("cookie is ASCII"),
         )
     };
-    let path = caller.cookie_path.as_str();
+    let name = if host {
+        HOST_SESSION_COOKIE
+    } else {
+        SESSION_COOKIE
+    };
     let mut cookies = vec![match token {
-        Some(token) => cookie(token, path, SESSION_DAYS * 24 * 60 * 60),
-        None => cookie("", path, 0),
+        Some(token) => cookie(name, token, path, SESSION_DAYS * 24 * 60 * 60),
+        None => cookie(name, "", path, 0),
     }];
-    if path != "/" {
-        cookies.push(cookie("", "/", 0));
+    if host || path != "/" {
+        cookies.push(cookie(SESSION_COOKIE, "", "/", 0));
     }
     AppendHeaders(cookies)
 }

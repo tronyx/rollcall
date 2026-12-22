@@ -220,9 +220,10 @@ fn build() -> Value {
                     "type": "apiKey",
                     "in": "cookie",
                     "name": crate::auth::SESSION_COOKIE,
-                    "description": "The cookie signing in sets. The account's role decides \
-                                    what it may do: a viewer `read`, a member `write`, an \
-                                    admin `admin`.",
+                    "description": "The cookie signing in sets: on HTTPS at the site's root it \
+                                    is named `__Host-rollcall_session` instead. The account's \
+                                    role decides what it may do: a viewer `read`, a member \
+                                    `write`, an admin `admin`.",
                 },
                 TOKEN: {
                     "type": "http",
@@ -638,7 +639,7 @@ mod tests {
     /// the handler's description. A plain `route` call has none, so a new one
     /// fails here. The ones allowed: `/metrics` (for Prometheus, outside
     /// `/api`), two in a unit test of `routes/mod.rs`, and the
-    /// Spoolman-compatible API in `spoolman.rs`, which is Spoolman's API
+    /// Spoolman-compatible API in `spoolman/mod.rs`, which is Spoolman's API
     /// rather than Rollcall's and is described in `docs/printers.md`.
     #[test]
     fn no_route_is_registered_without_a_description() {
@@ -656,7 +657,7 @@ mod tests {
             let path_fwd = path.replace('\\', "/");
             let allowed = if path_fwd.ends_with("routes/mod.rs") {
                 3
-            } else if path_fwd.ends_with("src/spoolman.rs") {
+            } else if path_fwd.ends_with("src/spoolman/mod.rs") {
                 16
             } else {
                 0

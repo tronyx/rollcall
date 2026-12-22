@@ -124,6 +124,18 @@ impl Now {
 
 pub use crate::net::LOCAL_OFF;
 
+/// What the checking task is to do next, noted by the task that hears
+/// about changes. Noting the same account twice checks it once.
+#[derive(Default)]
+struct Work {
+    /// Every account with a channel: the sweep, or changes that were missed.
+    everyone: bool,
+    /// Accounts with something held back or come due.
+    due: bool,
+    /// Accounts something changed for.
+    users: HashSet<Uuid>,
+}
+
 pub struct Notifier {
     pool: Db,
     http: reqwest::Client,
@@ -208,58 +220,100 @@ impl Notifier {
     }
 
     /// Starts checking for events, and the Home Assistant sensors.
+    ///
+    /// Two tasks: one hears about changes and keeps the time, and only
+    /// notes what to check; the other does the checks, one round at a time.
+    /// A check that waits on a slow channel holds up the next check, never
+    /// the changes coming in, so they don't pile up and get lost.
     pub fn start(self: &Arc<Self>, events: &Events) {
-        let me = self.clone();
+        let work = Arc::new(Mutex::new(Work::default()));
+        let ready = Arc::new(tokio::sync::Notify::new());
+        tokio::spawn(
+            self.clone()
+                .check(work.clone(), ready.clone(), events.clone()),
+        );
+
         let mut rx = events.subscribe();
         let events_ = events.clone();
         tokio::spawn(async move {
-            // The server shutting down: a check that's running finishes, no
-            // other starts.
             let closed = events_.closed();
             tokio::pin!(closed);
+            let note = |f: &dyn Fn(&mut Work)| {
+                if let Ok(mut w) = work.lock() {
+                    f(&mut w);
+                }
+                ready.notify_one();
+            };
             let mut dirty: HashSet<Uuid> = HashSet::new();
             let mut flush: Option<Instant> = None;
             let mut sweep = tokio::time::interval(SWEEP);
             let mut retry = tokio::time::interval(REST);
-            // After a long check, one look, not one for each minute missed.
             retry.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             loop {
                 tokio::select! {
                     _ = &mut closed => break,
-                    _ = sweep.tick() => me.scan_all().await,
-                    // Something is held back for a channel that failed, has
-                    // come due by time, or a printer's state changed.
-                    _ = retry.tick() => {
-                        let mut users = me.rested();
-                        users.extend(me.come_due());
-                        users.extend(me.printers_changed().await);
-                        for user in users {
-                            if let Err(e) = me.scan(user).await {
-                                tracing::warn!("notifications: {e}");
-                            }
-                        }
-                    }
+                    _ = sweep.tick() => note(&|w| w.everyone = true),
+                    _ = retry.tick() => note(&|w| w.due = true),
                     change = rx.recv() => match change {
                         Ok(c) if TOPICS.contains(&c.topic.as_str()) => {
                             dirty.extend(c.users.iter().copied());
                             flush.get_or_insert(Instant::now() + SETTLE);
                         }
                         Ok(_) => {}
-                        Err(RecvError::Lagged(_)) => me.scan_all().await,
+                        Err(RecvError::Lagged(_)) => note(&|w| w.everyone = true),
                         Err(RecvError::Closed) => break,
                     },
                     _ = tokio::time::sleep_until(flush.unwrap_or_else(Instant::now)), if flush.is_some() => {
                         flush = None;
-                        for user in dirty.drain() {
-                            if let Err(e) = me.scan(user).await {
-                                tracing::warn!("notifications: {e}");
-                            }
-                        }
+                        let users = std::mem::take(&mut dirty);
+                        note(&|w| w.users.extend(users.iter().copied()));
                     }
                 }
             }
         });
         homeassistant::spawn(self.clone(), events);
+    }
+
+    /// Does the checks [`Notifier::start`] notes, until the server shuts
+    /// down: a check that's running finishes, no other starts.
+    async fn check(
+        self: Arc<Self>,
+        work: Arc<Mutex<Work>>,
+        ready: Arc<tokio::sync::Notify>,
+        events: Events,
+    ) {
+        let closed = events.closed();
+        tokio::pin!(closed);
+        loop {
+            tokio::select! {
+                biased;
+                _ = &mut closed => break,
+                _ = ready.notified() => {}
+            }
+            let Work {
+                everyone,
+                due,
+                mut users,
+            } = work
+                .lock()
+                .map(|mut w| std::mem::take(&mut *w))
+                .unwrap_or_default();
+            if everyone {
+                self.scan_all().await;
+            }
+            // Something is held back for a channel that failed, has come
+            // due by time, or a printer's state changed.
+            if due {
+                users.extend(self.rested());
+                users.extend(self.come_due());
+                users.extend(self.printers_changed().await);
+            }
+            for user in users {
+                if let Err(e) = self.scan(user).await {
+                    tracing::warn!("notifications: {e}");
+                }
+            }
+        }
     }
 
     async fn scan_all(&self) {
