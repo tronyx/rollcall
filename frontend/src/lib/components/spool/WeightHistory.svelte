@@ -74,7 +74,7 @@
 		{#if !allHistory && events.length > HISTORY_SHOWN}
 			<button
 				type="button"
-				class="mt-2 text-sm font-semibold text-orange-700 hover:underline dark:text-orange-400"
+				class="mt-2 text-sm font-semibold text-accent-700 hover:underline dark:text-accent-400"
 				onclick={() => (allHistory = true)}
 			>
 				Show all {events.length} changes

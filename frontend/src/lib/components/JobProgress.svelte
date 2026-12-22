@@ -84,7 +84,7 @@
 		aria-valuenow={percent ?? undefined}
 	>
 		<div
-			class="h-full rounded-full bg-orange-600 transition-[width] duration-300 {percent === null
+			class="h-full rounded-full bg-accent-600 transition-[width] duration-300 {percent === null
 				? 'animate-pulse'
 				: ''}"
 			style="width: {percent ?? 100}%"

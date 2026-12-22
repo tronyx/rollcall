@@ -154,7 +154,7 @@
 			checked={registration}
 			disabled={busy}
 			onchange={toggleRegistration}
-			class="mt-1 size-4 accent-orange-600"
+			class="mt-1 size-4 accent-accent-600"
 		/>
 		<span>
 			<span class="block text-sm font-medium">Let people create their own accounts</span>
@@ -174,7 +174,7 @@
 			checked={localNetwork}
 			disabled={busy}
 			onchange={toggleLocalNetwork}
-			class="mt-1 size-4 accent-orange-600"
+			class="mt-1 size-4 accent-accent-600"
 		/>
 		<span>
 			<span class="block text-sm font-medium">
@@ -258,7 +258,7 @@
 					<div>
 						<span class="font-medium">{u.username}</span>
 						{#if u.role === 'admin'}<span
-								class="ml-1 rounded-full bg-orange-100 px-2 py-0.5 text-xs font-medium text-orange-800 dark:bg-orange-950 dark:text-orange-200"
+								class="ml-1 rounded-full bg-accent-100 px-2 py-0.5 text-xs font-medium text-accent-800 dark:bg-accent-950 dark:text-accent-200"
 							>
 								Admin
 							</span>{:else if u.role === 'viewer'}<span

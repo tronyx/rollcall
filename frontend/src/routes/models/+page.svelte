@@ -320,7 +320,7 @@
 	}
 	// A soft wash in one of a few colors, the same for a name every time.
 	const washes = [
-		'from-orange-100 to-orange-200 text-orange-800 dark:from-orange-950 dark:to-slate-900 dark:text-orange-300',
+		'from-accent-100 to-accent-200 text-accent-800 dark:from-accent-950 dark:to-slate-900 dark:text-accent-300',
 		'from-sky-100 to-sky-200 text-sky-800 dark:from-sky-950 dark:to-slate-900 dark:text-sky-300',
 		'from-emerald-100 to-emerald-200 text-emerald-800 dark:from-emerald-950 dark:to-slate-900 dark:text-emerald-300',
 		'from-violet-100 to-violet-200 text-violet-800 dark:from-violet-950 dark:to-slate-900 dark:text-violet-300',
@@ -386,7 +386,7 @@
 	aria-label="Drop model files here"
 	data-write
 	class="mb-4 rounded-2xl border-2 border-dashed px-4 py-5 text-center text-sm transition-colors {dragging
-		? 'border-orange-500 bg-orange-50 dark:bg-orange-950'
+		? 'border-accent-500 bg-accent-50 dark:bg-accent-950'
 		: 'border-line-strong bg-card/60'}"
 	ondragover={(e) => {
 		e.preventDefault();
@@ -414,7 +414,7 @@
 			</ul>
 			{#if picked.filter((f) => !f.name.toLowerCase().endsWith('.zip')).length > 1}
 				<label class="mt-2 flex items-center gap-2">
-					<input type="checkbox" bind:checked={together} class="size-4 accent-orange-600" />
+					<input type="checkbox" bind:checked={together} class="size-4 accent-accent-600" />
 					These are parts of one model
 				</label>
 			{/if}
@@ -442,12 +442,12 @@
 		<p class="text-slate-600 dark:text-slate-400">
 			<MenuIcon
 				name="cube"
-				class="mr-1 inline size-5 align-text-bottom text-orange-700 dark:text-orange-400"
+				class="mr-1 inline size-5 align-text-bottom text-accent-700 dark:text-accent-400"
 			/>
 			Drop STL, 3MF, OBJ, STEP or ZIP files here, or
 			<button
 				type="button"
-				class="font-semibold text-orange-700 underline dark:text-orange-400"
+				class="font-semibold text-accent-700 underline dark:text-accent-400"
 				onclick={() => fileInput?.click()}
 			>
 				pick them
@@ -484,7 +484,7 @@
 							{#each d.files as f (f.id)}
 								<li>
 									<a
-										class="font-medium text-orange-700 hover:underline dark:text-orange-400"
+										class="font-medium text-accent-700 hover:underline dark:text-accent-400"
 										href={resolve('/models/[id]', { id: f.model_id })}
 									>
 										{f.model_name}
@@ -597,13 +597,13 @@
 	<section class="{card} mb-4 space-y-3 text-sm" aria-label="Change selected models">
 		<div class="flex flex-wrap items-center gap-2">
 			<span
-				class="rounded-full bg-orange-700 px-2.5 py-0.5 font-mono text-xs font-semibold text-white tabular-nums"
+				class="rounded-full bg-accent-700 px-2.5 py-0.5 font-mono text-xs font-semibold text-white tabular-nums"
 			>
 				{selected.length} selected
 			</span>
 			<button
 				type="button"
-				class="text-orange-700 underline dark:text-orange-400"
+				class="text-accent-700 underline dark:text-accent-400"
 				onclick={() => (selected = models.map((m) => m.id))}
 			>
 				Select all {models.length}
@@ -694,7 +694,7 @@
 	<ListSkeleton label="Loading models…" />
 {:else if models.length === 0}
 	<div class="rounded-2xl border-2 border-dashed border-line-strong bg-card/60 py-12 text-center">
-		<MenuIcon name="cube" class="mx-auto mb-2 size-10 text-orange-700 dark:text-orange-400" />
+		<MenuIcon name="cube" class="mx-auto mb-2 size-10 text-accent-700 dark:text-accent-400" />
 		{#if filtered}
 			<p class="font-medium">Nothing matches.</p>
 			<p class="mt-1 text-sm text-slate-500 dark:text-slate-400">Try another search or filter.</p>
@@ -718,8 +718,8 @@
 		{#each models as m (m.id)}
 			{@const isSelected = selected.includes(m.id)}
 			<li
-				class="group relative flex flex-col overflow-hidden rounded-2xl bg-card shadow-sm ring-1 transition hover:shadow-md hover:ring-2 hover:ring-orange-500 motion-safe:hover:-translate-y-0.5 {isSelected
-					? 'ring-2 ring-orange-600 dark:ring-orange-400'
+				class="group relative flex flex-col overflow-hidden rounded-2xl bg-card shadow-sm ring-1 transition hover:shadow-md hover:ring-2 hover:ring-accent-500 motion-safe:hover:-translate-y-0.5 {isSelected
+					? 'ring-2 ring-accent-600 dark:ring-accent-400'
 					: 'ring-line'}"
 			>
 				<a
@@ -758,7 +758,7 @@
 						{#if m.tags.length}<p class="flex flex-wrap gap-1">
 								{#each m.tags.slice(0, 3) as t (t)}
 									<span
-										class="rounded-full bg-orange-50 px-2 py-0.5 text-xs font-medium text-orange-800 ring-1 ring-orange-200 dark:bg-orange-950 dark:text-orange-200 dark:ring-orange-900"
+										class="rounded-full bg-accent-50 px-2 py-0.5 text-xs font-medium text-accent-800 ring-1 ring-accent-200 dark:bg-accent-950 dark:text-accent-200 dark:ring-accent-900"
 									>
 										{t}
 									</span>
@@ -779,14 +779,14 @@
 				</a>
 				{#if isSelected}
 					<span
-						class="pointer-events-none absolute inset-0 rounded-2xl bg-orange-500/10 dark:bg-orange-400/10"
+						class="pointer-events-none absolute inset-0 rounded-2xl bg-accent-500/10 dark:bg-accent-400/10"
 						aria-hidden="true"
 					></span>
 				{/if}
 				{#if selecting}
 					<input
 						type="checkbox"
-						class="absolute top-2 left-2 size-6 accent-orange-600"
+						class="absolute top-2 left-2 size-6 accent-accent-600"
 						checked={isSelected}
 						onchange={() => toggle(m.id)}
 						aria-label="Select {m.name}"

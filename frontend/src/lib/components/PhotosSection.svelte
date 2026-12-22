@@ -194,7 +194,7 @@
 				<li>
 					<button
 						type="button"
-						class="block aspect-square w-full overflow-hidden rounded-lg bg-slate-100 ring-1 ring-slate-200 hover:ring-2 hover:ring-orange-500 dark:bg-slate-800 dark:ring-line-strong"
+						class="block aspect-square w-full overflow-hidden rounded-lg bg-slate-100 ring-1 ring-slate-200 hover:ring-2 hover:ring-accent-500 dark:bg-slate-800 dark:ring-line-strong"
 						onclick={() => show(i)}
 						aria-label={p.caption ?? `Photo ${i + 1}`}
 					>

@@ -37,7 +37,7 @@
 	<div class="inline-flex rounded-lg bg-raised p-1 ring-1 ring-line">
 		{#each MODES as m (m.id)}
 			<label
-				class="flex cursor-pointer items-center rounded-md px-3 py-1.5 text-sm font-medium has-checked:bg-white has-checked:text-orange-800 has-checked:shadow-sm has-checked:ring-1 has-checked:ring-line-strong has-focus-visible:outline-2 has-focus-visible:outline-orange-500 dark:has-checked:bg-slate-950 dark:has-checked:text-orange-300"
+				class="flex cursor-pointer items-center rounded-md px-3 py-1.5 text-sm font-medium has-checked:bg-white has-checked:text-accent-800 has-checked:shadow-sm has-checked:ring-1 has-checked:ring-line-strong has-focus-visible:outline-2 has-focus-visible:outline-accent-500 dark:has-checked:bg-slate-950 dark:has-checked:text-accent-300"
 			>
 				<input type="radio" name="mode" value={m.id} bind:group={mode} class="sr-only" />
 				{m.label}
@@ -51,7 +51,7 @@
 	<div class="inline-flex rounded-lg bg-raised p-1 ring-1 ring-line">
 		{#each WIDTHS as w (w.id)}
 			<label
-				class="flex cursor-pointer items-center rounded-md px-3 py-1.5 text-sm font-medium has-checked:bg-white has-checked:text-orange-800 has-checked:shadow-sm has-checked:ring-1 has-checked:ring-line-strong has-focus-visible:outline-2 has-focus-visible:outline-orange-500 dark:has-checked:bg-slate-950 dark:has-checked:text-orange-300"
+				class="flex cursor-pointer items-center rounded-md px-3 py-1.5 text-sm font-medium has-checked:bg-white has-checked:text-accent-800 has-checked:shadow-sm has-checked:ring-1 has-checked:ring-line-strong has-focus-visible:outline-2 has-focus-visible:outline-accent-500 dark:has-checked:bg-slate-950 dark:has-checked:text-accent-300"
 			>
 				<input type="radio" name="width" value={w.id} bind:group={width} class="sr-only" />
 				{w.label}
@@ -70,7 +70,7 @@
 	<div class="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-3">
 		{#each THEMES as t (t.id)}
 			<label
-				class="flex cursor-pointer items-center gap-3 rounded-xl p-3 ring-1 ring-line-strong has-checked:bg-raised has-checked:ring-2 has-checked:ring-orange-600 has-focus-visible:outline-2 has-focus-visible:outline-orange-500 hover:bg-raised dark:has-checked:ring-orange-400"
+				class="flex cursor-pointer items-center gap-3 rounded-xl p-3 ring-1 ring-line-strong has-checked:bg-raised has-checked:ring-2 has-checked:ring-accent-600 has-focus-visible:outline-2 has-focus-visible:outline-accent-500 hover:bg-raised dark:has-checked:ring-accent-400"
 			>
 				<input
 					type="radio"
@@ -110,7 +110,7 @@
 <fieldset class="mb-5">
 	<legend class={legend}>At the printer</legend>
 	<label
-		class="flex cursor-pointer items-center gap-3 rounded-xl p-3 ring-1 ring-line-strong has-focus-visible:outline-2 has-focus-visible:outline-orange-500"
+		class="flex cursor-pointer items-center gap-3 rounded-xl p-3 ring-1 ring-line-strong has-focus-visible:outline-2 has-focus-visible:outline-accent-500"
 	>
 		<span class="min-w-0 flex-1">
 			<span class="block text-sm font-semibold">Workshop mode</span>
@@ -121,7 +121,7 @@
 		<input type="checkbox" role="switch" bind:checked={workshop} class="peer sr-only" />
 		<!-- The switch: its knob moves and the word changes, so it isn't told by color alone. -->
 		<span
-			class="relative h-7 w-12 shrink-0 rounded-full bg-slate-400 transition-colors peer-checked:bg-orange-700 dark:bg-slate-600 dark:peer-checked:bg-orange-500 peer-checked:*:translate-x-5"
+			class="relative h-7 w-12 shrink-0 rounded-full bg-slate-400 transition-colors peer-checked:bg-accent-700 dark:bg-slate-600 dark:peer-checked:bg-accent-500 peer-checked:*:translate-x-5"
 			aria-hidden="true"
 		>
 			<span

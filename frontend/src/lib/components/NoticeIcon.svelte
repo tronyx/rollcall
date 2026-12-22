@@ -11,7 +11,7 @@
 		info: {
 			shape: 'M12 2.5a9.5 9.5 0 1 0 0 19 9.5 9.5 0 0 0 0-19z',
 			mark: 'M12 11.2v5.3M12 7.6h.01',
-			look: 'fill-orange-700 stroke-orange-700 dark:fill-orange-400 dark:stroke-orange-400',
+			look: 'fill-accent-700 stroke-accent-700 dark:fill-accent-400 dark:stroke-accent-400',
 			ink: 'stroke-white dark:stroke-slate-950'
 		},
 		success: {
@@ -43,7 +43,7 @@
 
 	/** A tint of the theme's color, so notices match whichever theme is on. */
 	export const NOTICE_TINT =
-		'bg-orange-50 text-orange-950 ring-1 ring-orange-200 dark:bg-orange-950/70 dark:text-orange-50 dark:ring-orange-900';
+		'bg-accent-50 text-accent-950 ring-1 ring-accent-200 dark:bg-accent-950/70 dark:text-accent-50 dark:ring-accent-900';
 </script>
 
 <script lang="ts">

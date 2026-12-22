@@ -170,7 +170,7 @@
 	<label class="flex w-full items-start gap-2 text-sm">
 		<input
 			type="checkbox"
-			class="mt-0.5 size-4 accent-orange-600"
+			class="mt-0.5 size-4 accent-accent-600"
 			checked={settings.share_filaments ?? true}
 			onchange={(e) => (settings.share_filaments = e.currentTarget.checked)}
 		/>

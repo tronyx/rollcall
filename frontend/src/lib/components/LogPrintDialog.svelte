@@ -241,7 +241,7 @@
 						class="rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 {asking &&
 						emptying.length
 							? 'bg-red-700 hover:bg-red-800'
-							: 'bg-orange-700 hover:bg-orange-800'}"
+							: 'bg-accent-700 hover:bg-accent-800'}"
 					>
 						{busy
 							? 'Logging…'

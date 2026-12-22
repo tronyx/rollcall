@@ -96,7 +96,7 @@
 	// On a phone the drop-downs fold away so the spools show first.
 	let open = $state(false);
 	const field =
-		'w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-200 focus:ring-2 focus:ring-orange-500 dark:bg-slate-900 dark:ring-line-strong';
+		'w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-200 focus:ring-2 focus:ring-accent-500 dark:bg-slate-900 dark:ring-line-strong';
 </script>
 
 <div class="space-y-2">
@@ -133,7 +133,7 @@
 					onclick={() => (hue = hue === c.id ? '' : c.id)}
 					class="flex shrink-0 items-center gap-1.5 rounded-full py-1 pr-3 pl-1.5 text-xs font-medium ring-1 {hue ===
 					c.id
-						? 'bg-orange-50 text-orange-900 ring-orange-400 dark:bg-orange-950/60 dark:text-orange-100 dark:ring-orange-600'
+						? 'bg-accent-50 text-accent-900 ring-accent-400 dark:bg-accent-950/60 dark:text-accent-100 dark:ring-accent-600'
 						: 'text-slate-700 ring-line-strong hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800'}"
 				>
 					<ColorSwatch hex={c.swatch} size="custom" class="size-4" />
@@ -230,7 +230,7 @@
 			<input
 				type="checkbox"
 				bind:checked={filter.include_empty}
-				class="size-4 rounded accent-orange-600"
+				class="size-4 rounded accent-accent-600"
 			/>
 			Show empty spools
 		</label>
@@ -238,7 +238,7 @@
 			<input
 				type="checkbox"
 				bind:checked={filter.favorite}
-				class="size-4 rounded accent-orange-600"
+				class="size-4 rounded accent-accent-600"
 			/>
 			Starred only
 		</label>
@@ -268,7 +268,7 @@
 		{#if active}
 			<button
 				type="button"
-				class="font-medium text-orange-700 hover:underline dark:text-orange-400"
+				class="font-medium text-accent-700 hover:underline dark:text-accent-400"
 				onclick={() => {
 					hue = '';
 					filter = { include_empty: filter.include_empty };

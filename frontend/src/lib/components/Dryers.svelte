@@ -279,14 +279,14 @@
 				<div
 					class="flex h-full flex-col rounded-2xl bg-card text-sm shadow-sm transition motion-safe:hover:-translate-y-0.5 hover:shadow-md {selected ===
 					d.id
-						? 'ring-2 ring-orange-500'
+						? 'ring-2 ring-accent-500'
 						: 'ring-1 ring-line'}"
 				>
 					<button
 						type="button"
 						class="@container flex min-w-0 flex-1 flex-col rounded-t-2xl p-4 text-left {selected ===
 						d.id
-							? 'bg-orange-50 dark:bg-orange-950/40'
+							? 'bg-accent-50 dark:bg-accent-950/40'
 							: 'hover:bg-slate-50 dark:hover:bg-slate-800/60'}"
 						aria-pressed={selected === d.id}
 						onclick={() => {

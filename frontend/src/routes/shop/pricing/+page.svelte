@@ -250,7 +250,7 @@
 {#snippet step(n: string, title: string)}
 	<div class="flex items-center gap-3">
 		<span
-			class="eyebrow rounded-lg bg-orange-50 px-2 py-1 ring-1 ring-orange-200 dark:bg-orange-950 dark:ring-orange-900"
+			class="eyebrow rounded-lg bg-accent-50 px-2 py-1 ring-1 ring-accent-200 dark:bg-accent-950 dark:ring-accent-900"
 			aria-hidden="true"
 		>
 			{n}
@@ -362,7 +362,7 @@
 				</ul>
 				<button
 					type="button"
-					class="mt-2 text-sm font-medium text-orange-700 hover:underline dark:text-orange-400"
+					class="mt-2 text-sm font-medium text-accent-700 hover:underline dark:text-accent-400"
 					onclick={() =>
 						filaments.push({
 							label: 'Filament',
@@ -533,7 +533,7 @@
 			</ul>
 			<button
 				type="button"
-				class="text-sm font-medium text-orange-700 hover:underline dark:text-orange-400"
+				class="text-sm font-medium text-accent-700 hover:underline dark:text-accent-400"
 				onclick={() => extras.push({ label: 'Shipping', amount: 0 })}
 			>
 				+ Add an extra
@@ -579,11 +579,11 @@
 
 	<aside class="lg:sticky lg:top-[calc(var(--header-h)+1rem)] lg:self-start">
 		<section
-			class="card relative overflow-hidden p-5 shadow-lg ring-orange-200 sm:p-6 dark:ring-orange-900"
+			class="card relative overflow-hidden p-5 shadow-lg ring-accent-200 sm:p-6 dark:ring-accent-900"
 			aria-live="polite"
 		>
 			<div
-				class="absolute inset-x-0 top-0 h-1 bg-linear-to-r from-orange-500 to-orange-700"
+				class="absolute inset-x-0 top-0 h-1 bg-linear-to-r from-accent-500 to-accent-700"
 				aria-hidden="true"
 			></div>
 			<h2 class="eyebrow">What to charge</h2>

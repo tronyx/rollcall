@@ -442,7 +442,7 @@
 		{#if mode === 'print'}
 			<button
 				type="button"
-				class="text-xs font-medium text-orange-700 hover:underline dark:text-orange-400"
+				class="text-xs font-medium text-accent-700 hover:underline dark:text-accent-400"
 				onclick={() => {
 					mode = null;
 					severalOpen = true;

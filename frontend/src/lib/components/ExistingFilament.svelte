@@ -54,7 +54,7 @@
 		</p>
 		<button
 			type="button"
-			class="tap-pad mt-1 block text-left text-sm font-semibold text-orange-700 hover:underline dark:text-orange-400"
+			class="tap-pad mt-1 block text-left text-sm font-semibold text-accent-700 hover:underline dark:text-accent-400"
 			onclick={() => onBuyAgain(found[0])}
 		>
 			Add spool(s) to it instead

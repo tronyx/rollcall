@@ -139,7 +139,7 @@
 						>
 							{#if g.grams}
 								<div
-									class="h-2 bg-orange-600 dark:bg-orange-500"
+									class="h-2 bg-accent-600 dark:bg-accent-500"
 									style="width: {Math.max(2, (g.grams / max) * 100)}%"
 								></div>
 							{/if}
@@ -163,7 +163,7 @@
 	<PageTitle eyebrow="Your printing" title="Stats" />
 	<a
 		href={resolve('/activity')}
-		class="tap-pad text-sm font-semibold text-orange-700 sm:hidden dark:text-orange-400"
+		class="tap-pad text-sm font-semibold text-accent-700 sm:hidden dark:text-accent-400"
 	>
 		Activity →
 	</a>
@@ -286,7 +286,7 @@
 				<h2 class="stat-label">Filament by month</h2>
 				<div class="flex items-center gap-3 text-xs text-slate-600 dark:text-slate-300">
 					<span class="flex items-center gap-1.5">
-						<span class="size-3 rounded-sm bg-orange-600 dark:bg-orange-500" aria-hidden="true"
+						<span class="size-3 rounded-sm bg-accent-600 dark:bg-accent-500" aria-hidden="true"
 						></span> Printed
 					</span>
 					<span class="flex items-center gap-1.5">
@@ -342,7 +342,7 @@
 						{/if}
 						{#if ok > 0}
 							<span
-								class="block w-full bg-orange-600 group-hover:opacity-80 dark:bg-orange-500 {m.failed_grams ||
+								class="block w-full bg-accent-600 group-hover:opacity-80 dark:bg-accent-500 {m.failed_grams ||
 								m.other_grams
 									? ''
 									: 'rounded-t'}"
@@ -395,7 +395,7 @@
 				<p class="font-medium">No prints in this time yet.</p>
 				<p class="mx-auto mt-1 max-w-md text-sm text-slate-500 dark:text-slate-400">
 					Prints from a connected printer, the slicer script, or Log print on a spool show up here.
-					<a href={resolve('/prints')} class="font-semibold text-orange-700 dark:text-orange-400">
+					<a href={resolve('/prints')} class="font-semibold text-accent-700 dark:text-accent-400">
 						Go to Prints
 					</a>
 				</p>

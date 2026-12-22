@@ -134,7 +134,7 @@
 
 	{#if running}
 		<div
-			class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-orange-50 px-3 py-2 text-sm dark:bg-orange-950/60"
+			class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-accent-50 px-3 py-2 text-sm dark:bg-accent-950/60"
 		>
 			<span class="min-w-0 flex-1">
 				<span class="font-medium">

@@ -108,7 +108,7 @@
 		{/each}
 		{#if colors.length < MAX_COLORS}
 			<label
-				class="relative flex h-11 cursor-pointer items-center rounded-lg border border-dashed border-slate-400 px-3 text-sm font-medium text-slate-700 has-focus-visible:ring-2 has-focus-visible:ring-orange-500 dark:border-line-strong dark:text-slate-200"
+				class="relative flex h-11 cursor-pointer items-center rounded-lg border border-dashed border-slate-400 px-3 text-sm font-medium text-slate-700 has-focus-visible:ring-2 has-focus-visible:ring-accent-500 dark:border-line-strong dark:text-slate-200"
 			>
 				{colors.length ? '+ Color' : 'Pick a color'}
 				<input

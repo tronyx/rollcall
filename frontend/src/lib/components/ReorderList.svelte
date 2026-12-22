@@ -53,7 +53,7 @@
 		}
 	}
 
-	const quiet = 'text-orange-800/80 dark:text-orange-200/80';
+	const quiet = 'text-accent-800/80 dark:text-accent-200/80';
 	const action =
 		'tap-pad shrink-0 font-semibold underline-offset-2 hover:underline disabled:opacity-50';
 </script>

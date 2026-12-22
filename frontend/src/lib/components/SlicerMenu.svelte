@@ -76,7 +76,7 @@
 <span class="relative inline-flex" bind:this={root} data-write>
 	<button
 		type="button"
-		class="rounded-l-lg px-2.5 py-1 text-xs font-semibold text-orange-700 ring-1 ring-line-strong hover:bg-slate-50 disabled:opacity-50 dark:text-orange-400 dark:hover:bg-slate-800"
+		class="rounded-l-lg px-2.5 py-1 text-xs font-semibold text-accent-700 ring-1 ring-line-strong hover:bg-slate-50 disabled:opacity-50 dark:text-accent-400 dark:hover:bg-slate-800"
 		disabled={busy}
 		bind:this={main}
 		onclick={() => openIn(last)}

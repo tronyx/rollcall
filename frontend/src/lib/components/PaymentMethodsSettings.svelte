@@ -155,7 +155,7 @@
 				<input
 					type="checkbox"
 					bind:checked={form.recommended}
-					class="size-4 rounded accent-orange-600"
+					class="size-4 rounded accent-accent-600"
 				/>
 				Recommended
 			</label>
@@ -163,7 +163,7 @@
 				<input
 					type="checkbox"
 					bind:checked={form.on_invoices}
-					class="size-4 rounded accent-orange-600"
+					class="size-4 rounded accent-accent-600"
 				/>
 				Show on invoices and quotes
 			</label>

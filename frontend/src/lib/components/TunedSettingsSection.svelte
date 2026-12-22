@@ -327,7 +327,7 @@
 				placeholder="Plate, slicer profile, what you changed and why"></textarea>
 		</label>
 		<label class="col-span-2 flex items-center gap-2 text-sm">
-			<input type="checkbox" bind:checked={form.verified} class="size-4 accent-orange-600" />
+			<input type="checkbox" bind:checked={form.verified} class="size-4 accent-accent-600" />
 			I've printed with these settings and they work
 		</label>
 		{#if formError}<p class="col-span-2 text-sm text-red-600 dark:text-red-400" role="alert">
@@ -447,7 +447,7 @@
 			<p class="mt-2 text-xs text-slate-500 dark:text-slate-400">
 				To save settings for a specific printer, add it on the <a
 					href={resolve('/equipment')}
-					class="font-medium text-orange-700 hover:underline dark:text-orange-400"
+					class="font-medium text-accent-700 hover:underline dark:text-accent-400"
 				>
 					Equipment
 				</a> page.

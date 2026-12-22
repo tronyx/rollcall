@@ -226,7 +226,7 @@
 <!-- A numbered heading for each stage, as on the website's "How it works". -->
 {#snippet stepNo(n: string)}
 	<span
-		class="eyebrow shrink-0 rounded-lg bg-orange-50 px-2 py-1 ring-1 ring-orange-200 dark:bg-orange-950 dark:ring-orange-900"
+		class="eyebrow shrink-0 rounded-lg bg-accent-50 px-2 py-1 ring-1 ring-accent-200 dark:bg-accent-950 dark:ring-accent-900"
 		aria-hidden="true"
 	>
 		{n}
@@ -328,10 +328,10 @@
 	</section>
 
 	{#if designing}
-		<section class="card space-y-4 p-5 ring-orange-200 dark:ring-orange-900">
+		<section class="card space-y-4 p-5 ring-accent-200 dark:ring-accent-900">
 			<div class="flex items-center gap-3">
 				<span
-					class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-orange-50 text-orange-700 ring-1 ring-orange-200 dark:bg-orange-950 dark:text-orange-400 dark:ring-orange-900"
+					class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-accent-50 text-accent-700 ring-1 ring-accent-200 dark:bg-accent-950 dark:text-accent-400 dark:ring-accent-900"
 					aria-hidden="true"
 				>
 					<MenuIcon name="pencil" class="size-4" />
@@ -432,7 +432,7 @@
 				type="button"
 				onclick={() => (pickerOpen = !pickerOpen)}
 				aria-expanded={pickerOpen}
-				class="text-sm font-medium text-orange-700 hover:underline dark:text-orange-400"
+				class="text-sm font-medium text-accent-700 hover:underline dark:text-accent-400"
 			>
 				{pickerOpen ? 'Hide the list' : 'Choose spools'}
 			</button>
@@ -494,7 +494,7 @@
 									type="checkbox"
 									checked={selected.includes(s.id)}
 									onchange={() => toggle(s.id)}
-									class="size-4 accent-orange-600"
+									class="size-4 accent-accent-600"
 								/>
 								<ColorSwatch of={s} size="sm" label="{s.color_name} swatch" />
 								<span class="min-w-0 truncate text-sm">

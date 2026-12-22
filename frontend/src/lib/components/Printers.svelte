@@ -303,7 +303,7 @@
 			</span>
 		</fieldset>
 		<label class="mt-6 flex items-center gap-2 text-sm">
-			<input type="checkbox" bind:checked={form.is_default} class="size-4 accent-orange-600" />
+			<input type="checkbox" bind:checked={form.is_default} class="size-4 accent-accent-600" />
 			Default printer
 		</label>
 		<ToolNozzles bind:nozzles />
@@ -312,7 +312,7 @@
 				type="checkbox"
 				bind:checked={form.hardened_nozzle}
 				disabled={!!setBy}
-				class="size-4 accent-orange-600"
+				class="size-4 accent-accent-600"
 			/>
 			Hardened nozzle (fit for abrasive filament like CF or GF)
 		</label>
@@ -364,7 +364,7 @@
 				type="button"
 				class="flex h-full w-full flex-col justify-center rounded-2xl p-4 text-left transition pointer-coarse:min-h-11 {selected ===
 				''
-					? 'bg-orange-50 ring-2 ring-orange-500 dark:bg-orange-950/40 dark:ring-orange-500'
+					? 'bg-accent-50 ring-2 ring-accent-500 dark:bg-accent-950/40 dark:ring-accent-500'
 					: 'ring-1 ring-line hover:bg-slate-50 dark:hover:bg-slate-800/60'}"
 				aria-pressed={selected === ''}
 				onclick={() => (selected = '')}
@@ -384,14 +384,14 @@
 				<div
 					class="flex h-full flex-col rounded-2xl bg-card text-sm shadow-sm transition motion-safe:hover:-translate-y-0.5 hover:shadow-md {selected ===
 					p.id
-						? 'ring-2 ring-orange-500'
+						? 'ring-2 ring-accent-500'
 						: 'ring-1 ring-line'}"
 				>
 					<button
 						type="button"
 						class="@container flex min-w-0 flex-1 flex-col rounded-t-2xl p-4 text-left {selected ===
 						p.id
-							? 'bg-orange-50 dark:bg-orange-950/40'
+							? 'bg-accent-50 dark:bg-accent-950/40'
 							: 'hover:bg-slate-50 dark:hover:bg-slate-800/60'}"
 						aria-pressed={selected === p.id}
 						onclick={() => (selected = selected === p.id ? '' : p.id)}
@@ -450,7 +450,7 @@
 								{/if}
 								{#if p.is_default}
 									<span
-										class="inline-block rounded-full bg-orange-100 px-2 py-0.5 text-xs font-medium whitespace-nowrap text-orange-800 dark:bg-orange-900/60 dark:text-orange-200"
+										class="inline-block rounded-full bg-accent-100 px-2 py-0.5 text-xs font-medium whitespace-nowrap text-accent-800 dark:bg-accent-900/60 dark:text-accent-200"
 									>
 										default
 									</span>

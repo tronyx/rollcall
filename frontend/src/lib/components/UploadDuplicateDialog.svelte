@@ -71,7 +71,7 @@
 							href={resolve('/models/[id]', { id: d.id })}
 							target="_blank"
 							rel="noopener"
-							class="font-semibold break-words text-orange-700 hover:underline dark:text-orange-400"
+							class="font-semibold break-words text-accent-700 hover:underline dark:text-accent-400"
 						>
 							{d.name}
 						</a>

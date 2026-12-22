@@ -66,7 +66,7 @@
 				Add your own fields, such as the dryer you use or where you bought it, in
 				<a
 					href={resolve('/settings') + '#custom-fields'}
-					class="tap-pad font-medium text-orange-700 hover:underline dark:text-orange-400"
+					class="tap-pad font-medium text-accent-700 hover:underline dark:text-accent-400"
 				>
 					Settings
 				</a>.
