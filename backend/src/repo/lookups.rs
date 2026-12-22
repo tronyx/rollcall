@@ -18,15 +18,17 @@ pub async fn list_brands(pool: &Db) -> AppResult<Vec<Brand>> {
 }
 
 /// The brands of the spools you can see: your own, empty and archived ones
-/// too, and the ones in locations shared with you.
+/// too, and the ones in locations shared with you. Driven from those spools,
+/// so the work grows with what you can see, not with every account's
+/// filaments.
 pub async fn brands_in_use(pool: &Db, me: Uuid) -> AppResult<Vec<Brand>> {
     let seen = super::spool_visible("s.owner_id", "s.location_id", "$1");
     Ok(pool
         .all(
             q(format!(
                 "SELECT b.id, b.name, b.website FROM brands b \
-                 WHERE EXISTS (SELECT 1 FROM spools s JOIN filaments f ON f.id = s.filament_id \
-                               WHERE f.brand_id = b.id AND {seen}) \
+                 WHERE b.id IN (SELECT f.brand_id FROM spools s \
+                                JOIN filaments f ON f.id = s.filament_id WHERE {seen}) \
                  ORDER BY lower(b.name)"
             ))
             .bind(me),

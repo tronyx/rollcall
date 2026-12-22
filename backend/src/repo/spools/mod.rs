@@ -56,7 +56,19 @@ pub async fn access(pool: &Db, me: Uuid, id: Uuid) -> AppResult<(Access, Uuid)> 
 }
 
 /// [`require_edit`] inside a transaction, as the row is when it's locked.
+/// The share it rests on is locked too, so an unshare waits for this
+/// transaction rather than slipping in before it commits.
 pub(crate) async fn require_edit_in(tx: &mut Tx, me: Uuid, id: Uuid) -> AppResult<Uuid> {
+    tx.column::<Uuid>(
+        q(format!(
+            "SELECT ls.user_id FROM location_shares ls WHERE ls.user_id = $2 \
+             AND ls.location_id = (SELECT s.location_id FROM spools s WHERE s.id = $1){}",
+            crate::db::for_update(tx.backend())
+        ))
+        .bind(id)
+        .bind(me),
+    )
+    .await?;
     let (access, owner): (Option<String>, Uuid) = tx
         .opt(
             q(format!(
