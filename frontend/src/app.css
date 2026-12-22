@@ -601,7 +601,9 @@ html[data-width='full'] {
 	--surface-raised: var(--color-slate-100);
 	--line-soft: var(--color-slate-100);
 	--line: var(--color-slate-200);
-	--line-strong: var(--color-slate-300);
+	/* Around a control, such as an outline button or a pill tab: 3:1
+	   against a card, as WCAG 1.4.11 asks. */
+	--line-strong: oklch(64% 0.03 257);
 
 	/* The colors the printer and dryer drawings use (src/lib/drawings). */
 	--pic-body: #e7eaee;
@@ -651,37 +653,10 @@ html[data-width='full'] {
 	--pic-screen: #020617;
 }
 
-/* The pages write their dark lines with the same grey steps as their dark
-   surfaces (`dark:ring-slate-800` around a card, `dark:bg-slate-800` in a
-   field), so a step can't be both a surface you can tell from its neighbor and
-   a line you can see. Here the line utilities get the line colors instead.
-   Each selector is exactly Tailwind's own, so these replace the plain utility
-   and still give way to a state such as `dark:focus:ring-orange-400`. */
+/* Lines on dark pages take the line colors, never a surface's grey step:
+   `dark:ring-line`, `dark:border-line-soft`, `dark:ring-line-strong` and the
+   like, or the plain `ring-line` where light and dark agree. */
 @layer utilities {
-	.dark\:ring-slate-800:where(.dark, .dark *) {
-		--tw-ring-color: var(--line);
-	}
-	.dark\:border-slate-800:where(.dark, .dark *) {
-		border-color: var(--line-soft);
-	}
-	:where(.dark\:divide-slate-800:where(.dark, .dark *) > :not(:last-child)) {
-		border-color: var(--line-soft);
-	}
-	:where(.dark\:divide-slate-700:where(.dark, .dark *) > :not(:last-child)) {
-		border-color: var(--line-soft);
-	}
-	.dark\:ring-slate-700:where(.dark, .dark *),
-	.dark\:ring-slate-600:where(.dark, .dark *) {
-		--tw-ring-color: var(--line-strong);
-	}
-	.dark\:border-slate-700:where(.dark, .dark *),
-	.dark\:border-slate-600:where(.dark, .dark *) {
-		border-color: var(--line-strong);
-	}
-	.dark\:file\:ring-slate-700:where(.dark, .dark *)::file-selector-button {
-		--tw-ring-color: var(--line-strong);
-	}
-
 	/* Raised things on dark pages: a shadow can't be seen against a dark page
 	   unless it is deep, and a dialog gets an edge as well. */
 	:where(.dark) :is(.shadow-lg, .shadow-xl, .shadow-2xl) {

@@ -19,7 +19,7 @@
 	<h2 class="mb-2 font-semibold">
 		{justSplit ? 'Taken out of' : 'More of this filament'}
 	</h2>
-	<ul class="divide-y divide-slate-100 text-sm dark:divide-slate-800">
+	<ul class="divide-y divide-slate-100 text-sm dark:divide-line-soft">
 		{#each siblings as o (o.id)}
 			<li>
 				<a

@@ -16,7 +16,7 @@
 </script>
 
 <div
-	class="rounded-2xl border-2 border-dashed border-slate-300 px-4 py-12 text-center dark:border-slate-700"
+	class="rounded-2xl border-2 border-dashed border-slate-300 px-4 py-12 text-center dark:border-line-strong"
 >
 	{#if narrowed}
 		<p class="font-medium">No spools match.</p>

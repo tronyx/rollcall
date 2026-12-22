@@ -9,7 +9,7 @@
 
 <!-- A link that leads nowhere: say so plainly, with the way back. -->
 <div
-	class="mx-auto mt-8 max-w-md rounded-2xl border-2 border-dashed border-slate-300 px-4 py-12 text-center dark:border-slate-700"
+	class="mx-auto mt-8 max-w-md rounded-2xl border-2 border-dashed border-slate-300 px-4 py-12 text-center dark:border-line-strong"
 >
 	<h1 class="text-lg font-semibold">{title}</h1>
 	<p class="mx-auto mt-1 max-w-sm text-sm text-slate-600 dark:text-slate-300">

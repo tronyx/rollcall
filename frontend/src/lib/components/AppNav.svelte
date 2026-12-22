@@ -205,7 +205,7 @@
 				<ul
 					id="nav-more"
 					hidden={!moreOpen}
-					class="absolute top-full right-0 z-40 mt-1 w-48 rounded-xl bg-white p-1 shadow-lg ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700"
+					class="absolute top-full right-0 z-40 mt-1 w-48 rounded-xl bg-white p-1 shadow-lg ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-line-strong"
 				>
 					{#each extras as l (l.href)}
 						{@const active = l.match(current)}
@@ -225,7 +225,7 @@
 					{#if session.user}
 						<!-- Whose inventory this is, and the way out (on a phone; with
 						     more room the account has its own menu at the end). -->
-						<li class="mt-1 border-t border-slate-200 pt-1 sm:hidden dark:border-slate-700">
+						<li class="mt-1 border-t border-slate-200 pt-1 sm:hidden dark:border-line-strong">
 							<a
 								href={accountHref}
 								class="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-semibold {off}"
@@ -258,7 +258,7 @@
 				     bar, set apart from the pages. The name is in its menu and
 				     tooltip, so a long one never squeezes the pages. -->
 				<li
-					class="relative hidden border-l border-slate-200 pl-1 sm:block xl:pl-2 dark:border-slate-700"
+					class="relative hidden border-l border-slate-200 pl-1 sm:block xl:pl-2 dark:border-line-strong"
 					use:dismissable={'account'}
 				>
 					<button
@@ -278,7 +278,7 @@
 					<ul
 						id="nav-account"
 						hidden={!accountOpen}
-						class="absolute top-full right-0 z-40 mt-1 w-56 rounded-xl bg-white p-1 shadow-lg ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700"
+						class="absolute top-full right-0 z-40 mt-1 w-56 rounded-xl bg-white p-1 shadow-lg ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-line-strong"
 					>
 						<li class="px-3 py-2 text-sm text-slate-600 dark:text-slate-300">
 							Signed in as

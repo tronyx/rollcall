@@ -32,7 +32,7 @@
 				loading="lazy"
 				width="56"
 				height="56"
-				class="size-14 shrink-0 rounded-xl object-cover ring-1 ring-slate-200 dark:ring-slate-700"
+				class="size-14 shrink-0 rounded-xl object-cover ring-1 ring-slate-200 dark:ring-line-strong"
 			/>
 		{/if}
 		<div class="min-w-0 flex-1">
@@ -45,7 +45,7 @@
 					{kindLabel(e.kind) ?? (e.category === 'equipment' ? 'Equipment' : 'Accessory')}
 				</span>
 				{#if e.retired}<span
-						class="rounded-full px-2 py-0.5 text-slate-600 ring-1 ring-slate-300 dark:text-slate-300 dark:ring-slate-600"
+						class="rounded-full px-2 py-0.5 text-slate-600 ring-1 ring-slate-300 dark:text-slate-300 dark:ring-line-strong"
 					>
 						retired
 					</span>{/if}
@@ -72,7 +72,7 @@
 		</button>
 	</div>
 	<p
-		class="mt-3 flex flex-wrap gap-x-3 gap-y-1 border-t border-slate-100 pt-3 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400"
+		class="mt-3 flex flex-wrap gap-x-3 gap-y-1 border-t border-slate-100 pt-3 text-xs text-slate-500 dark:border-line-soft dark:text-slate-400"
 	>
 		<span
 			class="inline-flex items-center gap-1 {e.installed

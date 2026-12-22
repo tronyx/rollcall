@@ -30,7 +30,7 @@
 							<li>
 								<a
 									href={resolve('/spools/[id]', { id: x.id })}
-									class="flex items-center gap-2 rounded-full py-1 pr-3 pl-1 text-sm ring-1 ring-slate-200 hover:bg-slate-50 pointer-coarse:min-h-11 dark:ring-slate-700 dark:hover:bg-slate-800"
+									class="flex items-center gap-2 rounded-full py-1 pr-3 pl-1 text-sm ring-1 ring-slate-200 hover:bg-slate-50 pointer-coarse:min-h-11 dark:ring-line-strong dark:hover:bg-slate-800"
 								>
 									<ColorSwatch of={x} label="" size="sm" />
 									<span>{x.color_name}</span>
@@ -54,14 +54,14 @@
 								{#if c.spool}
 									<a
 										href={resolve('/spools/[id]', { id: c.spool.id })}
-										class="flex items-center gap-2 rounded-full py-1 pr-3 pl-1 text-sm ring-1 ring-slate-200 hover:bg-slate-50 pointer-coarse:min-h-11 dark:ring-slate-700 dark:hover:bg-slate-800"
+										class="flex items-center gap-2 rounded-full py-1 pr-3 pl-1 text-sm ring-1 ring-slate-200 hover:bg-slate-50 pointer-coarse:min-h-11 dark:ring-line-strong dark:hover:bg-slate-800"
 									>
 										<ColorSwatch of={c.spool} label="" size="sm" />
 										<span>{c.spool.color_name}</span>
 									</a>
 								{:else}
 									<span
-										class="flex items-center gap-2 rounded-full py-1 pr-3 pl-1 text-sm text-slate-500 ring-1 ring-slate-200 ring-dashed dark:text-slate-400 dark:ring-slate-700"
+										class="flex items-center gap-2 rounded-full py-1 pr-3 pl-1 text-sm text-slate-500 ring-1 ring-slate-200 ring-dashed dark:text-slate-400 dark:ring-line-strong"
 										title="You don't have a spool of this color"
 									>
 										<ColorSwatch hex={c.hex} label="" size="sm" />

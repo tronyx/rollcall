@@ -104,7 +104,7 @@
 				<ul class="mt-2 space-y-1.5">
 					{#each there as s (s.id)}
 						<li
-							class="flex items-center gap-3 rounded-lg bg-white px-3 py-2 text-sm ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-slate-700"
+							class="flex items-center gap-3 rounded-lg bg-white px-3 py-2 text-sm ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-line-strong"
 						>
 							<ColorSwatch of={s} size="sm" />
 							<span class="min-w-0 flex-1">
@@ -187,7 +187,7 @@
 			{#if error}<p class="mt-3 text-sm text-red-600 dark:text-red-400" role="alert">
 					{error}
 				</p>{/if}
-			<div class="mt-4 flex justify-end border-t border-slate-200 pt-3 dark:border-slate-800">
+			<div class="mt-4 flex justify-end border-t border-slate-200 pt-3 dark:border-line-soft">
 				<button
 					type="button"
 					class="btn-outline px-4 py-2 font-semibold hover:bg-slate-100"

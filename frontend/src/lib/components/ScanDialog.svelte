@@ -159,7 +159,7 @@
 					</button>
 				</div>
 				{#if result.spools.length}
-					<ul class="divide-y divide-slate-200 dark:divide-slate-800">
+					<ul class="divide-y divide-slate-200 dark:divide-line-soft">
 						{#each result.spools as s (s.id)}
 							<li>
 								<a
@@ -226,7 +226,7 @@
 	{#if matches.length}
 		<div class="space-y-1">
 			<p id="scan-in-catalog" class="field-label">In the catalog</p>
-			<ul aria-labelledby="scan-in-catalog" class="divide-y divide-slate-200 dark:divide-slate-700">
+			<ul aria-labelledby="scan-in-catalog" class="divide-y divide-slate-200 dark:divide-line-soft">
 				{#each matches as m, i (i)}
 					<li class="flex items-center gap-2 py-2">
 						<ColorSwatch of={m.entry} size="sm" label="{m.entry.color_name} swatch" />

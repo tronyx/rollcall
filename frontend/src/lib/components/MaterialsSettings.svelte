@@ -172,7 +172,7 @@
 	</p>
 {/if}
 
-<ul class="divide-y divide-slate-100 text-sm dark:divide-slate-800">
+<ul class="divide-y divide-slate-100 text-sm dark:divide-line-soft">
 	{#each materials as m (m.id)}
 		<li class="py-2">
 			{#if editing === m.id && form}
@@ -267,7 +267,7 @@
 					<div class="col-span-2 flex justify-end gap-2 sm:col-span-4">
 						<button
 							type="button"
-							class="rounded-lg px-4 py-2 text-sm font-semibold ring-1 ring-slate-300 dark:ring-slate-700"
+							class="rounded-lg px-4 py-2 text-sm font-semibold ring-1 ring-slate-300 dark:ring-line-strong"
 							onclick={() => (editing = null)}
 						>
 							Cancel

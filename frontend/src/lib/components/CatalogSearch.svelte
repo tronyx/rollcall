@@ -77,7 +77,7 @@
 		`${s.weight_g >= 1000 ? `${s.weight_g / 1000} kg` : `${s.weight_g} g`} · ${s.diameter_mm} mm`;
 
 	const chip =
-		'rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-slate-300 hover:bg-orange-50 hover:ring-orange-400 dark:ring-slate-600 dark:hover:bg-slate-700';
+		'rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-slate-300 hover:bg-orange-50 hover:ring-orange-400 dark:ring-line-strong dark:hover:bg-slate-700';
 </script>
 
 {#if !off}
@@ -103,7 +103,7 @@
 		{/if}
 		{#if results.length}
 			<ul
-				class="max-h-72 divide-y divide-slate-200 overflow-y-auto rounded-xl bg-white ring-1 ring-slate-200 dark:divide-slate-700 dark:bg-slate-800 dark:ring-slate-700"
+				class="max-h-72 divide-y divide-slate-200 overflow-y-auto rounded-xl bg-white ring-1 ring-slate-200 dark:divide-line-soft dark:bg-slate-800 dark:ring-line-strong"
 			>
 				<!-- By place, not by id: two sources' files can repeat an id, and a
 				     repeated key would stop the whole page. -->

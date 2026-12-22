@@ -61,7 +61,7 @@
 <span class="relative inline-flex" bind:this={root} data-write>
 	<button
 		type="button"
-		class="rounded-l-lg px-2.5 py-1 text-xs font-semibold text-orange-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:text-orange-400 dark:ring-slate-700 dark:hover:bg-slate-800"
+		class="rounded-l-lg px-2.5 py-1 text-xs font-semibold text-orange-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:text-orange-400 dark:ring-line-strong dark:hover:bg-slate-800"
 		disabled={busy}
 		onclick={() => openIn(last)}
 	>
@@ -69,7 +69,7 @@
 	</button>
 	<button
 		type="button"
-		class="-ml-px rounded-r-lg px-1.5 py-1 text-xs text-slate-600 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:text-slate-300 dark:ring-slate-700 dark:hover:bg-slate-800"
+		class="-ml-px rounded-r-lg px-1.5 py-1 text-xs text-slate-600 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:text-slate-300 dark:ring-line-strong dark:hover:bg-slate-800"
 		aria-label="Other slicers"
 		aria-haspopup="true"
 		aria-expanded={open}
@@ -88,7 +88,7 @@
 	<ul
 		id="slicers-{uid}"
 		hidden={!open}
-		class="absolute top-full left-0 z-30 mt-1 w-72 rounded-xl bg-white p-1 text-left text-sm shadow-lg ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700"
+		class="absolute top-full left-0 z-30 mt-1 w-72 rounded-xl bg-white p-1 text-left text-sm shadow-lg ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-line-strong"
 	>
 		{#each SLICERS as s (s.id)}
 			<li>

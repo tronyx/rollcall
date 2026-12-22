@@ -13,13 +13,9 @@
 		SpoolFilter,
 		SpoolQuery
 	} from '#lib/api/types.ts';
-	import LogPrintDialog from '#lib/components/LogPrintDialog.svelte';
 	import RefillDialog from '#lib/components/RefillDialog.svelte';
 	import { canWrite } from '#lib/state/session.svelte.ts';
 	import { addingFor, addingFromTag } from '#lib/state/scan.svelte.ts';
-	import AddSpoolModal from '#lib/components/AddSpoolModal.svelte';
-	import OrderImportModal from '#lib/components/OrderImportModal.svelte';
-	import SpoolImportModal from '#lib/components/SpoolImportModal.svelte';
 	import FilterBar from '#lib/components/FilterBar.svelte';
 	import NfcScanButton from '#lib/components/NfcScanButton.svelte';
 	import CameraScanButton from '#lib/components/CameraScanButton.svelte';
@@ -227,6 +223,18 @@
 	// Moving one picked spool into a taken slot, in the bar for select mode.
 	let swapOpen = $state(false);
 
+	// The dialogs are loaded the first time one opens, not with the page: a
+	// look at the list on a phone shouldn't wait for the add-spool code. Once
+	// loaded, each stays, so it can close as it always does. (Refill comes with
+	// the scan dialog in the layout, so it is loaded already.)
+	const loaded = $state({ add: false, order: false, import: false, several: false });
+	$effect.pre(() => {
+		if (addOpen) loaded.add = true;
+		if (orderOpen) loaded.order = true;
+		if (importOpen) loaded.import = true;
+		if (severalOpen) loaded.several = true;
+	});
+
 	function onChanged(updated: Spool) {
 		list.replace(updated);
 		refreshStats();
@@ -324,11 +332,11 @@
 	<div class="flex items-center gap-2">
 		<CameraScanButton
 			autostart={scanAtOnce}
-			class="flex items-center justify-center rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
+			class="flex items-center justify-center rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-line-strong dark:hover:bg-slate-800"
 		/>
 		<NfcScanButton
 			onLocation={(id) => (filter = { ...filter, location_id: id, printer_id: undefined })}
-			class="flex items-center justify-center rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
+			class="flex items-center justify-center rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-line-strong dark:hover:bg-slate-800"
 		/>
 		<button
 			type="button"
@@ -386,7 +394,7 @@
 						data-write
 						onclick={toggleSelecting}
 						aria-pressed={selecting}
-						class="rounded-lg px-3 py-1 text-xs font-medium ring-1 ring-slate-300 dark:ring-slate-700 {selecting
+						class="rounded-lg px-3 py-1 text-xs font-medium ring-1 ring-slate-300 dark:ring-line-strong {selecting
 							? 'toggle-on'
 							: 'text-slate-700 dark:text-slate-200'}"
 					>
@@ -455,29 +463,41 @@
 	+ Add spool
 </button>
 
-<AddSpoolModal
-	bind:open={addOpen}
-	{materials}
-	{locations}
-	barcode={barcodeFor}
-	prefill={matchFor}
-	draft={draftFor}
-	onCreated={() => {
-		// The save linked the scanned code already.
-		barcodeFor = null;
-		added();
-	}}
-	onMerged={(s) => {
-		// So did the save before the merge, which keeps the filament.
-		barcodeFor = null;
-		onChanged(s);
-	}}
-	onImportOrder={() => (orderOpen = true)}
-	onImportFile={() => (importOpen = true)}
-	onBuyAgain={buyAgain}
-/>
-<OrderImportModal bind:open={orderOpen} {materials} {locations} {onCreated} />
-<SpoolImportModal bind:open={importOpen} onImported={reloadAll} />
+{#if loaded.add}
+	{#await import('#lib/components/AddSpoolModal.svelte') then { default: AddSpoolModal }}
+		<AddSpoolModal
+			bind:open={addOpen}
+			{materials}
+			{locations}
+			barcode={barcodeFor}
+			prefill={matchFor}
+			draft={draftFor}
+			onCreated={() => {
+				// The save linked the scanned code already.
+				barcodeFor = null;
+				added();
+			}}
+			onMerged={(s) => {
+				// So did the save before the merge, which keeps the filament.
+				barcodeFor = null;
+				onChanged(s);
+			}}
+			onImportOrder={() => (orderOpen = true)}
+			onImportFile={() => (importOpen = true)}
+			onBuyAgain={buyAgain}
+		/>
+	{/await}
+{/if}
+{#if loaded.order}
+	{#await import('#lib/components/OrderImportModal.svelte') then { default: OrderImportModal }}
+		<OrderImportModal bind:open={orderOpen} {materials} {locations} {onCreated} />
+	{/await}
+{/if}
+{#if loaded.import}
+	{#await import('#lib/components/SpoolImportModal.svelte') then { default: SpoolImportModal }}
+		<SpoolImportModal bind:open={importOpen} onImported={reloadAll} />
+	{/await}
+{/if}
 <RefillDialog
 	bind:open={refillOpen}
 	spool={refillFor}
@@ -487,4 +507,8 @@
 		linkScanned(s);
 	}}
 />
-<LogPrintDialog bind:open={severalOpen} spoolId={severalFor} onLogged={reloadAll} />
+{#if loaded.several}
+	{#await import('#lib/components/LogPrintDialog.svelte') then { default: LogPrintDialog }}
+		<LogPrintDialog bind:open={severalOpen} spoolId={severalFor} onLogged={reloadAll} />
+	{/await}
+{/if}

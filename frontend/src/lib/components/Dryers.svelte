@@ -242,7 +242,7 @@
 			<button
 				type="button"
 				onclick={() => (editingId = null)}
-				class="rounded-lg px-4 py-2 text-sm font-semibold ring-1 ring-slate-300 dark:ring-slate-700"
+				class="rounded-lg px-4 py-2 text-sm font-semibold ring-1 ring-slate-300 dark:ring-line-strong"
 			>
 				Cancel
 			</button>
@@ -340,7 +340,7 @@
 						</span>
 					</button>
 					<div
-						class="flex flex-wrap items-center justify-end gap-1 border-t border-slate-100 px-2 py-1 dark:border-slate-800"
+						class="flex flex-wrap items-center justify-end gap-1 border-t border-slate-100 px-2 py-1 dark:border-line-soft"
 					>
 						{#if confirmId === d.id}
 							<ConfirmInline
@@ -380,7 +380,7 @@
 {#if shown}
 	<div
 		bind:this={panel}
-		class="@container mt-4 border-t border-slate-200 pt-4 dark:border-slate-800"
+		class="@container mt-4 border-t border-slate-200 pt-4 dark:border-line-soft"
 	>
 		<!-- The drawing at the top right, as on the cards, with the slots full width below. -->
 		<div class="mb-2 flex items-center justify-between gap-4">
@@ -394,7 +394,7 @@
 				sizeClass="size-20 @sm:size-24 @xl:size-28"
 			/>
 		</div>
-		<ul class="divide-y divide-slate-100 dark:divide-slate-800">
+		<ul class="divide-y divide-slate-100 dark:divide-line-soft">
 			{#each slotRows as { slot, session } (slot)}
 				<li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
 					<span class="w-14 shrink-0 text-xs text-slate-500 dark:text-slate-400">Slot {slot}</span>

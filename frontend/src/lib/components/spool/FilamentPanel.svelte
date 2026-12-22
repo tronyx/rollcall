@@ -121,7 +121,7 @@
 								step="1"
 								placeholder="—"
 								bind:value={keep}
-								class="w-16 rounded-md border-0 bg-white px-2 py-1 text-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700"
+								class="w-16 rounded-md border-0 bg-white px-2 py-1 text-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-line-strong"
 							/>
 							<span>spools</span>
 						</label>

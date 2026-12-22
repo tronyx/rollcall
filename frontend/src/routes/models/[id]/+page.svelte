@@ -478,7 +478,7 @@
 						{/if}
 					</p>
 				{/if}
-				<ul class="divide-y divide-slate-200 text-sm dark:divide-slate-800">
+				<ul class="divide-y divide-slate-200 text-sm dark:divide-line-soft">
 					{#each model.files as f (f.id)}
 						<li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
 							<div class="min-w-0 flex-1">
@@ -714,7 +714,7 @@
 							From {lowerFirst(sourceLabel(source))}
 						</p>
 					{/if}
-					<ul class="divide-y divide-slate-200 dark:divide-slate-800">
+					<ul class="divide-y divide-slate-200 dark:divide-line-soft">
 						{#each needs as n, i (i)}
 							<li class="flex items-start gap-3 py-2">
 								<ColorSwatch hex={n.color_hex} size="sm" label={n.filament_type ?? 'Filament'} />
@@ -754,7 +754,7 @@
 							</li>
 						{/each}
 					</ul>
-					<p class="mt-2 border-t border-slate-200 pt-2 font-medium dark:border-slate-800">
+					<p class="mt-2 border-t border-slate-200 pt-2 font-medium dark:border-line-soft">
 						{needs.every((n) => n.stock === 'yes')
 							? 'You have everything for it'
 							: `Missing ${needs.filter((n) => n.stock !== 'yes').length} of ${needs.length}`}

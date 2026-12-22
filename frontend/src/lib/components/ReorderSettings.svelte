@@ -94,7 +94,7 @@
 
 {#if outlook?.filaments.length}
 	<h3 class="mt-4 text-sm font-semibold">What you're using</h3>
-	<ul class="mt-1 divide-y divide-slate-100 dark:divide-slate-800">
+	<ul class="mt-1 divide-y divide-slate-100 dark:divide-line-soft">
 		{#each outlook.filaments as f (f.filament_id)}
 			<li class="flex flex-wrap items-center gap-x-2 gap-y-0.5 py-2 text-sm">
 				<ColorSwatch hex={f.color_hex} size="xs" />

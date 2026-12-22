@@ -182,7 +182,7 @@
 {/if}
 
 {#if tokens.length}
-	<ul class="mb-4 divide-y divide-slate-200 text-sm dark:divide-slate-800">
+	<ul class="mb-4 divide-y divide-slate-200 text-sm dark:divide-line-soft">
 		{#each tokens as t (t.id)}
 			<li class="py-2">
 				<div class="flex flex-wrap items-center justify-between gap-2">

@@ -270,15 +270,15 @@
 	}
 
 	const input =
-		'mt-1 w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
+		'mt-1 w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-line-strong';
 	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
 	const button =
-		'rounded-lg px-3 py-1.5 text-sm font-medium ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:ring-slate-700 dark:hover:bg-slate-800';
+		'rounded-lg px-3 py-1.5 text-sm font-medium ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:ring-line-strong dark:hover:bg-slate-800';
 	const primary = 'btn-primary px-3 py-1.5';
 	const danger =
 		'rounded-lg bg-red-600 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50';
 	const warning = 'text-xs text-red-700 dark:text-red-300';
-	const part = 'mt-5 border-t border-slate-200 pt-4 dark:border-slate-800';
+	const part = 'mt-5 border-t border-slate-200 pt-4 dark:border-line-soft';
 </script>
 
 <div class="flex flex-wrap items-center justify-between gap-2">
@@ -398,7 +398,7 @@
 
 {#if settings}
 	{#if backups.length}
-		<ul class="mt-3 divide-y divide-slate-200 text-sm dark:divide-slate-800">
+		<ul class="mt-3 divide-y divide-slate-200 text-sm dark:divide-line-soft">
 			{#each backups as b (b.name)}
 				<li class="py-2">
 					<div class="flex flex-wrap items-center justify-between gap-2">
@@ -514,7 +514,7 @@
 					upload = (e.currentTarget as HTMLInputElement).files?.[0] ?? null;
 					restoreName = upload ? UPLOAD : null;
 				}}
-				class="mt-1 block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-white file:px-3 file:py-1.5 file:text-sm file:font-medium file:ring-1 file:ring-slate-300 dark:file:bg-slate-800 dark:file:text-slate-100 dark:file:ring-slate-700"
+				class="mt-1 block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-white file:px-3 file:py-1.5 file:text-sm file:font-medium file:ring-1 file:ring-slate-300 dark:file:bg-slate-800 dark:file:text-slate-100 dark:file:ring-line-strong"
 			/>
 		</label>
 		{#if upload && restoreName === UPLOAD}

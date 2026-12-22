@@ -267,7 +267,7 @@
 {#if open}
 	<form
 		onsubmit={save}
-		class="mb-3 space-y-3 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200 dark:bg-slate-800/50 dark:ring-slate-700"
+		class="mb-3 space-y-3 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200 dark:bg-slate-800/50 dark:ring-line-strong"
 	>
 		<fieldset>
 			<legend class="field-label">Send with</legend>
@@ -431,7 +431,7 @@
 		webhook.
 	</p>
 {:else}
-	<ul class="divide-y divide-slate-200 dark:divide-slate-800">
+	<ul class="divide-y divide-slate-200 dark:divide-line-soft">
 		{#each channels as c (c.id)}
 			<li class="flex flex-wrap items-start justify-between gap-2 py-2.5">
 				<div class="min-w-0">

@@ -50,7 +50,7 @@
 
 	const label = 'mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400';
 	const small =
-		'rounded-md px-2 py-1 text-xs font-medium ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-40 dark:ring-slate-700 dark:hover:bg-slate-800';
+		'rounded-md px-2 py-1 text-xs font-medium ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-40 dark:ring-line-strong dark:hover:bg-slate-800';
 </script>
 
 <div class="space-y-4">

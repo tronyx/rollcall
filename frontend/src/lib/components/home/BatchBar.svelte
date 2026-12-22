@@ -154,7 +154,7 @@
 
 <!-- What to do with the spools picked, kept in reach at the bottom. -->
 <div
-	class="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-lg backdrop-blur dark:border-slate-800 dark:bg-slate-900/95"
+	class="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-lg backdrop-blur dark:border-line-soft dark:bg-slate-900/95"
 	role="region"
 	aria-label="Change the selected spools"
 >
@@ -219,7 +219,7 @@
 					</button>
 					<button
 						type="button"
-						class="rounded-lg px-3 py-1.5 font-semibold ring-1 ring-slate-300 dark:ring-slate-700"
+						class="rounded-lg px-3 py-1.5 font-semibold ring-1 ring-slate-300 dark:ring-line-strong"
 						onclick={() => (mergeAsk = null)}
 					>
 						Cancel
@@ -252,7 +252,7 @@
 					</button>
 					<button
 						type="button"
-						class="rounded-lg px-3 py-1.5 font-semibold ring-1 ring-slate-300 dark:ring-slate-700"
+						class="rounded-lg px-3 py-1.5 font-semibold ring-1 ring-slate-300 dark:ring-line-strong"
 						onclick={() => (moveAsk = null)}
 					>
 						Cancel
@@ -264,7 +264,7 @@
 			<select
 				aria-label="Move the selected spools to"
 				disabled={!picked.size || batchBusy}
-				class="rounded-lg border-0 bg-white px-2 py-1.5 text-sm ring-1 ring-slate-300 disabled:opacity-50 dark:bg-slate-800 dark:ring-slate-700"
+				class="rounded-lg border-0 bg-white px-2 py-1.5 text-sm ring-1 ring-slate-300 disabled:opacity-50 dark:bg-slate-800 dark:ring-line-strong"
 				onchange={(e) => {
 					const v = e.currentTarget.value;
 					e.currentTarget.value = '';
@@ -280,7 +280,7 @@
 			<select
 				aria-label="Set the status of the selected spools"
 				disabled={!picked.size || batchBusy}
-				class="rounded-lg border-0 bg-white px-2 py-1.5 text-sm ring-1 ring-slate-300 disabled:opacity-50 dark:bg-slate-800 dark:ring-slate-700"
+				class="rounded-lg border-0 bg-white px-2 py-1.5 text-sm ring-1 ring-slate-300 disabled:opacity-50 dark:bg-slate-800 dark:ring-line-strong"
 				onchange={(e) => {
 					const v = e.currentTarget.value as SpoolStatus | '';
 					e.currentTarget.value = '';
@@ -305,7 +305,7 @@
 						{ action: 'favorite', favorite: !pickedSpools.every((s) => s.favorite) },
 						pickedSpools.every((s) => s.favorite) ? 'Took the star off' : 'Starred'
 					)}
-				class="rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-slate-300 disabled:opacity-50 dark:ring-slate-700"
+				class="rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-slate-300 disabled:opacity-50 dark:ring-line-strong"
 			>
 				{picked.size && pickedSpools.every((s) => s.favorite) ? 'Unstar' : 'Star'}
 			</button>
@@ -313,7 +313,7 @@
 				type="button"
 				disabled={!picked.size || batchBusy}
 				onclick={() => (dryOpen = true)}
-				class="rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-slate-300 disabled:opacity-50 dark:ring-slate-700"
+				class="rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-slate-300 disabled:opacity-50 dark:ring-line-strong"
 			>
 				Dry…
 			</button>
@@ -321,7 +321,7 @@
 				type="button"
 				disabled={picked.size < 2 || batchBusy}
 				onclick={askMerge}
-				class="rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-slate-300 disabled:opacity-50 dark:ring-slate-700"
+				class="rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-slate-300 disabled:opacity-50 dark:ring-line-strong"
 			>
 				Merge…
 			</button>
@@ -340,7 +340,7 @@
 				<button
 					type="button"
 					onclick={() => (confirmDelete = false)}
-					class="rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-slate-300 dark:ring-slate-700"
+					class="rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-slate-300 dark:ring-line-strong"
 				>
 					Keep them
 				</button>

@@ -92,7 +92,7 @@
 {#if loaded && !spools.length}
 	<p class="mb-3 text-sm text-slate-500 dark:text-slate-400">None yet. Add the first below.</p>
 {/if}
-<ul class="divide-y divide-slate-100 text-sm dark:divide-slate-800">
+<ul class="divide-y divide-slate-100 text-sm dark:divide-line-soft">
 	{#each spools as s (s.id)}
 		<li class="py-2">
 			{#if editing === s.id}

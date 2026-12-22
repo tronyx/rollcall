@@ -99,7 +99,7 @@
 		{:else}
 			<div class="flex flex-wrap items-center gap-2">
 				<label
-					class="cursor-pointer rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-slate-300 focus-within:ring-2 focus-within:ring-orange-500 dark:ring-slate-700 pointer-coarse:min-h-11"
+					class="cursor-pointer rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-slate-300 focus-within:ring-2 focus-within:ring-orange-500 dark:ring-line-strong pointer-coarse:min-h-11"
 				>
 					<input
 						type="file"
@@ -115,7 +115,7 @@
 						type="button"
 						disabled={busy}
 						onclick={remove}
-						class="rounded-lg px-3 py-1.5 text-sm font-semibold text-red-700 ring-1 ring-slate-300 dark:text-red-400 dark:ring-slate-700 pointer-coarse:min-h-11"
+						class="rounded-lg px-3 py-1.5 text-sm font-semibold text-red-700 ring-1 ring-slate-300 dark:text-red-400 dark:ring-line-strong pointer-coarse:min-h-11"
 					>
 						Remove
 					</button>
@@ -140,7 +140,7 @@
 					type="button"
 					disabled={busy || !link.trim()}
 					onclick={fromLink}
-					class="rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-slate-300 dark:ring-slate-700 pointer-coarse:min-h-11"
+					class="rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-slate-300 dark:ring-line-strong pointer-coarse:min-h-11"
 				>
 					From a link
 				</button>

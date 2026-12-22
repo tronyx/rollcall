@@ -159,7 +159,7 @@
 	<ListSkeleton rows count={4} label="Loading prints…" />
 {:else if !view.shown.length}
 	<div
-		class="rounded-2xl border-2 border-dashed border-slate-300 py-12 text-center dark:border-slate-700"
+		class="rounded-2xl border-2 border-dashed border-slate-300 py-12 text-center dark:border-line-strong"
 	>
 		<p class="font-medium">
 			{view.onlyPending

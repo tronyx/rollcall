@@ -136,7 +136,7 @@
 				<label
 					class="flex cursor-pointer gap-2 rounded-xl p-3 ring-1 {provider === c.value
 						? 'bg-orange-50 ring-orange-500 dark:bg-orange-950/40'
-						: 'ring-slate-300 dark:ring-slate-700'}"
+						: 'ring-slate-300 dark:ring-line-strong'}"
 				>
 					<input
 						type="radio"

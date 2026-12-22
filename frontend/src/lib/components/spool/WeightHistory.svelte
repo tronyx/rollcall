@@ -31,7 +31,7 @@
 	{:else if events.length === 0}
 		<p class="text-sm text-slate-500 dark:text-slate-400">No changes yet.</p>
 	{:else}
-		<ul class="divide-y divide-slate-100 text-sm dark:divide-slate-800">
+		<ul class="divide-y divide-slate-100 text-sm dark:divide-line-soft">
 			{#each allHistory ? events : events.slice(0, HISTORY_SHOWN) as ev, i (ev.id)}
 				<li class="flex items-center gap-3 py-2">
 					<div class="min-w-0 flex-1">

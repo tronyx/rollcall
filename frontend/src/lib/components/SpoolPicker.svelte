@@ -156,7 +156,7 @@
 		onclick={show}
 		onblur={close}
 		onkeydown={key}
-		class="w-full truncate rounded-lg border-0 bg-white py-2 pr-8 pl-3 text-sm shadow-sm ring-1 ring-slate-300 placeholder:text-slate-500 focus:ring-2 focus:ring-orange-500 disabled:opacity-50 dark:bg-slate-800 dark:ring-slate-700 dark:placeholder:text-slate-400"
+		class="w-full truncate rounded-lg border-0 bg-white py-2 pr-8 pl-3 text-sm shadow-sm ring-1 ring-slate-300 placeholder:text-slate-500 focus:ring-2 focus:ring-orange-500 disabled:opacity-50 dark:bg-slate-800 dark:ring-line-strong dark:placeholder:text-slate-400"
 	/>
 	<svg
 		class="pointer-events-none absolute top-1/2 right-2.5 size-4 -translate-y-1/2 text-slate-500"
@@ -177,7 +177,7 @@
 			role="listbox"
 			aria-label={label}
 			style={place}
-			class="fixed z-50 overflow-auto rounded-lg bg-white py-1 text-sm shadow-lg ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700"
+			class="fixed z-50 overflow-auto rounded-lg bg-white py-1 text-sm shadow-lg ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-line-strong"
 		>
 			{#each options as o, i (o.id ?? '')}
 				<li

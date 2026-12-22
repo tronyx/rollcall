@@ -194,7 +194,7 @@
 <article
 	class="relative flex flex-col gap-3 rounded-2xl bg-white p-4 shadow-sm ring-1 dark:bg-slate-900 {selected
 		? 'ring-2 ring-orange-500'
-		: 'ring-slate-200 dark:ring-slate-800'}"
+		: 'ring-slate-200 dark:ring-line'}"
 >
 	{#if selecting}
 		<button
@@ -256,7 +256,7 @@
 				{/if}
 				{#if spool.is_refill}
 					<span
-						class="rounded-full px-2 py-0.5 text-xs font-medium text-slate-600 ring-1 ring-slate-300 dark:text-slate-300 dark:ring-slate-600"
+						class="rounded-full px-2 py-0.5 text-xs font-medium text-slate-600 ring-1 ring-slate-300 dark:text-slate-300 dark:ring-line-strong"
 						title="Filament without a spool, on a reusable one"
 					>
 						refill
@@ -370,7 +370,7 @@
 						step="0.01"
 						bind:value={printGrams}
 						use:autofocus
-						class="w-full rounded-lg border-0 px-3 py-2 text-sm text-slate-900 ring-1 ring-slate-300 dark:bg-slate-800 dark:text-slate-100 dark:ring-slate-700"
+						class="w-full rounded-lg border-0 px-3 py-2 text-sm text-slate-900 ring-1 ring-slate-300 dark:bg-slate-800 dark:text-slate-100 dark:ring-line-strong"
 						required
 					/>
 				</label>
@@ -381,7 +381,7 @@
 					<input
 						type="text"
 						bind:value={printName}
-						class="w-full rounded-lg border-0 px-3 py-2 text-sm text-slate-900 ring-1 ring-slate-300 dark:bg-slate-800 dark:text-slate-100 dark:ring-slate-700"
+						class="w-full rounded-lg border-0 px-3 py-2 text-sm text-slate-900 ring-1 ring-slate-300 dark:bg-slate-800 dark:text-slate-100 dark:ring-line-strong"
 					/>
 				</label>
 			</div>
@@ -395,7 +395,7 @@
 				</button>
 				<button
 					type="button"
-					class="{btn} flex-1 ring-slate-300 dark:ring-slate-700"
+					class="{btn} flex-1 ring-slate-300 dark:ring-line-strong"
 					onclick={closeForms}
 				>
 					Cancel
@@ -426,7 +426,7 @@
 					step="0.1"
 					bind:value={customGrams}
 					use:autofocus
-					class="w-full rounded-lg border-0 px-3 py-2 text-sm text-slate-900 ring-1 ring-slate-300 dark:bg-slate-800 dark:text-slate-100 dark:ring-slate-700"
+					class="w-full rounded-lg border-0 px-3 py-2 text-sm text-slate-900 ring-1 ring-slate-300 dark:bg-slate-800 dark:text-slate-100 dark:ring-line-strong"
 					required
 				/>
 			</label>
@@ -439,7 +439,7 @@
 			</button>
 			<button
 				type="button"
-				class="{btn} flex-1 ring-slate-300 dark:ring-slate-700"
+				class="{btn} flex-1 ring-slate-300 dark:ring-line-strong"
 				onclick={closeForms}
 			>
 				Cancel
@@ -477,7 +477,7 @@
 			<a
 				href={resolve('/spools/[id]', { id: spool.id }) + '?weigh=1'}
 				aria-label="Weigh {spool.color_name}"
-				class="{btn} relative z-10 flex-1 text-center ring-slate-300 hover:bg-slate-50 dark:ring-slate-700 dark:hover:bg-slate-800"
+				class="{btn} relative z-10 flex-1 text-center ring-slate-300 hover:bg-slate-50 dark:ring-line-strong dark:hover:bg-slate-800"
 			>
 				Weigh
 			</a>
@@ -493,7 +493,7 @@
 					disabled={!canDeduct}
 					onclick={() => deduct(g)}
 					aria-label="Take {g} g from {spool.color_name}"
-					class="{btn} flex-1 !px-1.5 ring-slate-300 hover:bg-slate-50 dark:ring-slate-700 dark:hover:bg-slate-800"
+					class="{btn} flex-1 !px-1.5 ring-slate-300 hover:bg-slate-50 dark:ring-line-strong dark:hover:bg-slate-800"
 				>
 					{quickLabel(g)}
 				</button>
@@ -504,7 +504,7 @@
 				onclick={() => (customOpen = true)}
 				aria-label="Take another amount from {spool.color_name}"
 				title="Another amount"
-				class="{btn} !px-2.5 ring-slate-300 hover:bg-slate-50 dark:ring-slate-700 dark:hover:bg-slate-800"
+				class="{btn} !px-2.5 ring-slate-300 hover:bg-slate-50 dark:ring-line-strong dark:hover:bg-slate-800"
 			>
 				−…
 			</button>

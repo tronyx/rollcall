@@ -20,7 +20,7 @@
 	<span class="sr-only">{label}</span>
 	{#if rows}
 		<div
-			class="animate-pulse divide-y divide-slate-100 rounded-2xl bg-white shadow-sm ring-1 ring-slate-200 dark:divide-slate-800 dark:bg-slate-900 dark:ring-slate-800"
+			class="animate-pulse divide-y divide-slate-100 rounded-2xl bg-white shadow-sm ring-1 ring-slate-200 dark:divide-line-soft dark:bg-slate-900 dark:ring-line"
 			aria-hidden="true"
 		>
 			{#each places as i (i)}

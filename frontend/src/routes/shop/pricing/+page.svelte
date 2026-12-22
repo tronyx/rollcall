@@ -243,7 +243,7 @@
 	const barTotal = $derived(barParts.reduce((sum, p) => sum + p.value, 0));
 	const row = 'flex items-center justify-between gap-3';
 	const sub =
-		'flex justify-between gap-3 border-t border-slate-200 pt-1.5 font-semibold dark:border-slate-700';
+		'flex justify-between gap-3 border-t border-slate-200 pt-1.5 font-semibold dark:border-line-strong';
 </script>
 
 <!-- A numbered heading for each step of the form, as on the website's "How it works". -->
