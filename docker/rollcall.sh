@@ -1,7 +1,7 @@
 #!/bin/sh
 # Starts Rollcall as PUID:PGID (default 10001:10001). Started as root, which
 # is the image's default, it first gives that user the data and upload
-# folders, then drops root for good. Started as another user (docker run
+# folders, then drops root and every capability for good. Started as another user (docker run
 # --user), it runs Rollcall as that user and changes nothing.
 #
 # The image's HEALTHCHECK comes through here as well (`rollcall health`):
@@ -29,7 +29,18 @@ if [ "$(id -u)" = 0 ]; then
 			find "$dir" \( ! -user "$PUID" -o ! -group "$PGID" \) -exec chown -h "$PUID:$PGID" {} +
 		done
 	fi
+	# Dropping root leaves Rollcall no capabilities. On top of that: none it
+	# could inherit, none a program it starts could gain (no_new_privs), and,
+	# where the container allows it (CAP_SETPCAP, which `cap_drop: [ALL]`
+	# takes), an empty bounding set, so no capability can come back.
+	bounding=
+	caps=$(sed -n 's/^CapEff:[[:space:]]*//p' /proc/self/status)
+	if [ $((0x${caps:-0} & 0x100)) -ne 0 ]; then
+		bounding=--bounding-set=-all
+	fi
+	# shellcheck disable=SC2086 # $bounding is one word or none
 	exec setpriv --reuid="$PUID" --regid="$PGID" --clear-groups \
+		--inh-caps=-all $bounding --no-new-privs \
 		/usr/local/lib/rollcall/rollcall "$@"
 fi
 

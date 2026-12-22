@@ -131,6 +131,62 @@ async fn a_spoolman_token_is_made_listed_and_deleted() {
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
+/// An address can be made to stop working after a number of days: past its
+/// last day it is refused like one that was deleted, and the list says so.
+#[tokio::test]
+async fn a_spoolman_token_can_expire() {
+    let (st, app, smr) = setup().await;
+    for days in [0, 3651] {
+        let (status, t) = call(
+            &app,
+            Method::POST,
+            "/account/spoolman-tokens",
+            Some(json!({ "name": "U1", "expires_in_days": days })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{days}: {t}");
+    }
+    let (status, made) = call(
+        &app,
+        Method::POST,
+        "/account/spoolman-tokens",
+        Some(json!({ "name": "U1", "expires_in_days": 30 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    assert!(made["expires_at"].is_string(), "{made}");
+    assert_eq!(made["expired"], false);
+    let secret = made["secret"].as_str().unwrap();
+    let (status, _, _) = sm(&smr, secret, Method::GET, "/health", None).await;
+    assert_eq!(status, StatusCode::OK);
+    // One made without a lifetime never expires.
+    let (_, forever) = call(
+        &app,
+        Method::POST,
+        "/account/spoolman-tokens",
+        Some(json!({ "name": "Voron" })),
+    )
+    .await;
+    assert!(forever["expires_at"].is_null(), "{forever}");
+
+    // Its last day comes.
+    st.pool
+        .run(
+            q("UPDATE spoolman_tokens SET expires_at = $1 WHERE name = 'U1'")
+                .bind(rollcall::db::now() - chrono::Duration::minutes(1)),
+        )
+        .await
+        .unwrap();
+    let (status, _, body) = sm(&smr, secret, Method::GET, "/health", None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+    let (_, list) = call(&app, Method::GET, "/account/spoolman-tokens", None).await;
+    assert_eq!(
+        (&list[0]["name"], &list[0]["expired"], &list[1]["expired"]),
+        (&json!("U1"), &json!(true), &json!(false)),
+        "{list}"
+    );
+}
+
 #[tokio::test]
 async fn a_wrong_token_says_nothing_about_why() {
     let st = state(test_db().await);

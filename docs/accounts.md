@@ -24,7 +24,7 @@ Rollcall asks you to sign in before it shows anything.
   docker compose exec rollcall rollcall reset-password USERNAME
   ```
 
-A sign-in lasts 30 days from the last time you used it, and 90 days at most; after that you sign in again. On an HTTPS page the sign-in cookie is marked secure. After 10 wrong passwords from one address, or 30 for one account, in 15 minutes, signing in waits (see [troubleshooting](troubleshooting.md#-too-many-failed-sign-ins)).
+A sign-in lasts 30 days from the last time you used it, and 90 days at most; after that you sign in again. On an HTTPS page the sign-in cookie is marked secure, and at the site's root it is a `__Host-` cookie, which another site under the same domain can't set for you. After 10 wrong passwords from one address, or 30 for one account, in 15 minutes, signing in waits (see [troubleshooting](troubleshooting.md#-too-many-failed-sign-ins)).
 
 ### 👀 View-only accounts
 

@@ -50,6 +50,8 @@ Behind a reverse proxy, set `TRUSTED_PROXIES` to the proxy's address and make su
 
 "Too many failed sign-ins for this account" means 30 wrong passwords for that one username in 15 minutes, from any number of addresses. That stops someone guessing one account's password from many addresses. It doesn't apply from an address the account has signed in from since Rollcall last started, so the account's owner can usually still sign in from home. Signed-in browsers and API tokens aren't affected either way.
 
+Rollcall keeps these counts in memory. A restart clears them, and if you run several copies of Rollcall behind one load balancer, each copy counts on its own.
+
 "Too many wrong passwords" on **Change password** means 10 wrong current passwords for your account in 15 minutes. Wait for the 15 minutes, or restart Rollcall.
 
 ## 🚧 "This request came from another site's page"
