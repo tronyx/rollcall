@@ -1573,3 +1573,52 @@ async fn the_mqtt_link_says_when_it_is_there_and_reads_sensors() {
     assert_eq!(status, StatusCode::NOT_FOUND, "another account's");
     st.events.close();
 }
+
+/// The notifier running as on a server: the sweep at start-up finds what's
+/// already there, and a change is checked after it settles. The checks run
+/// in their own task, apart from the one that hears about changes.
+#[tokio::test]
+async fn the_running_notifier_tells_what_it_finds_and_what_changes() {
+    let pool = test_db().await;
+    let st = state(pool.clone());
+    let (app, _) = as_user_in(st.clone(), "alice").await;
+    let (url, got) = webhook_receiver().await;
+    let (status, channel) = call(
+        &app,
+        Method::POST,
+        "/notifications/channels",
+        Some(json!({ "kind": "webhook", "name": "Hook", "url": url })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{channel}");
+    let low = |name: &str| {
+        let body = new_spool(name, "#00ff00", 120.0);
+        let app = app.clone();
+        async move {
+            let (status, spool) = call(&app, Method::POST, "/spools", Some(body)).await;
+            assert_eq!(status, StatusCode::CREATED, "{spool}");
+            spool["id"].as_str().unwrap().to_string()
+        }
+    };
+    let told = |id: String| {
+        let got = got.clone();
+        move || {
+            let got = got.clone();
+            let id = id.clone();
+            async move {
+                got.lock().unwrap().iter().any(|g| {
+                    g.1["event"] == "low_stock"
+                        && g.1["items"]
+                            .as_array()
+                            .is_some_and(|items| items.iter().any(|i| i["id"] == id.as_str()))
+                })
+            }
+        }
+    };
+
+    let first = low("Green").await;
+    st.notify.start(&st.events);
+    until("the sweep tells the spool that was low", told(first)).await;
+    let second = low("Blue").await;
+    until("the change is told", told(second)).await;
+}
