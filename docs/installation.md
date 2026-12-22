@@ -353,8 +353,8 @@ cd ../frontend
 npm install
 npm run dev
 
-# Optional: sample data
-../scripts/seed-dev.sh
+# Optional: sample data, on a new database with the setup code from the backend's log
+ROLLCALL_SETUP_CODE=XXXX-XXXX-XXXX ../scripts/seed-dev.sh
 ```
 
 To build the whole image yourself instead, run `docker compose --profile full up -d --build` from the repository root.
