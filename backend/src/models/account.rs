@@ -165,6 +165,11 @@ pub struct SpoolmanToken {
     pub created_at: DateTime<Utc>,
     /// To the nearest few minutes.
     pub last_used_at: Option<DateTime<Utc>>,
+    /// When it stops working. Null means never.
+    pub expires_at: Option<DateTime<Utc>>,
+    /// Past `expires_at`: it is refused until it is replaced.
+    #[sqlx(skip)]
+    pub expired: bool,
 }
 
 /// A new Spoolman token, with its secret, which is part of the address
@@ -206,6 +211,8 @@ pub struct CreateSpoolmanToken {
     pub name: String,
     /// The printer or app it's for. Left out, it says nothing.
     pub client: Option<SpoolmanClient>,
+    /// How many days the address works for. Left out, it doesn't expire.
+    pub expires_in_days: Option<i64>,
 }
 
 /// `POST /api/account/tokens`.

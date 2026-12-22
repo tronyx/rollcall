@@ -1649,6 +1649,14 @@
               }
             ]
           },
+          "expires_in_days": {
+            "description": "How many days the address works for. Left out, it doesn't expire.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "name": {
             "type": "string"
           }
@@ -9502,6 +9510,18 @@
             "format": "date-time",
             "type": "string"
           },
+          "expired": {
+            "description": "Past `expires_at`: it is refused until it is replaced.",
+            "type": "boolean"
+          },
+          "expires_at": {
+            "description": "When it stops working. Null means never.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "id": {
             "format": "uuid",
             "type": "string"
@@ -9521,6 +9541,8 @@
         "required": [
           "client",
           "created_at",
+          "expired",
+          "expires_at",
           "id",
           "last_used_at",
           "name"
@@ -11060,7 +11082,7 @@
     },
     "securitySchemes": {
       "session": {
-        "description": "The cookie signing in sets. The account's role decides what it may do: a viewer `read`, a member `write`, an admin `admin`.",
+        "description": "The cookie signing in sets: on HTTPS at the site's root it is named `__Host-rollcall_session` instead. The account's role decides what it may do: a viewer `read`, a member `write`, an admin `admin`.",
         "in": "cookie",
         "name": "rollcall_session",
         "type": "apiKey"
@@ -11209,7 +11231,7 @@
         ]
       },
       "post": {
-        "description": "The printer or app is given `<Rollcall's address>/spoolman/<secret>` as its Spoolman server. With it, it reads your spools, reports the filament it uses and links NFC tags; it works nowhere else. `client` says which printer or app it's for, for its setup steps. A view-only account can't make one.",
+        "description": "The printer or app is given `<Rollcall's address>/spoolman/<secret>` as its Spoolman server. With it, it reads your spools, reports the filament it uses and links NFC tags; it works nowhere else. `client` says which printer or app it's for, for its setup steps. With `expires_in_days` it stops working after that many days. A view-only account can't make one.",
         "operationId": "accounts_create_spoolman_token",
         "requestBody": {
           "content": {

@@ -22,6 +22,10 @@ use std::sync::OnceLock;
 use tokio::sync::Semaphore;
 
 pub const SESSION_COOKIE: &str = "rollcall_session";
+/// The session cookie's name on HTTPS at the site's root. A browser takes a
+/// `__Host-` cookie only from this host itself, so another host under the
+/// same domain can't plant one to sign the browser into its own account.
+pub const HOST_SESSION_COOKIE: &str = "__Host-rollcall_session";
 /// A session lasts this long after it was last used.
 pub const SESSION_DAYS: i64 = 30;
 /// However much it is used, a session ends this long after signing in.
@@ -131,16 +135,21 @@ fn dummy_hash() -> &'static str {
     })
 }
 
-/// The session cookie's token, if the request has one.
+/// The session cookie's token, if the request has one: the `__Host-` cookie
+/// first, then the plain one (under a base path, on plain HTTP, and from
+/// before the `__Host-` name).
 pub fn session_token(headers: &HeaderMap) -> Option<&str> {
-    headers
-        .get_all(header::COOKIE)
-        .iter()
-        .filter_map(|v| v.to_str().ok())
-        .flat_map(|v| v.split(';'))
-        .filter_map(|pair| pair.trim().split_once('='))
-        .find(|(k, _)| *k == SESSION_COOKIE)
-        .map(|(_, v)| v)
+    let named = |name: &str| {
+        headers
+            .get_all(header::COOKIE)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .flat_map(|v| v.split(';'))
+            .filter_map(|pair| pair.trim().split_once('='))
+            .find(|(k, _)| *k == name)
+            .map(|(_, v)| v)
+    };
+    named(HOST_SESSION_COOKIE).or_else(|| named(SESSION_COOKIE))
 }
 
 /// The API token a request carries. When there is one, the session cookie
@@ -158,16 +167,19 @@ pub(crate) fn bearer_token(headers: &HeaderMap) -> Option<&str> {
 ///
 /// The cookie is kept to Rollcall's own path (`BASE_PATH`), and marked
 /// `Secure` when the page is on HTTPS (see [`crate::site::Site::is_https`]).
-/// Under a base path, a cookie from before it was kept to that path is
-/// cleared as well, so it can't shadow the new one.
+/// On HTTPS at the root it is the `__Host-` cookie. The plain cookie at the
+/// root is cleared whenever another is set, so one from before (from before
+/// the base path, or the `__Host-` name) can't shadow the new one.
 pub fn session_cookies(
     token: Option<&str>,
     caller: &Caller,
 ) -> AppendHeaders<Vec<(HeaderName, HeaderValue)>> {
     let secure = if caller.https { "; Secure" } else { "" };
-    let cookie = |value: &str, path: &str, max_age: i64| {
+    let path = caller.cookie_path.as_str();
+    let host = caller.https && path == "/";
+    let cookie = |name: &str, value: &str, path: &str, max_age: i64| {
         let text = format!(
-            "{SESSION_COOKIE}={value}; Path={path}; HttpOnly; SameSite=Lax; \
+            "{name}={value}; Path={path}; HttpOnly; SameSite=Lax; \
              Max-Age={max_age}{secure}"
         );
         (
@@ -175,13 +187,17 @@ pub fn session_cookies(
             HeaderValue::from_str(&text).expect("cookie is ASCII"),
         )
     };
-    let path = caller.cookie_path.as_str();
+    let name = if host {
+        HOST_SESSION_COOKIE
+    } else {
+        SESSION_COOKIE
+    };
     let mut cookies = vec![match token {
-        Some(token) => cookie(token, path, SESSION_DAYS * 24 * 60 * 60),
-        None => cookie("", path, 0),
+        Some(token) => cookie(name, token, path, SESSION_DAYS * 24 * 60 * 60),
+        None => cookie(name, "", path, 0),
     }];
-    if path != "/" {
-        cookies.push(cookie("", "/", 0));
+    if host || path != "/" {
+        cookies.push(cookie(SESSION_COOKIE, "", "/", 0));
     }
     AppendHeaders(cookies)
 }

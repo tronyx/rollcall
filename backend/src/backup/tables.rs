@@ -102,6 +102,7 @@ pub const TABLES: &[Table] = &[
             ("created_at", Kind::Time),
             ("last_used_at", Kind::Time),
             ("client", Kind::Text),
+            ("expires_at", Kind::Time),
         ],
     },
     Table {
