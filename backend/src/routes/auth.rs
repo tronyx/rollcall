@@ -140,13 +140,14 @@ async fn register(
     path = "/auth/login",
     summary = "Sign in",
     responses(
-        (status = 200, description = "The account, signed in: the answer sets the session cookie.", body = User),
+        (status = 200, description = "The account, signed in: the answer sets the session cookie, and a `rollcall_device` cookie that lets this browser past the per-account limit on failed sign-ins.", body = User),
         (status = 429, description = "Too many tries. `Retry-After` says how long to wait.", body = crate::openapi::ApiError),
     ),
 )]
 async fn login(
     State(s): State<AppState>,
     caller: Caller,
+    headers: HeaderMap,
     Extension(limits): Extension<crate::ratelimit::AuthLimits>,
     Json(body): Json<Credentials>,
 ) -> AppResult<Response> {
@@ -158,7 +159,20 @@ async fn login(
         Some((user, _)) => Some(user.username.clone()),
         None => auth::check_username(typed).ok(),
     };
-    let attempt = match limits.username_try(name.as_deref(), caller.ip, Instant::now()) {
+    // A browser this account has signed in on isn't held up by its
+    // username's limit, whatever its address.
+    let device = auth::device_token(&headers).filter(|t| t.len() == 64);
+    let known = match (&found, device) {
+        (Some((user, _)), Some(token)) => {
+            accounts::known_device(&s.pool, user.id, &auth::hash_secret(token)).await?
+        }
+        _ => false,
+    };
+    let tried = match (&name, known) {
+        (Some(name), true) => Ok(limits.known_browser_try(name, caller.ip)),
+        _ => limits.username_try(name.as_deref(), caller.ip, Instant::now()),
+    };
+    let attempt = match tried {
         Ok(attempt) => attempt,
         Err(wait) => {
             tracing::warn!(ip = %caller.ip, "too many failed sign-ins for one account");
@@ -181,7 +195,15 @@ async fn login(
     }
     attempt.signed_in();
     let user = user.expect("verified against a stored hash");
-    sign_in(&s, &caller, user, StatusCode::OK).await
+    let device = match device.filter(|_| known) {
+        Some(token) => token.to_string(),
+        None => auth::new_secret(),
+    };
+    accounts::remember_device(&s.pool, user.id, &auth::hash_secret(&device)).await?;
+    let mut res = sign_in(&s, &caller, user, StatusCode::OK).await?;
+    let (name, value) = auth::device_cookie(&device, &caller);
+    res.headers_mut().append(name, value);
+    Ok(res)
 }
 
 #[utoipa::path(

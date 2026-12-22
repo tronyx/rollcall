@@ -15,6 +15,9 @@ pub struct Table {
 pub const NOT_BACKED_UP: &[(&str, &str)] = &[
     // Sign-ins: everyone signs in again after a restore.
     ("sessions", "*"),
+    // Browsers accounts signed in on: a restore signs everyone out, so
+    // they'll be remembered again at the next sign-in.
+    ("known_devices", "*"),
     // The migrations' own record; a restore goes into a migrated database.
     ("_sqlx_migrations", "*"),
     // Links a slicer fetches a model file from, good for a few minutes.

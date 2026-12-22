@@ -457,6 +457,104 @@ async fn one_account_cannot_be_guessed_from_many_addresses() {
     assert_eq!(status, StatusCode::OK);
 }
 
+/// The addresses an account signed in from are forgotten when Rollcall
+/// restarts, but a browser it signed in on is remembered in the database:
+/// someone who knows the username still can't lock its owner out there.
+#[tokio::test]
+async fn a_browser_signed_in_before_gets_past_the_username_limit() {
+    let pool = test_db().await;
+    let app = behind_proxy(pool.clone());
+    for name in ["chris", "sam"] {
+        assert_eq!(with_registration(&app, name).await, StatusCode::CREATED);
+    }
+    let login =
+        |app: &Router, user: &str, password: &str, client: String, device: Option<String>| {
+            let app = app.clone();
+            let body = Some(json!({ "username": user, "password": password }));
+            async move {
+                let mut headers = vec![("x-forwarded-for", client)];
+                if let Some(device) = device {
+                    headers.push(("cookie", device));
+                }
+                let headers: Vec<(&str, &str)> =
+                    headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
+                send_from(&app, PROXY, Method::POST, "/auth/login", body, &headers).await
+            }
+        };
+    let device = |h: &HeaderMap| -> String {
+        h.get_all(header::SET_COOKIE)
+            .iter()
+            .map(|v| v.to_str().unwrap())
+            .find(|c| c.starts_with("rollcall_device="))
+            .unwrap_or_else(|| panic!("no device cookie: {h:?}"))
+            .split(';')
+            .next()
+            .unwrap()
+            .to_string()
+    };
+    let home = "198.51.100.20".to_string();
+    let (status, h, _) = login(&app, "chris", "correct horse", home.clone(), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let chris = device(&h);
+    let set: Vec<&str> = h
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .map(|v| v.to_str().unwrap())
+        .collect();
+    assert!(
+        set.iter().any(|c| c.starts_with("rollcall_device=")
+            && c.contains("HttpOnly")
+            && c.contains(&format!("Max-Age={}", 400 * 24 * 60 * 60))),
+        "{set:?}"
+    );
+    let (_, h, _) = login(&app, "sam", "correct horse", home.clone(), None).await;
+    let sam = device(&h);
+
+    // Rollcall restarts: the same database, new limits.
+    let app = behind_proxy(pool);
+    for n in 0..rollcall::ratelimit::USERNAME_FAILURES {
+        let (status, _, _) = login(
+            &app,
+            "chris",
+            "wrong password",
+            format!("203.0.113.{n}"),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "guess {n}");
+    }
+    // Home's address is forgotten, so without the browser Chris waits too.
+    let (status, _, _) = login(&app, "chris", "correct horse", home.clone(), None).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    // Another account's browser, or a made-up one, doesn't count.
+    let (status, _, _) = login(&app, "chris", "correct horse", home.clone(), Some(sam)).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    let made_up = format!("rollcall_device={}", "ab".repeat(32));
+    let (status, _, _) = login(&app, "chris", "correct horse", home.clone(), Some(made_up)).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    // Chris's own browser gets in, from any address, and keeps its cookie.
+    let (status, h, _) = login(
+        &app,
+        "chris",
+        "correct horse",
+        "192.0.2.50".into(),
+        Some(chris.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(device(&h), chris);
+    // A wrong password from it is still wrong, and counts for its address.
+    let (status, _, _) = login(
+        &app,
+        "chris",
+        "wrong password",
+        "192.0.2.50".into(),
+        Some(chris),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
 /// Registers `name` through the proxy; the first account turns registration
 /// on for the next.
 async fn with_registration(app: &Router, name: &str) -> StatusCode {
