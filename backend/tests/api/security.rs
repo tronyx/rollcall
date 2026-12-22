@@ -690,6 +690,36 @@ async fn the_public_address_is_always_rollcalls_own() {
     );
 }
 
+/// An install already in use keeps local network addresses on for
+/// everyone, as they were before new installs started with them off.
+#[tokio::test]
+async fn an_install_in_use_keeps_local_network_addresses_on() {
+    let pool = empty_db().await;
+    // Every migration before the one that turns it off for new installs.
+    let before = match &pool {
+        Db::Pg(p) => sqlx::migrate!("./migrations/postgres").run_to(92, p).await,
+        Db::Sqlite(p) => sqlx::migrate!("./migrations/sqlite").run_to(81, p).await,
+        Db::MySql(p) => sqlx::migrate!("./migrations/mysql").run_to(83, p).await,
+    };
+    before.unwrap();
+    pool.run(
+        rollcall::db::q(
+            "INSERT INTO users (id, username, password_hash, is_admin, created_at, updated_at) \
+             VALUES ($1, 'alice', 'x', true, $2, $2)",
+        )
+        .bind(uuid::Uuid::new_v4())
+        .bind(rollcall::db::now()),
+    )
+    .await
+    .unwrap();
+    rollcall::db::migrate(&pool).await.unwrap();
+    assert!(
+        rollcall::repo::accounts::local_network_for_all(&pool)
+            .await
+            .unwrap()
+    );
+}
+
 #[tokio::test]
 async fn local_network_addresses_for_non_admins() {
     let pool = test_db().await;
@@ -698,8 +728,33 @@ async fn local_network_addresses_for_non_admins() {
     let (sam, _) = as_user_in(shared, "sam").await;
     let ntfy = |url: &str| Some(json!({ "kind": "ntfy", "name": "Phone", "url": url }));
 
-    // On by default: anyone can use the local network.
+    // Off on a new install: only admins reach the local network until an
+    // admin allows it.
     let (_, settings) = call(&admin, Method::GET, "/admin/settings", None).await;
+    assert_eq!(settings["local_network_for_all"], false);
+    let (status, body) = call(
+        &sam,
+        Method::POST,
+        "/notifications/channels",
+        ntfy("http://192.168.1.5/rollcall"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Settings › Accounts"),
+        "{body}"
+    );
+    let (status, settings) = call(
+        &admin,
+        Method::PUT,
+        "/admin/settings",
+        Some(json!({ "local_network_for_all": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
     assert_eq!(settings["local_network_for_all"], true);
     let (status, local) = call(
         &sam,

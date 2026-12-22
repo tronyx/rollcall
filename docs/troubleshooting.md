@@ -56,9 +56,9 @@ Behind a reverse proxy, set `TRUSTED_PROXIES` to the proxy's address and make su
 
 Rollcall refuses a change that a browser says another site's page sent. If you see it on Rollcall's own pages, your reverse proxy changes the `Host` header. Pass `Host` through, or set `PUBLIC_URL` to the address you open Rollcall at. See [requests from other sites](configuration.md#-requests-from-other-sites).
 
-## 🌐 "An admin has turned off local network addresses for non-admins"
+## 🌐 "Local network addresses are off for non-admins"
 
-An admin turned off **Let everyone connect to addresses on the local network** in **Settings › Accounts**. Ask an admin to turn it on, to set up the printer or channel for you, or use a public address.
+**Let everyone connect to addresses on the local network** in **Settings › Accounts** is off: it starts off on a new install, and an admin can turn it off later. Ask an admin to turn it on, to set up the printer or channel for you, or use a public address.
 
 ## 💻 "Only an admin can use an address on the machine Rollcall runs on"
 
