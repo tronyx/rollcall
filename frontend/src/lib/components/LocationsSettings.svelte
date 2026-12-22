@@ -415,7 +415,7 @@
 			<button
 				type="button"
 				onclick={() => (editingId = null)}
-				class="rounded-lg px-4 py-2 text-sm font-semibold ring-1 ring-slate-300 dark:ring-line-strong"
+				class="rounded-lg px-4 py-2 text-sm font-semibold ring-1 ring-line-strong"
 			>
 				Cancel
 			</button>
@@ -534,7 +534,7 @@
 									aria-label="Access for {sh.username}"
 									onchange={(e) =>
 										changeShare(l.id, sh.username, e.currentTarget.value as ShareAccess)}
-									class="rounded-lg border-0 bg-white px-2 py-1 text-sm ring-1 ring-slate-300 dark:bg-slate-800 dark:ring-line-strong"
+									class="rounded-lg border-0 bg-white px-2 py-1 text-sm ring-1 ring-line-strong dark:bg-slate-800"
 								>
 									<option value="view">Can view</option>
 									<option value="edit">Can edit and add</option>

@@ -107,7 +107,7 @@
 							? 'cursor-not-allowed opacity-60'
 							: 'cursor-pointer'} {level === l.value
 							? 'bg-orange-50 ring-orange-500 dark:bg-orange-950/40'
-							: 'ring-slate-300 dark:ring-line-strong'}"
+							: 'ring-line-strong'}"
 					>
 						<input
 							type="radio"

@@ -378,7 +378,7 @@
 							<button
 								type="button"
 								onclick={() => (confirmDeleteTemplate = true)}
-								class="rounded-lg px-3 py-2 text-sm font-medium text-red-700 ring-1 ring-slate-300 hover:bg-red-50 dark:text-red-400 dark:ring-line-strong dark:hover:bg-red-950"
+								class="rounded-lg px-3 py-2 text-sm font-medium text-red-700 ring-1 ring-line-strong hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950"
 							>
 								Delete
 							</button>

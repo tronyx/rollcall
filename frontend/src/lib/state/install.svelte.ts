@@ -4,6 +4,7 @@
 // src/service-worker/index.ts; SvelteKit registers it.
 
 import { updated } from '$app/state';
+import { isChunkLoadError } from '#lib/util/chunkError.ts';
 import { installHint, type InstallHint } from '#lib/util/install.ts';
 
 /** Chrome's and Edge's "this can be installed" event, kept for the button. */
@@ -15,10 +16,24 @@ type InstallPrompt = Event & {
 let prompt: InstallPrompt | null = null;
 let waiting: ServiceWorker | null = null;
 
-export const install = $state<{ hint: InstallHint; updateReady: boolean }>({
+export const install = $state<{ hint: InstallHint; updateReady: boolean; partFailed: boolean }>({
 	hint: 'none',
-	updateReady: false
+	updateReady: false,
+	// A part of the app loaded on first use couldn't be fetched, which after
+	// an update means this page is an older version: the notice says so.
+	partFailed: false
 });
+
+/**
+ * A part of the app loaded on first use (a dialog, a settings section, the
+ * 3D viewer) couldn't be fetched. The server has almost always been updated
+ * since this page loaded, and the old version's files are gone: say so and
+ * offer a reload.
+ */
+export function partFailed() {
+	install.partFailed = true;
+	install.updateReady = true;
+}
 
 function standalone(): boolean {
 	return (
@@ -96,8 +111,16 @@ export function watchInstall(): () => void {
 		prompt = null;
 		refreshHint(true);
 	};
+	// A part loaded on first use that failed somewhere without its own
+	// handling: Vite's event for a part's files, or the rejection itself.
+	const onPreloadError = () => partFailed();
+	const onRejection = (e: PromiseRejectionEvent) => {
+		if (isChunkLoadError(e.reason)) partFailed();
+	};
 	window.addEventListener('beforeinstallprompt', onPrompt);
 	window.addEventListener('appinstalled', onInstalled);
+	window.addEventListener('vite:preloadError', onPreloadError);
+	window.addEventListener('unhandledrejection', onRejection);
 	refreshHint();
 
 	let stopped = false;
@@ -127,6 +150,8 @@ export function watchInstall(): () => void {
 		stopped = true;
 		window.removeEventListener('beforeinstallprompt', onPrompt);
 		window.removeEventListener('appinstalled', onInstalled);
+		window.removeEventListener('vite:preloadError', onPreloadError);
+		window.removeEventListener('unhandledrejection', onRejection);
 	};
 }
 

@@ -109,7 +109,7 @@
 				type="file"
 				accept=".csv,.json,text/csv,application/json"
 				onchange={(e) => choose((e.currentTarget as HTMLInputElement).files?.[0] ?? null)}
-				class="mt-1 block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-white file:px-3 file:py-1.5 file:text-sm file:font-medium file:ring-1 file:ring-slate-300 dark:file:bg-slate-800 dark:file:text-slate-100 dark:file:ring-line-strong"
+				class="mt-1 block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-white file:px-3 file:py-1.5 file:text-sm file:font-medium file:ring-1 file:ring-line-strong dark:file:bg-slate-800 dark:file:text-slate-100"
 			/>
 		</label>
 		<p class="mt-2 text-xs text-slate-500 dark:text-slate-400">

@@ -77,7 +77,7 @@
 		`${s.weight_g >= 1000 ? `${s.weight_g / 1000} kg` : `${s.weight_g} g`} · ${s.diameter_mm} mm`;
 
 	const chip =
-		'rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-slate-300 hover:bg-orange-50 hover:ring-orange-400 dark:ring-line-strong dark:hover:bg-slate-700';
+		'rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-line-strong hover:bg-orange-50 hover:ring-orange-400 dark:hover:bg-slate-700';
 </script>
 
 {#if !off}

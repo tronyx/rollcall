@@ -70,7 +70,7 @@
 	<button
 		type="button"
 		disabled={reading || disabled}
-		class="flex w-full items-center justify-center gap-2 rounded-lg px-4 py-2.5 font-medium text-slate-700 ring-1 ring-slate-300 disabled:opacity-60 dark:text-slate-200 dark:ring-line-strong"
+		class="flex w-full items-center justify-center gap-2 rounded-lg px-4 py-2.5 font-medium text-slate-700 ring-1 ring-line-strong disabled:opacity-60 dark:text-slate-200"
 		onclick={() => input?.click()}
 	>
 		<svg

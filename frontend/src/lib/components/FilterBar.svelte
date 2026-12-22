@@ -111,7 +111,7 @@
 		/>
 		<button
 			type="button"
-			class="shrink-0 rounded-lg px-3 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 sm:hidden dark:text-slate-200 dark:ring-line-strong"
+			class="shrink-0 rounded-lg px-3 text-sm font-semibold text-slate-700 ring-1 ring-line-strong sm:hidden dark:text-slate-200"
 			aria-expanded={open}
 			aria-controls="spool-filters"
 			onclick={() => (open = !open)}
@@ -134,7 +134,7 @@
 					class="flex shrink-0 items-center gap-1.5 rounded-full py-1 pr-3 pl-1.5 text-xs font-medium ring-1 {hue ===
 					c.id
 						? 'bg-orange-50 text-orange-900 ring-orange-400 dark:bg-orange-950/60 dark:text-orange-100 dark:ring-orange-600'
-						: 'text-slate-700 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-line-strong dark:hover:bg-slate-800'}"
+						: 'text-slate-700 ring-line-strong hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800'}"
 				>
 					<ColorSwatch hex={c.swatch} size="custom" class="size-4" />
 					{c.label}
@@ -251,11 +251,7 @@
 			{#each SORTS as o (o.value)}<option value={o.value}>Sort: {o.label}</option>{/each}
 		</select>
 		{@render actions?.()}
-		<div
-			class="flex rounded-lg ring-1 ring-slate-300 dark:ring-line-strong"
-			role="group"
-			aria-label="View"
-		>
+		<div class="flex rounded-lg ring-1 ring-line-strong" role="group" aria-label="View">
 			{#each [{ v: false, label: 'Cards' }, { v: true, label: 'List' }] as o (o.label)}
 				<button
 					type="button"

@@ -139,7 +139,7 @@
 					</button>
 					<button
 						type="button"
-						class="rounded-lg px-3 py-2 text-sm font-semibold ring-1 ring-slate-300 dark:ring-line-strong"
+						class="rounded-lg px-3 py-2 text-sm font-semibold ring-1 ring-line-strong"
 						disabled={view.busy === k}
 						onclick={() => view.act(k, () => api.assignPrintSlot(p.id, s.slot, { skip: true }))}
 					>
