@@ -219,7 +219,7 @@
 					</button>
 					<button
 						type="button"
-						class="rounded-lg px-3 py-1.5 font-semibold ring-1 ring-slate-300 dark:ring-line-strong"
+						class="rounded-lg px-3 py-1.5 font-semibold ring-1 ring-line-strong"
 						onclick={() => (mergeAsk = null)}
 					>
 						Cancel
@@ -252,7 +252,7 @@
 					</button>
 					<button
 						type="button"
-						class="rounded-lg px-3 py-1.5 font-semibold ring-1 ring-slate-300 dark:ring-line-strong"
+						class="rounded-lg px-3 py-1.5 font-semibold ring-1 ring-line-strong"
 						onclick={() => (moveAsk = null)}
 					>
 						Cancel
@@ -264,7 +264,7 @@
 			<select
 				aria-label="Move the selected spools to"
 				disabled={!picked.size || batchBusy}
-				class="rounded-lg border-0 bg-white px-2 py-1.5 text-sm ring-1 ring-slate-300 disabled:opacity-50 dark:bg-slate-800 dark:ring-line-strong"
+				class="rounded-lg border-0 bg-white px-2 py-1.5 text-sm ring-1 ring-line-strong disabled:opacity-50 dark:bg-slate-800"
 				onchange={(e) => {
 					const v = e.currentTarget.value;
 					e.currentTarget.value = '';
@@ -280,7 +280,7 @@
 			<select
 				aria-label="Set the status of the selected spools"
 				disabled={!picked.size || batchBusy}
-				class="rounded-lg border-0 bg-white px-2 py-1.5 text-sm ring-1 ring-slate-300 disabled:opacity-50 dark:bg-slate-800 dark:ring-line-strong"
+				class="rounded-lg border-0 bg-white px-2 py-1.5 text-sm ring-1 ring-line-strong disabled:opacity-50 dark:bg-slate-800"
 				onchange={(e) => {
 					const v = e.currentTarget.value as SpoolStatus | '';
 					e.currentTarget.value = '';
@@ -305,7 +305,7 @@
 						{ action: 'favorite', favorite: !pickedSpools.every((s) => s.favorite) },
 						pickedSpools.every((s) => s.favorite) ? 'Took the star off' : 'Starred'
 					)}
-				class="rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-slate-300 disabled:opacity-50 dark:ring-line-strong"
+				class="rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-line-strong disabled:opacity-50"
 			>
 				{picked.size && pickedSpools.every((s) => s.favorite) ? 'Unstar' : 'Star'}
 			</button>
@@ -313,7 +313,7 @@
 				type="button"
 				disabled={!picked.size || batchBusy}
 				onclick={() => (dryOpen = true)}
-				class="rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-slate-300 disabled:opacity-50 dark:ring-line-strong"
+				class="rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-line-strong disabled:opacity-50"
 			>
 				Dry…
 			</button>
@@ -321,7 +321,7 @@
 				type="button"
 				disabled={picked.size < 2 || batchBusy}
 				onclick={askMerge}
-				class="rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-slate-300 disabled:opacity-50 dark:ring-line-strong"
+				class="rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-line-strong disabled:opacity-50"
 			>
 				Merge…
 			</button>
@@ -340,7 +340,7 @@
 				<button
 					type="button"
 					onclick={() => (confirmDelete = false)}
-					class="rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-slate-300 dark:ring-line-strong"
+					class="rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-line-strong"
 				>
 					Keep them
 				</button>

@@ -329,7 +329,7 @@
 			<button
 				type="button"
 				onclick={() => (editingId = null)}
-				class="rounded-lg px-4 py-2 text-sm font-semibold ring-1 ring-slate-300 dark:ring-line-strong"
+				class="rounded-lg px-4 py-2 text-sm font-semibold ring-1 ring-line-strong"
 			>
 				Cancel
 			</button>
@@ -431,7 +431,7 @@
 										? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200'
 										: linked[p.id]
 											? 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200'
-											: 'text-slate-600 ring-1 ring-slate-300 dark:text-slate-300 dark:ring-line-strong'}"
+											: 'text-slate-600 ring-1 ring-line-strong dark:text-slate-300'}"
 								>
 									{linked[p.id] === 'online'
 										? 'connected'

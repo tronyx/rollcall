@@ -45,7 +45,7 @@
 					{kindLabel(e.kind) ?? (e.category === 'equipment' ? 'Equipment' : 'Accessory')}
 				</span>
 				{#if e.retired}<span
-						class="rounded-full px-2 py-0.5 text-slate-600 ring-1 ring-slate-300 dark:text-slate-300 dark:ring-line-strong"
+						class="rounded-full px-2 py-0.5 text-slate-600 ring-1 ring-line-strong dark:text-slate-300"
 					>
 						retired
 					</span>{/if}

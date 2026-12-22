@@ -80,7 +80,7 @@
 			</button>
 			<button
 				type="button"
-				class="rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-slate-300 dark:ring-line-strong"
+				class="rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-line-strong"
 				onclick={() => (renaming = false)}
 			>
 				Cancel

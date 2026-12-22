@@ -149,7 +149,7 @@
 				<select
 					bind:value={filamentId}
 					required
-					class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm dark:border-line-strong dark:bg-slate-900"
+					class="mt-1 w-full rounded-lg border border-line-strong bg-white px-2 py-1.5 text-sm dark:bg-slate-900"
 				>
 					<option value="" disabled>Pick one of yours</option>
 					{#each choices as s (s.filament_id)}
@@ -166,13 +166,13 @@
 					step="any"
 					required
 					bind:value={amount}
-					class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm dark:border-line-strong dark:bg-slate-900"
+					class="mt-1 w-full rounded-lg border border-line-strong bg-white px-2 py-1.5 text-sm dark:bg-slate-900"
 				/>
 			</label>
 			<button type="submit" disabled={busy} class="btn-primary px-3 py-1.5"> Add </button>
 			<button
 				type="button"
-				class="rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-slate-300 dark:ring-line-strong"
+				class="rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-line-strong"
 				onclick={() => (adding = false)}
 			>
 				Cancel

@@ -32,6 +32,7 @@
 	import { lookups } from '#lib/state/lookups.svelte.ts';
 	import { typing } from '#lib/util/shortcuts.ts';
 	import { onMount, untrack } from 'svelte';
+	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import {
 		filtering,
@@ -332,11 +333,11 @@
 	<div class="flex items-center gap-2">
 		<CameraScanButton
 			autostart={scanAtOnce}
-			class="flex items-center justify-center rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-line-strong dark:hover:bg-slate-800"
+			class="flex items-center justify-center rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 ring-1 ring-line-strong hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
 		/>
 		<NfcScanButton
 			onLocation={(id) => (filter = { ...filter, location_id: id, printer_id: undefined })}
-			class="flex items-center justify-center rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-line-strong dark:hover:bg-slate-800"
+			class="flex items-center justify-center rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 ring-1 ring-line-strong hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
 		/>
 		<button
 			type="button"
@@ -394,7 +395,7 @@
 						data-write
 						onclick={toggleSelecting}
 						aria-pressed={selecting}
-						class="rounded-lg px-3 py-1 text-xs font-medium ring-1 ring-slate-300 dark:ring-line-strong {selecting
+						class="rounded-lg px-3 py-1 text-xs font-medium ring-1 ring-line-strong {selecting
 							? 'toggle-on'
 							: 'text-slate-700 dark:text-slate-200'}"
 					>
@@ -486,16 +487,37 @@
 			onImportFile={() => (importOpen = true)}
 			onBuyAgain={buyAgain}
 		/>
+	{:catch}
+		<LoadFailed
+			onfail={() => {
+				addOpen = false;
+				loaded.add = false;
+			}}
+		/>
 	{/await}
 {/if}
 {#if loaded.order}
 	{#await import('#lib/components/OrderImportModal.svelte') then { default: OrderImportModal }}
 		<OrderImportModal bind:open={orderOpen} {materials} {locations} {onCreated} />
+	{:catch}
+		<LoadFailed
+			onfail={() => {
+				orderOpen = false;
+				loaded.order = false;
+			}}
+		/>
 	{/await}
 {/if}
 {#if loaded.import}
 	{#await import('#lib/components/SpoolImportModal.svelte') then { default: SpoolImportModal }}
 		<SpoolImportModal bind:open={importOpen} onImported={reloadAll} />
+	{:catch}
+		<LoadFailed
+			onfail={() => {
+				importOpen = false;
+				loaded.import = false;
+			}}
+		/>
 	{/await}
 {/if}
 <RefillDialog
@@ -510,5 +532,12 @@
 {#if loaded.several}
 	{#await import('#lib/components/LogPrintDialog.svelte') then { default: LogPrintDialog }}
 		<LogPrintDialog bind:open={severalOpen} spoolId={severalFor} onLogged={reloadAll} />
+	{:catch}
+		<LoadFailed
+			onfail={() => {
+				severalOpen = false;
+				loaded.several = false;
+			}}
+		/>
 	{/await}
 {/if}
