@@ -9,8 +9,10 @@
 //! Failed sign-ins are also counted per username, so someone guessing one
 //! account's password from many addresses runs out of tries too. That limit
 //! is higher than the per-address one, and it isn't applied to an address
-//! the account has signed in from since Rollcall started: locking an
-//! account's owner out takes more than knowing their username.
+//! the account has signed in from since Rollcall started, or to a browser
+//! it has signed in on (a cookie the database remembers, so a restart
+//! doesn't forget it): locking an account's owner out takes more than
+//! knowing their username.
 
 use crate::site::Caller;
 use axum::{
@@ -191,6 +193,17 @@ impl AuthLimits {
             ip,
             counted,
         })
+    }
+
+    /// A sign-in try from a browser the account `username` has signed in
+    /// on: not counted against the username, as from a known address.
+    pub fn known_browser_try(&self, username: &str, ip: IpAddr) -> UsernameTry {
+        UsernameTry {
+            limits: self.clone(),
+            name: Some(username.trim().to_lowercase()),
+            ip: bucket(ip),
+            counted: false,
+        }
     }
 }
 

@@ -342,6 +342,72 @@ pub async fn create_session(
     Ok(())
 }
 
+/// The most browsers remembered for one account; past it, the one that
+/// signed in longest ago is forgotten.
+const MAX_DEVICES: usize = 20;
+
+/// Whether `token_hash` is a browser `user_id` has signed in on, within
+/// [`crate::auth::DEVICE_DAYS`].
+pub async fn known_device(pool: &Db, user_id: Uuid, token_hash: &[u8]) -> AppResult<bool> {
+    let since = now() - chrono::Duration::days(crate::auth::DEVICE_DAYS);
+    let found: i64 = pool
+        .scalar(
+            q("SELECT count(*) FROM known_devices \
+               WHERE token_hash = $1 AND user_id = $2 AND last_used_at > $3")
+            .bind(token_hash)
+            .bind(user_id)
+            .bind(since),
+        )
+        .await?;
+    Ok(found > 0)
+}
+
+/// Remembers a browser `user_id` signed in on, or notes that one already
+/// known signed in again. Browsers unused for [`crate::auth::DEVICE_DAYS`]
+/// are forgotten, and an account keeps at most [`MAX_DEVICES`].
+pub async fn remember_device(pool: &Db, user_id: Uuid, token_hash: &[u8]) -> AppResult<()> {
+    let at = now();
+    let mut tx = pool.begin_write().await?;
+    tx.run(
+        q("DELETE FROM known_devices WHERE last_used_at <= $1")
+            .bind(at - chrono::Duration::days(crate::auth::DEVICE_DAYS)),
+    )
+    .await?;
+    let n = tx
+        .run(
+            q("UPDATE known_devices SET last_used_at = $3 WHERE token_hash = $1 AND user_id = $2")
+                .bind(token_hash)
+                .bind(user_id)
+                .bind(at),
+        )
+        .await?;
+    if n == 0 {
+        tx.run(
+            q(
+                "INSERT INTO known_devices (token_hash, user_id, created_at, last_used_at) \
+               VALUES ($1, $2, $3, $3)",
+            )
+            .bind(token_hash)
+            .bind(user_id)
+            .bind(at),
+        )
+        .await?;
+        let older: Vec<Vec<u8>> = tx
+            .column(
+                q("SELECT token_hash FROM known_devices WHERE user_id = $1 \
+                   ORDER BY last_used_at DESC, created_at DESC")
+                .bind(user_id),
+            )
+            .await?;
+        for hash in older.into_iter().skip(MAX_DEVICES) {
+            tx.run(q("DELETE FROM known_devices WHERE token_hash = $1").bind(hash))
+                .await?;
+        }
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
 /// How far a session's expiry or a token's last use can lag before a
 /// request writes it again. Without this every request is a write, which
 /// SQLite runs one at a time.
