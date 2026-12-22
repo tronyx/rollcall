@@ -8213,7 +8213,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The account, signed in: the answer sets the session cookie. */
+            /** @description The account, signed in: the answer sets the session cookie, and a `rollcall_device` cookie that lets this browser past the per-account limit on failed sign-ins. */
             200: {
                 headers: {
                     [name: string]: unknown;

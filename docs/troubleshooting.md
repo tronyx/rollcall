@@ -48,9 +48,9 @@ After 10 failed sign-ins from one address in 15 minutes, Rollcall stops checking
 
 Behind a reverse proxy, set `TRUSTED_PROXIES` to the proxy's address and make sure the proxy sets `X-Forwarded-For`; otherwise everyone shares the proxy's address, and ten wrong passwords by anyone make everyone wait (see [reverse proxy](reverse-proxy.md#-tell-rollcall-about-the-proxy)). When Rollcall gets an `X-Forwarded-For` header from an address that isn't in `TRUSTED_PROXIES`, its log says so once, with that address.
 
-"Too many failed sign-ins for this account" means 30 wrong passwords for that one username in 15 minutes, from any number of addresses. That stops someone guessing one account's password from many addresses. It doesn't apply from an address the account has signed in from since Rollcall last started, so the account's owner can usually still sign in from home. Signed-in browsers and API tokens aren't affected either way.
+"Too many failed sign-ins for this account" means 30 wrong passwords for that one username in 15 minutes, from any number of addresses. That stops someone guessing one account's password from many addresses. It doesn't apply in a browser the account has signed in on in the last 400 days, which Rollcall marks with a `rollcall_device` cookie and remembers across restarts, or from an address the account has signed in from since Rollcall last started. So the account's owner can still sign in from their own browser. Signed-in browsers and API tokens aren't affected either way.
 
-Rollcall keeps these counts in memory. A restart clears them, and if you run several copies of Rollcall behind one load balancer, each copy counts on its own.
+Rollcall keeps these counts, and the addresses, in memory. A restart clears them, and if you run several copies of Rollcall behind one load balancer, each copy counts on its own.
 
 "Too many wrong passwords" on **Change password** means 10 wrong current passwords for your account in 15 minutes. Wait for the 15 minutes, or restart Rollcall.
 

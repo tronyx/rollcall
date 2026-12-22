@@ -26,6 +26,14 @@ pub const SESSION_COOKIE: &str = "rollcall_session";
 /// `__Host-` cookie only from this host itself, so another host under the
 /// same domain can't plant one to sign the browser into its own account.
 pub const HOST_SESSION_COOKIE: &str = "__Host-rollcall_session";
+/// The cookie that marks a browser the account has signed in on (see
+/// [`crate::repo::accounts::known_device`]), and its `__Host-` name on
+/// HTTPS at the site's root.
+pub const DEVICE_COOKIE: &str = "rollcall_device";
+pub const HOST_DEVICE_COOKIE: &str = "__Host-rollcall_device";
+/// A browser is remembered this long after it last signed in: the most a
+/// browser keeps a cookie.
+pub const DEVICE_DAYS: i64 = 400;
 /// A session lasts this long after it was last used.
 pub const SESSION_DAYS: i64 = 30;
 /// However much it is used, a session ends this long after signing in.
@@ -139,17 +147,43 @@ fn dummy_hash() -> &'static str {
 /// first, then the plain one (under a base path, on plain HTTP, and from
 /// before the `__Host-` name).
 pub fn session_token(headers: &HeaderMap) -> Option<&str> {
-    let named = |name: &str| {
-        headers
-            .get_all(header::COOKIE)
-            .iter()
-            .filter_map(|v| v.to_str().ok())
-            .flat_map(|v| v.split(';'))
-            .filter_map(|pair| pair.trim().split_once('='))
-            .find(|(k, _)| *k == name)
-            .map(|(_, v)| v)
+    cookie_value(headers, HOST_SESSION_COOKIE).or_else(|| cookie_value(headers, SESSION_COOKIE))
+}
+
+/// The known-browser cookie's token, if the request has one.
+pub fn device_token(headers: &HeaderMap) -> Option<&str> {
+    cookie_value(headers, HOST_DEVICE_COOKIE).or_else(|| cookie_value(headers, DEVICE_COOKIE))
+}
+
+/// The value of the cookie called `name`.
+fn cookie_value<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .filter_map(|pair| pair.trim().split_once('='))
+        .find(|(k, _)| *k == name)
+        .map(|(_, v)| v)
+}
+
+/// The `Set-Cookie` header that marks this browser as one the account has
+/// signed in on, with the same rules as the session cookie's.
+pub fn device_cookie(token: &str, caller: &Caller) -> (HeaderName, HeaderValue) {
+    let secure = if caller.https { "; Secure" } else { "" };
+    let path = caller.cookie_path.as_str();
+    let name = if caller.https && path == "/" {
+        HOST_DEVICE_COOKIE
+    } else {
+        DEVICE_COOKIE
     };
-    named(HOST_SESSION_COOKIE).or_else(|| named(SESSION_COOKIE))
+    let max_age = DEVICE_DAYS * 24 * 60 * 60;
+    let text =
+        format!("{name}={token}; Path={path}; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}");
+    (
+        header::SET_COOKIE,
+        HeaderValue::from_str(&text).expect("cookie is ASCII"),
+    )
 }
 
 /// The API token a request carries. When there is one, the session cookie
