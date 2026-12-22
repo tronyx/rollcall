@@ -4,6 +4,12 @@ The notable changes to Rollcall, newest first.
 
 Rollcall uses [semantic versioning](https://semver.org). Each release is a merge of `develop` into `main`, with its own [GitHub release](https://github.com/tronyx/rollcall/releases) and Docker image tag (such as `:0.1.0`). Versions before 1.0 are betas: things can still change between them. Changes waiting on `develop` are in [changelog.d/](changelog.d/), one file each, until the next release lists them here.
 
+## 0.8.7 (beta), 2026-12-22
+
+### Added
+
+- **Records and electricity by printer on Stats**: the most printed model, favorite filament, longest and shortest print, and the prints that took the most and least filament, from your successful prints; each printer's row also shows its kWh and what the electricity cost.
+
 ## 0.8.6 (beta), 2026-12-22
 
 ### Changed
