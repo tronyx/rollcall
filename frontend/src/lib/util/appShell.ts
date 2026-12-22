@@ -33,20 +33,52 @@ export function staleCaches(names: string[], version: string): string[] {
 /** Where the build's files are, named by their contents. */
 const BUILT = '_app/immutable/';
 
+/** Whether a built file is a page every page starts with: the entry, or the
+ * root layout and error pages. */
+const startNode = (name: string) => name.startsWith('entry/') || /^nodes\/[01]\./.test(name);
+
 /**
  * Whether a built file is one every page starts with: the entry, the layout
- * and error pages, the styles and the Latin fonts. The rest (other pages,
- * the 3D viewer, the camera scanner, invoices, other alphabets) is kept the
- * first time it's used, so installing a version doesn't fetch it all.
+ * and error pages and what they import (`startup`, see [startupFiles]), the
+ * styles and the Latin fonts. The rest (other pages, the 3D viewer, the
+ * camera scanner, invoices, other alphabets) is kept the first time it's
+ * used, so installing a version doesn't fetch it all.
  */
-function startsTheApp(path: string): boolean {
+function startsTheApp(path: string, startup: ReadonlySet<string>): boolean {
 	const name = path.slice(BUILT.length);
 	return (
-		name.startsWith('entry/') ||
-		/^nodes\/[01]\./.test(name) ||
+		startNode(name) ||
+		startup.has(path) ||
 		name.endsWith('.css') ||
 		/-latin(-ext)?-wght[^/]*\.woff2$/.test(name)
 	);
+}
+
+/** A built script, as the build lists it: its path and what it imports. */
+export interface BuiltChunk {
+	fileName: string;
+	/** What it imports as it loads. */
+	imports: string[];
+}
+
+/**
+ * What every page starts with, from the build: the entry and the root
+ * layout and error pages, and everything they import as they load, but not
+ * what they load later (`import()`), which is where the big parts are.
+ */
+export function startupFiles(chunks: BuiltChunk[]): string[] {
+	const byName = new Map(chunks.map((c) => [c.fileName, c]));
+	const seen = new Set<string>();
+	const next = chunks
+		.map((c) => c.fileName)
+		.filter((f) => f.startsWith(BUILT) && startNode(f.slice(BUILT.length)));
+	while (next.length > 0) {
+		const file = next.pop()!;
+		if (seen.has(file)) continue;
+		seen.add(file);
+		next.push(...(byName.get(file)?.imports ?? []));
+	}
+	return [...seen].sort();
 }
 
 /**
@@ -55,21 +87,51 @@ function startsTheApp(path: string): boolean {
  * Paths are relative to where Rollcall is served, so they hold under any
  * `BASE_PATH`.
  */
-export function shellFiles(built: { path: string }[], statics: { path: string }[]): string[] {
+export function shellFiles(
+	built: { path: string }[],
+	statics: { path: string }[],
+	startup: ReadonlySet<string> = new Set()
+): string[] {
 	const rel = (p: string) => p.replace(/^\/+/, '');
 	const files = [
-		...built.map((f) => rel(f.path)).filter((p) => !p.startsWith(BUILT) || startsTheApp(p)),
+		...built
+			.map((f) => rel(f.path))
+			.filter((p) => !p.startsWith(BUILT) || startsTheApp(p, startup)),
 		...statics.map((f) => rel(f.path)).filter((p) => !NOT_SHELL.includes(p) && !fromPython(p))
 	];
 	return [...new Set(files)].filter((p) => p !== '' && !p.endsWith('.map'));
 }
 
 /** The built files kept the first time they're used, not at install. */
-export function laterFiles(built: { path: string }[]): string[] {
+export function laterFiles(
+	built: { path: string }[],
+	startup: ReadonlySet<string> = new Set()
+): string[] {
 	const rel = (p: string) => p.replace(/^\/+/, '');
 	return built
 		.map((f) => rel(f.path))
-		.filter((p) => p.startsWith(BUILT) && !startsTheApp(p) && !p.endsWith('.map'));
+		.filter((p) => p.startsWith(BUILT) && !startsTheApp(p, startup) && !p.endsWith('.map'));
+}
+
+/**
+ * Whether a built file fetched for the first time can be kept for this
+ * version: the file itself, whole, from Rollcall. Not a page something in
+ * front of Rollcall answered in its place (a proxy's sign-in page), which
+ * would otherwise stand in for the file until the next version.
+ */
+export function keepable(answer: {
+	status: number;
+	type: string;
+	redirected: boolean;
+	headers: { get(name: string): string | null };
+}): boolean {
+	const kind = answer.headers.get('content-type') ?? '';
+	return (
+		answer.status === 200 &&
+		answer.type === 'basic' &&
+		!answer.redirected &&
+		!/^\s*text\/html/i.test(kind)
+	);
 }
 
 /** How the worker treats a request. */

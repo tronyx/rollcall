@@ -132,6 +132,9 @@
 			});
 		return () => stop.abort();
 	});
+	// What a product page or label is read for: aborted when the dialog is
+	// closed or starts again, so a read that answers late changes nothing.
+	let lookup = $state.raw(new AbortController());
 	let saving = $state(false);
 	let error = $state<Problem | null>(null);
 	let parsed = $state<ParseResult | null>(null);
@@ -182,6 +185,9 @@
 	unsaved(() => open && !created && (step !== 'url' || !!url.trim()), 'the new spool');
 
 	function reset() {
+		lookup.abort();
+		lookup = new AbortController();
+		parsing = false;
 		step = 'url';
 		created = null;
 		duplicates = [];
@@ -230,17 +236,19 @@
 
 	async function parse(e: SubmitEvent) {
 		e.preventDefault();
+		const { signal } = lookup;
 		parsing = true;
 		error = null;
 		try {
-			const res = await api.parseUrl(url.trim());
+			const res = await api.parseUrl(url.trim(), { signal });
+			if (signal.aborted) return;
 			parsed = res;
 			applyDraft(res.draft, res.final_url);
 			step = 'review';
 		} catch (err) {
-			error = readProblem(err);
+			if (!signal.aborted) error = readProblem(err);
 		} finally {
-			parsing = false;
+			if (!signal.aborted) parsing = false;
 		}
 	}
 
@@ -508,6 +516,7 @@
 			<LabelPhotoParse
 				bind:error={labelError}
 				disabled={parsing}
+				signal={lookup.signal}
 				onstart={() => (error = null)}
 				onread={(r) => (labelRead = r)}
 				onfound={labelFoundIn}
