@@ -1091,3 +1091,193 @@ async fn stores_you_have_used_are_suggested_once_each() {
     let (_, stores) = call(&app, Method::GET, "/stats/stores", None).await;
     assert_eq!(stores, json!(["Micro Center", "Amazon", "Bambu Lab"]));
 }
+
+/// Logs a print of `slots` (preset, grams) named `name` from the slicer, then
+/// puts any slot the slicer left unmatched on `spool`, sets its outcome and
+/// time, and its model when given. Returns its id.
+async fn record_print(
+    app: &Router,
+    spool: &str,
+    name: &str,
+    slots: &[(&str, &str)],
+    outcome: &str,
+    duration_s: Option<i64>,
+    model: Option<&str>,
+) -> String {
+    let (status, print) = post_gcode(app, name, &orca_gcode(slots)).await;
+    assert_eq!(status, StatusCode::CREATED, "{print}");
+    let id = print["id"].as_str().unwrap().to_string();
+    // A second slot's blue doesn't match the red spool: pick it by hand.
+    for slot in print["slots"].as_array().unwrap() {
+        if slot["status"] == "pending" {
+            let (status, p) = call(
+                app,
+                Method::PUT,
+                &format!("/prints/{id}/slots/{}", slot["slot"]),
+                Some(json!({ "spool_id": spool })),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{p}");
+        }
+    }
+    let (status, p) = call(
+        app,
+        Method::PUT,
+        &format!("/prints/{id}"),
+        Some(json!({ "outcome": outcome, "duration_s": duration_s })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{p}");
+    if let Some(model) = model {
+        let (status, p) = call(
+            app,
+            Method::PUT,
+            &format!("/prints/{id}/model"),
+            Some(json!({ "model_id": model })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{p}");
+    }
+    id
+}
+
+#[tokio::test]
+async fn records_count_successful_prints_only() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    let printer = with_power(&app).await;
+    let spool = priced_spool(&app, "Red", "#ff0000", json!(20), "Red PLA (Rollcall)").await;
+    let spool = spool["id"].as_str().unwrap().to_string();
+    let red = "Red PLA (Rollcall)";
+
+    // Nothing printed: the records are there, and empty.
+    let (_, usage) = call(&app, Method::GET, "/stats/usage", None).await;
+    let records = usage["records"].as_object().expect("records");
+    for key in [
+        "most_printed_model",
+        "favorite_filament",
+        "longest_print",
+        "shortest_print",
+        "most_filament",
+        "least_filament",
+    ] {
+        assert_eq!(records[key], Value::Null, "{key}");
+    }
+
+    let model = |name: &'static str| {
+        let app = app.clone();
+        async move {
+            let stl = format!("solid {name}\nendsolid {name}\n");
+            let file = format!("{name}.stl");
+            let (status, m) =
+                post_files(&app, "/models", &[], &[(file.as_str(), stl.as_bytes())]).await;
+            assert_eq!(status, StatusCode::CREATED, "{m}");
+            m["id"].as_str().unwrap().to_string()
+        }
+    };
+    let dragon = model("Dragon").await;
+    let huge = model("Huge").await;
+
+    let dragon_print = record_print(
+        &app,
+        &spool,
+        "Dragon",
+        &[(red, "100")],
+        "success",
+        Some(10800),
+        Some(&dragon),
+    )
+    .await;
+    // Prints from the slicer have no printer of their own: this one ran on the X1C.
+    pool.run(
+        rollcall::db::q("UPDATE prints SET printer_id = $1 WHERE id = $2")
+            .bind(uuid::Uuid::parse_str(&printer).unwrap())
+            .bind(uuid::Uuid::parse_str(&dragon_print).unwrap()),
+    )
+    .await
+    .unwrap();
+    // Two slots of the same filament: one print, 5 g.
+    record_print(
+        &app,
+        &spool,
+        "Tag",
+        &[(red, "2"), (red, "3")],
+        "success",
+        Some(600),
+        Some(&dragon),
+    )
+    .await;
+    // No time: not the longest or shortest, but it took filament.
+    record_print(&app, &spool, "Box", &[(red, "40")], "success", None, None).await;
+    // Failed: holds no record, however big.
+    record_print(
+        &app,
+        &spool,
+        "Huge",
+        &[(red, "300")],
+        "failed",
+        Some(20000),
+        Some(&huge),
+    )
+    .await;
+
+    let (_, usage) = call(&app, Method::GET, "/stats/usage", None).await;
+    let r = &usage["records"];
+    assert_eq!(r["most_printed_model"]["name"], "Dragon");
+    assert_eq!(r["most_printed_model"]["id"], dragon.as_str());
+    assert_eq!(r["most_printed_model"]["prints"], 2);
+    assert_eq!(r["longest_print"]["name"], "Dragon");
+    assert_eq!(r["longest_print"]["duration_s"], 10800);
+    assert_eq!(r["longest_print"]["printer_name"], "X1C");
+    assert_eq!(r["longest_print"]["model_id"], dragon.as_str());
+    assert_eq!(r["shortest_print"]["name"], "Tag");
+    assert_eq!(r["most_filament"]["name"], "Dragon");
+    assert_eq!(r["most_filament"]["grams"], 100.0);
+    assert_eq!(r["least_filament"]["name"], "Tag");
+    assert_eq!(r["least_filament"]["grams"], 5.0);
+    // The three successful prints: 100 + 5 + 40 g, the two-slot one once.
+    let fav = &r["favorite_filament"];
+    assert_eq!(fav["grams"], 145.0);
+    assert_eq!(fav["prints"], 3);
+    assert!(fav["name"].as_str().unwrap().contains("Red"), "{fav}");
+    assert!(fav["filament_id"].is_string(), "{fav}");
+
+    // A tie goes to the more recent print.
+    record_print(
+        &app,
+        &spool,
+        "Tag%202",
+        &[(red, "5")],
+        "success",
+        Some(600),
+        None,
+    )
+    .await;
+    let (_, usage) = call(&app, Method::GET, "/stats/usage", None).await;
+    assert_eq!(usage["records"]["shortest_print"]["name"], "Tag 2");
+    assert_eq!(usage["records"]["least_filament"]["name"], "Tag 2");
+}
+
+#[tokio::test]
+async fn records_are_empty_when_every_print_failed() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    with_power(&app).await;
+    let spool = priced_spool(&app, "Red", "#ff0000", json!(20), "Red PLA (Rollcall)").await;
+    let spool = spool["id"].as_str().unwrap().to_string();
+    record_print(
+        &app,
+        &spool,
+        "Oops",
+        &[("Red PLA (Rollcall)", "50")],
+        "failed",
+        Some(900),
+        None,
+    )
+    .await;
+    let (status, usage) = call(&app, Method::GET, "/stats/usage", None).await;
+    assert_eq!(status, StatusCode::OK);
+    let records = usage["records"].as_object().expect("records");
+    assert_eq!(records.len(), 6);
+    assert!(records.values().all(Value::is_null), "{records:?}");
+}

@@ -56,6 +56,63 @@ pub struct UsageStats {
     /// Why the failed prints failed: most prints first. A reason of null
     /// is the failed prints nobody gave a reason for.
     pub failure_reasons: Vec<FailureReasonCount>,
+    /// Fun records over the same prints. Failed prints never hold one.
+    pub records: UsageRecords,
+}
+
+/// The records of the range: each is null when there is nothing to show.
+/// Only prints that succeeded count. A tie goes to the more recent print.
+#[derive(Debug, Clone, Default, Serialize, utoipa::ToSchema)]
+pub struct UsageRecords {
+    /// The model with the most prints; prints with no model don't count.
+    pub most_printed_model: Option<ModelRecord>,
+    /// The filament with the most grams printed.
+    pub favorite_filament: Option<FilamentRecord>,
+    /// The print that ran longest, of those with a known time.
+    pub longest_print: Option<PrintRecord>,
+    /// The print that ran shortest, of those with a known time.
+    pub shortest_print: Option<PrintRecord>,
+    /// The print that took the most filament.
+    pub most_filament: Option<PrintRecord>,
+    /// The print that took the least filament.
+    pub least_filament: Option<PrintRecord>,
+}
+
+/// A model and how many times it was printed.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct ModelRecord {
+    pub id: Uuid,
+    pub name: String,
+    pub prints: i64,
+}
+
+/// A filament, named like "Prusament PLA Blend · Jet Black", with what it
+/// printed. The name is the filament's own, or as it was when the filament
+/// was taken if it is gone.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct FilamentRecord {
+    /// None when the filament is gone.
+    pub filament_id: Option<Uuid>,
+    pub name: String,
+    pub color_hex: Option<String>,
+    /// Grams of it the prints took.
+    pub grams: Decimal,
+    /// How many prints used it.
+    pub prints: i64,
+}
+
+/// One print that holds a record.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct PrintRecord {
+    pub id: Uuid,
+    pub name: String,
+    /// None when the print has no model, or the model was deleted.
+    pub model_id: Option<Uuid>,
+    pub printer_name: Option<String>,
+    /// Seconds it ran, when known.
+    pub duration_s: Option<i32>,
+    /// Grams all its slots took.
+    pub grams: Decimal,
 }
 
 /// How many failed prints had one reason, and the filament they took.
