@@ -1074,6 +1074,16 @@ macro_rules! text_enum {
 // The few statements each database spells differently
 // -----------------------------------------------------------------------------
 
+/// What makes a `SELECT` lock the rows it reads until the transaction ends.
+/// Nothing on SQLite, where a writing transaction already holds the whole
+/// database.
+pub fn for_update(backend: Backend) -> &'static str {
+    match backend {
+        Backend::Sqlite => "",
+        Backend::Postgres | Backend::MySql => " FOR UPDATE",
+    }
+}
+
 /// `insert` that does nothing when it would break a unique key.
 pub fn insert_ignore(backend: Backend, insert: &str) -> String {
     match backend {

@@ -9,7 +9,7 @@ Any variable can instead be read from a file: set `NAME_FILE` to the file's path
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `DATABASE_URL` | required | Which database to use and how to reach it. See [the database](#-the-database) |
-| `DATABASE_MAX_CONNECTIONS` | 10, or 5 on SQLite | The most connections Rollcall keeps open to the database. Raise it for a server with many accounts and printers if requests start timing out waiting for one, as long as the database allows that many |
+| `DATABASE_MAX_CONNECTIONS` | 10, or 5 on SQLite | The most connections Rollcall keeps open to the database. Raise it for a server with many accounts and printers if requests start timing out waiting for one, as long as the database allows that many: PostgreSQL allows 100 by default, and a number above the database's limit fails only when Rollcall needs that many, not at start. Keep it at 2 or more |
 | `BIND_ADDR` | `0.0.0.0:8080` | Listen address |
 | `STATIC_DIR` | unset (`/app/static` in the image) | Serve the built frontend from this folder |
 | `LOG_DIR` | unset (`/app/data/logs` in the image) | Where Rollcall also writes its log, a file a day (`rollcall.YYYY-MM-DD.log`) unless `LOG_ROTATION` says otherwise, keeping as many as `LOG_KEEP` says. Unset, it logs only to the console. See [logging](settings.md#-logging) |
@@ -70,7 +70,7 @@ Rollcall's own pages always pass when the browser sends `Sec-Fetch-Site: same-or
 
 ## 🔑 Saved passwords and tokens
 
-To talk to your printers and services, Rollcall has to keep a few secrets it can read back: printer access codes and API keys, notification channel tokens, your Etsy app's shared secret and sign-in, the AI, mail server and MQTT passwords, and, when you use them, the [backup password](docker.md#-password-protected-backups) and the secret key of the [storage backups are copied to](docker.md#-a-copy-somewhere-else). (Account passwords, sessions and API tokens are different: only their hashes are kept, with or without a key.)
+To talk to your printers and services, Rollcall has to keep a few secrets it can read back: printer access codes and API keys, notification channel addresses and tokens, your Etsy app's shared secret and sign-in, the AI, mail server and MQTT passwords, and, when you use them, the [backup password](docker.md#-password-protected-backups) and the secret key of the [storage backups are copied to](docker.md#-a-copy-somewhere-else). (Account passwords, sessions and API tokens are different: only their hashes are kept, with or without a key.)
 
 Rollcall encrypts each before it's stored. Without a `SECRET_KEY`, it makes a key of its own the first time it starts, in the file `SECRET_KEY_AUTO` names (`/app/data/secret.key` in the image), and uses that. This protects a copy of the database, or a database server kept on another machine. It doesn't protect a copy of the whole data folder, where the key sits next to the database. A `SECRET_KEY` kept somewhere else, such as a Docker secret, protects that too:
 
@@ -110,7 +110,7 @@ Special characters in a password, such as `@`, `:` or `/`, need percent-encoding
 
 Rollcall creates and updates its tables when it starts, on any of them. Each database keeps its own data: switching `DATABASE_URL` to another one starts with an empty Rollcall. To bring your data along, restore a backup on the new one; see [moving to another database](docker.md#-moving-to-another-database).
 
-Names are compared without regard to case on all three. On MySQL and MariaDB, the default collation also ignores accents, so two brands or locations whose names differ only by an accent count as the same name. Searches there ignore accents too, so "cafe" finds "Café"; on PostgreSQL and SQLite it doesn't.
+Names are compared without regard to case on all three. On MySQL and MariaDB, the default collation also ignores accents, so two brands or locations whose names differ only by an accent count as the same name. Searches there ignore accents too, so "cafe" finds "Café"; on PostgreSQL and SQLite it doesn't. On PostgreSQL, upper and lower case of letters beyond A to Z, such as É and é, count as the same only when the database's locale knows them: a database created with the `C` locale tells them apart.
 
 ## 🧭 A sub-path
 

@@ -425,6 +425,14 @@ async fn place(
                 .bind(slot),
         )
         .await?;
+    // The spools first, then the slot: the order every transaction that
+    // changes both takes its locks in (see `spools::lock`).
+    let mut both: Vec<Uuid> = was.into_iter().chain(spool_id).collect();
+    both.sort();
+    both.dedup();
+    for id in both {
+        spools::lock(&mut tx, id).await?;
+    }
     tx.run(
         q("DELETE FROM printer_slots WHERE printer_id = $1 AND slot = $2")
             .bind(printer_id)

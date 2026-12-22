@@ -184,6 +184,14 @@ impl Link for OctoPrint {
                     if let Err(e) = connections::set_job(pool, printer_id, &key, false).await {
                         tracing::warn!("printer {printer_id}: {e}");
                     }
+                    // The slice it prints, kept from a new slice of the same
+                    // name until the job ends.
+                    let name = octoprint::name_of(&path);
+                    if let Err(e) =
+                        prints::mark_printing(pool, owner, printer_id, &name, None, true).await
+                    {
+                        tracing::warn!("printer {printer_id}: {e}");
+                    }
                     *current = Some(Running {
                         key,
                         path,

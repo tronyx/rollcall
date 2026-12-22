@@ -1370,8 +1370,9 @@ async fn saved_secrets_are_encrypted_with_a_key() {
         let pool = pool.clone();
         async move { pool.scalar::<String>(q(sql)).await.unwrap() }
     };
-    const SECRETS: [&str; 4] = [
+    const SECRETS: [&str; 5] = [
         "SELECT token FROM notification_channels",
+        "SELECT url FROM notification_channels",
         "SELECT secret FROM printer_connections",
         "SELECT smtp_password FROM app_settings",
         "SELECT mqtt_password FROM app_settings",
@@ -1474,11 +1475,11 @@ async fn saved_secrets_are_encrypted_with_a_key() {
             zip::ZipArchive::new(std::fs::File::open(st.backups.join(&backup)).unwrap()).unwrap();
         let mut text = String::new();
         std::io::Read::read_to_string(&mut zip.by_name("rollcall.json").unwrap(), &mut text).unwrap();
-        for plain in ["tok3n-value", "printer-pass", "mail-pass", "mqtt-pass", "sk-plain"] {
+        for plain in ["tok3n-value", "printer-pass", "mail-pass", "mqtt-pass", "sk-plain", &url] {
             assert!(!text.contains(plain), "{plain} is in the backup");
         }
         let data: Value = serde_json::from_str(&text).unwrap();
-        assert_eq!(data["secrets"].as_array().unwrap().len(), 5, "{}", data["secrets"]);
+        assert_eq!(data["secrets"].as_array().unwrap().len(), 6, "{}", data["secrets"]);
         assert!(data["secrets"][0]["value"].as_str().unwrap().starts_with("enc:v1:"));
         (cid, pid, backup)
     })
@@ -1488,23 +1489,25 @@ async fn saved_secrets_are_encrypted_with_a_key() {
     let (_, i) = call(&app, Method::GET, "/admin/integrations", None).await;
     assert_eq!(i["secrets_encrypted"], false);
     assert_eq!(i["secrets_key"], "none");
-    assert_eq!(i["secrets_unreadable"], 5);
+    assert_eq!(i["secrets_unreadable"], 6);
     assert_eq!(i["smtp_password_set"], false);
     let (_, connections) = call(&app, Method::GET, "/printer-connections", None).await;
     assert_eq!(connections[0]["has_secret"], false);
-    let (status, _) = test_message(cid.clone()).await;
-    assert_eq!(status, StatusCode::OK);
-    assert!(
-        got.lock().unwrap()[1].0.get("authorization").is_none(),
-        "what can't be read isn't sent, least of all as it's stored"
+    // The channel's address can't be read either, so nothing is sent.
+    let (status, tested) = test_message(cid.clone()).await;
+    assert_ne!(status, StatusCode::OK, "{tested}");
+    assert_eq!(
+        got.lock().unwrap().len(),
+        1,
+        "what can't be read isn't sent"
     );
-    assert_eq!(secrets::migrate(&pool).await.unwrap().unreadable, 5);
+    assert_eq!(secrets::migrate(&pool).await.unwrap().unreadable, 6);
 
     // A new key next to the old one: everything is encrypted again.
     let new = || Some(Key::raw(&[8; 32]));
     secrets::scoped(new(), key(), async {
         let report = secrets::migrate(&pool).await.unwrap();
-        assert_eq!((report.changed, report.unreadable), (5, 0));
+        assert_eq!((report.changed, report.unreadable), (6, 0));
     })
     .await;
     secrets::scoped(new(), None, async {
@@ -1512,7 +1515,7 @@ async fn saved_secrets_are_encrypted_with_a_key() {
         let (status, _) = test_message(cid.clone()).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(
-            got.lock().unwrap()[2].0["authorization"],
+            got.lock().unwrap()[1].0["authorization"],
             "Bearer tok3n-value"
         );
 
@@ -1528,7 +1531,7 @@ async fn saved_secrets_are_encrypted_with_a_key() {
         assert_eq!(status, StatusCode::CONFLICT, "{refused}");
         let message = refused["error"]["message"].as_str().unwrap();
         assert!(
-            message.contains("5 saved secrets") && message.contains("SECRET_KEY"),
+            message.contains("6 saved secrets") && message.contains("SECRET_KEY"),
             "{message}"
         );
         let (_, channels) = call(&app, Method::GET, "/notifications/channels", None).await;
@@ -1552,7 +1555,7 @@ async fn saved_secrets_are_encrypted_with_a_key() {
         let (status, _) = test_message(cid.clone()).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(
-            got.lock().unwrap()[3].0["authorization"],
+            got.lock().unwrap()[2].0["authorization"],
             "Bearer tok3n-value"
         );
         let (_, connections) = call(&app, Method::GET, "/printer-connections", None).await;
@@ -1574,6 +1577,7 @@ async fn saved_secrets_are_encrypted_with_a_key() {
         let (_, channels) = call(&app, Method::GET, "/notifications/channels", None).await;
         assert_eq!(channels[0]["name"], "Hook");
         assert_eq!(channels[0]["token_set"], false);
+        assert_eq!(channels[0]["url"], Value::Null);
         let (_, connections) = call(&app, Method::GET, "/printer-connections", None).await;
         assert_eq!(connections[0]["has_secret"], false);
     })

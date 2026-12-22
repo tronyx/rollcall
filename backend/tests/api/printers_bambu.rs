@@ -1785,3 +1785,171 @@ async fn a_failed_plate_takes_its_own_slice() {
     assert!(!waiting(plates[0]).await, "the first plate's slice stayed");
     assert!(waiting(plates[1]).await);
 }
+
+/// A plate of a project prints while the next is sliced under the same
+/// name (the slicer names a project's plates alike): the slice the printer
+/// started is marked as printing there, so the new slice doesn't replace
+/// it, and the job takes it, not the newer one, when it ends.
+#[tokio::test]
+async fn a_slice_printing_outlasts_the_next_plate_sliced() {
+    use rollcall::repo::prints::{UsedTray, create_needing_grams, mark_printing};
+    use rust_decimal::Decimal;
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+    let owner = rollcall::repo::accounts::find_by_username(&pool, "tester")
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    let mut printers = Vec::new();
+    for name in ["X1C", "P1S"] {
+        let (_, p) = call(&app, Method::POST, "/printers", Some(json!({"name": name}))).await;
+        printers.push(uuid::Uuid::parse_str(p["id"].as_str().unwrap()).unwrap());
+    }
+    let (x1c, p1s) = (printers[0], printers[1]);
+    let slice = |grams: &'static str| {
+        let app = app.clone();
+        async move {
+            let (status, p) =
+                post_slice(&app, "Gift%20Box", &orca_gcode(&[("Generic PETG", grams)])).await;
+            assert_eq!(status, StatusCode::CREATED, "{p}");
+            uuid::Uuid::parse_str(p["id"].as_str().unwrap()).unwrap()
+        }
+    };
+    let waiting = |id: uuid::Uuid| {
+        let app = app.clone();
+        async move {
+            let (status, p) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
+            status == StatusCode::OK && p["awaiting_print"] == true
+        }
+    };
+    let tray = UsedTray {
+        printer_slot: Some(0),
+        estimated_grams: None,
+        ..Default::default()
+    };
+
+    // Sliced again before it prints, it still counts once.
+    let first = slice("30").await;
+    let plate_1 = slice("40").await;
+    assert!(
+        !waiting(first).await,
+        "slicing again kept the earlier slice"
+    );
+
+    // The X1C starts it; the next plate is sliced while it prints.
+    mark_printing(&pool, owner, x1c, "Gift Box", None, true)
+        .await
+        .unwrap();
+    let plate_2 = slice("80").await;
+    assert!(waiting(plate_1).await, "the printing plate was replaced");
+    assert!(waiting(plate_2).await);
+
+    // Another printer's job of the same name doesn't take the X1C's plate.
+    mark_printing(&pool, owner, p1s, "Gift Box", None, true)
+        .await
+        .unwrap();
+
+    // The X1C's job ends and takes its own plate's grams.
+    let print = create_needing_grams(
+        &pool,
+        owner,
+        x1c,
+        "job-1",
+        "Gift Box",
+        &[tray],
+        true,
+        (&[], 100),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(print.id, plate_1, "{print:?}");
+    assert_eq!(print.slots[0].grams, Some(Decimal::from(40)));
+    assert!(waiting(plate_2).await);
+
+    // The P1S's job is cancelled, and it starts something else: the plate
+    // it had is free again, and slicing it again replaces it.
+    mark_printing(&pool, owner, p1s, "Something else", None, true)
+        .await
+        .unwrap();
+    let plate_2_again = slice("81").await;
+    assert!(!waiting(plate_2).await, "a cancelled job kept its slice");
+    assert!(waiting(plate_2_again).await);
+}
+
+/// A printer that logs every print from its own file (Klipper) logs a
+/// plate while the next one, sliced under the same name, waits: the file's
+/// grams and time rule that slice out, so it isn't taken away with it.
+#[tokio::test]
+async fn a_print_from_its_file_leaves_another_plate_of_its_name() {
+    use rollcall::{
+        gcode::{SlicedPrint, SlotUsage},
+        repo::prints::create_from_printer,
+    };
+    use rust_decimal::Decimal;
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+    let owner = rollcall::repo::accounts::find_by_username(&pool, "tester")
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    let (_, printer) = call(&app, Method::POST, "/printers", Some(json!({"name": "U1"}))).await;
+    let printer_id = uuid::Uuid::parse_str(printer["id"].as_str().unwrap()).unwrap();
+    let waiting = |id: uuid::Uuid| {
+        let app = app.clone();
+        async move {
+            let (status, p) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
+            status == StatusCode::OK && p["awaiting_print"] == true
+        }
+    };
+    let file = |grams: i64| SlicedPrint {
+        slots: vec![SlotUsage {
+            slot: 1,
+            grams: Decimal::from(grams),
+            profile: None,
+            filament_type: None,
+            color_hex: None,
+        }],
+        ..Default::default()
+    };
+
+    // The second plate is sliced (80 g) while the first (40 g) prints.
+    let (_, p) = post_slice(&app, "Gift%20Box", &orca_gcode(&[("Generic PETG", "80")])).await;
+    let plate_2 = uuid::Uuid::parse_str(p["id"].as_str().unwrap()).unwrap();
+
+    // The first ends, logged from its own file.
+    let (print, created) = create_from_printer(
+        &pool,
+        owner,
+        printer_id,
+        "job-1",
+        "Gift Box",
+        &file(40),
+        &file(40),
+        &Default::default(),
+        true,
+    )
+    .await
+    .unwrap();
+    assert!(created);
+    assert_ne!(print.id, plate_2);
+    assert!(waiting(plate_2).await, "the next plate's slice went");
+
+    // The second plate's own print takes it away.
+    create_from_printer(
+        &pool,
+        owner,
+        printer_id,
+        "job-2",
+        "Gift Box",
+        &file(80),
+        &file(80),
+        &Default::default(),
+        true,
+    )
+    .await
+    .unwrap();
+    assert!(!waiting(plate_2).await, "the printed plate's slice stayed");
+}

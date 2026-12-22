@@ -49,6 +49,7 @@ pub const NOT_BACKED_UP: &[(&str, &str)] = &[
     ("app_settings", "backup_password"),
     ("app_settings", "backup_remote_secret_key"),
     ("notification_channels", "token"),
+    ("notification_channels", "url"),
     ("printer_connections", "secret"),
     ("etsy_accounts", "shared_secret"),
     ("etsy_accounts", "access_token"),
@@ -610,6 +611,7 @@ pub const TABLES: &[Table] = &[
             ("objects_skipped", Kind::I32),
             ("skipped_grams", Kind::Dec),
             ("skipped_at", Kind::I32),
+            ("printing_on", Kind::Uuid),
         ],
     },
     Table {
@@ -739,7 +741,8 @@ pub const TABLES: &[Table] = &[
             ("diameter_mm", Kind::Dec),
         ],
     },
-    // Where notifications go, but not the token.
+    // Notification channels, but not their address or token: those are
+    // saved secrets.
     Table {
         name: "notification_channels",
         columns: &[
@@ -747,7 +750,6 @@ pub const TABLES: &[Table] = &[
             ("owner_id", Kind::Uuid),
             ("kind", Kind::Text),
             ("name", Kind::Text),
-            ("url", Kind::Text),
             ("target", Kind::Text),
             ("on_low_stock", Kind::Bool),
             ("on_print_pending", Kind::Bool),

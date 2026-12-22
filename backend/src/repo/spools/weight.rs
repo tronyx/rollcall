@@ -44,8 +44,9 @@ pub async fn adjust_weight(
     input: WeightAdjustment,
 ) -> AppResult<WeightChange> {
     let mut tx = pool.begin().await?;
-    // Checked against the locked row, so a spool unshared or taken out of
-    // its printer while this runs isn't changed all the same.
+    // Checked against the locked row, and the share and printer slot it
+    // rests on locked as well, so a spool unshared or taken out of its
+    // printer while this runs isn't changed all the same.
     lock(&mut tx, spool_id).await?;
     require_edit_in(&mut tx, me, spool_id).await?;
     if matches!(
@@ -81,9 +82,17 @@ pub(crate) async fn check_in_printer(tx: &mut Tx, spool_id: Uuid) -> AppResult<(
             .bind(spool_id),
         )
         .await?;
-    let in_slot: bool = tx
-        .scalar(q("SELECT EXISTS (SELECT 1 FROM printer_slots WHERE spool_id = $1)").bind(spool_id))
-        .await?;
+    // Locked, so taking it out of its printer waits for this transaction.
+    let in_slot = !tx
+        .column::<Uuid>(
+            q(format!(
+                "SELECT printer_id FROM printer_slots WHERE spool_id = $1{}",
+                crate::db::for_update(tx.backend())
+            ))
+            .bind(spool_id),
+        )
+        .await?
+        .is_empty();
     if has_printers && !in_slot {
         return Err(AppError::Conflict(
             "This spool isn't loaded in a printer. Load it into a printer slot first: filament \

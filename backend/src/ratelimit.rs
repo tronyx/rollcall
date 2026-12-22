@@ -253,8 +253,13 @@ pub async fn limit_login(State(l): State<AuthLimits>, req: Request, next: Next) 
     res
 }
 
+/// Marks a refused registration that still counts against the address: a
+/// wrong setup code, so the code can't be guessed without limit.
+#[derive(Clone, Copy)]
+pub struct CountedTry;
+
 /// Middleware for `POST /auth/register`: counts every registration that got
-/// as far as hashing its password.
+/// as far as hashing its password, and every wrong setup code.
 pub async fn limit_register(State(l): State<AuthLimits>, req: Request, next: Next) -> Response {
     let ip = client_ip(&req);
     if let Err(wait) = l.register.take(ip, Instant::now()) {
@@ -262,7 +267,9 @@ pub async fn limit_register(State(l): State<AuthLimits>, req: Request, next: Nex
         return too_many(wait, "Too many new accounts from here. Try again later.");
     }
     let res = next.run(req).await;
-    if !matches!(res.status(), StatusCode::CREATED | StatusCode::CONFLICT) {
+    if !matches!(res.status(), StatusCode::CREATED | StatusCode::CONFLICT)
+        && res.extensions().get::<CountedTry>().is_none()
+    {
         l.register.refund(&ip);
     }
     res

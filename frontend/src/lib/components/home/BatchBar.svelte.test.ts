@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen } from '@testing-library/svelte';
+import { flushSync } from 'svelte';
 import { SvelteSet } from 'svelte/reactivity';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api } from '#lib/api/client.ts';
@@ -61,6 +62,34 @@ describe('BatchBar merge', () => {
 		expect(merge).toHaveBeenCalledWith('b', ['a', 'c']);
 		expect(onchanged).toHaveBeenCalled();
 		expect(await screen.findByText('Merged 3 entries into one of 3 spools.')).toBeTruthy();
+	});
+
+	it('takes back the question when a picked spool changes under it', async () => {
+		const merge = vi.spyOn(api, 'mergeSpools');
+		// The list reloads under it; the picks stay as they were.
+		let shown = $state([spool('a'), spool('b')]);
+		render(BatchBar, {
+			get shown() {
+				return shown;
+			},
+			more: false,
+			picked: new SvelteSet(['a', 'b']),
+			locations: [],
+			ondone: () => {},
+			onchanged: () => {}
+		});
+		await fireEvent.click(screen.getByRole('button', { name: 'Merge…' }));
+		expect(screen.getByText(/into one of 2 spools/)).toBeTruthy();
+		// The same spools again, as a reload brings them: still asked.
+		shown = [spool('a'), spool('b')];
+		flushSync();
+		expect(screen.getByText(/into one of 2 spools/)).toBeTruthy();
+		// One opened elsewhere: what was asked no longer holds.
+		shown = [spool('a'), spool('b', { status: 'active' })];
+		flushSync();
+		expect(screen.queryByText(/into one of 2 spools/)).toBeNull();
+		expect(screen.queryByRole('button', { name: 'Merge' })).toBeNull();
+		expect(merge).not.toHaveBeenCalled();
 	});
 
 	it("says why, and merges nothing, when they can't be merged", async () => {

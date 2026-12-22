@@ -54,12 +54,16 @@ pub async fn create(
         // same name (".46884.1"): a plate of a Slice all replaces only
         // itself, and the other plates wait for their prints, however long
         // the project takes to print and whatever else is sliced meanwhile.
+        // One a printer is printing (see [`mark_printing`]) stays: a
+        // project's plates may all have its name, and the next one is often
+        // sliced while one prints.
         // A temporary name that is never printed goes after [`TEMP_HOURS`]
         // (see [`drop_old_slices`]).
         let waiting: Vec<(Uuid, String)> = pool
             .all(
                 q("SELECT id, name FROM prints \
-                   WHERE owner_id = $1 AND awaiting_print AND id <> $2")
+                   WHERE owner_id = $1 AND awaiting_print AND id <> $2 \
+                     AND printing_on IS NULL")
                 .bind(me)
                 .bind(created.0.id),
             )
@@ -85,7 +89,7 @@ pub async fn create(
 
 /// Drops your slices that waited longer than [`WAIT_DAYS`] without
 /// printing, and those under a temporary name that waited longer than
-/// [`TEMP_HOURS`]: nothing takes them any more.
+/// [`TEMP_HOURS`] and aren't printing: nothing takes them any more.
 pub(super) async fn drop_old_slices(pool: &Db, me: Uuid) -> AppResult<()> {
     pool.run(
         q("DELETE FROM prints WHERE owner_id = $1 AND awaiting_print AND created_at < $2")
@@ -96,7 +100,8 @@ pub(super) async fn drop_old_slices(pool: &Db, me: Uuid) -> AppResult<()> {
     let stale: Vec<(Uuid, String)> = pool
         .all(
             q("SELECT id, name FROM prints \
-               WHERE owner_id = $1 AND awaiting_print AND created_at < $2")
+               WHERE owner_id = $1 AND awaiting_print AND created_at < $2 \
+                 AND printing_on IS NULL")
             .bind(me)
             .bind(now() - chrono::Duration::hours(TEMP_HOURS)),
         )
@@ -314,18 +319,40 @@ async fn find_waiting(
         chrono::DateTime<chrono::Utc>,
         Option<i32>,
         OptDec,
+        Option<Uuid>,
     )> = pool
         .all(
             q(
                 "SELECT p.id, p.name, p.printer_preset, p.created_at, p.duration_s, \
-                      (SELECT sum(s.grams) FROM print_slots s WHERE s.print_id = p.id) \
+                      (SELECT sum(s.grams) FROM print_slots s WHERE s.print_id = p.id), \
+                      p.printing_on \
                  FROM prints p \
                  WHERE p.owner_id = $1 AND p.awaiting_print ORDER BY p.created_at DESC",
             )
             .bind(me),
         )
         .await?;
-    if let Some((id, ..)) = waiting.iter().find(|(_, n, ..)| same_job(job_name, n)) {
+    // The printer's own file rules out a slice far from it: another plate,
+    // maybe of the same name (a project's plates may all have its name).
+    let ruled_out = |grams: OptDec, seconds: Option<i32>| {
+        hint.exact && distance(grams.0, seconds.map(i64::from), hint).is_some_and(|d| d > NEAR)
+    };
+    // The slice this printer started (see [`mark_printing`]).
+    if let Some((id, n, ..)) = waiting
+        .iter()
+        .find(|w| w.6 == Some(printer_id) && !ruled_out(w.5, w.4))
+    {
+        return Ok(Some((*id, temp_name(n), Vec::new())));
+    }
+    // Another printer's slice isn't this one's.
+    let waiting: Vec<_> = waiting
+        .into_iter()
+        .filter(|w| w.6.is_none_or(|p| p == printer_id))
+        .collect();
+    if let Some((id, ..)) = waiting
+        .iter()
+        .find(|w| same_job(job_name, &w.1) && !ruled_out(w.5, w.4))
+    {
         return Ok(Some((*id, false, Vec::new())));
     }
     let since = now() - chrono::Duration::hours(TEMP_HOURS);
@@ -430,6 +457,54 @@ async fn find_waiting(
         Vec::new()
     };
     Ok(Some((best[chosen].0, true, skipped)))
+}
+
+/// Marks the slice waiting for a job a printer started as printing there,
+/// picked as [`waiting_slice`] would pick it at the end: a new slice of the
+/// same name then doesn't replace it, and the job takes it when it ends
+/// (see [`find_waiting`]). `file` is the printer's own copy of the plate,
+/// when it shares it. `fresh` is a new job: whatever this printer had
+/// marked (a job cancelled, or one that ended unseen) is let go first.
+/// Without it (the printer's file read later for the same job), a mark the
+/// file agrees with stays. Nothing is deleted.
+pub async fn mark_printing(
+    pool: &Db,
+    me: Uuid,
+    printer_id: Uuid,
+    job_name: &str,
+    file: Option<&SlicedPrint>,
+    fresh: bool,
+) -> AppResult<()> {
+    let hint = file.map_or_else(Hint::default, |f| Hint {
+        grams: Some(f.slots.iter().map(|s| s.grams).sum()).filter(|g| *g > Decimal::ZERO),
+        seconds: f.duration_s,
+        exact: true,
+        whole: false,
+    });
+    if !fresh
+        && let Some((id, ..)) = find_waiting(pool, me, printer_id, job_name, hint, None).await?
+    {
+        let on: Option<(Option<Uuid>,)> = pool
+            .opt(q("SELECT printing_on FROM prints WHERE id = $1").bind(id))
+            .await?;
+        if on == Some((Some(printer_id),)) {
+            return Ok(());
+        }
+    }
+    pool.run(
+        q("UPDATE prints SET printing_on = NULL WHERE printing_on = $1 AND awaiting_print")
+            .bind(printer_id),
+    )
+    .await?;
+    if let Some((id, ..)) = find_waiting(pool, me, printer_id, job_name, hint, None).await? {
+        pool.run(
+            q("UPDATE prints SET printing_on = $2 WHERE id = $1 AND awaiting_print")
+                .bind(id)
+                .bind(printer_id),
+        )
+        .await?;
+    }
+    Ok(())
 }
 
 /// Whether the slicer script has this print: a slice waiting for it on
@@ -566,7 +641,7 @@ pub async fn printed(
     let confirmed = tx
         .run(
             q(r#"
-        UPDATE prints SET awaiting_print = false, finished_at = $2, started_at = $7,
+        UPDATE prints SET awaiting_print = false, printing_on = NULL, finished_at = $2, started_at = $7,
                printer_id = coalesce($3, printer_id), fingerprint = coalesce($4, fingerprint),
                outcome = $5, duration_s = coalesce($6, duration_s)
         WHERE id = $1 AND awaiting_print

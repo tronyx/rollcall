@@ -270,14 +270,39 @@ pub(super) fn read_data(path: &Path, unlocked: &Unlocked) -> Result<Data> {
             MAX_DATA_BYTES / 1024 / 1024
         );
     }
-    let data: Data = serde_json::from_str(&text).context("reading the backup's data")?;
+    let mut data: Data = serde_json::from_str(&text).context("reading the backup's data")?;
     if data.format != FORMAT {
         bail!("this isn't a Rollcall backup");
     }
     if data.version > VERSION {
         bail!("this backup is from a newer version of Rollcall; update Rollcall first");
     }
+    older_channel_urls(&mut data);
     Ok(data)
+}
+
+/// A backup from before a notification channel's address was a saved
+/// secret has it in the table, as typed. It goes back with the saved
+/// secrets instead, encrypted when this server encrypts them.
+fn older_channel_urls(data: &mut Data) {
+    let Some(channels) = data.tables.get_mut("notification_channels") else {
+        return;
+    };
+    for row in channels {
+        let url = row.remove("url");
+        let id = row
+            .get("id")
+            .and_then(Value::as_str)
+            .and_then(|id| id.parse().ok());
+        if let (Some(Value::String(url)), Some(id)) = (url, id) {
+            data.secrets.push(super::SavedSecret {
+                table: "notification_channels".into(),
+                column: "url".into(),
+                row: Some(id),
+                value: url,
+            });
+        }
+    }
 }
 
 /// Tables that older versions backed up and this one no longer has (phone
@@ -761,6 +786,31 @@ mod tests {
         assert_eq!(tags.len(), 1);
         assert!(matches!(&tags[0][1], Arg::Text(Some(t)) if t == "04A2"));
         assert!(matches!(&tags[0][2], Arg::Uuid(Some(id)) if id.to_string() == b));
+    }
+
+    #[test]
+    fn an_older_channel_address_goes_back_as_a_secret() {
+        let id = uuid::Uuid::new_v4();
+        let mut d = data(&[]);
+        d.tables.insert(
+            "notification_channels".into(),
+            rows(vec![
+                serde_json::json!({ "id": id.to_string(), "kind": "slack", "url": "https://hooks.example/x" }),
+                serde_json::json!({ "id": uuid::Uuid::new_v4().to_string(), "kind": "email", "url": null }),
+            ]),
+        );
+        older_channel_urls(&mut d);
+        assert!(
+            d.tables["notification_channels"]
+                .iter()
+                .all(|r| !r.contains_key("url"))
+        );
+        assert_eq!(d.secrets.len(), 1);
+        let s = &d.secrets[0];
+        assert_eq!(
+            (s.column.as_str(), s.row, s.value.as_str()),
+            ("url", Some(id), "https://hooks.example/x")
+        );
     }
 
     fn rows(items: Vec<Value>) -> Vec<serde_json::Map<String, Value>> {

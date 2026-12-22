@@ -34,6 +34,12 @@ use uuid::Uuid;
 
 /// The most one upload may hold, all files together.
 pub const MAX_UPLOAD_BYTES: usize = 4 * 1024 * 1024 * 1024;
+/// A ZIP is weighed by what comes out of it, but the archive itself stops at
+/// this many times the room left (and never below [`ZIP_FLOOR`]): enough for
+/// one padded with files that aren't models, without writing gigabytes to
+/// disk for an account with little room.
+const ZIP_ROOM_FACTOR: u64 = 2;
+const ZIP_FLOOR: u64 = 100 * 1024 * 1024;
 /// A thumbnail is a small picture.
 const MAX_THUMBNAIL_BYTES: usize = 8 * 1024 * 1024;
 
@@ -313,6 +319,18 @@ impl Saved {
         storage::fits(self.room, self.kept().saturating_add(more), true)
     }
 
+    /// Whether a ZIP of `size` bytes is still worth unpacking.
+    fn zip_fits(&self, size: u64) -> AppResult<()> {
+        match self.room {
+            Some(room) => {
+                let left = room.saturating_sub(self.kept());
+                let most = left.saturating_mul(ZIP_ROOM_FACTOR).max(ZIP_FLOOR);
+                storage::fits(Some(most), size, true)
+            }
+            None => Ok(()),
+        }
+    }
+
     async fn discard(&self) {
         for f in &self.files {
             let _ = tokio::fs::remove_file(self.dir.join(&f.file_name)).await;
@@ -353,8 +371,11 @@ async fn save_field(
             .map_err(|e| bad(format!("could not read the upload: {e}")))?
         {
             size += chunk.len() as u64;
-            // A ZIP is weighed by what comes out of it, once it's unpacked.
-            if !zip {
+            // A ZIP is weighed by what comes out of it, once it's unpacked;
+            // the archive only has to stay within reach of that.
+            if zip {
+                saved.zip_fits(size)?;
+            } else {
                 saved.fits(size)?;
             }
             hasher.update(&chunk);
@@ -1005,4 +1026,40 @@ fn write_zip(path: &FsPath, entries: &[(String, String, Option<PathBuf>)]) -> an
     use std::io::Write;
     zip.finish()?.flush()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MB: u64 = 1024 * 1024;
+
+    fn with(room: Option<u64>, kept: u64) -> Saved {
+        Saved {
+            room,
+            files: vec![NewFile {
+                source: "upload",
+                file_name: "a.stl".into(),
+                original_name: "a.stl".into(),
+                format: "stl",
+                size: kept,
+                sha256: String::new(),
+            }],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_zip_stops_at_twice_the_room_left() {
+        // 300 MB left: the archive may reach 600 MB.
+        let saved = with(Some(1000 * MB), 700 * MB);
+        assert!(saved.zip_fits(600 * MB).is_ok());
+        assert!(saved.zip_fits(600 * MB + 1).is_err());
+        // Little room left still allows a small archive.
+        let saved = with(Some(1000 * MB), 990 * MB);
+        assert!(saved.zip_fits(ZIP_FLOOR).is_ok());
+        assert!(saved.zip_fits(ZIP_FLOOR + 1).is_err());
+        // No limit, no check.
+        assert!(with(None, 0).zip_fits(u64::MAX).is_ok());
+    }
 }

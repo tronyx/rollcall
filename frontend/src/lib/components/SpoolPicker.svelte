@@ -177,7 +177,7 @@
 			role="listbox"
 			aria-label={label}
 			style={place}
-			class="fixed z-50 overflow-auto rounded-lg bg-white py-1 text-sm shadow-lg ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-line-strong"
+			class="fixed z-50 overflow-auto rounded-lg bg-white py-1 text-sm shadow-lg ring-1 ring-slate-200 dark:bg-overlay dark:ring-line-strong"
 		>
 			{#each options as o, i (o.id ?? '')}
 				<li
