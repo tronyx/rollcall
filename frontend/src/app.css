@@ -27,13 +27,7 @@
    around a card, around a control). The values are further down, with the
    themes.
 
-   `accent-*` is the theme's accent: Rollcall's orange, or a maker theme's own
-   color, which the themes put in the `orange-*` steps. Pages and components
-   say `accent-*` (src/lib/accent.test.ts checks), leaving `orange-*` for
-   orange as such. Being inline, `bg-accent-700` compiles to the same
-   `var(--color-orange-700)` as `bg-orange-700`, so it follows a theme's
-   orange wherever that's set, even on one element. Rules here that read the
-   steps with var() still name `--color-orange-*` for the same reason. */
+   The theme's accent, `accent-*`, is in the next block. */
 @theme inline {
 	--color-page: var(--surface-page);
 	--color-card: var(--surface-card);
@@ -42,17 +36,26 @@
 	--color-line-soft: var(--line-soft);
 	--color-line: var(--line);
 	--color-line-strong: var(--line-strong);
-	--color-accent-50: var(--color-orange-50);
-	--color-accent-100: var(--color-orange-100);
-	--color-accent-200: var(--color-orange-200);
-	--color-accent-300: var(--color-orange-300);
-	--color-accent-400: var(--color-orange-400);
-	--color-accent-500: var(--color-orange-500);
-	--color-accent-600: var(--color-orange-600);
-	--color-accent-700: var(--color-orange-700);
-	--color-accent-800: var(--color-orange-800);
-	--color-accent-900: var(--color-orange-900);
-	--color-accent-950: var(--color-orange-950);
+}
+
+/* The theme's accent, in Tailwind's orange to start with: Rollcall's own
+   theme. The maker themes, dark pages and workshop mode change these steps and
+   leave Tailwind's `orange-*` alone, so orange stays orange in every theme.
+   Pages and components say `accent-*` (src/lib/accent.test.ts checks). Not
+   inline, so `bg-accent-700` reads `var(--color-accent-700)` on its own
+   element and follows a step a rule changes on just that element. */
+@theme {
+	--color-accent-50: oklch(98% 0.016 73.684);
+	--color-accent-100: oklch(95.4% 0.038 75.164);
+	--color-accent-200: oklch(90.1% 0.076 70.697);
+	--color-accent-300: oklch(83.7% 0.128 66.29);
+	--color-accent-400: oklch(75% 0.183 55.934);
+	--color-accent-500: oklch(70.5% 0.213 47.604);
+	--color-accent-600: oklch(64.6% 0.222 41.116);
+	--color-accent-700: oklch(55.3% 0.195 38.402);
+	--color-accent-800: oklch(47% 0.157 37.304);
+	--color-accent-900: oklch(40.8% 0.123 38.172);
+	--color-accent-950: oklch(26.6% 0.079 36.259);
 }
 
 /* A checkbox's label is only as wide as the box and its words, so the empty
@@ -97,11 +100,11 @@
 /* A clear focus ring for keyboard users, on every control: the 600 step on
    light pages and the 400 step on dark ones, 3:1 or better in every theme. */
 :focus-visible {
-	outline: 2px solid var(--color-orange-600);
+	outline: 2px solid var(--color-accent-600);
 	outline-offset: 2px;
 }
 .dark :focus-visible {
-	outline-color: var(--color-orange-400);
+	outline-color: var(--color-accent-400);
 }
 
 /* The page's main panel takes focus only so the skip link can move there:
@@ -127,7 +130,7 @@ select,
 textarea {
 	--tw-ring-color: var(--color-slate-500);
 	&:focus {
-		--tw-ring-color: var(--color-orange-600);
+		--tw-ring-color: var(--color-accent-600);
 	}
 	&:focus-visible {
 		outline-offset: 0;
@@ -139,7 +142,7 @@ textarea {
 	:where(.dark) & {
 		--tw-ring-color: var(--line-strong);
 		&:focus {
-			--tw-ring-color: var(--color-orange-400);
+			--tw-ring-color: var(--color-accent-400);
 		}
 		&::placeholder {
 			color: var(--color-slate-400);
@@ -546,17 +549,17 @@ html[data-width='full'] {
    Tailwind's orange and slate. The accent is the 500 step, and the rest are
    mixed from it with white and black. */
 [data-theme] {
-	--color-orange-50: color-mix(in oklab, var(--accent) 8%, white);
-	--color-orange-100: color-mix(in oklab, var(--accent) 16%, white);
-	--color-orange-200: color-mix(in oklab, var(--accent) 32%, white);
-	--color-orange-300: color-mix(in oklab, var(--accent) 52%, white);
-	--color-orange-400: color-mix(in oklab, var(--accent) 76%, white);
-	--color-orange-500: var(--accent);
-	--color-orange-600: color-mix(in oklab, var(--accent) 86%, black);
-	--color-orange-700: color-mix(in oklab, var(--accent) 72%, black);
-	--color-orange-800: color-mix(in oklab, var(--accent) 58%, black);
-	--color-orange-900: color-mix(in oklab, var(--accent) 46%, black);
-	--color-orange-950: color-mix(in oklab, var(--accent) 30%, black);
+	--color-accent-50: color-mix(in oklab, var(--accent) 8%, white);
+	--color-accent-100: color-mix(in oklab, var(--accent) 16%, white);
+	--color-accent-200: color-mix(in oklab, var(--accent) 32%, white);
+	--color-accent-300: color-mix(in oklab, var(--accent) 52%, white);
+	--color-accent-400: color-mix(in oklab, var(--accent) 76%, white);
+	--color-accent-500: var(--accent);
+	--color-accent-600: color-mix(in oklab, var(--accent) 86%, black);
+	--color-accent-700: color-mix(in oklab, var(--accent) 72%, black);
+	--color-accent-800: color-mix(in oklab, var(--accent) 58%, black);
+	--color-accent-900: color-mix(in oklab, var(--accent) 46%, black);
+	--color-accent-950: color-mix(in oklab, var(--accent) 30%, black);
 	--color-slate-50: oklch(98.4% 0.003 var(--hue));
 	--color-slate-100: oklch(96.8% 0.004 var(--hue));
 	--color-slate-200: oklch(92.9% 0.006 var(--hue));
@@ -573,9 +576,9 @@ html[data-width='full'] {
 /* Primary buttons on dark pages: the 700 step is too close to the card in most
    themes, so each theme says how much of its accent the fill keeps. The result
    is 3:1 or better against the card with white text still at 4.5:1 or better. */
-.dark[data-theme] :is(.bg-orange-700, .bg-accent-700, .btn-primary, .pill-tab-on) {
-	--color-orange-700: color-mix(in oklab, var(--accent) var(--dark-fill), black);
-	--color-orange-800: color-mix(in oklab, var(--color-orange-700) 88%, black);
+.dark[data-theme] :is(.bg-accent-700, .btn-primary, .pill-tab-on) {
+	--color-accent-700: color-mix(in oklab, var(--accent) var(--dark-fill), black);
+	--color-accent-800: color-mix(in oklab, var(--color-accent-700) 88%, black);
 }
 
 [data-theme='bambu'] {
@@ -841,9 +844,9 @@ html[data-contrast='high']:not(.dark) {
 	--color-slate-700: oklch(22% 0.02 var(--h));
 	--color-slate-800: oklch(17% 0.015 var(--h));
 	--color-slate-900: oklch(12% 0.012 var(--h));
-	--color-orange-600: color-mix(in oklab, var(--a) 76%, black);
-	--color-orange-700: color-mix(in oklab, var(--a) 66%, black);
-	--color-orange-800: color-mix(in oklab, var(--a) 54%, black);
+	--color-accent-600: color-mix(in oklab, var(--a) 76%, black);
+	--color-accent-700: color-mix(in oklab, var(--a) 66%, black);
+	--color-accent-800: color-mix(in oklab, var(--a) 54%, black);
 	--line-soft: oklch(72% 0.012 var(--h));
 	--line: oklch(52% 0.02 var(--h));
 	--line-strong: oklch(40% 0.02 var(--h));
@@ -860,8 +863,8 @@ html[data-contrast='high'] .dark {
 	--color-slate-800: oklch(23% 0.008 var(--h));
 	--color-slate-900: oklch(12.5% 0.006 var(--h));
 	--color-slate-950: #000;
-	--color-orange-300: color-mix(in oklab, var(--a) 36%, white);
-	--color-orange-400: color-mix(in oklab, var(--a) 48%, white);
+	--color-accent-300: color-mix(in oklab, var(--a) 36%, white);
+	--color-accent-400: color-mix(in oklab, var(--a) 48%, white);
 	--line-soft: oklch(42% 0.012 var(--h));
 	--line: oklch(60% 0.012 var(--h));
 	--line-strong: oklch(74% 0.012 var(--h));
@@ -871,9 +874,9 @@ html[data-contrast='high'] .dark {
    fill of each theme's accent that keeps white text at 4.6:1, which stands
    out from the card at 4.3:1 or better (the plain dark fill gives 3.7 to
    3.9). Anycubic's fill is its full accent already. */
-html.dark[data-contrast='high'] :is(.bg-orange-700, .bg-accent-700, .btn-primary, .pill-tab-on) {
-	--color-orange-700: color-mix(in oklab, var(--a) var(--workshop-fill, 82%), black);
-	--color-orange-800: color-mix(in oklab, var(--color-orange-700) 88%, black);
+html.dark[data-contrast='high'] :is(.bg-accent-700, .btn-primary, .pill-tab-on) {
+	--color-accent-700: color-mix(in oklab, var(--a) var(--workshop-fill, 82%), black);
+	--color-accent-800: color-mix(in oklab, var(--color-accent-700) 88%, black);
 }
 
 /* The picked toggle in workshop mode's dark pages: its grey is lighter
