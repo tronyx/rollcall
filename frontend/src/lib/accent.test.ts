@@ -1,8 +1,9 @@
 // The theme's accent is `accent-*`: Rollcall's orange, or a maker theme's
 // own color. Pages and components say `accent-*`, so a class that means the
 // accent says so, and `orange-*` is left for orange as such (there is none
-// yet). app.css rules that pick out an orange class name its accent twin as
-// well, so either one is styled the same. See `accent-*` in app.css.
+// yet). The themes, dark pages and workshop mode recolor the accent's own
+// steps and leave Tailwind's orange alone, so orange stays orange in every
+// theme. See `accent-*` in app.css.
 import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -23,13 +24,10 @@ function files(dir: string): string[] {
 const ORANGE_CLASS =
 	/(?<![\w-])(?:[\w-]+:)*[a-z]+(?:-[a-z]+)*-orange-(?:50|[1-9]00|950)(?:\/\d+)?(?![\w-])/g;
 
-// `.bg-orange-700` in a selector, and the class it stands for.
-const ORANGE_SELECTOR = /\.([a-z]+(?:-[a-z]+)*)-orange-(50|[1-9]00|950)(?![\w-])/g;
-
-/** Every selector list in the file, with the rules inside nested ones. */
-function selectors(text: string): string[] {
-	return [...text.matchAll(/([^{};]+)\{/g)].map((m) => m[1].trim());
-}
+// Orange named in a stylesheet: a step's variable, set or read, or an
+// orange class in a selector, such as `--color-orange-700` or `.bg-orange-700`.
+const ORANGE_IN_CSS =
+	/--color-orange-[\w-]*|\.[a-z]+(?:-[a-z]+)*-orange-(?:50|[1-9]00|950)(?![\w-])/g;
 
 describe('the accent', () => {
 	it('is what pages and components name, not orange', () => {
@@ -46,14 +44,8 @@ describe('the accent', () => {
 		expect(found).toEqual([]);
 	});
 
-	it('is picked out with its orange twin in app.css', () => {
-		const missing = selectors(css).flatMap((list) =>
-			[...list.matchAll(ORANGE_SELECTOR)]
-				.map((m) => `.${m[1]}-accent-${m[2]}`)
-				.filter((twin) => !list.includes(twin))
-				.map((twin) => `${list}: ${twin}`)
-		);
-		expect(missing).toEqual([]);
+	it('is what app.css recolors, leaving orange alone', () => {
+		expect(css.match(ORANGE_IN_CSS)).toBeNull();
 	});
 
 	it('is found the way the checks look for it', () => {
@@ -64,8 +56,11 @@ describe('the accent', () => {
 			'dark:hover:ring-orange-400/90'
 		]);
 		expect('--color-orange-700: red'.match(ORANGE_CLASS)).toBeNull();
-		expect(selectors('.a :is(.bg-orange-700, .bg-accent-700) { b: c; }')).toEqual([
-			'.a :is(.bg-orange-700, .bg-accent-700)'
-		]);
+		expect(
+			'.a :is(.bg-orange-700, .bg-accent-700) { --color-orange-700: var(--color-accent-700); }'.match(
+				ORANGE_IN_CSS
+			)
+		).toEqual(['.bg-orange-700', '--color-orange-700']);
+		expect('.text-orange-x { color: var(--color-accent-700) }'.match(ORANGE_IN_CSS)).toBeNull();
 	});
 });
