@@ -175,6 +175,12 @@ pub struct UsageGroup {
     /// Used other than by a logged print; always 0 for printers and projects.
     pub other_grams: Decimal,
     pub other_costs: BTreeMap<String, Decimal>,
+    /// kWh its prints used, failed ones too. Only on printers, and null for
+    /// a printer without watts.
+    pub power_kwh: Option<Decimal>,
+    /// What that cost in electricity, with its currency; null when unknown.
+    pub power_cost: Option<Decimal>,
+    pub power_currency: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, utoipa::IntoParams)]

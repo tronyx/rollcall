@@ -1281,3 +1281,108 @@ async fn records_are_empty_when_every_print_failed() {
     assert_eq!(records.len(), 6);
     assert!(records.values().all(Value::is_null), "{records:?}");
 }
+
+#[tokio::test]
+async fn printers_show_their_electricity() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    let x1c = with_power(&app).await;
+    let spool = priced_spool(&app, "Red", "#ff0000", json!(20), "Red PLA (Rollcall)").await;
+    let spool = spool["id"].as_str().unwrap().to_string();
+    let red = "Red PLA (Rollcall)";
+    // Prints from the slicer have no printer of their own: put each on one.
+    let put_on = |print: String, printer: String| {
+        let pool = pool.clone();
+        async move {
+            pool.run(
+                rollcall::db::q("UPDATE prints SET printer_id = $1 WHERE id = $2")
+                    .bind(uuid::Uuid::parse_str(&printer).unwrap())
+                    .bind(uuid::Uuid::parse_str(&print).unwrap()),
+            )
+            .await
+            .unwrap();
+        }
+    };
+
+    // Two prints on the X1C, a failed one too: both used electricity.
+    let ok = record_print(
+        &app,
+        &spool,
+        "Ok",
+        &[(red, "10")],
+        "success",
+        Some(3600),
+        None,
+    )
+    .await;
+    let bad = record_print(
+        &app,
+        &spool,
+        "Bad",
+        &[(red, "10")],
+        "failed",
+        Some(1800),
+        None,
+    )
+    .await;
+    put_on(ok.clone(), x1c.clone()).await;
+    put_on(bad.clone(), x1c.clone()).await;
+
+    // A printer without watts, now the default: its print has no electricity.
+    let (status, mk4) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({ "name": "MK4", "is_default": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{mk4}");
+    let mk4 = mk4["id"].as_str().unwrap().to_string();
+    let cold = record_print(
+        &app,
+        &spool,
+        "Cold",
+        &[(red, "10")],
+        "success",
+        Some(3600),
+        None,
+    )
+    .await;
+    put_on(cold, mk4.clone()).await;
+
+    let mut wh = 0.0;
+    for id in [&ok, &bad] {
+        let (_, p) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
+        wh += p["power_wh"].as_f64().expect("power_wh");
+    }
+    let expected = (wh / 1000.0 * 100.0).round() / 100.0;
+    assert_eq!(expected, 0.3);
+
+    let (status, usage) = call(&app, Method::GET, "/stats/usage", None).await;
+    assert_eq!(status, StatusCode::OK, "{usage}");
+    let row = |id: &str| {
+        usage["by_printer"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|g| g["id"] == id)
+            .unwrap_or_else(|| panic!("no row for {id}: {usage}"))
+            .clone()
+    };
+    let x = row(&x1c);
+    assert_eq!(x["power_kwh"], expected, "{x}");
+    assert_eq!(x["power_cost"], 0.09, "{x}");
+    assert_eq!(x["power_currency"], "USD", "{x}");
+    let m = row(&mk4);
+    for key in ["power_kwh", "power_cost", "power_currency"] {
+        assert_eq!(m[key], Value::Null, "{key}: {m}");
+    }
+    // Only printers have electricity.
+    for group in ["by_material", "by_brand", "top_projects"] {
+        for g in usage[group].as_array().unwrap() {
+            for key in ["power_kwh", "power_cost", "power_currency"] {
+                assert_eq!(g[key], Value::Null, "{group} {key}: {g}");
+            }
+        }
+    }
+}

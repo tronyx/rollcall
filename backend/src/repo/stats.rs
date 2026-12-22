@@ -332,6 +332,22 @@ pub async fn usage(pool: &Db, me: Uuid, months: u32, tz: FixedOffset) -> AppResu
         stats.totals.power_cost = Some(cost);
         stats.totals.power_currency = Some(currency);
     }
+    // Each printer's own: the groups were made from slots, so a printer is
+    // only here when it took filament in range.
+    let by_printer = super::power::by_printer(pool, me, Some(since)).await?;
+    for g in &mut stats.by_printer {
+        let Some(p) = g.id.and_then(|id| by_printer.get(&id)) else {
+            continue;
+        };
+        g.power_kwh = p.wh.map(|wh| {
+            (wh / Decimal::ONE_THOUSAND)
+                .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero)
+        });
+        if let Some((cost, currency)) = p.power().cost(&currency) {
+            g.power_cost = Some(cost);
+            g.power_currency = Some(currency);
+        }
+    }
     stats.records = records(pool, me, since).await?;
     Ok(stats)
 }
@@ -606,6 +622,9 @@ fn ranked<K>(
                 costs: a.costs,
                 other_grams: a.other_grams.round_dp(1),
                 other_costs: a.other_costs,
+                power_kwh: None,
+                power_cost: None,
+                power_currency: None,
             }
         })
         .collect();

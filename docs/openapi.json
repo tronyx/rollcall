@@ -10653,6 +10653,28 @@
             "format": "double",
             "type": "number"
           },
+          "power_cost": {
+            "description": "What that cost in electricity, with its currency; null when unknown.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "power_currency": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "power_kwh": {
+            "description": "kWh its prints used, failed ones too. Only on printers, and null for\na printer without watts.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "prints": {
             "format": "int64",
             "type": "integer"
@@ -10666,6 +10688,9 @@
           "name",
           "other_costs",
           "other_grams",
+          "power_cost",
+          "power_currency",
+          "power_kwh",
           "prints"
         ],
         "type": "object"
