@@ -48,46 +48,25 @@ pub async fn create(
     )
     .await?;
     if created.1 && !printed {
-        // An earlier slice of the same model, never printed, is replaced.
-        // Slices under the slicer's temporary file names can't be told
-        // apart by name, so an earlier one is taken as the same model: the
-        // newest is the one about to print. Two slicer windows sending to
-        // two printers both use temporary names, so for those only a slice
-        // for the same printer preset is replaced.
-        // Slice all is the exception: each plate of the project comes in
-        // turn under a temporary name of its own from the same run of the
-        // slicer (".46884.0", ".46884.1"), and every plate waits. Plates
-        // keep coming while the slicer slices, so a slice from the same
-        // run within [`PLATE_GAP`] of the one before it is another plate;
-        // one after a longer pause starts again. The same plate sliced
-        // again has the same name, and replaces only itself.
-        let waiting: Vec<(Uuid, String, Option<String>, chrono::DateTime<chrono::Utc>)> = pool
+        // An earlier slice of the same name, never printed, is replaced, so
+        // slicing again while you tweak a model counts once. Under the
+        // slicer's temporary file names the same plate sliced again has the
+        // same name (".46884.1"): a plate of a Slice all replaces only
+        // itself, and the other plates wait for their prints, however long
+        // the project takes to print and whatever else is sliced meanwhile.
+        // A temporary name that is never printed goes after [`TEMP_HOURS`]
+        // (see [`drop_old_slices`]).
+        let waiting: Vec<(Uuid, String)> = pool
             .all(
-                q("SELECT id, name, printer_preset, created_at FROM prints \
+                q("SELECT id, name FROM prints \
                    WHERE owner_id = $1 AND awaiting_print AND id <> $2")
                 .bind(me)
                 .bind(created.0.id),
             )
             .await?;
-        let same_preset = |preset: &Option<String>| {
-            preset.as_deref().map(plain) == sliced.printer.as_deref().map(plain)
-        };
-        let plates_coming = waiting
-            .iter()
-            .filter(|(_, n, preset, _)| same_run(n, name) && same_preset(preset))
-            .map(|(.., at)| *at)
-            .max()
-            .is_some_and(|last| now() - last <= chrono::Duration::minutes(PLATE_GAP));
         let older: Vec<Uuid> = waiting
             .into_iter()
-            .filter_map(|(id, n, preset, _)| {
-                (n.to_lowercase() == name.to_lowercase()
-                    || (temp_name(&n)
-                        && temp_name(name)
-                        && !(plates_coming && same_run(&n, name))
-                        && same_preset(&preset)))
-                .then_some(id)
-            })
+            .filter_map(|(id, n)| (n.to_lowercase() == name.to_lowercase()).then_some(id))
             .collect();
         if !older.is_empty() {
             let marks: Vec<String> = (1..=older.len()).map(|i| format!("${i}")).collect();
@@ -104,7 +83,9 @@ pub async fn create(
     Ok(created)
 }
 
-/// Drops your slices that waited longer than [`WAIT_DAYS`] without printing.
+/// Drops your slices that waited longer than [`WAIT_DAYS`] without
+/// printing, and those under a temporary name that waited longer than
+/// [`TEMP_HOURS`]: nothing takes them any more.
 pub(super) async fn drop_old_slices(pool: &Db, me: Uuid) -> AppResult<()> {
     pool.run(
         q("DELETE FROM prints WHERE owner_id = $1 AND awaiting_print AND created_at < $2")
@@ -112,6 +93,18 @@ pub(super) async fn drop_old_slices(pool: &Db, me: Uuid) -> AppResult<()> {
             .bind(now() - chrono::Duration::days(WAIT_DAYS)),
     )
     .await?;
+    let stale: Vec<(Uuid, String)> = pool
+        .all(
+            q("SELECT id, name FROM prints \
+               WHERE owner_id = $1 AND awaiting_print AND created_at < $2")
+            .bind(me)
+            .bind(now() - chrono::Duration::hours(TEMP_HOURS)),
+        )
+        .await?;
+    for (id, _) in stale.iter().filter(|(_, n)| temp_name(n)) {
+        pool.run(q("DELETE FROM prints WHERE id = $1 AND awaiting_print").bind(*id))
+            .await?;
+    }
     Ok(())
 }
 
@@ -211,10 +204,6 @@ fn nearest(distances: &[Option<f64>]) -> Option<usize> {
     (known[best] <= NEAR && clear).then_some(best)
 }
 
-/// The longest pause, in minutes, between two plates of one Slice all: a
-/// slicer takes seconds to a few minutes a plate.
-const PLATE_GAP: i64 = 15;
-
 /// How near a slice must be to a report to be taken for it by content.
 const NEAR: f64 = 0.3;
 /// How much nearer than the next it must be.
@@ -267,21 +256,24 @@ fn fit(preset: Option<&str>, printer: &[String], others: &[String]) -> Fit {
 /// file name, which can't be matched by name: it takes the job's name. A
 /// temp-named slice whose printer preset names another of your printers is
 /// left for that one, and one naming this printer goes first, so two slicer
-/// windows sending to two printers don't swap prints. Of those, the plates
-/// of the newest run of the slicer: the one `hint` clearly matches (see
-/// [`nearest`]), else the first plate, as plates sliced together print in
-/// order. The slicer script hears of every plate sliced, also one only
-/// sliced to look at, so when the printer's own file picks a plate, the
-/// run's earlier plates still waiting were skipped: they're dropped.
+/// windows sending to two printers don't swap prints. Of those, the one
+/// `hint` clearly matches (see [`nearest`]), of any run of the slicer; else
+/// the first plate of the newest run, as plates sliced together print in
+/// order, but never one the printer's own file rules out. The slicer script
+/// hears of every plate sliced, also one only sliced to look at, so when
+/// the printer's own file picks a plate, the run's earlier plates still
+/// waiting were skipped: they're dropped.
 pub(super) async fn waiting_slice(
     pool: &Db,
     me: Uuid,
     printer_id: Uuid,
     job_name: &str,
     hint: Hint,
+    logged: Option<Uuid>,
 ) -> AppResult<Option<Uuid>> {
     drop_old_slices(pool, me).await?;
-    let Some((id, temp, skipped)) = find_waiting(pool, me, printer_id, job_name, hint).await?
+    let Some((id, temp, skipped)) =
+        find_waiting(pool, me, printer_id, job_name, hint, logged).await?
     else {
         return Ok(None);
     };
@@ -309,6 +301,7 @@ async fn find_waiting(
     printer_id: Uuid,
     job_name: &str,
     hint: Hint,
+    logged: Option<Uuid>,
 ) -> AppResult<Option<(Uuid, bool, Vec<Uuid>)>> {
     #[allow(clippy::type_complexity)]
     let waiting: Vec<(
@@ -333,9 +326,34 @@ async fn find_waiting(
         return Ok(Some((*id, false, Vec::new())));
     }
     let since = now() - chrono::Duration::hours(TEMP_HOURS);
+    // A slice that was already waiting the last time this job printed,
+    // and wasn't taken then, isn't this job's: a print started again from
+    // the printer brings no slice of its own. (`logged` is this job's
+    // print, when it is logged before its slice is looked for.)
+    type At = chrono::DateTime<chrono::Utc>;
+    let printed: Vec<(String, Option<At>, Option<At>, At)> = pool
+        .all(
+            q(
+                "SELECT name, started_at, finished_at, created_at FROM prints \
+               WHERE owner_id = $1 AND NOT awaiting_print AND id <> $3 \
+                 AND (created_at >= $2 OR started_at >= $2 OR finished_at >= $2)",
+            )
+            .bind(me)
+            .bind(since)
+            .bind(logged.unwrap_or_default()),
+        )
+        .await?;
+    let job = plain(job_name);
+    let last_printed = printed
+        .into_iter()
+        .filter(|(n, ..)| !job.is_empty() && plain(n) == job)
+        .map(|(_, started, finished, created)| started.or(finished).unwrap_or(created))
+        .max();
     let temps: Vec<_> = waiting
         .iter()
-        .filter(|(_, n, _, at, ..)| temp_name(n) && *at >= since)
+        .filter(|(_, n, _, at, ..)| {
+            temp_name(n) && *at >= since && last_printed.is_none_or(|last| *at > last)
+        })
         .collect();
     if temps.is_empty() {
         return Ok(None);
@@ -367,37 +385,55 @@ async fn find_waiting(
         .filter(|(_, f)| *f == best)
         .map(|(t, _)| t)
         .collect();
-    // The plates of the newest run of the slicer, first plate first. A
-    // name that isn't a run's plate is a run of its own.
-    let newest = &best[0].1;
-    let mut plates: Vec<_> = best
-        .iter()
-        .filter(|t| &t.1 == newest || same_run(&t.1, newest))
-        .collect();
-    plates.sort_by_key(|t| temp_parts(&t.1).map_or(0, |(_, plate)| plate));
-    let distances: Vec<_> = plates
+    // A slice the report clearly matches, of any run: the plates of a Slice
+    // all that print while something else is sliced still find their own.
+    let distances: Vec<_> = best
         .iter()
         .map(|t| distance(t.5.0, t.4.map(i64::from), hint))
         .collect();
-    let matched = if plates.len() > 1 {
-        nearest(&distances)
-    } else {
-        None
+    let plate = |i: usize| temp_parts(&best[i].1).map_or(0, |(_, plate)| plate);
+    let matched = nearest(&distances);
+    let chosen = match matched {
+        Some(i) => i,
+        None => {
+            // Else the first plate of the newest run, of the slices the
+            // report doesn't rule out. A name that isn't a run's plate is a
+            // run of its own. The printer's own file rules out a slice far
+            // from it: that slice is another print, so none is taken. A
+            // rough report may be off, so it rules out none of them.
+            let open: Vec<usize> = (0..best.len())
+                .filter(|&i| distances[i].is_none_or(|d| d <= NEAR))
+                .collect();
+            let open = match (open.is_empty(), hint.exact) {
+                (false, _) => open,
+                (true, true) => return Ok(None),
+                (true, false) => (0..best.len()).collect(),
+            };
+            let newest = &best[open[0]].1;
+            open.into_iter()
+                .filter(|&i| &best[i].1 == newest || same_run(&best[i].1, newest))
+                .min_by_key(|&i| plate(i))
+                .expect("the newest is of its own run")
+        }
     };
-    let chosen = matched.unwrap_or(0);
+    // The plates of its run before it, when the printer's own file picked
+    // it: they were skipped.
     let skipped = if hint.exact && matched.is_some() {
-        plates[..chosen].iter().map(|t| t.0).collect()
+        (0..best.len())
+            .filter(|&i| same_run(&best[i].1, &best[chosen].1) && plate(i) < plate(chosen))
+            .map(|i| best[i].0)
+            .collect()
     } else {
         Vec::new()
     };
-    Ok(Some((plates[chosen].0, true, skipped)))
+    Ok(Some((best[chosen].0, true, skipped)))
 }
 
 /// Whether the slicer script has this print: a slice waiting for it on
 /// this printer, as [`waiting_slice`] would take it, or one logged as
 /// printed straight away in the last day. Changes nothing.
 pub async fn slicer_has(pool: &Db, me: Uuid, printer_id: Uuid, job_name: &str) -> AppResult<bool> {
-    if find_waiting(pool, me, printer_id, job_name, Hint::default())
+    if find_waiting(pool, me, printer_id, job_name, Hint::default(), None)
         .await?
         .is_some()
     {
