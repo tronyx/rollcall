@@ -6,7 +6,8 @@
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { UsageGroup, UsageStats } from '#lib/api/types.ts';
 	import { onLiveChange } from '#lib/state/live.ts';
-	import { costs, grams, money } from '#lib/util/format.ts';
+	import { costs, grams, kwh, money } from '#lib/util/format.ts';
+	import { recordRows } from '#lib/util/records.ts';
 	import { failureLabel, successRate } from '#lib/util/failure.ts';
 	import { onMount } from 'svelte';
 
@@ -98,7 +99,14 @@
 	<title>Stats · Rollcall</title>
 </svelte:head>
 
-{#snippet ranking(title: string, groups: UsageGroup[], empty: string, link = false, rate = false)}
+{#snippet ranking(
+	title: string,
+	groups: UsageGroup[],
+	empty: string,
+	link = false,
+	rate = false,
+	power = false
+)}
 	{@const max = Math.max(1, ...groups.map((g) => g.grams + g.other_grams))}
 	<section class="card">
 		<h2 class="stat-label mb-3">{title}</h2>
@@ -131,6 +139,14 @@
 						</div>
 						{#if g.other_grams}
 							<p class="text-right {muted}">{grams(g.other_grams)} of it other use</p>
+						{/if}
+						{#if power && g.power_kwh != null}
+							<p class="text-right {muted}">
+								{kwh(g.power_kwh)}{#if g.power_cost != null && g.power_currency}&nbsp;· {money(
+										g.power_cost,
+										g.power_currency
+									)} electricity{/if}
+							</p>
 						{/if}
 						<!-- Printed, then other use, as shares of the longest bar. -->
 						<div
@@ -203,6 +219,7 @@
 {:else if usage}
 	{@const t = usage.totals}
 	{@const used = t.grams + t.other_grams}
+	{@const records = recordRows(usage.records, (id) => resolve('/models/[id]', { id }))}
 	<div class="space-y-4">
 		{#if t.pending_prints}
 			<Notice kind="warning" href={resolve('/prints') + '?pending'}>
@@ -279,6 +296,30 @@
 				came out lighter, a quick deduct, a new remaining weight, or a scale reading. What a print took
 				from the same spool in the same month is not counted twice.
 			</p>
+		{/if}
+
+		{#if records.length}
+			<section class="card">
+				<div class="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+					<h2 class="stat-label">Records</h2>
+					<span class={muted}>Successful prints</span>
+				</div>
+				<ul class="space-y-2.5">
+					{#each records as r (r.label)}
+						<li class="flex items-baseline justify-between gap-3 text-sm">
+							<div class="min-w-0">
+								<div class={muted}>{r.label}</div>
+								{#if r.href}
+									<a href={r.href} class="block truncate font-medium hover:underline">{r.name}</a>
+								{:else}
+									<span class="block truncate font-medium">{r.name}</span>
+								{/if}
+							</div>
+							<span class="shrink-0 text-right tabular-nums">{r.detail}</span>
+						</li>
+					{/each}
+				</ul>
+			</section>
 		{/if}
 
 		<section class="card">
@@ -404,7 +445,7 @@
 			<div class="grid gap-4 md:grid-cols-2">
 				{@render ranking('By material', usage.by_material, 'Nothing yet.')}
 				{@render ranking('By brand', usage.by_brand, 'Nothing yet.')}
-				{@render ranking('By printer', usage.by_printer, 'Nothing yet.', false, true)}
+				{@render ranking('By printer', usage.by_printer, 'Nothing yet.', false, true, true)}
 				{@render ranking(
 					'Projects',
 					usage.top_projects,
