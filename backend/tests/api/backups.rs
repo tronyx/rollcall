@@ -405,6 +405,128 @@ async fn an_older_backup_brings_its_channel_address() {
     std::fs::remove_dir_all(backups).ok();
 }
 
+/// Restores `files` as a backup upload: the status and the answer.
+async fn restore_upload(app: &Router, files: &[(String, Vec<u8>)]) -> (StatusCode, String) {
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/admin/restore")
+        .header("content-type", "application/zip")
+        .body(Body::from(rezip(files)))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let status = resp.status();
+    let body = resp.into_body().collect().await.unwrap().to_bytes();
+    (status, String::from_utf8_lossy(&body).into_owned())
+}
+
+/// A backup's data edited as text, so its tables stay in the order they
+/// were written in (a backup made since 0.8.0 is restored a row at a time
+/// in that order), without its own list of contents.
+fn edit_data(zip: &[u8], edit: impl Fn(String) -> String) -> Vec<(String, Vec<u8>)> {
+    unzip(zip)
+        .into_iter()
+        .filter(|(n, _)| n != "manifest.json")
+        .map(|(n, d)| {
+            if n != "rollcall.json" {
+                return (n, d);
+            }
+            let text = String::from_utf8(d).unwrap();
+            (n, edit(text).into_bytes())
+        })
+        .collect()
+}
+
+/// A backup made by 0.8.0 to 0.8.2, read a row at a time: a notification
+/// channel's address in its row goes back as a saved secret.
+#[tokio::test]
+async fn a_streamed_backup_brings_its_channel_address() {
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    let backups = test_upload_dir();
+    st.backups = Arc::new(backups.clone());
+    st.uploads = Arc::new(test_upload_dir());
+    let app = signed_in(st).await;
+    let (status, channel) = call(
+        &app,
+        Method::POST,
+        "/notifications/channels",
+        Some(json!({ "kind": "discord", "name": "Shop", "url": "https://discord.example/api/webhooks/1/x" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{channel}");
+    let (status, file) = call(&app, Method::POST, "/admin/backups", None).await;
+    assert_eq!(status, StatusCode::CREATED, "{file}");
+    let zip = std::fs::read(backups.join(file["name"].as_str().unwrap())).unwrap();
+    let files = edit_data(&zip, |text| {
+        let at = text.find(r#""notification_channels":[{"#).unwrap()
+            + r#""notification_channels":[{"#.len();
+        assert!(
+            text.find(r#""users":"#).unwrap() < at,
+            "the tables aren't in the order they go back in"
+        );
+        format!(
+            r#"{}"url":"https://discord.example/api/webhooks/2/y",{}"#,
+            &text[..at],
+            &text[at..]
+        )
+    });
+    let (status, body) = restore_upload(&app, &files).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (_, channels) = call(&app, Method::GET, "/notifications/channels", None).await;
+    assert_eq!(
+        channels[0]["url"], "https://discord.example/api/webhooks/2/y",
+        "{channels}"
+    );
+    std::fs::remove_dir_all(backups).ok();
+}
+
+/// A backup read a row at a time that the database refuses part way (a
+/// spool pointing at a filament that isn't there) changes nothing: the
+/// rows already put in are taken back with the rest.
+#[tokio::test]
+async fn a_streamed_restore_that_fails_part_way_changes_nothing() {
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    let backups = test_upload_dir();
+    st.backups = Arc::new(backups.clone());
+    st.uploads = Arc::new(test_upload_dir());
+    let app = signed_in(st).await;
+    let (status, spool) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Galaxy Black", "#101010", 1000.0)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{spool}");
+    let (status, file) = call(&app, Method::POST, "/admin/backups", None).await;
+    assert_eq!(status, StatusCode::CREATED, "{file}");
+    let zip = std::fs::read(backups.join(file["name"].as_str().unwrap())).unwrap();
+    // Changed since the backup.
+    call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("White", "#ffffff", 750.0)),
+    )
+    .await;
+    let before = snapshot(&app).await;
+
+    let filament = spool["filament_id"].as_str().unwrap().to_string();
+    let files = edit_data(&zip, |text| {
+        let from = format!(r#""filament_id":"{filament}""#);
+        assert!(text.contains(&from));
+        text.replace(
+            &from,
+            r#""filament_id":"0190a000-0000-7000-8000-000000000000""#,
+        )
+    });
+    let (status, body) = restore_upload(&app, &files).await;
+    assert_ne!(status, StatusCode::OK, "{body}");
+    assert_same(&before, &snapshot(&app).await);
+    std::fs::remove_dir_all(backups).ok();
+}
+
 /// A backup from before dryers had their own list used an equipment item as
 /// the dryer; restoring it moves that item into the dryers.
 #[tokio::test]
