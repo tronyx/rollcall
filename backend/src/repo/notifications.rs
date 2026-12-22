@@ -116,8 +116,9 @@ const COLUMNS: &str = "id, owner_id, kind, name, url, token, target, on_low_stoc
 
 fn finish(mut c: Channel) -> Channel {
     c.token_set = c.token.as_deref().is_some_and(|t| !t.is_empty());
-    // It may be stored encrypted (`SECRET_KEY`).
+    // They may be stored encrypted (`SECRET_KEY`).
     c.token = crate::secrets::open_opt(c.token);
+    c.url = crate::secrets::open_opt(c.url);
     c.events = c
         .events_text
         .split(',')
@@ -357,7 +358,7 @@ pub async fn create(pool: &Db, me: Uuid, input: SaveChannel) -> AppResult<Channe
         .bind(me)
         .bind(c.kind)
         .bind(c.name)
-        .bind(c.url)
+        .bind(crate::secrets::seal_opt(c.url))
         .bind(crate::secrets::seal_opt(c.token))
         .bind(c.target)
         .bind(c.on_low_stock)
@@ -389,7 +390,7 @@ pub async fn update(pool: &Db, me: Uuid, id: Uuid, input: SaveChannel) -> AppRes
         "#)
         .bind(c.kind)
         .bind(c.name)
-        .bind(c.url)
+        .bind(crate::secrets::seal_opt(c.url))
         .bind(crate::secrets::seal_opt(c.token))
         .bind(c.target)
         .bind(c.on_low_stock)

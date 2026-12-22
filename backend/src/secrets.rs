@@ -54,6 +54,8 @@ pub const COLUMNS: &[(&str, Option<&str>, &str)] = &[
     ("app_settings", None, "backup_password"),
     ("app_settings", None, "backup_remote_secret_key"),
     ("notification_channels", Some("id"), "token"),
+    // For Slack, Discord and webhooks the address is the secret.
+    ("notification_channels", Some("id"), "url"),
     ("printer_connections", Some("printer_id"), "secret"),
     ("etsy_accounts", Some("owner_id"), "shared_secret"),
     ("etsy_accounts", Some("owner_id"), "access_token"),

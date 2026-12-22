@@ -2,6 +2,35 @@
 
 use super::*;
 
+/// A wrong setup code counts against the address like a registration, so
+/// the code can't be guessed without limit.
+#[tokio::test]
+async fn wrong_setup_codes_are_limited() {
+    let pool = test_db().await;
+    let mut st = state(pool);
+    st.setup_code = Some("ABCD-EFGH-JKMN".into());
+    let app = routes::api(st);
+    let guess = |code: &'static str| {
+        let app = app.clone();
+        async move {
+            send(
+                &app,
+                Method::POST,
+                "/auth/register",
+                Some(json!({ "username": "mallory", "password": "correct horse", "setup_code": code })),
+                None,
+            )
+            .await
+        }
+    };
+    for _ in 0..rollcall::ratelimit::REGISTRATIONS {
+        let (st, _, body) = guess("ABCD-EFGH-JKMP").await;
+        assert_eq!(st, StatusCode::FORBIDDEN, "{body}");
+    }
+    let (st, _, body) = guess("ABCD-EFGH-JKMN").await;
+    assert_eq!(st, StatusCode::TOO_MANY_REQUESTS, "{body}");
+}
+
 /// While there is no account, Rollcall writes a setup code to its log, and
 /// only someone who can read the log can create the admin account. A
 /// password must be 12 characters or more.

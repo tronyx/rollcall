@@ -70,7 +70,7 @@ Rollcall's own pages always pass when the browser sends `Sec-Fetch-Site: same-or
 
 ## 🔑 Saved passwords and tokens
 
-To talk to your printers and services, Rollcall has to keep a few secrets it can read back: printer access codes and API keys, notification channel tokens, your Etsy app's shared secret and sign-in, the AI, mail server and MQTT passwords, and, when you use them, the [backup password](docker.md#-password-protected-backups) and the secret key of the [storage backups are copied to](docker.md#-a-copy-somewhere-else). (Account passwords, sessions and API tokens are different: only their hashes are kept, with or without a key.)
+To talk to your printers and services, Rollcall has to keep a few secrets it can read back: printer access codes and API keys, notification channel addresses and tokens, your Etsy app's shared secret and sign-in, the AI, mail server and MQTT passwords, and, when you use them, the [backup password](docker.md#-password-protected-backups) and the secret key of the [storage backups are copied to](docker.md#-a-copy-somewhere-else). (Account passwords, sessions and API tokens are different: only their hashes are kept, with or without a key.)
 
 Rollcall encrypts each before it's stored. Without a `SECRET_KEY`, it makes a key of its own the first time it starts, in the file `SECRET_KEY_AUTO` names (`/app/data/secret.key` in the image), and uses that. This protects a copy of the database, or a database server kept on another machine. It doesn't protect a copy of the whole data folder, where the key sits next to the database. A `SECRET_KEY` kept somewhere else, such as a Docker secret, protects that too:
 
