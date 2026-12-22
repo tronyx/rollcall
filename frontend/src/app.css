@@ -578,36 +578,42 @@ html[data-width='full'] {
 	--accent: #00ae42;
 	--hue: 150;
 	--dark-fill: 78%;
+	--workshop-fill: 83%;
 }
 
 [data-theme='prusa'] {
 	--accent: #fa6831;
 	--hue: 40;
 	--dark-fill: 78%;
+	--workshop-fill: 83%;
 }
 
 [data-theme='snapmaker'] {
 	--accent: #00a0d2;
 	--hue: 225;
 	--dark-fill: 80%;
+	--workshop-fill: 84%;
 }
 
 [data-theme='elegoo'] {
 	--accent: #2f6fed;
 	--hue: 262;
 	--dark-fill: 94%;
+	--workshop-fill: 99%;
 }
 
 [data-theme='creality'] {
 	--accent: #00b39b;
 	--hue: 180;
 	--dark-fill: 76%;
+	--workshop-fill: 80%;
 }
 
 [data-theme='anycubic'] {
 	--accent: #7b4fd6;
 	--hue: 295;
 	--dark-fill: 100%;
+	--workshop-fill: 100%;
 }
 
 /* What each surface and line is, on light pages: as the pages have always
@@ -730,6 +736,7 @@ html[data-contrast='high'] {
 
 	& :focus-visible {
 		outline-width: 3px;
+		outline-offset: 3px;
 	}
 	& :is(input, select, textarea):focus-visible {
 		outline-offset: 0;
@@ -755,10 +762,33 @@ html[data-contrast='high'] {
 	& :is(.text-xs, .field-label, .stat-label, .eyebrow) {
 		font-size: 0.8125rem;
 	}
-	/* A link looks like one without pointing at it. */
-	& .hover\:underline {
+	/* A link looks like one without pointing at it: every link in the text,
+	   not the ones laid out as a button, a card, a tile or a menu item. */
+	&
+		:is(
+			.hover\:underline,
+			a:not(
+				[class*='btn'],
+				[aria-current],
+				.flex,
+				.inline-flex,
+				.grid,
+				.block,
+				.card,
+				.stat-tile,
+				header a,
+				nav a,
+				:has(img, svg:only-child)
+			)
+		) {
 		text-decoration-line: underline;
 		text-underline-offset: 0.15em;
+	}
+	/* Nothing waits for an animation to show what changed. */
+	& *,
+	& ::before,
+	& ::after {
+		transition: none !important;
 	}
 	/* Dimmed things, such as a used-up spool, stay readable. */
 	& .opacity-60 {
@@ -779,6 +809,10 @@ html[data-contrast='high'] {
 }
 
 html[data-contrast='high']:not(.dark) {
+	/* How much is left, at 4.9:1 or better against the bar's track. */
+	--level-ok: var(--color-emerald-700);
+	--level-mid: var(--color-amber-700);
+	--level-low: var(--color-red-700);
 	--color-slate-50: #fff;
 	--color-slate-100: oklch(95% 0.005 var(--h));
 	--color-slate-200: oklch(90% 0.008 var(--h));
@@ -813,6 +847,15 @@ html[data-contrast='high'] .dark {
 	--line-soft: oklch(42% 0.012 var(--h));
 	--line: oklch(60% 0.012 var(--h));
 	--line-strong: oklch(74% 0.012 var(--h));
+}
+
+/* Primary buttons on workshop mode's near-black dark pages: the brightest
+   fill of each theme's accent that keeps white text at 4.6:1, which stands
+   out from the card at 4.3:1 or better (the plain dark fill gives 3.7 to
+   3.9). Anycubic's fill is its full accent already. */
+html.dark[data-contrast='high'] :is(.bg-orange-700, .bg-accent-700, .btn-primary, .pill-tab-on) {
+	--color-orange-700: color-mix(in oklab, var(--a) var(--workshop-fill, 82%), black);
+	--color-orange-800: color-mix(in oklab, var(--color-orange-700) 88%, black);
 }
 
 /* The picked toggle in workshop mode's dark pages: its grey is lighter
