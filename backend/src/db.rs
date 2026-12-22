@@ -101,7 +101,8 @@ pub async fn connect_sized(database_url: &str, max_connections: Option<u32>) -> 
                 .foreign_keys(true)
                 .journal_mode(SqliteJournalMode::Wal)
                 .synchronous(SqliteSynchronous::Normal)
-                .busy_timeout(Duration::from_secs(10));
+                .busy_timeout(Duration::from_secs(10))
+                .with_regexp();
             Db::Sqlite(
                 SqlitePoolOptions::new()
                     .max_connections(max)
@@ -1100,8 +1101,13 @@ pub fn upsert(backend: Backend, insert: &str, keys: &str, cols: &[&str]) -> Stri
 }
 
 /// A `LIKE` that ignores case, for a pattern from [`crate::repo::contains_pattern`].
-pub fn ilike(column: &str, param: &str) -> String {
-    format!("lower({column}) LIKE {param} ESCAPE '!'")
+pub fn ilike(backend: Backend, column: &str, param: &str) -> String {
+    match backend {
+        // SQLite's lower() and LIKE fold only A to Z, so "écru" wouldn't
+        // find "ÉCRU". Its REGEXP is Rust's regex, which folds every letter.
+        Backend::Sqlite => format!("{column} REGEXP {param}"),
+        Backend::Postgres | Backend::MySql => format!("lower({column}) LIKE {param} ESCAPE '!'"),
+    }
 }
 
 #[cfg(test)]

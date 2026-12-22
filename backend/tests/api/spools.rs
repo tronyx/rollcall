@@ -758,6 +758,21 @@ async fn filters_and_search() {
     assert_eq!(found("50%25_off").await, ["Sky Blue"]);
     assert_eq!(found("%25%20fair").await, ["Sky Blue"]);
     assert_eq!(found("5_%25").await, [""; 0]);
+    // Letters past A to Z match in either case, on every database.
+    call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("ÉCRU Ølive", "#E8DCC0", 600.0)),
+    )
+    .await;
+    assert_eq!(found("%C3%A9cru").await, ["ÉCRU Ølive"]);
+    assert_eq!(found("%C3%B8LIVE").await, ["ÉCRU Ølive"]);
+    let (_, r) = call(&app, Method::GET, "/spools?color=%C3%A9cru", None).await;
+    assert_eq!(r[0]["color_name"], "ÉCRU Ølive");
+    // Regex characters are taken as typed too.
+    assert_eq!(found(".*").await, [""; 0]);
+    assert_eq!(found("(").await, [""; 0]);
     assert_eq!(found("50%25%25off").await, [""; 0]);
     assert_eq!(found("_").await, ["Sky Blue"]);
     // It combines with the other filters.

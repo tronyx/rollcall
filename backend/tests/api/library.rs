@@ -285,6 +285,19 @@ async fn model_library() {
     assert_eq!(f["tags"].as_array().unwrap().len(), 2);
     assert_eq!(f["designers"][0], json!({ "name": "Maker Mo", "count": 1 }));
     assert_eq!(f["licenses"][0]["name"], "CC-BY");
+    // A designer's name past A to Z is found as the list gives it.
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/models/{vase_id}"),
+        Some(json!({ "name": "Vase set", "designer": "Élodie" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, found) = call(&app, Method::GET, "/models?designer=%C3%89lodie", None).await;
+    assert_eq!(names(&found), ["Vase set"]);
+    let (_, found) = call(&app, Method::GET, "/models?q=%C3%A9LODIE", None).await;
+    assert_eq!(names(&found), ["Vase set"]);
 
     // The same file twice is a duplicate.
     let (status, more) = post_files(

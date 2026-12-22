@@ -31,12 +31,16 @@ struct ModelKey {
 
 /// The ids of your models that match, sorted.
 async fn matching(pool: &Db, me: Uuid, f: &ModelFilter) -> AppResult<Vec<Uuid>> {
-    let pattern = f.q.as_deref().and_then(contains_pattern);
+    let pattern =
+        f.q.as_deref()
+            .and_then(|t| contains_pattern(pool.backend(), t));
     let tag = f.tag.as_deref().and_then(clean_tag);
-    let designer = trim_opt(f.designer.clone()).map(|d| d.to_lowercase());
-    let license = trim_opt(f.license.clone()).map(|d| d.to_lowercase());
+    // Lowered by the database on both sides, so the two agree on letters
+    // past A to Z (SQLite's lower() leaves "É" as it is).
+    let designer = trim_opt(f.designer.clone());
+    let license = trim_opt(f.license.clone());
     let format = trim_opt(f.format.clone()).map(|d| d.to_lowercase());
-    let printer = trim_opt(f.printer.clone()).map(|d| d.to_lowercase());
+    let printer = trim_opt(f.printer.clone());
     let nozzle = trim_opt(f.nozzle.clone());
     let sql = format!(
         r#"
@@ -54,21 +58,21 @@ async fn matching(pool: &Db, me: Uuid, f: &ModelFilter) -> AppResult<Vec<Uuid>> 
                           WHERE mf.model_id = m.id AND {file_like}))
           AND ($3 IS NULL OR EXISTS (SELECT 1 FROM model_tags t
                                      WHERE t.model_id = m.id AND t.tag = $3))
-          AND ($4 IS NULL OR lower(m.designer) = $4)
-          AND ($5 IS NULL OR lower(m.license) = $5)
+          AND ($4 IS NULL OR lower(m.designer) = lower($4))
+          AND ($5 IS NULL OR lower(m.license) = lower($5))
           AND ($6 IS NULL OR EXISTS (SELECT 1 FROM model_files mf
                                      WHERE mf.model_id = m.id AND mf.format = $6))
           AND ($7 IS NULL OR m.parent_id = $7)
           AND ($8 IS NULL OR EXISTS (SELECT 1 FROM model_files mf
-                                     WHERE mf.model_id = m.id AND lower(mf.print_printer) = $8))
+                                     WHERE mf.model_id = m.id AND lower(mf.print_printer) = lower($8)))
           AND ($9 IS NULL OR EXISTS (SELECT 1 FROM model_files mf
                                      WHERE mf.model_id = m.id AND mf.print_nozzle_mm = $9))
         "#,
-        name_like = ilike("m.name", "$2"),
-        designer_like = ilike("coalesce(m.designer, '')", "$2"),
-        notes_like = ilike("coalesce(m.notes, '')", "$2"),
-        tag_like = ilike("t.tag", "$2"),
-        file_like = ilike("mf.original_name", "$2"),
+        name_like = ilike(pool.backend(), "m.name", "$2"),
+        designer_like = ilike(pool.backend(), "coalesce(m.designer, '')", "$2"),
+        notes_like = ilike(pool.backend(), "coalesce(m.notes, '')", "$2"),
+        tag_like = ilike(pool.backend(), "t.tag", "$2"),
+        file_like = ilike(pool.backend(), "mf.original_name", "$2"),
     );
     let mut keys: Vec<ModelKey> = pool
         .all(

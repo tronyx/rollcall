@@ -110,7 +110,7 @@ Special characters in a password, such as `@`, `:` or `/`, need percent-encoding
 
 Rollcall creates and updates its tables when it starts, on any of them. Each database keeps its own data: switching `DATABASE_URL` to another one starts with an empty Rollcall. To bring your data along, restore a backup on the new one; see [moving to another database](docker.md#-moving-to-another-database).
 
-Names are compared without regard to case on all three. On MySQL and MariaDB, the default collation also ignores accents, so two brands or locations whose names differ only by an accent count as the same name.
+Names are compared without regard to case on all three. On MySQL and MariaDB, the default collation also ignores accents, so two brands or locations whose names differ only by an accent count as the same name. Searches there ignore accents too, so "cafe" finds "Café"; on PostgreSQL and SQLite it doesn't.
 
 ## 🧭 A sub-path
 
