@@ -768,6 +768,14 @@ html[data-contrast='high'] {
 	& [role='progressbar'] {
 		height: 0.75rem;
 	}
+	/* Controls drawn with a line, at 2 px, so they stand out in bright light;
+	   a focused field's line grows to 3 px. Cards keep their 1 px. */
+	& :is(.field, .btn-outline, .btn-press, .btn-add, .pill-tab) {
+		--tw-ring-shadow: 0 0 0 2px var(--tw-ring-color, currentcolor);
+	}
+	& .field:focus {
+		--tw-ring-shadow: 0 0 0 3px var(--tw-ring-color, currentcolor);
+	}
 }
 
 html[data-contrast='high']:not(.dark) {
