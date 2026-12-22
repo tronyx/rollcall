@@ -21,6 +21,7 @@ async fn serves_frontend_with_spa_fallback() {
     for base in ["", "/rollcall"] {
         let config = rollcall::config::Config {
             database_url: String::new(),
+            database_max_connections: None,
             bind_addr: String::new(),
             static_dir: Some(dir.clone()),
             cors_origin: None,

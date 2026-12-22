@@ -594,6 +594,46 @@ async fn the_list_pages_sorts_and_hides_used_up_spools() {
     assert_eq!(page[0]["remaining_weight"], 300.0);
     assert_eq!(page.as_array().unwrap().len(), 1);
 
+    // By number, either way, a page at a time: the same spools as the
+    // whole list in that order.
+    let ids = |list: &Value| -> Vec<i64> {
+        list.as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["id"].as_i64().unwrap())
+            .collect()
+    };
+    let (_, _, every) = sm(&smr, &t, Method::GET, "/spool?allow_archived=true", None).await;
+    let every = ids(&every);
+    assert!(every.is_sorted(), "{every:?}");
+    for (sort, order) in [
+        ("", every.clone()),
+        ("sort=id:desc&", {
+            let mut d = every.clone();
+            d.reverse();
+            d
+        }),
+    ] {
+        let (_, h, first) = sm(
+            &smr,
+            &t,
+            Method::GET,
+            &format!("/spool?{sort}allow_archived=true&limit=3"),
+            None,
+        )
+        .await;
+        assert_eq!(h["x-total-count"], "4");
+        let (_, _, rest) = sm(
+            &smr,
+            &t,
+            Method::GET,
+            &format!("/spool?{sort}allow_archived=true&limit=3&offset=3"),
+            None,
+        )
+        .await;
+        assert_eq!([ids(&first), ids(&rest)].concat(), order, "{sort}");
+    }
+
     let (status, _, e) = sm(&smr, &t, Method::GET, "/spool?location=Shelf", None).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert!(e["message"].as_str().unwrap().contains("location"), "{e}");
@@ -1604,6 +1644,7 @@ async fn served_under_spoolman_with_the_base_path() {
     let t = token(&app).await;
     let config = rollcall::config::Config {
         database_url: String::new(),
+        database_max_connections: None,
         bind_addr: String::new(),
         static_dir: None,
         cors_origin: None,

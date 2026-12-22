@@ -66,12 +66,29 @@ pub enum Db {
 }
 
 pub async fn connect(database_url: &str) -> Result<Db> {
+    connect_sized(database_url, None).await
+}
+
+/// How many connections a pool keeps open at most, unless
+/// `DATABASE_MAX_CONNECTIONS` says otherwise. SQLite has one writer at a
+/// time whatever this is, so it keeps fewer.
+pub fn default_max_connections(backend: Backend) -> u32 {
+    match backend {
+        Backend::Sqlite => 5,
+        Backend::Postgres | Backend::MySql => 10,
+    }
+}
+
+/// [`connect`] with a pool of at most `max_connections`
+/// ([`default_max_connections`] when None).
+pub async fn connect_sized(database_url: &str, max_connections: Option<u32>) -> Result<Db> {
     let backend = Backend::from_url(database_url)?;
     let ctx = || format!("connecting to {}", backend.name());
+    let max = max_connections.unwrap_or_else(|| default_max_connections(backend));
     Ok(match backend {
         Backend::Postgres => Db::Pg(
             PgPoolOptions::new()
-                .max_connections(10)
+                .max_connections(max)
                 .acquire_timeout(Duration::from_secs(5))
                 .connect(database_url)
                 .await
@@ -87,7 +104,7 @@ pub async fn connect(database_url: &str) -> Result<Db> {
                 .busy_timeout(Duration::from_secs(10));
             Db::Sqlite(
                 SqlitePoolOptions::new()
-                    .max_connections(5)
+                    .max_connections(max)
                     .acquire_timeout(Duration::from_secs(10))
                     .connect_with(opts)
                     .await
@@ -109,7 +126,7 @@ pub async fn connect(database_url: &str) -> Result<Db> {
                 .timezone(Some("+00:00".into()));
             Db::MySql(
                 MySqlPoolOptions::new()
-                    .max_connections(10)
+                    .max_connections(max)
                     .acquire_timeout(Duration::from_secs(5))
                     .connect_with(opts)
                     .await

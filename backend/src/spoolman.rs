@@ -547,24 +547,39 @@ async fn list(
         return Ok(upgrade(s, me, req).await);
     }
     let query = list_query(req.uri().query())?;
-    let all = SpoolFilter {
-        include_empty: true,
+    // Used-up and archived spools are left out by the query itself unless
+    // asked for: on a long-running install they are most of the list.
+    let filter = SpoolFilter {
+        include_empty: query.allow_archived,
         ..SpoolFilter::default()
     };
-    let found: Vec<SpoolView> = spools::list_spools(&s.pool, me.user.id, &all)
+    let mut found: Vec<SpoolView> = spools::list_spools(&s.pool, me.user.id, &filter)
         .await?
         .into_iter()
         .filter(|sp| query.allow_archived || !archived(sp))
         .filter(|sp| query.tag.as_ref().is_none_or(|t| sp.tag_uids.contains(t)))
         .collect();
-    let mut shaped = shape(&s, &found).await?;
-    sort_spools(&mut shaped, &query.sort);
-    let total = shaped.len();
-    let page: Vec<Value> = shaped
-        .into_iter()
-        .skip(query.offset)
-        .take(query.limit.unwrap_or(usize::MAX))
-        .collect();
+    let total = found.len();
+    let (offset, limit) = (query.offset, query.limit.unwrap_or(usize::MAX));
+    let by_number = query
+        .sort
+        .iter()
+        .all(|(path, _)| path.len() == 1 && path[0] == "id");
+    let page: Vec<Value> = if by_number {
+        // In Spoolman's own order, by number: only the page is shaped.
+        let ids: Vec<Uuid> = found.iter().map(|sp| sp.id).collect();
+        let numbers = store::numbers(&s.pool, &ids, &[], &[]).await?;
+        found.sort_by_key(|sp| numbers.spools.get(&sp.id).copied());
+        if query.sort.first().is_some_and(|(_, asc)| !asc) {
+            found.reverse();
+        }
+        let page: Vec<SpoolView> = found.into_iter().skip(offset).take(limit).collect();
+        shape(&s, &page).await?
+    } else {
+        let mut shaped = shape(&s, &found).await?;
+        sort_spools(&mut shaped, &query.sort);
+        shaped.into_iter().skip(offset).take(limit).collect()
+    };
     let mut res = Json(page).into_response();
     res.headers_mut()
         .insert("x-total-count", HeaderValue::from(total));

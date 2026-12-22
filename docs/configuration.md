@@ -9,6 +9,7 @@ Any variable can instead be read from a file: set `NAME_FILE` to the file's path
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `DATABASE_URL` | required | Which database to use and how to reach it. See [the database](#-the-database) |
+| `DATABASE_MAX_CONNECTIONS` | 10, or 5 on SQLite | The most connections Rollcall keeps open to the database. Raise it for a server with many accounts and printers if requests start timing out waiting for one, as long as the database allows that many |
 | `BIND_ADDR` | `0.0.0.0:8080` | Listen address |
 | `STATIC_DIR` | unset (`/app/static` in the image) | Serve the built frontend from this folder |
 | `LOG_DIR` | unset (`/app/data/logs` in the image) | Where Rollcall also writes its log, a file a day (`rollcall.YYYY-MM-DD.log`) unless `LOG_ROTATION` says otherwise, keeping as many as `LOG_KEEP` says. Unset, it logs only to the console. See [logging](settings.md#-logging) |
