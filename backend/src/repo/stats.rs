@@ -3,8 +3,9 @@ use crate::{
     db::{Db, Dec, OptDec, q},
     error::{AppError, AppResult},
     models::{
-        FailureReasonCount, InventoryStats, PrintFailureReason, PrintOutcome, UsageGroup,
-        UsageMonth, UsageStats, UsageTotals, ValueLeft,
+        FailureReasonCount, FilamentRecord, InventoryStats, ModelRecord, PrintFailureReason,
+        PrintOutcome, PrintRecord, UsageGroup, UsageMonth, UsageRecords, UsageStats, UsageTotals,
+        ValueLeft,
     },
 };
 use chrono::{DateTime, Datelike, FixedOffset, TimeZone, Utc};
@@ -331,7 +332,232 @@ pub async fn usage(pool: &Db, me: Uuid, months: u32, tz: FixedOffset) -> AppResu
         stats.totals.power_cost = Some(cost);
         stats.totals.power_currency = Some(currency);
     }
+    // Each printer's own: the groups were made from slots, so a printer is
+    // only here when it took filament in range.
+    let by_printer = super::power::by_printer(pool, me, Some(since)).await?;
+    for g in &mut stats.by_printer {
+        let Some(p) = by_printer.get(&g.id) else {
+            continue;
+        };
+        g.power_kwh = p.wh.map(|wh| {
+            (wh / Decimal::ONE_THOUSAND)
+                .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero)
+        });
+        if let Some((cost, currency)) = p.power().cost(&currency) {
+            g.power_cost = Some(cost);
+            g.power_currency = Some(currency);
+        }
+    }
+    stats.records = records(pool, me, since).await?;
     Ok(stats)
+}
+
+/// One successful print in range, with what it took.
+#[derive(sqlx::FromRow)]
+struct RecordPrint {
+    id: Uuid,
+    name: String,
+    model_id: Option<Uuid>,
+    model_name: Option<String>,
+    printer_name: Option<String>,
+    duration_s: Option<i32>,
+    printed_at: DateTime<Utc>,
+    /// Over its logged slots; None when it has none.
+    #[sqlx(try_from = "OptDec")]
+    grams: Option<Decimal>,
+}
+
+/// One logged slot of a successful print in range, with its filament as it
+/// is now (when it still exists) and as it was when the filament was taken.
+#[derive(sqlx::FromRow)]
+struct RecordSlot {
+    print_id: Uuid,
+    printed_at: DateTime<Utc>,
+    filament_id: Option<Uuid>,
+    #[sqlx(try_from = "Dec")]
+    grams: Decimal,
+    brand_name: Option<String>,
+    material_code: Option<String>,
+    color_name: Option<String>,
+    spool_color_hex: Option<String>,
+    f_brand: Option<String>,
+    f_material: Option<String>,
+    f_product: Option<String>,
+    f_color: Option<String>,
+    f_color_hex: Option<String>,
+}
+
+/// "Brand Product · Color", leaving out what is empty.
+fn filament_name(brand: Option<&str>, product: Option<&str>, color: Option<&str>) -> String {
+    fn part(s: Option<&str>) -> Option<&str> {
+        s.map(str::trim).filter(|s| !s.is_empty())
+    }
+    let head: Vec<&str> = [part(brand), part(product)].into_iter().flatten().collect();
+    match (head.is_empty(), part(color)) {
+        (_, None) => head.join(" "),
+        (true, Some(c)) => c.to_string(),
+        (false, Some(c)) => format!("{} · {c}", head.join(" ")),
+    }
+}
+
+struct ModelAcc {
+    name: String,
+    prints: i64,
+    /// The latest of its prints, to settle a tie.
+    latest: (DateTime<Utc>, Uuid),
+}
+
+#[derive(Default)]
+struct FilamentAcc {
+    filament_id: Option<Uuid>,
+    name: String,
+    color_hex: Option<String>,
+    grams: Decimal,
+    prints: HashSet<Uuid>,
+    /// The latest of its prints, to settle a tie.
+    latest: Option<(DateTime<Utc>, Uuid)>,
+}
+
+/// The records of your successful prints since `since`. A failed print, or
+/// one still waiting to be printed, holds none. Ties go to the more recent
+/// print (then the higher id), or for a model or filament, the one printed
+/// most recently.
+async fn records(pool: &Db, me: Uuid, since: DateTime<Utc>) -> AppResult<UsageRecords> {
+    let prints: Vec<RecordPrint> = pool
+        .all(
+            q(format!(
+                r#"
+        SELECT p.id, p.name, p.model_id, m.name AS model_name, pr.name AS printer_name,
+               p.duration_s, {PRINTED_AT} AS printed_at, sum(ps.grams) AS grams
+        FROM prints p
+        LEFT JOIN models m ON m.id = p.model_id
+        LEFT JOIN printers pr ON pr.id = p.printer_id
+        LEFT JOIN print_slots ps ON ps.print_id = p.id AND ps.status = 'logged'
+        WHERE p.owner_id = $1 AND p.outcome = 'success' AND NOT p.awaiting_print
+          AND {PRINTED_AT} >= $2
+        GROUP BY p.id, p.name, p.model_id, m.name, pr.name, p.duration_s, {PRINTED_AT}
+        "#
+            ))
+            .bind(me)
+            .bind(since),
+        )
+        .await?;
+    let slots: Vec<RecordSlot> = pool
+        .all(
+            q(format!(
+                r#"
+        SELECT ps.print_id, {PRINTED_AT} AS printed_at, ps.filament_id, ps.grams,
+               ps.brand_name, ps.material_code, ps.color_name, ps.spool_color_hex,
+               b.name AS f_brand, mt.code AS f_material, f.product_name AS f_product,
+               f.color_name AS f_color, f.color_hex AS f_color_hex
+        FROM prints p
+        JOIN print_slots ps ON ps.print_id = p.id AND ps.status = 'logged'
+        LEFT JOIN filaments f ON f.id = ps.filament_id
+        LEFT JOIN brands b ON b.id = f.brand_id
+        LEFT JOIN materials mt ON mt.id = f.material_id
+        WHERE p.owner_id = $1 AND p.outcome = 'success' AND NOT p.awaiting_print
+          AND {PRINTED_AT} >= $2
+        "#
+            ))
+            .bind(me)
+            .bind(since),
+        )
+        .await?;
+
+    let mut out = UsageRecords::default();
+
+    // Most printed model: by prints, then the one printed most recently.
+    let mut models: HashMap<Uuid, ModelAcc> = HashMap::new();
+    for p in &prints {
+        if let (Some(id), Some(name)) = (p.model_id, &p.model_name) {
+            let e = models.entry(id).or_insert_with(|| ModelAcc {
+                name: name.clone(),
+                prints: 0,
+                latest: (p.printed_at, p.id),
+            });
+            e.prints += 1;
+            e.latest = e.latest.max((p.printed_at, p.id));
+        }
+    }
+    out.most_printed_model = models
+        .into_iter()
+        .max_by_key(|(_, m)| (m.prints, m.latest))
+        .map(|(id, m)| ModelRecord {
+            id,
+            name: m.name,
+            prints: m.prints,
+        });
+
+    // Favorite filament: by grams, then the one printed most recently. A
+    // print counts once however many slots it used it in.
+    let mut filaments: HashMap<(Option<Uuid>, String), FilamentAcc> = HashMap::new();
+    for s in &slots {
+        let name = if s.filament_id.is_some() && s.f_color.is_some() {
+            filament_name(
+                s.f_brand.as_deref(),
+                s.f_product.as_deref().or(s.f_material.as_deref()),
+                s.f_color.as_deref(),
+            )
+        } else {
+            filament_name(
+                s.brand_name.as_deref(),
+                s.material_code.as_deref(),
+                s.color_name.as_deref(),
+            )
+        };
+        let key = match s.filament_id {
+            Some(id) => (Some(id), String::new()),
+            None => (None, name.clone()),
+        };
+        let a = filaments.entry(key).or_default();
+        a.filament_id = s.filament_id;
+        a.name = name;
+        a.color_hex = s.f_color_hex.clone().or_else(|| s.spool_color_hex.clone());
+        a.grams += s.grams;
+        a.prints.insert(s.print_id);
+        a.latest = a.latest.max(Some((s.printed_at, s.print_id)));
+    }
+    out.favorite_filament = filaments
+        .into_values()
+        .max_by_key(|a| (a.grams, a.latest))
+        .map(|a| FilamentRecord {
+            filament_id: a.filament_id,
+            name: a.name,
+            color_hex: a.color_hex,
+            grams: a.grams.round_dp(1),
+            prints: a.prints.len() as i64,
+        });
+
+    // The print records. The key puts the more recent print last on a tie,
+    // so `max_by_key` picks it.
+    let record = |p: &RecordPrint| PrintRecord {
+        id: p.id,
+        name: p.name.clone(),
+        model_id: p.model_id,
+        printer_name: p.printer_name.clone(),
+        duration_s: p.duration_s,
+        grams: p.grams.unwrap_or_default().round_dp(1),
+    };
+    let when = |p: &RecordPrint| (p.printed_at, p.id);
+    let timed = || {
+        prints
+            .iter()
+            .filter(|p| p.duration_s.is_some_and(|d| d > 0))
+    };
+    let weighed = || {
+        prints
+            .iter()
+            .filter(|p| p.grams.is_some_and(|g| g > Decimal::ZERO))
+    };
+    out.longest_print = timed().max_by_key(|p| (p.duration_s, when(p))).map(record);
+    out.shortest_print = timed()
+        .max_by_key(|p| (std::cmp::Reverse(p.duration_s), when(p)))
+        .map(record);
+    out.most_filament = weighed().max_by_key(|p| (p.grams, when(p))).map(record);
+    out.least_filament = weighed()
+        .max_by_key(|p| (std::cmp::Reverse(p.grams), when(p)))
+        .map(record);
+    Ok(out)
 }
 
 #[derive(Default)]
@@ -400,6 +626,9 @@ fn ranked<K>(
                 costs: a.costs,
                 other_grams: a.other_grams.round_dp(1),
                 other_costs: a.other_costs,
+                power_kwh: None,
+                power_cost: None,
+                power_currency: None,
             }
         })
         .collect();
@@ -577,6 +806,7 @@ fn summarize(
         by_printer: ranked(printer, 20, |k| *k),
         top_projects: ranked(project, 10, |k| Some(*k)),
         failure_reasons: by_reason(reasons),
+        records: Default::default(),
     }
 }
 

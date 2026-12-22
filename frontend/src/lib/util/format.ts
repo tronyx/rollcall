@@ -197,3 +197,9 @@ export function duration(seconds: number): string {
 	const d = Math.floor(h / 24);
 	return h % 24 ? `${d} d ${h % 24} h` : `${d} d`;
 }
+
+/** Energy: "1.94 kWh" (up to 2 decimals under 10), "12.3 kWh" from 10 up. */
+export function kwh(v: number): string {
+	const digits = Math.abs(v) < 10 ? 2 : 1;
+	return `${v.toLocaleString('en-US', { maximumFractionDigits: digits })} kWh`;
+}
