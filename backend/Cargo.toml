@@ -37,6 +37,8 @@ sqlx = { version = "0.9", default-features = false, features = [
     "chrono",
     "rust_decimal",
     "json",
+    # REGEXP on SQLite, for searches that ignore case past A to Z.
+    "regexp",
 ] }
 
 # Data

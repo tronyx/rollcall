@@ -27,7 +27,7 @@ pub(crate) use weight::{adjust_weight_in, lock, log_event, weight_event};
 
 use super::spool_access;
 use crate::{
-    db::{Db, q},
+    db::{Db, Tx, q},
     error::{AppError, AppResult},
     models::Access,
 };
@@ -53,6 +53,29 @@ pub async fn access(pool: &Db, me: Uuid, id: Uuid) -> AppResult<(Access, Uuid)> 
         .ok_or(AppError::NotFound("spool"))?;
     let access = Access::parse(access.as_deref()).ok_or(AppError::NotFound("spool"))?;
     Ok((access, owner))
+}
+
+/// [`require_edit`] inside a transaction, as the row is when it's locked.
+pub(crate) async fn require_edit_in(tx: &mut Tx, me: Uuid, id: Uuid) -> AppResult<Uuid> {
+    let (access, owner): (Option<String>, Uuid) = tx
+        .opt(
+            q(format!(
+                "SELECT {} AS access, s.owner_id FROM spools s \
+                 WHERE s.id = $1 AND s.owner_id IS NOT NULL",
+                spool_access("s.owner_id", "s.location_id", "$2")
+            ))
+            .bind(id)
+            .bind(me),
+        )
+        .await?
+        .ok_or(AppError::NotFound("spool"))?;
+    let access = Access::parse(access.as_deref()).ok_or(AppError::NotFound("spool"))?;
+    if !access.can_edit() {
+        return Err(AppError::Forbidden(
+            "This spool is shared with you to view only.".into(),
+        ));
+    }
+    Ok(owner)
 }
 
 /// The spool's owner, if you may change the spool.

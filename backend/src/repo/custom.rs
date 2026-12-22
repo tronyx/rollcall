@@ -343,8 +343,8 @@ pub async fn filter_sql(
         let field = own_field(pool, me, *field_id).await?;
         let n = first + 2 * binds.len();
         let (cond, value) = if field.kind == FieldKind::Text {
-            match contains_pattern(raw) {
-                Some(p) => (ilike("cv.value", &format!("${}", n + 1)), p),
+            match contains_pattern(pool.backend(), raw) {
+                Some(p) => (ilike(pool.backend(), "cv.value", &format!("${}", n + 1)), p),
                 None => continue,
             }
         } else {

@@ -64,7 +64,7 @@ rollcall/
 │   │   ├── web.rs               # the built frontend, served from memory with BASE_PATH filled in
 │   │   ├── db.rs                # Db (one pool per backend), queries and their values, migrations
 │   │   ├── error.rs             # AppError -> IntoResponse
-│   │   ├── catalog.rs           # the Open Filament Database and SpoolmanDB: download, cache, merged in-memory search
+│   │   ├── catalog/             # the Open Filament Database and SpoolmanDB: download, cache, merged in-memory search (one file per feed, plus search.rs and cache.rs)
 │   │   ├── backup.rs            # backups: every table and photo in a zip, restorable on any database
 │   │   ├── backup/
 │   │   │   ├── tables.rs        # every table and column a backup holds, and what it leaves out on purpose

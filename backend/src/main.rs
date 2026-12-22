@@ -54,7 +54,7 @@ async fn run() -> anyhow::Result<()> {
     let _flush = rollcall::logging::Flush(logging.clone());
 
     let config = Config::from_env()?;
-    let pool = db::connect(&config.database_url).await?;
+    let pool = db::connect_sized(&config.database_url, config.database_max_connections).await?;
     db::migrate(&pool).await?;
     // How often a new log file starts and how many are kept, as saved in Settings.
     logging.load(&pool).await;

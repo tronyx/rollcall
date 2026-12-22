@@ -4,7 +4,7 @@
 use super::{per_spool, spools_left};
 use crate::repo::{contains_pattern, spool_access, spool_visible};
 use crate::{
-    db::{Arg, Db, ilike, now, q},
+    db::{Arg, Backend, Db, ilike, now, q},
     error::{AppError, AppResult},
     models::{Access, SpoolFilter, SpoolStatus, SpoolView},
 };
@@ -137,8 +137,12 @@ pub(in crate::repo) async fn spool_where(
     among: Option<&[Uuid]>,
     f: &SpoolFilter,
 ) -> AppResult<(String, Vec<Arg>)> {
-    let terms = search_terms(f.q.as_deref());
-    let color = f.color.as_deref().and_then(contains_pattern);
+    let backend = pool.backend();
+    let terms = search_terms(backend, f.q.as_deref());
+    let color = f
+        .color
+        .as_deref()
+        .and_then(|t| contains_pattern(backend, t));
     // The spools `me` can see, in a form the indexes serve; the access
     // itself is in the SELECT list.
     let visible = spool_visible("s.owner_id", "s.location_id", "$10");
@@ -175,12 +179,12 @@ pub(in crate::repo) async fn spool_where(
           AND (NOT $11 OR s.favorite)
           AND ($12 IS NULL OR f.finish = $12)
         "#,
-        color_like = ilike("f.color_name", "$7"),
+        color_like = ilike(backend, "f.color_name", "$7"),
         low = crate::repo::LOW_STOCK,
     );
     for term in terms {
         args.push(term.into());
-        sql.push_str(&term_sql(&format!("${}", args.len()), "$10"));
+        sql.push_str(&term_sql(backend, &format!("${}", args.len()), "$10"));
     }
     let (custom_sql, custom_binds) =
         crate::repo::custom::filter_sql(pool, me, &f.fields, args.len() + 1).await?;
@@ -426,10 +430,10 @@ const MAX_SEARCH_TERMS: usize = 8;
 
 /// A search as `LIKE` patterns, one for each word: a spool matches when
 /// every word is somewhere in it, in any order ("red petg", "bambu red").
-fn search_terms(q: Option<&str>) -> Vec<String> {
+fn search_terms(backend: Backend, q: Option<&str>) -> Vec<String> {
     q.unwrap_or_default()
         .split_whitespace()
-        .filter_map(contains_pattern)
+        .filter_map(|t| contains_pattern(backend, t))
         .take(MAX_SEARCH_TERMS)
         .collect()
 }
@@ -439,9 +443,9 @@ fn search_terms(q: Option<&str>) -> Vec<String> {
 /// location or the name of a printer it's loaded in. For the account's own
 /// spools (`me`) the two locations above count too ("garage" finds what's in a box on a shelf there); for
 /// shared ones they don't, since those may not be shared with the account.
-fn term_sql(term: &str, me: &str) -> String {
+fn term_sql(backend: Backend, term: &str, me: &str) -> String {
     let any = |columns: &[&str]| -> String {
-        let likes: Vec<String> = columns.iter().map(|c| ilike(c, term)).collect();
+        let likes: Vec<String> = columns.iter().map(|c| ilike(backend, c, term)).collect();
         likes.join(" OR ")
     };
     format!(
@@ -457,18 +461,18 @@ fn term_sql(term: &str, me: &str) -> String {
             "coalesce(s.notes, '')",
             "coalesce(l.name, '')",
         ]),
-        printer_named(term),
+        printer_named(backend, term),
         any(&["coalesce(lp.name, '')", "coalesce(lpp.name, '')"]),
     )
 }
 
 /// Whether the spool `s` is in a slot of one of its owner's printers whose
 /// name has `term` in it.
-fn printer_named(term: &str) -> String {
+fn printer_named(backend: Backend, term: &str) -> String {
     format!(
         "EXISTS (SELECT 1 FROM printer_slots pt JOIN printers pn ON pn.id = pt.printer_id \
          WHERE pt.spool_id = s.id AND pn.owner_id = s.owner_id AND {})",
-        ilike("pn.name", term)
+        ilike(backend, "pn.name", term)
     )
 }
 
@@ -560,14 +564,22 @@ mod tests {
 
     #[test]
     fn a_search_is_split_into_words() {
-        assert_eq!(search_terms(Some("  Red   PETG ")), ["%red%", "%petg%"]);
-        assert_eq!(search_terms(Some("50%_off!")), ["%50!%!_off!!%"]);
-        assert!(search_terms(Some("   ")).is_empty());
-        assert!(search_terms(None).is_empty());
+        let pg = Backend::Postgres;
+        assert_eq!(search_terms(pg, Some("  Red   PETG ")), ["%red%", "%petg%"]);
+        assert_eq!(search_terms(pg, Some("50%_off!")), ["%50!%!_off!!%"]);
+        assert!(search_terms(pg, Some("   ")).is_empty());
+        assert!(search_terms(pg, None).is_empty());
         let many = "a b c d e f g h i j k";
-        assert_eq!(search_terms(Some(many)).len(), MAX_SEARCH_TERMS);
+        assert_eq!(search_terms(pg, Some(many)).len(), MAX_SEARCH_TERMS);
+        // SQLite: a regex that ignores case, with what's typed taken as is.
+        assert_eq!(
+            search_terms(Backend::Sqlite, Some("Écru 1.75mm (pla)")),
+            ["(?i)Écru", r"(?i)1\.75mm", r"(?i)\(pla\)"]
+        );
+        let sql = term_sql(Backend::Sqlite, "$12", "$10");
+        assert!(sql.contains("b.name REGEXP $12"), "{sql}");
         // Each word gets its own placeholder, and parents count for `me` only.
-        let sql = term_sql("$12", "$10");
+        let sql = term_sql(pg, "$12", "$10");
         assert!(sql.contains("lower(b.name) LIKE $12 ESCAPE '!'"), "{sql}");
         assert!(
             sql.contains("s.owner_id = $10 AND (lower(coalesce(lp.name, ''))"),
