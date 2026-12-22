@@ -146,7 +146,7 @@ impl Link for PrusaLink {
                     // A new job, so the last one ended unseen.
                     ended = current.take().map(|j| (j, None));
                     if let Some(job) = client.job().await? {
-                        start_prusalink_job(pool, client, fetched, printer_id, &job).await;
+                        start_prusalink_job(pool, client, fetched, printer_id, owner, &job).await;
                         current = Some(job);
                     }
                 }
@@ -207,6 +207,7 @@ async fn start_prusalink_job(
     client: &Arc<prusalink::Client>,
     fetched: &Arc<Mutex<Option<(String, SlicedPrint)>>>,
     printer_id: Uuid,
+    owner: Uuid,
     job: &prusalink::Job,
 ) {
     let key = job.key();
@@ -215,6 +216,14 @@ async fn start_prusalink_job(
         Ok((Some(k), _)) if k == key => {}
         _ => {
             if let Err(e) = connections::set_job(pool, printer_id, &key, false).await {
+                tracing::warn!("printer {printer_id}: {e}");
+            }
+            // The slice it prints, kept from a new slice of the same name
+            // until the job ends.
+            if let Err(e) =
+                crate::repo::prints::mark_printing(pool, owner, printer_id, &job.name, None, true)
+                    .await
+            {
                 tracing::warn!("printer {printer_id}: {e}");
             }
         }

@@ -377,6 +377,13 @@ impl Link for Bambu {
                         if let Err(e) = connections::start_job(pool, printer_id, &key).await {
                             tracing::warn!("printer {printer_id}: {e}");
                         }
+                        // The slice it prints, kept from a new slice of the
+                        // same name until the job ends.
+                        if let Err(e) =
+                            prints::mark_printing(pool, owner, printer_id, &name, None, true).await
+                        {
+                            tracing::warn!("printer {printer_id}: {e}");
+                        }
                         // What the AMS says is left on each spool, to
                         // compare with at the end.
                         let remains = tracker.remains();
@@ -387,8 +394,12 @@ impl Link for Bambu {
                         {
                             tracing::warn!("printer {printer_id}: {e}");
                         }
-                        let (config, target, fetched) =
-                            (config.clone(), target.clone(), fetched.clone());
+                        let (config, target, fetched, pool) = (
+                            config.clone(),
+                            target.clone(),
+                            fetched.clone(),
+                            pool.clone(),
+                        );
                         events.spawn(async move {
                             match bambu::fetch_print(config, &target, &name, gcode_file.as_deref())
                                 .await
@@ -399,6 +410,14 @@ impl Link for Bambu {
                                         p.slots.len(),
                                         p.slots.iter().map(|s| s.grams).sum::<rust_decimal::Decimal>()
                                     );
+                                    // Its own file says which plate it is.
+                                    if let Err(e) = prints::mark_printing(
+                                        &pool, owner, printer_id, &name, Some(&p), false,
+                                    )
+                                    .await
+                                    {
+                                        tracing::warn!("printer {printer_id}: {e}");
+                                    }
                                     *fetched.lock().await = Some((key, p))
                                 }
                                 Ok(None) => tracing::info!(
