@@ -156,10 +156,14 @@ pub(super) async fn log_on_tools(
     percent: u8,
 ) -> Result<bool, String> {
     let used = part_of(sliced, if finished { 100 } else { percent });
-    log_used_on_tools(pool, printer_id, owner, key, name, &used, finished, percent).await
+    log_used_on_tools(
+        pool, printer_id, owner, key, name, &used, sliced, finished, percent,
+    )
+    .await
 }
 
-/// [`log_on_tools`] for a print whose grams are already what it used.
+/// [`log_on_tools`] for a print whose grams are already what it used;
+/// `plate` is the whole plate, as the file has it.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn log_used_on_tools(
     pool: &Db,
@@ -168,6 +172,7 @@ pub(super) async fn log_used_on_tools(
     key: &str,
     name: &str,
     used: &SlicedPrint,
+    plate: &SlicedPrint,
     finished: bool,
     percent: u8,
 ) -> Result<bool, String> {
@@ -196,7 +201,7 @@ pub(super) async fn log_used_on_tools(
         format!("{name} (stopped at {percent}%)")
     };
     prints::create_from_printer(
-        pool, owner, printer_id, key, &title, used, &spools, finished,
+        pool, owner, printer_id, key, &title, used, plate, &spools, finished,
     )
     .await
     .map_err(|e| e.to_string())?;

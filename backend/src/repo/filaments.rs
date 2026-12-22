@@ -84,19 +84,21 @@ pub async fn find_or_create(tx: &mut Tx, owner: Uuid, mut input: NewFilament) ->
     // Left out, it's worked out from the names, for matching too.
     let finish = input.finish_or(None);
 
-    let existing: Option<Uuid> = tx
-        .scalar_opt(
-            q(r#"
-        SELECT id FROM filaments
-        WHERE owner_id = $7
-          AND (($1 IS NOT NULL AND source_url = $1)
-            OR (brand_id = $2 AND material_id = $3
+    // The same product first: a product page is often shared by several
+    // colours and finishes, so it joins one only when nothing matches.
+    let same = "brand_id = $2 AND material_id = $3
                 AND lower(coalesce(product_name, '')) = lower(coalesce($4, ''))
                 AND lower(color_name) = lower($5)
                 AND diameter_mm = $6
-                AND coalesce(finish, '') = coalesce($8, '')))
-        LIMIT 1
-        "#)
+                AND coalesce(finish, '') = coalesce($8, '')";
+    let existing: Option<Uuid> = tx
+        .scalar_opt(
+            q(format!(
+                "SELECT id FROM filaments
+                 WHERE owner_id = $7 AND (($1 IS NOT NULL AND source_url = $1) OR ({same}))
+                 ORDER BY CASE WHEN {same} THEN 0 ELSE 1 END
+                 LIMIT 1"
+            ))
             .bind(&input.source_url)
             .bind(brand_id)
             .bind(material_id)
@@ -108,8 +110,20 @@ pub async fn find_or_create(tx: &mut Tx, owner: Uuid, mut input: NewFilament) ->
         )
         .await?;
     if let Some(existing) = existing {
-        // A product page given now is kept when the filament has none yet.
-        if let Some(url) = &input.source_url {
+        // A product page given now is kept when the filament has none yet,
+        // and no other filament of the owner has it.
+        let taken = match &input.source_url {
+            Some(url) => tx
+                .scalar_opt::<Uuid>(
+                    q("SELECT id FROM filaments WHERE owner_id = $1 AND source_url = $2")
+                        .bind(owner)
+                        .bind(url),
+                )
+                .await?
+                .is_some(),
+            None => true,
+        };
+        if let Some(url) = input.source_url.as_ref().filter(|_| !taken) {
             tx.run(
                 q("UPDATE filaments SET source_url = $1 WHERE id = $2 AND source_url IS NULL")
                     .bind(url)
@@ -354,13 +368,61 @@ async fn same_identity(
         .await?)
 }
 
+/// The columns of a `tuned_settings` row that a copy for another filament
+/// keeps: all but its id and filament.
+pub(crate) const TUNED_COPIED: &[&str] = &[
+    "printer_id",
+    "nozzle_temp_c",
+    "first_layer_nozzle_temp_c",
+    "bed_temp_c",
+    "print_speed_mm_s",
+    "max_volumetric_speed_mm3_s",
+    "flow_ratio",
+    "pressure_advance",
+    "retraction_length_mm",
+    "retraction_speed_mm_s",
+    "fan_speed_pct",
+    "drying_temp_c",
+    "drying_time_min",
+    "notes",
+    "verified_at",
+    "created_at",
+    "updated_at",
+    "nozzle_diameter_mm",
+];
+
+/// Gives filament `to` a copy of each of `from`'s tuned settings.
+async fn copy_tuned(tx: &mut Tx, from: Uuid, to: Uuid) -> AppResult<()> {
+    let rows: Vec<Uuid> = tx
+        .column(q("SELECT id FROM tuned_settings WHERE filament_id = $1").bind(from))
+        .await?;
+    let columns = TUNED_COPIED.join(", ");
+    for row in rows {
+        tx.run(
+            q(format!(
+                "INSERT INTO tuned_settings (id, filament_id, {columns}) \
+                 SELECT $1, $2, {columns} FROM tuned_settings WHERE id = $3"
+            ))
+            .bind(new_id())
+            .bind(to)
+            .bind(row),
+        )
+        .await?;
+    }
+    Ok(())
+}
+
 /// Changes the filament of one spool only, leaving it as it is for the
 /// other spools of it. The change has to make it another filament (a
 /// different brand, material, product, color, diameter or finish). When you
 /// already have that one, the spool joins it, as it is; otherwise it gets a
 /// new one with `input`, keeping what the edit doesn't say from the
 /// filament it had, but not its product page, which stays with that one.
-/// Only the owner of the spool and the filament can. Returns the filament.
+/// The new one also gets the old one's reorder level and tuned settings;
+/// photos, barcodes and the slicer presets remembered for it stay with
+/// the old one (a preset names one filament, and is remembered again when
+/// a slice is matched to this spool). Only the owner of the spool and the
+/// filament can. Returns the filament.
 pub async fn change_for_spool(
     pool: &Db,
     me: Uuid,
@@ -444,10 +506,10 @@ pub async fn change_for_spool(
             INSERT INTO filaments (
                 id, owner_id, brand_id, material_id, product_name, color_name, diameter_mm,
                 finish, spec_source, scraped_at, scrape_raw, extra_color_hexes, multi_color,
-                created_at, updated_at
+                reorder_below, created_at, updated_at
             )
             SELECT $1, $2, $3, $4, $5, $6, $7, $8, spec_source, scraped_at, scrape_raw,
-                extra_color_hexes, multi_color, $9, $9
+                extra_color_hexes, multi_color, reorder_below, $9, $9
             FROM filaments WHERE id = $10
             "#)
                 .bind(id)
@@ -463,6 +525,7 @@ pub async fn change_for_spool(
             )
             .await?;
             write(&mut tx, id, &input).await?;
+            copy_tuned(&mut tx, old, id).await?;
             id
         }
     };

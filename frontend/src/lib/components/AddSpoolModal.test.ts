@@ -676,6 +676,60 @@ describe('where a new spool goes', () => {
 });
 
 describe('opening it again', () => {
+	it('drops a product page that answers after the dialog was closed', async () => {
+		let late: (v: unknown) => void = () => {};
+		fakeServer((a) => (a.path === '/filaments/parse-url' ? new Promise((r) => (late = r)) : []));
+		const props = {
+			open: true,
+			materials: [],
+			locations: [],
+			onCreated: () => {},
+			onMerged: () => {}
+		};
+		const { rerender } = render(AddSpoolModal, props);
+		await fireEvent.input(
+			await screen.findByPlaceholderText('https://us.polymaker.com/products/…'),
+			{ target: { value: 'https://example.com/pla' } }
+		);
+		await fireEvent.click(screen.getByRole('button', { name: 'Fetch details' }));
+		expect(await screen.findByRole('button', { name: 'Reading page…' })).toBeTruthy();
+		await fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+		late(read);
+		await new Promise((r) => setTimeout(r, 20));
+		await rerender({ ...props, open: false });
+		await rerender({ ...props, open: true });
+		// It opens where a new spool starts, not on the earlier product.
+		expect(screen.queryByLabelText(/^Brand/)).toBeNull();
+		expect(await screen.findByRole('button', { name: 'Fetch details' })).toBeTruthy();
+	});
+
+	it('drops a label that answers after the form moved on', async () => {
+		let late: (v: unknown) => void = () => {};
+		fakeServer((a) =>
+			a.path === '/ai'
+				? { provider: 'local', reads_labels: true }
+				: a.path === '/filaments/read-label'
+					? new Promise((r) => (late = r))
+					: []
+		);
+		render(AddSpoolModal, {
+			open: true,
+			materials: [],
+			locations: [],
+			onCreated: () => {},
+			onMerged: () => {}
+		});
+		const input = await screen.findByTestId('label-photos');
+		await fireEvent.change(input, { target: { files: [photo('a.jpg')] } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Enter manually' }));
+		const brand = (await screen.findByLabelText(/^Brand/)) as HTMLInputElement;
+		await fireEvent.input(brand, { target: { value: 'Typed' } });
+		late(read);
+		await new Promise((r) => setTimeout(r, 20));
+		expect(brand.value).toBe('Typed');
+		expect(screen.queryByText('Is it one of these?')).toBeNull();
+	});
+
 	it("doesn't use an answer from an earlier opening", async () => {
 		const e: CatalogEntry = {
 			id: 'ofd-jade',

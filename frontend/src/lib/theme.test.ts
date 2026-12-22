@@ -95,6 +95,18 @@ describe('themes', () => {
 	});
 });
 
+describe('workshop mode', () => {
+	// Links drawn as chips or ring buttons (a model's tags, a backup's
+	// Download) aren't underlined: their shape says what they are.
+	it('underlines links in the text, not links drawn as controls', () => {
+		const rule = css.slice(css.indexOf('A link looks like one'));
+		const not = rule.slice(rule.indexOf('a:not('), rule.indexOf('text-decoration-line'));
+		for (const left of ['.rounded-full', "[class*='ring-']", "[class*='btn']"]) {
+			expect(not).toContain(left);
+		}
+	});
+});
+
 describe('what is saved in the browser', () => {
 	type Root = { dataset: Record<string, string>; dark: boolean; style: { colorScheme: string } };
 	let root: Root;

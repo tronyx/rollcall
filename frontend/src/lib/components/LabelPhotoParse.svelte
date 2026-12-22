@@ -11,6 +11,7 @@
 	let {
 		error = $bindable(null),
 		disabled = false,
+		signal,
 		onstart,
 		onread,
 		onfound
@@ -19,6 +20,9 @@
 		error?: Problem | null;
 		/** Something else is being read: a product page. */
 		disabled?: boolean;
+		/** Aborted when what the photos were read for is gone (the dialog was
+		 * closed or started again): a read then stops, and says nothing. */
+		signal?: AbortSignal;
 		/** Called as the photos start to be read. */
 		onstart: () => void;
 		/** What the label said. */
@@ -29,23 +33,40 @@
 
 	let reading = $state(false);
 	let input = $state<HTMLInputElement>();
+	// The read under way, stopped when this goes away (the form moved on to
+	// another step) or when `signal` says to.
+	let current: AbortController | null = null;
+	$effect(() => () => current?.abort());
 
 	async function read(files: FileList | null) {
 		const picked = Array.from(files ?? []).slice(0, MAX_LABEL_PHOTOS);
 		if (input) input.value = '';
 		if (!picked.length) return;
+		current?.abort();
+		const mine = new AbortController();
+		current = mine;
+		if (signal?.aborted) mine.abort();
+		signal?.addEventListener('abort', () => mine.abort(), { once: true });
+		const stopped = () => mine.signal.aborted;
 		reading = true;
 		error = null;
 		onstart();
 		try {
 			const photos = await Promise.all(picked.map(shrinkPhoto));
-			const res = await api.readLabel(photos);
+			if (stopped()) return;
+			const res = await api.readLabel(photos, { signal: mine.signal });
+			if (stopped()) return;
 			onread(res);
-			onfound(await catalogFor(res.draft));
+			const found = await catalogFor(res.draft);
+			if (stopped()) return;
+			onfound(found);
 		} catch (err) {
-			error = labelProblem(err);
+			if (!stopped()) error = labelProblem(err);
 		} finally {
-			reading = false;
+			if (current === mine) {
+				current = null;
+				reading = false;
+			}
 		}
 	}
 

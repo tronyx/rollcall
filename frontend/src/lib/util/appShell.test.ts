@@ -4,10 +4,12 @@ import {
 	SERVER_PATHS,
 	cacheName,
 	handling,
+	keepable,
 	laterFiles,
 	serverDown,
 	shellFiles,
-	staleCaches
+	staleCaches,
+	startupFiles
 } from './appShell.ts';
 
 const shell = new Set([
@@ -28,6 +30,68 @@ describe('cacheName and staleCaches', () => {
 		const names = [cacheName('1'), cacheName('2'), cacheName('3'), 'someone-elses-cache'];
 		expect(staleCaches(names, '2')).toEqual([cacheName('1'), cacheName('3')]);
 		expect(staleCaches([cacheName('2')], '2')).toEqual([]);
+	});
+});
+
+describe('startupFiles', () => {
+	const at = (name: string) => `_app/immutable/${name}`;
+	it('follows what the entry and root pages import as they load, not later', () => {
+		const files = startupFiles([
+			{ fileName: at('entry/start.a.js'), imports: [at('chunks/runtime.js')] },
+			{ fileName: at('entry/app.b.js'), imports: [at('chunks/runtime.js'), at('chunks/ui.js')] },
+			{ fileName: at('nodes/0.c.js'), imports: [at('chunks/ui.js'), at('chunks/icons.js')] },
+			{ fileName: at('nodes/1.d.js'), imports: [] },
+			{ fileName: at('chunks/runtime.js'), imports: [] },
+			{ fileName: at('chunks/ui.js'), imports: [at('chunks/runtime.js')] },
+			{ fileName: at('chunks/icons.js'), imports: [] },
+			// Another page, and what it loads: later.
+			{ fileName: at('nodes/12.e.js'), imports: [at('chunks/three.js')] },
+			{ fileName: at('chunks/three.js'), imports: [] }
+		]);
+		expect(files).toEqual([
+			at('chunks/icons.js'),
+			at('chunks/runtime.js'),
+			at('chunks/ui.js'),
+			at('entry/app.b.js'),
+			at('entry/start.a.js'),
+			at('nodes/0.c.js'),
+			at('nodes/1.d.js')
+		]);
+	});
+
+	it('keeps them at install, and only the rest for later', () => {
+		const built = [
+			{ path: at('chunks/ui.js') },
+			{ path: at('chunks/three.js') },
+			{ path: at('entry/app.b.js') }
+		];
+		const startup = new Set([at('chunks/ui.js'), at('entry/app.b.js')]);
+		expect(shellFiles(built, [], startup)).toEqual([at('chunks/ui.js'), at('entry/app.b.js')]);
+		expect(laterFiles(built, startup)).toEqual([at('chunks/three.js')]);
+	});
+});
+
+describe('keepable', () => {
+	const answer = (
+		over: Partial<{ status: number; type: string; redirected: boolean }>,
+		kind = 'text/javascript'
+	) => ({
+		status: 200,
+		type: 'basic',
+		redirected: false,
+		headers: new Headers({ 'content-type': kind }),
+		...over
+	});
+	it('keeps the file itself, whole', () => {
+		expect(keepable(answer({}))).toBe(true);
+		expect(keepable(answer({}, 'font/woff2'))).toBe(true);
+	});
+	it('keeps no page put in its place, part of one, or one from elsewhere', () => {
+		expect(keepable(answer({}, 'text/html; charset=utf-8'))).toBe(false);
+		expect(keepable(answer({ redirected: true }))).toBe(false);
+		expect(keepable(answer({ status: 206 }))).toBe(false);
+		expect(keepable(answer({ status: 404 }))).toBe(false);
+		expect(keepable(answer({ type: 'opaque', status: 0 }))).toBe(false);
 	});
 });
 

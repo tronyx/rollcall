@@ -763,12 +763,15 @@ html[data-contrast='high'] {
 		font-size: 0.8125rem;
 	}
 	/* A link looks like one without pointing at it: every link in the text,
-	   not the ones laid out as a button, a card, a tile or a menu item. */
+	   not the ones laid out as a button, a chip, a card, a tile or a menu
+	   item. A ring or a pill shape draws it as a control already. */
 	&
 		:is(
 			.hover\:underline,
 			a:not(
 				[class*='btn'],
+				[class*='ring-'],
+				.rounded-full,
 				[aria-current],
 				.flex,
 				.inline-flex,

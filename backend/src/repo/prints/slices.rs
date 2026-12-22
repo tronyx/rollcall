@@ -165,6 +165,9 @@ pub(super) struct Hint {
     /// From the printer's own copy of the file: a plate it matches is
     /// surely the one printed (see [`waiting_slice`]).
     pub exact: bool,
+    /// The print ran whole: the earlier plates of the run of a plate it
+    /// matches were skipped. One stopped part way may be printed again.
+    pub whole: bool,
 }
 
 /// How far a slice is from a printer's report, 0 for the same: the mean of
@@ -417,8 +420,8 @@ async fn find_waiting(
         }
     };
     // The plates of its run before it, when the printer's own file picked
-    // it: they were skipped.
-    let skipped = if hint.exact && matched.is_some() {
+    // it and it printed whole: they were skipped.
+    let skipped = if hint.exact && hint.whole && matched.is_some() {
         (0..best.len())
             .filter(|&i| same_run(&best[i].1, &best[chosen].1) && plate(i) < plate(chosen))
             .map(|i| best[i].0)
@@ -872,7 +875,7 @@ mod tests {
         let hint = Hint {
             grams: g(40),
             seconds: Some(3600),
-            exact: false,
+            ..Hint::default()
         };
         assert_eq!(distance(g(40), Some(3600), hint), Some(0.0));
         assert_eq!(distance(g(20), None, hint), Some(0.5));
@@ -886,7 +889,7 @@ mod tests {
                 Hint {
                     grams: g(0),
                     seconds: None,
-                    exact: false
+                    ..Hint::default()
                 }
             ),
             Some(0.0)

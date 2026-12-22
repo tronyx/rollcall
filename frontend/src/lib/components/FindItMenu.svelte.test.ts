@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
+import { fakeServer, refusal } from '#lib/testing/server.ts';
 import FindItMenu from './FindItMenu.svelte';
 import SlicerMenu from './SlicerMenu.svelte';
 import type { ModelFile } from '#lib/api/types.ts';
@@ -45,5 +46,33 @@ describe('the Find it and slicer dropdowns', () => {
 		await fireEvent.keyDown(item, { key: 'Escape' });
 		expect(arrow.getAttribute('aria-expanded')).toBe('false');
 		expect(document.activeElement).toBe(arrow);
+	});
+
+	it('Find it: choosing a shop closes the list and focuses the button', async () => {
+		render(FindItMenu, { what: { terms: 'PLA' } });
+		const button = screen.getByRole('button', { name: 'Find it' });
+		await fireEvent.click(button);
+		const link = screen.getAllByRole('link')[0];
+		link.focus();
+		// The new tab itself isn't for a test to open.
+		link.addEventListener('click', (e) => e.preventDefault());
+		await fireEvent.click(link);
+		expect(button.getAttribute('aria-expanded')).toBe('false');
+		expect(document.activeElement).toBe(button);
+	});
+
+	it('Slicer: choosing one gives the focus to the button once it is done', async () => {
+		fakeServer(() => refusal(500, 'internal', 'No link'));
+		const file = { id: 'f1', url: '/api/model-files/f1' } as unknown as ModelFile;
+		let said: string | null = null;
+		render(SlicerMenu, { file, onerror: (m: string | null) => (said = m ?? said) });
+		await fireEvent.click(screen.getByRole('button', { name: 'Other slicers' }));
+		const item = screen.getByRole('button', { name: /^Open in OrcaSlicer/ });
+		item.focus();
+		await fireEvent.click(item);
+		const main = await screen.findByRole('button', { name: /^Open in (?!…)/ });
+		await waitFor(() => expect(document.activeElement).toBe(main));
+		expect(main.hasAttribute('disabled')).toBe(false);
+		expect(said).not.toBeNull();
 	});
 });

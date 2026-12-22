@@ -923,3 +923,22 @@ pub const TABLES: &[Table] = &[
         ],
     },
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// "Only this spool" copies a filament's tuned settings column by
+    /// column: a column added to the table must be added to the copy.
+    #[test]
+    fn a_tuned_settings_copy_keeps_every_column() {
+        let table = TABLES.iter().find(|t| t.name == "tuned_settings").unwrap();
+        let columns: Vec<&str> = table
+            .columns
+            .iter()
+            .map(|c| c.0)
+            .filter(|c| !["id", "filament_id"].contains(c))
+            .collect();
+        assert_eq!(columns, crate::repo::filaments::TUNED_COPIED);
+    }
+}

@@ -2,6 +2,7 @@
 	// "Open in Bambu Studio ▾": opens a model file in the slicer last used in
 	// this browser, and the arrow lists the rest. The slicer fetches the file
 	// through a link made for it, and making one is a change on the server.
+	import { tick } from 'svelte';
 	import { api, ApiError, serverUrl } from '#lib/api/client.ts';
 	import type { ModelFile } from '#lib/api/types.ts';
 	import {
@@ -22,11 +23,16 @@
 	let busy = $state(false);
 	let root = $state<HTMLElement>();
 	let trigger = $state<HTMLButtonElement>();
+	let main = $state<HTMLButtonElement>();
 
 	async function openIn(s: Slicer) {
+		// Chosen from the list, or with the button: the focus goes back to
+		// the button once it can take it, not to the top of the page.
+		const focused = !!root?.contains(document.activeElement);
 		open = false;
 		onerror(null);
 		if (s.download) {
+			if (focused) main?.focus();
 			window.location.href = serverUrl(`${file.url}?download=true`);
 			return;
 		}
@@ -46,6 +52,10 @@
 			onerror(e instanceof ApiError ? e.message : 'Could not make a link for the slicer.');
 		} finally {
 			busy = false;
+			if (focused) {
+				await tick();
+				main?.focus();
+			}
 		}
 	}
 
@@ -68,6 +78,7 @@
 		type="button"
 		class="rounded-l-lg px-2.5 py-1 text-xs font-semibold text-orange-700 ring-1 ring-line-strong hover:bg-slate-50 disabled:opacity-50 dark:text-orange-400 dark:hover:bg-slate-800"
 		disabled={busy}
+		bind:this={main}
 		onclick={() => openIn(last)}
 	>
 		{busy ? 'Opening…' : `Open in ${last.name}`}
