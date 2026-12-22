@@ -50,6 +50,24 @@
 		confirmDelete = false;
 		mergeAsk = null;
 	});
+	// What a merge would do, to tell when it changes.
+	const planKey = (p: Extract<MergePlan, { ok: true }>) =>
+		JSON.stringify([
+			p.into.id,
+			spoolLabel(p.into),
+			p.into.label_code,
+			p.from.map((s) => s.id),
+			p.spools,
+			p.filled
+		]);
+	// The list can reload with a picked spool changed (opened elsewhere,
+	// say) and the same picks: a merge being confirmed is taken back when
+	// it wouldn't do what it says any more.
+	$effect(() => {
+		const plan = mergePlan(pickedSpools);
+		const asked = untrack(() => mergeAsk);
+		if (asked && (!plan.ok || planKey(plan) !== planKey(asked))) mergeAsk = null;
+	});
 
 	function askMerge() {
 		const plan = mergePlan(pickedSpools);

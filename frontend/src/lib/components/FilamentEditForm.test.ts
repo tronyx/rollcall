@@ -73,6 +73,24 @@ describe('FilamentEditForm for one spool', () => {
 		expect(update).not.toHaveBeenCalled();
 	});
 
+	it('is saved when only reading the new filament back fails', async () => {
+		vi.spyOn(api, 'changeSpoolFilament').mockResolvedValue({
+			id: 's1',
+			filament_id: 'f2'
+		} as Spool);
+		vi.spyOn(api, 'filament').mockRejectedValue(new Error('timed out'));
+		const onSaved = show(true);
+		await fireEvent.click(screen.getByLabelText('Only this spool'));
+		await fireEvent.change(screen.getByLabelText('Finish'), { target: { value: 'matte' } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+		// The spool has moved: the form closes on what it holds, as the new
+		// filament, and the page reads the real one again.
+		await vi.waitFor(() =>
+			expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ id: 'f2', finish: 'matte' }))
+		);
+		expect(screen.queryByText(/Could not save/)).toBeNull();
+	});
+
 	it('changes every spool of it by default', async () => {
 		const update = vi.spyOn(api, 'updateFilament').mockResolvedValue(filament);
 		const change = vi.spyOn(api, 'changeSpoolFilament');
