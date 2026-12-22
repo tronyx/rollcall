@@ -1608,9 +1608,9 @@ async fn the_running_notifier_tells_what_it_finds_and_what_changes() {
             async move {
                 got.lock().unwrap().iter().any(|g| {
                     g.1["event"] == "low_stock"
-                        && g.1["items"].as_array().is_some_and(|items| {
-                            items.iter().any(|i| i["id"] == id.as_str())
-                        })
+                        && g.1["items"]
+                            .as_array()
+                            .is_some_and(|items| items.iter().any(|i| i["id"] == id.as_str()))
                 })
             }
         }
