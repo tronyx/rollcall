@@ -15,7 +15,8 @@ use uuid::Uuid;
 /// the spool for each slot the printer said it fed from; the other slots
 /// are matched by slicer preset, as for an upload. `job` is the printer's
 /// own id for the print, so the same print is never logged twice. A print
-/// that stopped early is marked failed.
+/// that stopped early is marked failed. `sliced` is what it used; `plate`
+/// is the whole plate, as the printer's copy of the file has it.
 #[allow(clippy::too_many_arguments)]
 pub async fn create_from_printer(
     pool: &Db,
@@ -24,6 +25,7 @@ pub async fn create_from_printer(
     job: &str,
     name: &str,
     sliced: &SlicedPrint,
+    plate: &SlicedPrint,
     spools: &HashMap<i16, Uuid>,
     finished: bool,
 ) -> AppResult<(Print, bool)> {
@@ -34,16 +36,12 @@ pub async fn create_from_printer(
         PrintOutcome::Failed
     };
     // The printer's own copy of the file says which of a run's plates this
-    // is, by its grams and time: when it printed whole, as `sliced` is what
-    // it used, less for a print stopped part way or objects skipped.
-    let hint = if finished && sliced.objects_skipped == 0 {
-        Hint {
-            grams: Some(sliced.slots.iter().map(|s| s.grams).sum()),
-            seconds: sliced.duration_s,
-            exact: true,
-        }
-    } else {
-        Hint::default()
+    // is, by the whole plate's grams and time, however far it got.
+    let hint = Hint {
+        grams: Some(plate.slots.iter().map(|s| s.grams).sum()).filter(|g| *g > Decimal::ZERO),
+        seconds: plate.duration_s,
+        exact: true,
+        whole: finished && sliced.objects_skipped == 0,
     };
     // How long it really ran beats the slicer's estimate, unless a finished
     // print took under half of it: Rollcall only saw it partway through.
@@ -281,6 +279,7 @@ pub async fn create_needing_grams(
             .filter(|_| finished && skipped.is_empty() && !trays.is_empty()),
         seconds: None,
         exact: false,
+        whole: finished && skipped.is_empty(),
     };
     if let Some(slice) = waiting_slice(pool, me, printer_id, name, hint, None).await? {
         let print = get(pool, me, slice).await?;

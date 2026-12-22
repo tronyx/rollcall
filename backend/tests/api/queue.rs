@@ -50,7 +50,7 @@ async fn print_queue() {
     let first_id = first["id"].as_str().unwrap().to_string();
 
     // Adding it kept what the 3MF takes. Showing the queue reads it from
-    // the file when it isn't kept, but writes nothing.
+    // the file when it isn't kept, and keeps it after answering.
     let kept = || {
         let pool = pool.clone();
         async move {
@@ -68,7 +68,12 @@ async fn print_queue() {
     let (status, q) = call(&app, Method::GET, "/queue", None).await;
     assert_eq!(status, StatusCode::OK, "{q}");
     assert_eq!(q[0]["needs"][0]["grams"], 31.5, "{q}");
-    assert_eq!(kept().await, None);
+    let mut waited = 0;
+    while kept().await.is_none() {
+        assert!(waited < 100, "never kept");
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        waited += 1;
+    }
 
     // All plates, once: the red left after the first entry is none.
     let (_, second) = call(

@@ -532,6 +532,7 @@ async fn log_moonraker_job(
             &job.job_id,
             &name,
             &used,
+            &sliced,
             job.finished(),
             percent,
         )
