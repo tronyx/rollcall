@@ -160,7 +160,18 @@
 {/if}
 
 {#if form && saved}
-	{#if saved.secrets_unreadable > 0}
+	{#if saved.secrets_key === 'missing'}
+		<Notice kind="error" class="mb-3">
+			The key Rollcall made for saved passwords and tokens, <code>{saved.secrets_key_file}</code>,
+			is missing, so {saved.secrets_unreadable === 1
+				? 'one of them'
+				: `${saved.secrets_unreadable} of them`} can't be read. Rollcall didn't make a new key, so nothing
+			is lost yet: put the file back from a copy of that folder and restart Rollcall, or set what was
+			in it as <code>SECRET_KEY_OLD</code>. Otherwise type them in again, here, under Notifications,
+			AI and each printer's connection. Until then, ones you type in are kept as they are. In
+			Docker, give <code>/app/data</code> a volume of its own so the key outlives the container.
+		</Notice>
+	{:else if saved.secrets_unreadable > 0}
 		<Notice kind="warning" class="mb-3">
 			{saved.secrets_unreadable === 1
 				? 'One saved password or token'

@@ -60,7 +60,7 @@ async fn run() -> anyhow::Result<()> {
     logging.load(&pool).await;
     tracing::info!("using {}", pool.backend().name());
     // Before anything reads a saved secret: the commands below too.
-    rollcall::secrets::install_from_env()?;
+    rollcall::secrets::install_from_env(&pool).await?;
     rollcall::secrets::migrate_and_log(&pool).await;
     // Prints and weight changes from before costs were kept with them get
     // theirs from today's values, once. It only fills what is missing.

@@ -534,9 +534,12 @@ pub struct Integrations {
     /// with the key Rollcall made itself.
     pub secrets_encrypted: bool,
     /// Where that key comes from: `secret_key`, `generated` (a file Rollcall
-    /// made, next to its data), or `none`.
+    /// made, next to its data), `none`, or `missing`: the file of the key
+    /// Rollcall made is gone, and secrets saved with it are in the database,
+    /// so no new key was made.
     pub secrets_key: String,
-    /// The file of the key Rollcall made, when that's the one in use.
+    /// The file of the key Rollcall made, when that's the one in use or the
+    /// one missing.
     pub secrets_key_file: Option<String>,
     /// Saved secrets no key here reads: `SECRET_KEY` is missing or changed.
     pub secrets_unreadable: usize,
@@ -586,10 +589,13 @@ pub fn integrations(r: ServerRow, mqtt_status: String, secrets_unreadable: usize
             crate::secrets::KeySource::Env => "secret_key",
             crate::secrets::KeySource::Generated(_) => "generated",
             crate::secrets::KeySource::None => "none",
+            crate::secrets::KeySource::Missing(_) => "missing",
         }
         .into(),
         secrets_key_file: match crate::secrets::source() {
-            crate::secrets::KeySource::Generated(f) => Some(f.display().to_string()),
+            crate::secrets::KeySource::Generated(f) | crate::secrets::KeySource::Missing(f) => {
+                Some(f.display().to_string())
+            }
             _ => None,
         },
         secrets_unreadable,
