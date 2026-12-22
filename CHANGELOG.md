@@ -4,6 +4,12 @@ The notable changes to Rollcall, newest first.
 
 Rollcall uses [semantic versioning](https://semver.org). Each release is a merge of `develop` into `main`, with its own [GitHub release](https://github.com/tronyx/rollcall/releases) and Docker image tag (such as `:0.1.0`). Versions before 1.0 are betas: things can still change between them. Changes waiting on `develop` are in [changelog.d/](changelog.d/), one file each, until the next release lists them here.
 
+## 0.8.5 (beta), 2026-12-22
+
+### Changed
+
+- **The accent color has its own name in the code**: pages and buttons now ask for the theme's accent rather than orange, so a maker theme can recolor the accent alone and leave orange as orange. Nothing looks different yet.
+
 ## 0.8.4 (beta), 2026-12-22
 
 ### Changed

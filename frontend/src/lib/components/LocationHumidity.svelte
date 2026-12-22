@@ -108,7 +108,7 @@
 			<svg
 				viewBox="0 0 100 30"
 				preserveAspectRatio="none"
-				class="h-5 w-16 shrink-0 text-orange-600 dark:text-orange-400"
+				class="h-5 w-16 shrink-0 text-accent-600 dark:text-accent-400"
 				aria-hidden="true"
 			>
 				<polyline
@@ -129,7 +129,7 @@
 {:else}
 	<button
 		type="button"
-		class="mt-0.5 text-xs font-medium text-orange-700 dark:text-orange-400"
+		class="mt-0.5 text-xs font-medium text-accent-700 dark:text-accent-400"
 		onclick={show}
 	>
 		+ Humidity reading

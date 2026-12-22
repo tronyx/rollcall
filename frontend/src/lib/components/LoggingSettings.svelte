@@ -106,7 +106,7 @@
 						class="flex gap-2 rounded-xl p-3 ring-1 {saved.rust_log
 							? 'cursor-not-allowed opacity-60'
 							: 'cursor-pointer'} {level === l.value
-							? 'bg-orange-50 ring-orange-500 dark:bg-orange-950/40'
+							? 'bg-accent-50 ring-accent-500 dark:bg-accent-950/40'
 							: 'ring-line-strong'}"
 					>
 						<input
@@ -115,7 +115,7 @@
 							value={l.value}
 							bind:group={level}
 							disabled={saved.rust_log}
-							class="mt-1 accent-orange-600"
+							class="mt-1 accent-accent-600"
 						/>
 						<span>
 							<span class="block text-sm font-medium">{l.title}</span>

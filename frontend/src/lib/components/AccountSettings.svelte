@@ -167,7 +167,7 @@
 			aria-valuenow={storagePct}
 		>
 			<div
-				class="h-full rounded-full {storagePct >= 90 ? 'bg-red-600' : 'bg-orange-600'}"
+				class="h-full rounded-full {storagePct >= 90 ? 'bg-red-600' : 'bg-accent-600'}"
 				style:width="{storagePct}%"
 			></div>
 		</div>

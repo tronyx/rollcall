@@ -62,7 +62,7 @@
 			<input
 				type="checkbox"
 				bind:checked={filter.include_retired}
-				class="size-4 accent-orange-600"
+				class="size-4 accent-accent-600"
 			/>
 			Show retired
 		</label>

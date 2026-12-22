@@ -268,7 +268,7 @@
 				<svg
 					viewBox="0 0 100 30"
 					preserveAspectRatio="none"
-					class="h-8 flex-1 text-orange-600 dark:text-orange-400"
+					class="h-8 flex-1 text-accent-600 dark:text-accent-400"
 					role="img"
 					aria-label="Humidity trend over the last {trend.length} readings"
 				>
@@ -322,7 +322,7 @@
 		{#if readings.length > 5}
 			<button
 				type="button"
-				class="mt-1 text-sm font-medium text-orange-700 dark:text-orange-400"
+				class="mt-1 text-sm font-medium text-accent-700 dark:text-accent-400"
 				onclick={() => (showAll = !showAll)}
 			>
 				{showAll ? 'Show fewer' : `Show all ${total ?? readings.length}`}
@@ -331,7 +331,7 @@
 		{#if showAll && next}
 			<button
 				type="button"
-				class="mt-1 ml-3 text-sm font-medium text-orange-700 disabled:opacity-50 dark:text-orange-400"
+				class="mt-1 ml-3 text-sm font-medium text-accent-700 disabled:opacity-50 dark:text-accent-400"
 				disabled={loadingOlder}
 				onclick={loadOlder}
 			>

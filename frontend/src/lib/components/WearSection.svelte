@@ -207,7 +207,7 @@
 				<button
 					type="button"
 					disabled={busy}
-					class="ml-auto text-sm font-semibold text-orange-700 disabled:opacity-50 dark:text-orange-400"
+					class="ml-auto text-sm font-semibold text-accent-700 disabled:opacity-50 dark:text-accent-400"
 					onclick={() => (confirming = true)}
 				>
 					Replaced it: reset counters

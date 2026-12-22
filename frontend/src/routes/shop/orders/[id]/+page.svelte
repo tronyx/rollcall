@@ -434,7 +434,7 @@
 								type="radio"
 								bind:group={draft.status}
 								value="quote"
-								class="accent-orange-600"
+								class="accent-accent-600"
 							/>
 							A quote
 						</label>
@@ -443,7 +443,7 @@
 								type="radio"
 								bind:group={draft.status}
 								value="confirmed"
-								class="accent-orange-600"
+								class="accent-accent-600"
 							/>
 							A confirmed order
 						</label>

@@ -30,7 +30,7 @@
 		checked={prefs.orders}
 		disabled={busy}
 		onchange={toggle}
-		class="size-4 rounded accent-orange-600"
+		class="size-4 rounded accent-accent-600"
 	/>
 	Track orders and customers
 </label>

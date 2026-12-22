@@ -203,12 +203,12 @@
 			<li class="min-w-0">
 				<button
 					type="button"
-					class="card flex h-full w-full flex-col gap-3 text-left transition hover:ring-orange-300 hover:shadow-md motion-safe:hover:-translate-y-0.5 dark:hover:ring-orange-800"
+					class="card flex h-full w-full flex-col gap-3 text-left transition hover:ring-accent-300 hover:shadow-md motion-safe:hover:-translate-y-0.5 dark:hover:ring-accent-800"
 					onclick={() => show(c)}
 				>
 					<span class="flex w-full min-w-0 items-center gap-3">
 						<span
-							class="flex size-11 shrink-0 items-center justify-center rounded-full bg-orange-100 font-mono text-sm font-bold text-orange-800 ring-1 ring-orange-200 dark:bg-orange-950 dark:text-orange-200 dark:ring-orange-900"
+							class="flex size-11 shrink-0 items-center justify-center rounded-full bg-accent-100 font-mono text-sm font-bold text-accent-800 ring-1 ring-accent-200 dark:bg-accent-950 dark:text-accent-200 dark:ring-accent-900"
 							aria-hidden="true"
 						>
 							{initials(c.name)}

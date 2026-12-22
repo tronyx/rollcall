@@ -448,7 +448,7 @@
 		<li
 			style:padding-left="{depth * 1.25}rem"
 			data-loc={l.id}
-			class={dragId === l.id ? 'rounded-lg bg-orange-50 dark:bg-orange-950/40' : ''}
+			class={dragId === l.id ? 'rounded-lg bg-accent-50 dark:bg-accent-950/40' : ''}
 		>
 			{#if editingId === l.id}
 				{@render editor()}

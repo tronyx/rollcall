@@ -149,7 +149,7 @@
 					checked={status.auto_sync}
 					disabled={busy}
 					onchange={setAuto}
-					class="size-4 rounded accent-orange-600"
+					class="size-4 rounded accent-accent-600"
 				/>
 				Every 15 minutes
 			</label>

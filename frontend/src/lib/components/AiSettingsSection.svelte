@@ -135,7 +135,7 @@
 			{#each choices as c (c.value)}
 				<label
 					class="flex cursor-pointer gap-2 rounded-xl p-3 ring-1 {provider === c.value
-						? 'bg-orange-50 ring-orange-500 dark:bg-orange-950/40'
+						? 'bg-accent-50 ring-accent-500 dark:bg-accent-950/40'
 						: 'ring-line-strong'}"
 				>
 					<input
@@ -149,7 +149,7 @@
 							key = '';
 							removeKey = false;
 						}}
-						class="mt-1 accent-orange-600"
+						class="mt-1 accent-accent-600"
 					/>
 					<span>
 						<span class="block text-sm font-medium">{c.title}</span>
@@ -223,7 +223,7 @@
 				</div>
 				{#if keySaved}
 					<label class="mt-1 flex items-center gap-2 text-xs">
-						<input type="checkbox" bind:checked={removeKey} class="accent-orange-600" />
+						<input type="checkbox" bind:checked={removeKey} class="accent-accent-600" />
 						Remove the saved key
 					</label>
 				{/if}

@@ -29,7 +29,7 @@
 
 <!-- One spool as a dense row, for long lists. -->
 <li
-	class="relative flex items-center gap-3 px-3 py-2 {selected ? 'bg-orange-500/10' : ''}"
+	class="relative flex items-center gap-3 px-3 py-2 {selected ? 'bg-accent-500/10' : ''}"
 	class:opacity-60={!selecting && (spool.status === 'empty' || spool.status === 'archived')}
 >
 	{#if selecting}
@@ -42,7 +42,7 @@
 		></button>
 		<span
 			class="flex size-5 shrink-0 items-center justify-center rounded text-xs font-bold ring-2 {selected
-				? 'bg-orange-600 text-white ring-orange-600'
+				? 'bg-accent-600 text-white ring-accent-600'
 				: 'ring-slate-400'}"
 			aria-hidden="true"
 		>

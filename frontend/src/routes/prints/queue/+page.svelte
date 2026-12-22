@@ -333,7 +333,7 @@
 					aria-valuemax={e.copies}
 					aria-valuenow={e.done}
 				>
-					<div class="h-full bg-orange-500" style="width: {(100 * e.done) / e.copies}%"></div>
+					<div class="h-full bg-accent-500" style="width: {(100 * e.done) / e.copies}%"></div>
 				</div>
 				{#if editing === e.id}
 					<form class="mt-3 grid gap-3 sm:grid-cols-6" onsubmit={(ev) => save(ev, e)}>

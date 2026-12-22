@@ -332,7 +332,7 @@
 					/>
 					{#if editing?.token_set}
 						<span class="mt-1 flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
-							<input type="checkbox" class="size-4 accent-orange-600" bind:checked={removeToken} />
+							<input type="checkbox" class="size-4 accent-accent-600" bind:checked={removeToken} />
 							Remove the saved token
 						</span>
 					{/if}
@@ -364,7 +364,7 @@
 				<label class="flex items-center gap-2">
 					<input
 						type="checkbox"
-						class="size-4 shrink-0 accent-orange-600"
+						class="size-4 shrink-0 accent-accent-600"
 						bind:checked={form.on_low_stock}
 					/>
 					Low stock, and filaments to reorder
@@ -372,7 +372,7 @@
 				<label class="flex items-center gap-2">
 					<input
 						type="checkbox"
-						class="size-4 shrink-0 accent-orange-600"
+						class="size-4 shrink-0 accent-accent-600"
 						bind:checked={form.on_print_pending}
 					/>
 					Prints that need a spool or grams
@@ -380,7 +380,7 @@
 				<label class="flex items-center gap-2">
 					<input
 						type="checkbox"
-						class="size-4 shrink-0 accent-orange-600"
+						class="size-4 shrink-0 accent-accent-600"
 						bind:checked={form.on_drying_due}
 					/>
 					Drying due
@@ -389,7 +389,7 @@
 					<label class="flex items-start gap-2">
 						<input
 							type="checkbox"
-							class="mt-0.5 size-4 shrink-0 accent-orange-600"
+							class="mt-0.5 size-4 shrink-0 accent-accent-600"
 							checked={(form.events ?? []).includes(c.key)}
 							onchange={(e) =>
 								(form.events = toggleEvent(form.events ?? [], c.key, e.currentTarget.checked))}
@@ -405,7 +405,7 @@
 			</div>
 		</fieldset>
 		<label class="flex items-center gap-2 text-sm">
-			<input type="checkbox" class="size-4 accent-orange-600" bind:checked={form.enabled} />
+			<input type="checkbox" class="size-4 accent-accent-600" bind:checked={form.enabled} />
 			On
 		</label>
 		<div class="flex gap-2">

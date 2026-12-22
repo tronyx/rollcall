@@ -115,7 +115,7 @@
 	</label>
 	<SpoolPrinterSlot {view} {spool} />
 	<NfcMoveButton
-		class="col-span-full justify-self-start text-sm font-medium text-orange-700 hover:underline dark:text-orange-400"
+		class="col-span-full justify-self-start text-sm font-medium text-accent-700 hover:underline dark:text-accent-400"
 		onLocation={moveTo}
 	/>
 </div>

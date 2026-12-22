@@ -26,7 +26,7 @@
 	<div class="mt-1 inline-flex rounded-lg p-0.5 ring-1 ring-line-strong">
 		{#each options as o (o.title)}
 			<label
-				class="cursor-pointer rounded-md px-4 py-1.5 text-sm font-medium has-checked:bg-orange-700 has-checked:text-white has-focus-visible:ring-2 has-focus-visible:ring-orange-500"
+				class="cursor-pointer rounded-md px-4 py-1.5 text-sm font-medium has-checked:bg-accent-700 has-checked:text-white has-focus-visible:ring-2 has-focus-visible:ring-accent-500"
 			>
 				<input
 					type="radio"

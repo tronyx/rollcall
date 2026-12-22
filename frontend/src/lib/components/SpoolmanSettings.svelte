@@ -307,7 +307,7 @@
 			href="https://docs.rollcallapp.dev/printers/#-spoolman-api"
 			target="_blank"
 			rel="noopener"
-			class="font-semibold text-orange-700 dark:text-orange-400"
+			class="font-semibold text-accent-700 dark:text-accent-400"
 		>
 			More about it
 		</a>

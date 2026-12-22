@@ -126,7 +126,7 @@
 {#if open}
 	<form onsubmit={save} class="mt-3 grid gap-3 sm:grid-cols-2">
 		<label class="flex items-center gap-2 text-sm sm:col-span-2">
-			<input type="checkbox" class="size-4 accent-orange-600" bind:checked={form.enabled} />
+			<input type="checkbox" class="size-4 accent-accent-600" bind:checked={form.enabled} />
 			<span class="font-medium">Copy each backup to this storage</span>
 		</label>
 		<div class="sm:col-span-2">
@@ -213,7 +213,7 @@
 		<label class="flex items-start gap-2 text-sm sm:col-span-2">
 			<input
 				type="checkbox"
-				class="mt-0.5 size-4 accent-orange-600"
+				class="mt-0.5 size-4 accent-accent-600"
 				bind:checked={form.path_style}
 			/>
 			<span>

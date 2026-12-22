@@ -29,7 +29,7 @@
 	the Spools page, then
 	<a
 		href="{resolve('/')}?import"
-		class="font-semibold text-orange-700 hover:underline dark:text-orange-400"
+		class="font-semibold text-accent-700 hover:underline dark:text-accent-400"
 	>
 		Import a file
 	</a>.

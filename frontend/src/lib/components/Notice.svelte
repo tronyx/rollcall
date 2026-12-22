@@ -23,7 +23,7 @@
 	} = $props();
 
 	const base = `flex items-start gap-2 rounded-lg px-3 py-2 text-left text-sm ${NOTICE_TINT}`;
-	const active = 'w-full font-medium hover:bg-orange-100 dark:hover:bg-orange-900';
+	const active = 'w-full font-medium hover:bg-accent-100 dark:hover:bg-accent-900';
 </script>
 
 {#snippet body()}

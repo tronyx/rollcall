@@ -107,7 +107,7 @@
 		<video bind:this={video} playsinline muted class="aspect-[4/3] w-full bg-black object-cover"
 		></video>
 		<div
-			class="pointer-events-none absolute inset-x-8 top-1/2 h-24 -translate-y-1/2 rounded-xl ring-2 ring-orange-400/90"
+			class="pointer-events-none absolute inset-x-8 top-1/2 h-24 -translate-y-1/2 rounded-xl ring-2 ring-accent-400/90"
 		></div>
 	</div>
 	<div class="flex items-center justify-between gap-3 p-3">

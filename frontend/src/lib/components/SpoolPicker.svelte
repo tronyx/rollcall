@@ -186,7 +186,7 @@
 					role="option"
 					aria-selected={o.id === (value ?? null)}
 					class="flex cursor-pointer items-center gap-2.5 px-3 py-2 {i === active
-						? 'bg-orange-50 dark:bg-slate-800'
+						? 'bg-accent-50 dark:bg-slate-800'
 						: ''}"
 					onpointerdown={(e) => {
 						// Keep the focus in the field, so the blur doesn't close the list first.
@@ -219,7 +219,7 @@
 					{/if}
 					{#if o.id === (value ?? null)}
 						<svg
-							class="size-4 shrink-0 text-orange-700 dark:text-orange-400"
+							class="size-4 shrink-0 text-accent-700 dark:text-accent-400"
 							viewBox="0 0 20 20"
 							fill="none"
 							stroke="currentColor"

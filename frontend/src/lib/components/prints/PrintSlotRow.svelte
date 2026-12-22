@@ -160,7 +160,7 @@
 					<label class="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
 						<input
 							type="checkbox"
-							class="size-4 accent-orange-600"
+							class="size-4 accent-accent-600"
 							checked={view.remember[k] ?? true}
 							onchange={(e) => (view.remember[k] = e.currentTarget.checked)}
 						/>

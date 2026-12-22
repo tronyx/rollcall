@@ -70,7 +70,7 @@
 							aria-hidden="true"
 						>
 							<div
-								class="h-2 rounded-full bg-orange-600 dark:bg-orange-500"
+								class="h-2 rounded-full bg-accent-600 dark:bg-accent-500"
 								style="width: {Math.max(2, (r[by] / max) * 100)}%"
 							></div>
 						</div>
@@ -185,7 +185,7 @@
 					>
 						{#if m.amount > 0}
 							<span
-								class="block w-full rounded-t bg-orange-600 group-hover:opacity-80 dark:bg-orange-500"
+								class="block w-full rounded-t bg-accent-600 group-hover:opacity-80 dark:bg-accent-500"
 								style="height: {(m.amount / top) * 100}%"
 							></span>
 						{/if}

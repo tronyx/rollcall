@@ -50,7 +50,7 @@
 			href={link.href}
 			target="_blank"
 			rel="noopener noreferrer"
-			class="font-semibold text-orange-700 hover:underline dark:text-orange-400"
+			class="font-semibold text-accent-700 hover:underline dark:text-accent-400"
 		>
 			{link.label}
 		</a>

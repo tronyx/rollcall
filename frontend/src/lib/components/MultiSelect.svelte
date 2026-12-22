@@ -74,7 +74,7 @@
 	<button
 		type="button"
 		class="{cls} flex items-center justify-between gap-2 text-left {picked.size
-			? 'font-medium text-orange-800 dark:text-orange-200'
+			? 'font-medium text-accent-800 dark:text-accent-200'
 			: ''}"
 		aria-haspopup="true"
 		aria-expanded={open}
@@ -108,7 +108,7 @@
 			>
 				<input
 					type="checkbox"
-					class="size-4 shrink-0 rounded accent-orange-600"
+					class="size-4 shrink-0 rounded accent-accent-600"
 					checked={picked.has(c.value)}
 					onchange={() => toggle(c.value)}
 				/>
@@ -120,7 +120,7 @@
 		{#if picked.size}
 			<button
 				type="button"
-				class="mt-1 w-full rounded-lg px-2 py-1.5 text-left font-medium text-orange-700 hover:bg-slate-100 dark:text-orange-400 dark:hover:bg-slate-800"
+				class="mt-1 w-full rounded-lg px-2 py-1.5 text-left font-medium text-accent-700 hover:bg-slate-100 dark:text-accent-400 dark:hover:bg-slate-800"
 				onclick={() => {
 					value = undefined;
 					open = false;

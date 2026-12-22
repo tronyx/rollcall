@@ -161,8 +161,8 @@
 <button
 	bind:this={button}
 	type="button"
-	class="help-btn inline-flex size-4 shrink-0 items-center justify-center rounded-full align-middle hover:text-orange-700 focus-visible:text-orange-700 dark:hover:text-orange-400 dark:focus-visible:text-orange-400 {open
-		? 'text-orange-700 dark:text-orange-400'
+	class="help-btn inline-flex size-4 shrink-0 items-center justify-center rounded-full align-middle hover:text-accent-700 focus-visible:text-accent-700 dark:hover:text-accent-400 dark:focus-visible:text-accent-400 {open
+		? 'text-accent-700 dark:text-accent-400'
 		: 'text-slate-500 dark:text-slate-400'}"
 	aria-label="Help: {label ?? id}"
 	aria-expanded={open}
@@ -202,7 +202,7 @@
 			href={doc}
 			target="_blank"
 			rel="noopener"
-			class="mt-2 inline-block font-medium text-orange-700 hover:underline dark:text-orange-400"
+			class="mt-2 inline-block font-medium text-accent-700 hover:underline dark:text-accent-400"
 		>
 			More in the docs <span aria-hidden="true">↗</span>
 		</a>

@@ -457,7 +457,7 @@
 	type="button"
 	data-write
 	onclick={() => (addOpen = true)}
-	class="fixed right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-30 rounded-full bg-orange-700 px-5 py-3.5 font-semibold text-white shadow-lg hover:bg-orange-800 sm:hidden"
+	class="fixed right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-30 rounded-full bg-accent-700 px-5 py-3.5 font-semibold text-white shadow-lg hover:bg-accent-800 sm:hidden"
 	class:hidden={selecting}
 	aria-label="Add spool"
 >

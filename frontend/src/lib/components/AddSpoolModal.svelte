@@ -565,7 +565,7 @@
 					Bought several?
 					<button
 						type="button"
-						class="font-semibold text-orange-700 hover:underline dark:text-orange-400"
+						class="font-semibold text-accent-700 hover:underline dark:text-accent-400"
 						onclick={() => {
 							close();
 							onImportOrder?.();
@@ -580,7 +580,7 @@
 					Coming from Spoolman or another app?
 					<button
 						type="button"
-						class="font-semibold text-orange-700 hover:underline dark:text-orange-400"
+						class="font-semibold text-accent-700 hover:underline dark:text-accent-400"
 						onclick={() => {
 							close();
 							onImportFile?.();

@@ -171,7 +171,7 @@
 			</label>
 			<div class="flex flex-wrap items-center justify-between gap-2">
 				<label class="flex items-center gap-2 text-sm">
-					<input type="checkbox" class="size-4 accent-orange-600" bind:checked={attach} />
+					<input type="checkbox" class="size-4 accent-accent-600" bind:checked={attach} />
 					Attach the {kind.toLowerCase()} as a PDF
 				</label>
 				<button type="button" class="link-action text-sm" onclick={preview}>

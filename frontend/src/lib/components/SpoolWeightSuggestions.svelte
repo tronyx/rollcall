@@ -49,7 +49,7 @@
 					class="rounded-full px-2.5 py-1 ring-1 ring-line-strong hover:bg-slate-100 dark:hover:bg-slate-800 {Number(
 						weight
 					) === Number(k.weight_g)
-						? 'bg-orange-50 ring-orange-400 dark:bg-slate-800 dark:ring-orange-500'
+						? 'bg-accent-50 ring-accent-400 dark:bg-slate-800 dark:ring-accent-500'
 						: ''}"
 				>
 					{k.name} · {Number(k.weight_g)} g
