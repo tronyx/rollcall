@@ -1,6 +1,6 @@
 //! A scale that weighs a spool and reads its NFC tag: `POST /api/spools/scale`.
 
-use super::{spool_access, spool_tags, spools};
+use super::{spool_tags, spool_visible, spools};
 use crate::{
     db::{Db, q},
     error::{AppError, AppResult},
@@ -55,9 +55,9 @@ async fn find(pool: &Db, me: Uuid, column: &str, value: &str) -> AppResult<Optio
     let ids: Vec<Uuid> = pool
         .column(
             q(format!(
-                "SELECT s.id FROM spools s WHERE s.{column} = $1 AND {} IS NOT NULL \
+                "SELECT s.id FROM spools s WHERE s.{column} = $1 AND {} \
                  ORDER BY (s.owner_id = $2) DESC, s.updated_at DESC LIMIT 1",
-                spool_access("s.owner_id", "s.location_id", "$2")
+                spool_visible("s.owner_id", "s.location_id", "$2")
             ))
             .bind(value)
             .bind(me),

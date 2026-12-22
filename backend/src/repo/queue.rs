@@ -6,17 +6,13 @@ use crate::{
     db::{Db, new_id, now, q},
     error::{AppError, AppResult},
     models::{
-        LibraryModelDetail, NewQueueEntry, QueueEntry, QueueNeed, SlicedPlate, UpdateQueueEntry,
-        trim_opt,
+        ModelFile, NewQueueEntry, QueueEntry, QueueNeed, SlicedPlate, UpdateQueueEntry, trim_opt,
     },
     repo::{library, spool_page::color_family},
 };
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
-use std::{
-    collections::{HashMap, hash_map::Entry},
-    path::Path,
-};
+use std::{collections::HashMap, path::Path};
 use uuid::Uuid;
 
 /// The most copies one entry asks for.
@@ -96,14 +92,8 @@ pub async fn list(pool: &Db, uploads: &Path, root: &Path, me: Uuid) -> AppResult
         )
         .await?;
 
-    // Each model's 3MF plates and thumbnail, read once.
-    let mut models: HashMap<Uuid, LibraryModelDetail> = HashMap::new();
-    for r in &rows {
-        if let Entry::Vacant(slot) = models.entry(r.model_id) {
-            let d = library::get(pool, me, r.model_id).await?;
-            slot.insert(library::with_plates(pool, uploads, root, d).await?);
-        }
-    }
+    // Each model's 3MF plates and thumbnail, read together.
+    let models = library::queued(pool, uploads, root, me).await?;
 
     // Copies done, model by model.
     let mut done: HashMap<Uuid, i32> = HashMap::new();
@@ -142,10 +132,12 @@ pub async fn list(pool: &Db, uploads: &Path, root: &Path, me: Uuid) -> AppResult
         .collect();
     let mut out = Vec::with_capacity(rows.len());
     for r in rows {
-        let d = &models[&r.model_id];
+        let (thumbnail_url, files) = models
+            .get(&r.model_id)
+            .map_or((None, &[][..]), |m| (m.thumbnail_url.clone(), &m.files[..]));
         let n_done = done.get(&r.id).copied().unwrap_or_default();
         let left = r.copies - n_done;
-        let (each, seconds_each) = one_copy(d, r.plate);
+        let (each, seconds_each) = one_copy(files, r.plate);
         let mut needs = Vec::new();
         for (filament_type, color_hex, grams) in each {
             let grams = grams * Decimal::from(left.max(0));
@@ -171,7 +163,7 @@ pub async fn list(pool: &Db, uploads: &Path, root: &Path, me: Uuid) -> AppResult
             id: r.id,
             model_id: r.model_id,
             model_name: r.model_name,
-            thumbnail_url: d.model.thumbnail_url.clone(),
+            thumbnail_url,
             plate: r.plate,
             copies: r.copies,
             done: n_done,
@@ -204,9 +196,17 @@ pub async fn get(
         .ok_or(AppError::NotFound("queue entry"))
 }
 
-/// Adds a model at the bottom of the queue.
-pub async fn add(pool: &Db, me: Uuid, body: &NewQueueEntry) -> AppResult<Uuid> {
-    library::summary(pool, me, body.model_id).await?;
+/// Adds a model at the bottom of the queue, and keeps what its sliced 3MFs
+/// take, so showing the queue reads no file.
+pub async fn add(
+    pool: &Db,
+    uploads: &Path,
+    root: &Path,
+    me: Uuid,
+    body: &NewQueueEntry,
+) -> AppResult<Uuid> {
+    let model = library::get(pool, me, body.model_id).await?;
+    library::with_plates(pool, uploads, root, model).await?;
     let copies = body.copies.unwrap_or(1);
     check(pool, me, body.plate, copies, 0, body.printer_id).await?;
     let id = new_id();
@@ -380,13 +380,12 @@ fn count_done(entries: &[Slot], printed: &[DateTime<Utc>]) -> Vec<i32> {
 /// first sliced 3MF of the model that has the plate (or any plate).
 #[allow(clippy::type_complexity)]
 fn one_copy(
-    d: &LibraryModelDetail,
+    files: &[ModelFile],
     plate: Option<i32>,
 ) -> (Vec<(Option<String>, Option<String>, Decimal)>, Option<i64>) {
     let wanted =
         |p: &SlicedPlate| p.sliced && plate.is_none_or(|n| i64::from(p.plate) == i64::from(n));
-    let Some(file) = d
-        .files
+    let Some(file) = files
         .iter()
         .find(|f| f.format == "3mf" && f.plates.iter().any(wanted))
     else {

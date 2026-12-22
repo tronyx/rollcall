@@ -2,7 +2,7 @@
 //! the order lists come in, and one spool or several by id.
 
 use super::{per_spool, spools_left};
-use crate::repo::{contains_pattern, spool_access};
+use crate::repo::{contains_pattern, spool_access, spool_visible};
 use crate::{
     db::{Arg, Db, ilike, now, q},
     error::{AppError, AppResult},
@@ -139,7 +139,9 @@ pub(in crate::repo) async fn spool_where(
 ) -> AppResult<(String, Vec<Arg>)> {
     let terms = search_terms(f.q.as_deref());
     let color = f.color.as_deref().and_then(contains_pattern);
-    let access = spool_access("s.owner_id", "s.location_id", "$10");
+    // The spools `me` can see, in a form the indexes serve; the access
+    // itself is in the SELECT list.
+    let visible = spool_visible("s.owner_id", "s.location_id", "$10");
     // $1 to $13 are fixed; the search words, the custom field filters, the
     // ids and the locations follow, numbered as they are added.
     let mut args: Vec<Arg> = vec![
@@ -160,7 +162,7 @@ pub(in crate::repo) async fn spool_where(
     ];
     let mut sql = format!(
         r#"
-        {access} IS NOT NULL
+        {visible}
           AND ($1 IS NULL OR s.id = $1)
           AND ($2 IS NULL OR m.code = upper($2))
           AND ($3 IS NULL OR m.family = upper($3) OR m.code = upper($3))

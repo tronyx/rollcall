@@ -1693,3 +1693,135 @@ async fn an_older_backup_keeps_its_admins() {
     std::fs::remove_dir_all(uploads).ok();
     std::fs::remove_dir_all(dir).ok();
 }
+
+/// The list filters `spool_visible` and `spool_editable` pick the same
+/// spools as `spool_access` does: own spools, spools in locations shared to
+/// view or to edit, and not the rest.
+#[tokio::test]
+async fn the_list_filters_match_spool_access() {
+    use rollcall::db::{now, q};
+    use rollcall::repo::{spool_access, spool_editable, spool_visible};
+    use uuid::Uuid;
+    let pool = test_db().await;
+    let user = |name: &'static str| {
+        let pool = pool.clone();
+        async move {
+            let id = Uuid::new_v4();
+            pool.run(
+                q("INSERT INTO users (id, username, password_hash, is_admin, created_at, updated_at) \
+                   VALUES ($1, $2, 'x', false, $3, $3)")
+                .bind(id)
+                .bind(name)
+                .bind(now()),
+            )
+            .await
+            .unwrap();
+            id
+        }
+    };
+    let (alice, bob, carol) = (user("alice").await, user("bob").await, user("carol").await);
+    let brand = Uuid::new_v4();
+    pool.run(
+        q("INSERT INTO brands (id, name, created_at, updated_at) VALUES ($1, 'Acme', $2, $2)")
+            .bind(brand)
+            .bind(now()),
+    )
+    .await
+    .unwrap();
+    let mut filaments = std::collections::HashMap::new();
+    for owner in [alice, bob, carol] {
+        let id = Uuid::new_v4();
+        pool.run(
+            q(
+                "INSERT INTO filaments (id, owner_id, brand_id, material_id, color_name) \
+               SELECT $1, $2, $3, id, 'Black' FROM materials WHERE code = 'PLA'",
+            )
+            .bind(id)
+            .bind(owner)
+            .bind(brand),
+        )
+        .await
+        .unwrap();
+        filaments.insert(owner, id);
+    }
+    let location = |owner: Uuid, name: &'static str| {
+        let pool = pool.clone();
+        async move {
+            let id = Uuid::new_v4();
+            pool.run(
+                q("INSERT INTO locations (id, owner_id, name) VALUES ($1, $2, $3)")
+                    .bind(id)
+                    .bind(owner)
+                    .bind(name),
+            )
+            .await
+            .unwrap();
+            id
+        }
+    };
+    let viewed = location(alice, "Shelf").await;
+    let edited = location(alice, "Dry box").await;
+    let private = location(alice, "Drawer").await;
+    let carols = location(carol, "Carol's shelf").await;
+    for (loc, who, access) in [
+        (viewed, bob, "view"),
+        (edited, bob, "edit"),
+        (carols, alice, "view"),
+    ] {
+        pool.run(
+            q("INSERT INTO location_shares (location_id, user_id, access) VALUES ($1, $2, $3)")
+                .bind(loc)
+                .bind(who)
+                .bind(access),
+        )
+        .await
+        .unwrap();
+    }
+    let mut spools = Vec::new();
+    for (owner, loc) in [
+        (alice, Some(viewed)),
+        (alice, Some(edited)),
+        (alice, Some(private)),
+        (alice, None),
+        (bob, None),
+        (carol, Some(carols)),
+        (carol, None),
+    ] {
+        let id = Uuid::new_v4();
+        pool.run(
+            q("INSERT INTO spools \
+               (id, owner_id, filament_id, location_id, status, initial_weight_g, remaining_weight_g) \
+               VALUES ($1, $2, $3, $4, 'active', 1000, 1000)")
+            .bind(id)
+            .bind(owner)
+            .bind(filaments[&owner])
+            .bind(loc),
+        )
+        .await
+        .unwrap();
+        spools.push(id);
+    }
+    let ids = |filter: String, me: Uuid| {
+        let pool = pool.clone();
+        async move {
+            let mut ids: Vec<Uuid> = pool
+                .column(q(format!("SELECT s.id FROM spools s WHERE {filter}")).bind(me))
+                .await
+                .unwrap();
+            ids.sort();
+            ids
+        }
+    };
+    let access = spool_access("s.owner_id", "s.location_id", "$1");
+    for (me, sees, edits) in [(alice, 5, 4), (bob, 3, 2), (carol, 2, 2)] {
+        let visible = ids(spool_visible("s.owner_id", "s.location_id", "$1"), me).await;
+        assert_eq!(visible, ids(format!("{access} IS NOT NULL"), me).await);
+        assert_eq!(visible.len(), sees);
+        let editable = ids(spool_editable("s.owner_id", "s.location_id", "$1"), me).await;
+        assert_eq!(
+            editable,
+            ids(format!("{access} IN ('owner', 'edit')"), me).await
+        );
+        assert_eq!(editable.len(), edits);
+    }
+}

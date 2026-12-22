@@ -2,7 +2,7 @@
 //! several, and a tag is on one of its owner's spools at a time, so a
 //! phone or a scale that reads only the serial finds the spool.
 
-use super::{activity::spool_name, spool_access, spools};
+use super::{activity::spool_name, spool_access, spool_visible, spools};
 use crate::{
     db::{Db, Tx, q},
     error::{AppError, AppResult},
@@ -37,9 +37,9 @@ pub async fn find(pool: &Db, me: Uuid, uid: &str) -> AppResult<Option<Uuid>> {
         .column(
             q(format!(
                 "SELECT s.id FROM spool_tags t JOIN spools s ON s.id = t.spool_id \
-                 WHERE t.uid = $1 AND {} IS NOT NULL \
+                 WHERE t.uid = $1 AND {} \
                  ORDER BY (s.owner_id = $2) DESC, s.updated_at DESC LIMIT 1",
-                spool_access("s.owner_id", "s.location_id", "$2")
+                spool_visible("s.owner_id", "s.location_id", "$2")
             ))
             .bind(uid)
             .bind(me),

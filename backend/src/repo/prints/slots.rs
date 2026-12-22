@@ -55,9 +55,9 @@ pub async fn match_spool(
         JOIN spools s ON s.filament_id = sp.filament_id
         JOIN filaments f ON f.id = s.filament_id
         WHERE sp.owner_id = $2 AND sp.name = $1 AND s.status IN ('active', 'drying', 'sealed')
-          AND {} IN ('owner', 'edit'){in_printer}
+          AND {}{in_printer}
         "#,
-        crate::repo::spool_access("s.owner_id", "s.location_id", "$2")
+        crate::repo::spool_editable("s.owner_id", "s.location_id", "$2")
     ))
     .bind(profile)
     .bind(me);

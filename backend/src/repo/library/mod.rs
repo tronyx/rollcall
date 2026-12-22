@@ -21,7 +21,7 @@ pub use files::{
     clear_thumbnail, delete_file, duplicates, file, file_path, files_of, first_thumbnail,
     open_link, opened, remove_orphan_files, save_picture, set_thumbnail, thumbnail,
 };
-pub use prints::{link_print, set_print_model, with_plates};
+pub use prints::{Queued, link_print, queued, set_print_model, with_plates};
 use queries::row;
 pub use queries::{MAX_PAGE, facets, get, list, page, summary};
 pub use scan::{library_folder, scan};
@@ -165,10 +165,7 @@ async fn finish(pool: &Db, me: Uuid, rows: Vec<ModelRow>) -> AppResult<Vec<Libra
             let (file_count, size_bytes, mut formats) = sizes.remove(&r.id).unwrap_or_default();
             formats.sort();
             LibraryModel {
-                thumbnail_url: r.thumbnail.as_deref().map(|t| {
-                    let v = t.split('.').next().unwrap_or(t);
-                    format!("/api/models/{}/thumbnail?v={v}", r.id)
-                }),
+                thumbnail_url: thumbnail_url(r.id, r.thumbnail.as_deref()),
                 tags: tag_map.remove(&r.id).unwrap_or_default(),
                 formats,
                 file_count,
@@ -187,4 +184,12 @@ async fn finish(pool: &Db, me: Uuid, rows: Vec<ModelRow>) -> AppResult<Vec<Libra
             }
         })
         .collect())
+}
+
+/// The address of a model's thumbnail, which changes with the picture.
+pub(crate) fn thumbnail_url(id: Uuid, thumbnail: Option<&str>) -> Option<String> {
+    thumbnail.map(|t| {
+        let v = t.split('.').next().unwrap_or(t);
+        format!("/api/models/{id}/thumbnail?v={v}")
+    })
 }
