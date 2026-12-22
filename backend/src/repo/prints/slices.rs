@@ -332,12 +332,16 @@ async fn find_waiting(
             .bind(me),
         )
         .await?;
-    // The slice this printer started (see [`mark_printing`]), unless the
-    // printer's own file rules it out.
-    if let Some((id, n, ..)) = waiting.iter().find(|w| {
-        w.6 == Some(printer_id)
-            && !(hint.exact && distance(w.5.0, w.4.map(i64::from), hint).is_some_and(|d| d > NEAR))
-    }) {
+    // The printer's own file rules out a slice far from it: another plate,
+    // maybe of the same name (a project's plates may all have its name).
+    let ruled_out = |grams: OptDec, seconds: Option<i32>| {
+        hint.exact && distance(grams.0, seconds.map(i64::from), hint).is_some_and(|d| d > NEAR)
+    };
+    // The slice this printer started (see [`mark_printing`]).
+    if let Some((id, n, ..)) = waiting
+        .iter()
+        .find(|w| w.6 == Some(printer_id) && !ruled_out(w.5, w.4))
+    {
         return Ok(Some((*id, temp_name(n), Vec::new())));
     }
     // Another printer's slice isn't this one's.
@@ -345,7 +349,10 @@ async fn find_waiting(
         .into_iter()
         .filter(|w| w.6.is_none_or(|p| p == printer_id))
         .collect();
-    if let Some((id, ..)) = waiting.iter().find(|(_, n, ..)| same_job(job_name, n)) {
+    if let Some((id, ..)) = waiting
+        .iter()
+        .find(|w| same_job(job_name, &w.1) && !ruled_out(w.5, w.4))
+    {
         return Ok(Some((*id, false, Vec::new())));
     }
     let since = now() - chrono::Duration::hours(TEMP_HOURS);

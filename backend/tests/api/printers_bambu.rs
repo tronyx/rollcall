@@ -1877,3 +1877,79 @@ async fn a_slice_printing_outlasts_the_next_plate_sliced() {
     assert!(!waiting(plate_2).await, "a cancelled job kept its slice");
     assert!(waiting(plate_2_again).await);
 }
+
+/// A printer that logs every print from its own file (Klipper) logs a
+/// plate while the next one, sliced under the same name, waits: the file's
+/// grams and time rule that slice out, so it isn't taken away with it.
+#[tokio::test]
+async fn a_print_from_its_file_leaves_another_plate_of_its_name() {
+    use rollcall::{
+        gcode::{SlicedPrint, SlotUsage},
+        repo::prints::create_from_printer,
+    };
+    use rust_decimal::Decimal;
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+    let owner = rollcall::repo::accounts::find_by_username(&pool, "tester")
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    let (_, printer) = call(&app, Method::POST, "/printers", Some(json!({"name": "U1"}))).await;
+    let printer_id = uuid::Uuid::parse_str(printer["id"].as_str().unwrap()).unwrap();
+    let waiting = |id: uuid::Uuid| {
+        let app = app.clone();
+        async move {
+            let (status, p) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
+            status == StatusCode::OK && p["awaiting_print"] == true
+        }
+    };
+    let file = |grams: i64| SlicedPrint {
+        slots: vec![SlotUsage {
+            slot: 1,
+            grams: Decimal::from(grams),
+            profile: None,
+            filament_type: None,
+            color_hex: None,
+        }],
+        ..Default::default()
+    };
+
+    // The second plate is sliced (80 g) while the first (40 g) prints.
+    let (_, p) = post_slice(&app, "Gift%20Box", &orca_gcode(&[("Generic PETG", "80")])).await;
+    let plate_2 = uuid::Uuid::parse_str(p["id"].as_str().unwrap()).unwrap();
+
+    // The first ends, logged from its own file.
+    let (print, created) = create_from_printer(
+        &pool,
+        owner,
+        printer_id,
+        "job-1",
+        "Gift Box",
+        &file(40),
+        &file(40),
+        &Default::default(),
+        true,
+    )
+    .await
+    .unwrap();
+    assert!(created);
+    assert_ne!(print.id, plate_2);
+    assert!(waiting(plate_2).await, "the next plate's slice went");
+
+    // The second plate's own print takes it away.
+    create_from_printer(
+        &pool,
+        owner,
+        printer_id,
+        "job-2",
+        "Gift Box",
+        &file(80),
+        &file(80),
+        &Default::default(),
+        true,
+    )
+    .await
+    .unwrap();
+    assert!(!waiting(plate_2).await, "the printed plate's slice stayed");
+}
