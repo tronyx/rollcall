@@ -114,5 +114,15 @@ If Rollcall is also [connected to the printer](prints.md#-straight-from-a-klippe
 
 - Each address works only for this API, and Rollcall's API tokens don't work here. Make one address per printer or app, so you can delete one without the others.
 - **Delete** under **Settings › Apps and printers** stops an address straight away, and changing your password stops them all. An open WebSocket is closed within a minute.
+- **It lasts** sets a lifetime when you make an address: 7 days, 30 days, 90 days or a year. After its last day the address is refused, as a deleted one is, and the list marks it **Expired**. Make a new one for the printer. The list also shows when each address was last used, so you can spot one that's no longer in use.
 - After 10 requests with a wrong address in 15 minutes from one place, more wrong ones from there are refused for a while, as with signing in. Requests with a right address always go through, so a printer left with a deleted address doesn't stop the others beside it.
-- Rollcall leaves the secret part of the address out of its log.
+- Rollcall leaves the secret part of the address out of its log. A reverse proxy in front of Rollcall writes the whole address in its own access log unless told not to. In nginx, for example, log the address with the secret cut out:
+
+  ```nginx
+  map $request_uri $rollcall_uri {
+      ~^(?<start>.*/spoolman/)[^/]+(?<rest>.*)$ $start***$rest;
+      default $request_uri;
+  }
+  log_format rollcall '$remote_addr [$time_local] "$request_method $rollcall_uri" $status';
+  access_log /var/log/nginx/rollcall.log rollcall;
+  ```

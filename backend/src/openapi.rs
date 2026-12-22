@@ -220,9 +220,10 @@ fn build() -> Value {
                     "type": "apiKey",
                     "in": "cookie",
                     "name": crate::auth::SESSION_COOKIE,
-                    "description": "The cookie signing in sets. The account's role decides \
-                                    what it may do: a viewer `read`, a member `write`, an \
-                                    admin `admin`.",
+                    "description": "The cookie signing in sets: on HTTPS at the site's root it \
+                                    is named `__Host-rollcall_session` instead. The account's \
+                                    role decides what it may do: a viewer `read`, a member \
+                                    `write`, an admin `admin`.",
                 },
                 TOKEN: {
                     "type": "http",

@@ -56,7 +56,7 @@ export interface paths {
         put?: never;
         /**
          * Make a Spoolman token
-         * @description The printer or app is given `<Rollcall's address>/spoolman/<secret>` as its Spoolman server. With it, it reads your spools, reports the filament it uses and links NFC tags; it works nowhere else. `client` says which printer or app it's for, for its setup steps. A view-only account can't make one.
+         * @description The printer or app is given `<Rollcall's address>/spoolman/<secret>` as its Spoolman server. With it, it reads your spools, reports the filament it uses and links NFC tags; it works nowhere else. `client` says which printer or app it's for, for its setup steps. With `expires_in_days` it stops working after that many days. A view-only account can't make one.
          */
         post: operations["accounts_create_spoolman_token"];
         delete?: never;
@@ -3876,6 +3876,11 @@ export interface components {
         /** @description `POST /api/account/spoolman-tokens`. */
         CreateSpoolmanToken: {
             client?: components["schemas"]["SpoolmanClient"] | null;
+            /**
+             * Format: int64
+             * @description How many days the address works for. Left out, it doesn't expire.
+             */
+            expires_in_days?: number | null;
             name: string;
         };
         Credentials: {
@@ -6805,6 +6810,13 @@ export interface components {
             client: components["schemas"]["SpoolmanClient"] | null;
             /** Format: date-time */
             created_at: string;
+            /** @description Past `expires_at`: it is refused until it is replaced. */
+            expired: boolean;
+            /**
+             * Format: date-time
+             * @description When it stops working. Null means never.
+             */
+            expires_at: string | null;
             /** Format: uuid */
             id: string;
             /**

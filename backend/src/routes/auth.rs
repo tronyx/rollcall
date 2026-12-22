@@ -266,6 +266,20 @@ async fn tokens(
 /// The longest a token can be set to last: ten years.
 const MAX_TOKEN_DAYS: i64 = 3650;
 
+/// When a token made now to last `days` stops working: never when left out.
+fn token_expiry(days: Option<i64>) -> AppResult<Option<chrono::DateTime<chrono::Utc>>> {
+    match days {
+        None => Ok(None),
+        Some(days) if (1..=MAX_TOKEN_DAYS).contains(&days) => {
+            Ok(Some(crate::db::now() + chrono::Duration::days(days)))
+        }
+        Some(_) => Err(AppError::BadRequest(format!(
+            "A token lasts between 1 and {MAX_TOKEN_DAYS} days, or leave it out for one \
+             that doesn't expire."
+        ))),
+    }
+}
+
 /// A new token is `write` unless it says otherwise: enough for the slicer
 /// script and a scale, and not for backups, accounts or server settings.
 #[utoipa::path(
@@ -303,18 +317,7 @@ async fn create_token(
             message: "An API token can't make a token with more access than it has.".into(),
         });
     }
-    let expires_at = match body.expires_in_days {
-        None => None,
-        Some(days) if (1..=MAX_TOKEN_DAYS).contains(&days) => {
-            Some(crate::db::now() + chrono::Duration::days(days))
-        }
-        Some(_) => {
-            return Err(AppError::BadRequest(format!(
-                "A token lasts between 1 and {MAX_TOKEN_DAYS} days, or leave it out for one \
-                 that doesn't expire."
-            )));
-        }
-    };
+    let expires_at = token_expiry(body.expires_in_days)?;
     let secret = format!("{}{}", auth::TOKEN_PREFIX, auth::new_secret());
     let token = accounts::create_token_with(
         &s.pool,
@@ -348,7 +351,7 @@ async fn spoolman_tokens(
     post,
     path = "/account/spoolman-tokens",
     summary = "Make a Spoolman token",
-    description = "The printer or app is given `<Rollcall's address>/spoolman/<secret>` as its Spoolman server. With it, it reads your spools, reports the filament it uses and links NFC tags; it works nowhere else. `client` says which printer or app it's for, for its setup steps. A view-only account can't make one.",
+    description = "The printer or app is given `<Rollcall's address>/spoolman/<secret>` as its Spoolman server. With it, it reads your spools, reports the filament it uses and links NFC tags; it works nowhere else. `client` says which printer or app it's for, for its setup steps. With `expires_in_days` it stops working after that many days. A view-only account can't make one.",
     responses((status = 201, description = "The token. Its secret is shown this once.", body = NewSpoolmanToken)),
 )]
 async fn create_spoolman_token(
@@ -360,6 +363,7 @@ async fn create_spoolman_token(
     if name.is_empty() {
         return Err(AppError::BadRequest("Give the token a name.".into()));
     }
+    let expires_at = token_expiry(body.expires_in_days)?;
     let secret = format!("{}{}", crate::spoolman::TOKEN_PREFIX, auth::new_secret());
     let token = spoolman::create_token(
         &s.pool,
@@ -367,6 +371,7 @@ async fn create_spoolman_token(
         name,
         body.client,
         &auth::hash_secret(&secret),
+        expires_at,
     )
     .await?;
     Ok((

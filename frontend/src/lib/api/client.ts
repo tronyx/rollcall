@@ -559,8 +559,13 @@ export const api = {
 	createToken: (body: CreateApiToken) => request<NewApiToken>('POST', '/account/tokens', body),
 	deleteToken: (id: string) => request<void>('DELETE', `/account/tokens/${id}`),
 	spoolmanTokens: () => request<SpoolmanToken[]>('GET', '/account/spoolman-tokens'),
-	createSpoolmanToken: (name: string, client: SpoolmanClient) =>
-		request<NewSpoolmanToken>('POST', '/account/spoolman-tokens', { name, client }),
+	/** `days` 0 makes an address that doesn't expire. */
+	createSpoolmanToken: (name: string, client: SpoolmanClient, days = 0) =>
+		request<NewSpoolmanToken>('POST', '/account/spoolman-tokens', {
+			name,
+			client,
+			...(days > 0 ? { expires_in_days: days } : {})
+		}),
 	deleteSpoolmanToken: (id: string) => request<void>('DELETE', `/account/spoolman-tokens/${id}`),
 	users: () => request<User[]>('GET', '/users'),
 	addUser: (body: NewUser) => request<User>('POST', '/users', body),

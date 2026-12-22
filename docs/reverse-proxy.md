@@ -67,6 +67,9 @@ server {
     # Backups to restore can be large; 0 means no limit.
     client_max_body_size 0;
 
+    # Browsers that have been here come back on HTTPS only, for a year.
+    add_header Strict-Transport-Security "max-age=31536000" always;
+
     location / {
         proxy_pass http://127.0.0.1:8080;
         proxy_http_version 1.1;
@@ -87,6 +90,8 @@ server {
 ```
 
 On nginx older than 1.25.1, write `listen 443 ssl http2;` and leave out `http2 on;`. Rollcall's `X-Accel-Buffering: no` header already turns buffering off for live updates.
+
+`Strict-Transport-Security` (HSTS) tells a browser to use HTTPS for this site from then on, so a password is never sent in plain text by mistake. Rollcall doesn't send it itself, because it can't tell how it is reached. Add it once HTTPS works, since a browser keeps to it for the `max-age` (here a year) even if you go back to plain HTTP. Caddy and Traefik don't add it by themselves either: in Caddy, add `header Strict-Transport-Security "max-age=31536000"` inside the site block.
 
 ## 🧭 Nginx Proxy Manager
 

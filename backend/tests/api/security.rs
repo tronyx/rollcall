@@ -187,6 +187,112 @@ fn behind_proxy(pool: Db) -> Router {
 
 const PROXY: &str = "172.18.0.2";
 
+/// On HTTPS at the root, the session cookie is the `__Host-` one: a host
+/// beside Rollcall under the same domain can set a plain `rollcall_session`
+/// for the whole domain, but never a `__Host-` cookie, so the browser's own
+/// session wins over one planted to sign it into someone else's account.
+#[tokio::test]
+async fn the_https_session_cookie_is_host_only() {
+    let pool = test_db().await;
+    let app = behind_proxy(pool.clone());
+    let https = [("x-forwarded-proto", "https")];
+    let set_cookies = |h: &HeaderMap| -> Vec<String> {
+        h.get_all(header::SET_COOKIE)
+            .iter()
+            .map(|v| v.to_str().unwrap().to_string())
+            .collect()
+    };
+    let creds = |name: &str| Some(json!({ "username": name, "password": "correct horse" }));
+    let (status, h, _) = send_from(
+        &app,
+        PROXY,
+        Method::POST,
+        "/auth/register",
+        creds("chris"),
+        &https,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let set = set_cookies(&h);
+    assert_eq!(set.len(), 2, "{set:?}");
+    assert!(
+        set[0].starts_with("__Host-rollcall_session=")
+            && set[0].contains("; Path=/;")
+            && set[0].contains("; Secure")
+            && !set[0].contains("Domain"),
+        "{set:?}"
+    );
+    // A plain cookie from before is cleared, so it can't linger.
+    assert!(
+        set[1].starts_with("rollcall_session=;") && set[1].contains("Max-Age=0"),
+        "{set:?}"
+    );
+    let chris = set[0].split(';').next().unwrap().to_string();
+
+    // Someone else's session, as a sibling host would plant it.
+    let hash = rollcall::auth::hash_password("correct horse")
+        .await
+        .unwrap();
+    rollcall::repo::accounts::create_user(&pool, "mallory", &hash, true)
+        .await
+        .unwrap();
+    let (status, h, _) = send_from(
+        &app,
+        PROXY,
+        Method::POST,
+        "/auth/login",
+        creds("mallory"),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let mallory = set_cookies(&h)[0].split(';').next().unwrap().to_string();
+    assert!(
+        mallory.starts_with("rollcall_session="),
+        "plain http: {mallory}"
+    );
+
+    let who = |cookies: String| {
+        let app = app.clone();
+        async move {
+            let (_, _, st) = send_from(
+                &app,
+                PROXY,
+                Method::GET,
+                "/auth/status",
+                None,
+                &[("cookie", &cookies)],
+            )
+            .await;
+            st["user"]["username"].clone()
+        }
+    };
+    assert_eq!(who(format!("{mallory}; {chris}")).await, "chris");
+    assert_eq!(who(format!("{chris}; {mallory}")).await, "chris");
+    // A plain cookie alone still signs in: plain http, a base path, and
+    // sessions from before the `__Host-` name.
+    assert_eq!(who(mallory.clone()).await, "mallory");
+
+    // Signing out on https clears both.
+    let (status, h, _) = send_from(
+        &app,
+        PROXY,
+        Method::POST,
+        "/auth/logout",
+        None,
+        &[https[0], ("cookie", &chris)],
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let set = set_cookies(&h);
+    assert!(
+        set[0].starts_with("__Host-rollcall_session=;") && set[0].contains("Max-Age=0"),
+        "{set:?}"
+    );
+    assert!(set[1].starts_with("rollcall_session=;"), "{set:?}");
+    assert_eq!(who(chris).await, Value::Null);
+}
+
 /// `X-Forwarded-For` and `X-Forwarded-Proto` count only from a proxy in
 /// TRUSTED_PROXIES. From anyone else they are something the client made up.
 #[tokio::test]
