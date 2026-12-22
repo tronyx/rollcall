@@ -4,6 +4,26 @@ The notable changes to Rollcall, newest first.
 
 Rollcall uses [semantic versioning](https://semver.org). Each release is a merge of `develop` into `main`, with its own [GitHub release](https://github.com/tronyx/rollcall/releases) and Docker image tag (such as `:0.1.0`). Versions before 1.0 are betas: things can still change between them. Changes waiting on `develop` are in [changelog.d/](changelog.d/), one file each, until the next release lists them here.
 
+## 0.8.3 (beta), 2026-12-22
+
+### Fixed
+
+- **Weight changes on PostgreSQL and MySQL**: a spool unshared or taken out of its printer while its weight is being changed now waits for that change, as on SQLite, instead of slipping in between the check and the save.
+- **Brand filter on a large server**: the list of brands in use is worked out from the spools you can see, not from every account's filaments.
+- **Only this spool**: when the spool got its filament but reading the new filament back failed, the form said "Could not save the filament". It now closes on what you saved and the page loads the filament again.
+- **Merging entries**: a merge waiting for you to confirm it is taken back when one of the picked spools changes (opened on another device, say), so you never confirm something it would no longer do.
+- **Workshop mode** stops decorative movement too: new Activity lines don't slide in, and loading outlines and live dots don't pulse. A progress bar without a percentage still pulses to show the work is going on.
+- **Dark mode**: the spool picker's list and the NFC tag menu use the same surface as the other menus.
+- **Slicing the next plate while one prints** no longer replaces the slice that's printing. A project's plates can arrive from the slicer script under the same name, and a new slice replaced a waiting one of its name, so the print that was running lost its slice, and could take the new plate's grams when it ended. When a Bambu Lab, OctoPrint or PrusaLink printer starts a print, Rollcall now marks the slice it matches as printing there: a new slice doesn't replace it, the print takes it when it ends, and a printer starting something else lets it go. A slice under a temporary name that's printing is also kept past a day.
+- A print a printer logs from its own file (Klipper, or a Bambu Lab printer that shares it) no longer removes a waiting slice of the same name whose grams and time are clearly another plate's. A Klipper printer took the next plate's slice off the waiting list when the plate before it was logged.
+
+### Security
+
+- **Notification channel addresses are encrypted**: a channel's address is now stored encrypted like its token, since for Slack, Discord and webhooks the address is the secret. Saved ones are encrypted the next time Rollcall starts, and backups carry them encrypted too. A backup made before this keeps working: restoring it brings the addresses back.
+- **A ZIP of models can't fill the disk**: when the admin set a storage limit, an uploaded ZIP stops at twice the room the account has left (100 MB at least), instead of being written in full before Rollcall finds its models don't fit.
+- **The setup code can't be guessed**: a wrong setup code for the first account counts toward the limit of 10 new accounts an address gets an hour. With a log level that hides warnings, Rollcall still prints the code at start-up.
+- **Sign-in timing**: signing in takes the same steps whether or not the username has an account.
+
 ## 0.8.2 (beta), 2026-12-22
 
 ### Fixed
