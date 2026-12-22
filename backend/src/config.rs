@@ -4,6 +4,9 @@ use std::{env, path::PathBuf, time::Duration};
 #[derive(Debug, Clone)]
 pub struct Config {
     pub database_url: String,
+    /// The most database connections Rollcall keeps open
+    /// (`DATABASE_MAX_CONNECTIONS`; see [`crate::db::default_max_connections`]).
+    pub database_max_connections: Option<u32>,
     pub bind_addr: String,
     /// Directory holding the built SvelteKit app. When set, the backend serves it.
     pub static_dir: Option<PathBuf>,
@@ -220,6 +223,19 @@ impl Config {
 
         Ok(Self {
             database_url,
+            database_max_connections: number(
+                "DATABASE_MAX_CONNECTIONS",
+                var("DATABASE_MAX_CONNECTIONS")?,
+            )
+            .filter(|&n: &u32| {
+                let ok = n > 0;
+                if !ok {
+                    tracing::warn!(
+                        "DATABASE_MAX_CONNECTIONS must be at least 1; using the default"
+                    );
+                }
+                ok
+            }),
             bind_addr: var("BIND_ADDR")?.unwrap_or_else(|| "0.0.0.0:8080".into()),
             static_dir: var("STATIC_DIR")?.map(PathBuf::from),
             upload_dir: var("UPLOAD_DIR")?

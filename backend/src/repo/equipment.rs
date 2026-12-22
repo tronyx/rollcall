@@ -25,7 +25,9 @@ async fn query(
             false,
         ),
     };
-    let pattern = f.q.as_deref().and_then(contains_pattern);
+    let pattern =
+        f.q.as_deref()
+            .and_then(|t| contains_pattern(pool.backend(), t));
     let sql = format!(
         r#"
         SELECT e.id, e.category, e.kind, e.name,
@@ -51,11 +53,11 @@ async fn query(
                OR {} OR {} OR {} OR {} OR {})
         ORDER BY e.retired, e.category, lower(coalesce(e.kind, '')), lower(e.name), e.created_at
         "#,
-        ilike("e.name", "$7"),
-        ilike("coalesce(e.kind, '')", "$7"),
-        ilike("coalesce(e.model, '')", "$7"),
-        ilike("coalesce(b.name, '')", "$7"),
-        ilike("coalesce(e.notes, '')", "$7"),
+        ilike(pool.backend(), "e.name", "$7"),
+        ilike(pool.backend(), "coalesce(e.kind, '')", "$7"),
+        ilike(pool.backend(), "coalesce(e.model, '')", "$7"),
+        ilike(pool.backend(), "coalesce(b.name, '')", "$7"),
+        ilike(pool.backend(), "coalesce(e.notes, '')", "$7"),
     );
     let rows: Vec<Equipment> = pool
         .all(
