@@ -75,25 +75,96 @@ pub fn routes() -> OpenApiRouter<AppState> {
     get,
     path = "/auth/status",
     summary = "Who is signed in, and what the sign-in page should offer",
-    responses((status = 200, body = AuthStatus)),
+    responses((status = 200, description = "For a session, it may also set the account's `rollcall_device_…` cookie, as signing in does.", body = AuthStatus)),
 )]
-async fn status(State(s): State<AppState>, headers: HeaderMap) -> AppResult<Json<AuthStatus>> {
+async fn status(
+    State(s): State<AppState>,
+    caller: Caller,
+    headers: HeaderMap,
+) -> AppResult<Response> {
     let setup_needed = accounts::user_count(&s.pool).await? == 0;
-    Ok(Json(AuthStatus {
+    let user = auth::user_from_headers(&s, &caller, &headers).await?;
+    // The app asks this when it opens: a browser signed in with a session
+    // is known to its account from here on (one signed in before 0.8.0, or
+    // whose cookie lapsed), and one known already is noted as in use.
+    let mut device = None;
+    if let Some(user) = &user
+        && auth::bearer_token(&headers).is_none()
+    {
+        device = keep_known(&s, &caller, &headers, user.id).await;
+    }
+    let mut res = Json(AuthStatus {
         setup_needed,
         setup_code_needed: setup_needed && s.setup_code.is_some(),
         registration_enabled: accounts::registration_enabled(&s.pool).await?,
-        user: auth::user_from_headers(&s, &headers).await?,
-    }))
+        user,
+    })
+    .into_response();
+    res.headers_mut().extend(device);
+    Ok(res)
 }
 
-/// Starts a session and returns the account with its cookie.
+/// Keeps this browser known to the account: notes a known one as in use (at
+/// most once a day), and makes a new one known, with the cookie to set.
+async fn keep_known(
+    s: &AppState,
+    caller: &Caller,
+    headers: &HeaderMap,
+    user_id: Uuid,
+) -> Option<(axum::http::HeaderName, axum::http::HeaderValue)> {
+    if let Some(token) = auth::device_token(headers, user_id) {
+        let hash = auth::hash_secret(token);
+        match accounts::device_last_used(&s.pool, user_id, &hash).await {
+            Ok(Some(at)) => {
+                if at < crate::db::now() - chrono::Duration::days(1) {
+                    remember(s, user_id, &hash).await;
+                }
+                return None;
+            }
+            Ok(None) => {}
+            Err(e) => {
+                tracing::warn!("could not look up a known browser: {e}");
+                return None;
+            }
+        }
+    }
+    // A `__Host-` cookie only where the browser says the page is secure:
+    // `caller.https` may come from PUBLIC_URL for a page opened over plain
+    // HTTP, where it would be refused, and each visit would add one.
+    if auth::host_cookie(caller) && !headers.contains_key("sec-fetch-site") {
+        return None;
+    }
+    let token = auth::new_secret();
+    remember(s, user_id, &auth::hash_secret(&token))
+        .await
+        .then(|| auth::device_cookie(&token, user_id, caller))
+}
+
+/// Remembers a browser for the account; a failure is logged, never the
+/// sign-in's. Tried twice, as MySQL may refuse one at a time of contention.
+async fn remember(s: &AppState, user_id: Uuid, hash: &[u8]) -> bool {
+    for _ in 0..2 {
+        match accounts::remember_device(&s.pool, user_id, hash).await {
+            Ok(()) => return true,
+            Err(e) => tracing::warn!("could not remember a browser: {e}"),
+        }
+    }
+    false
+}
+
+/// Starts a session and returns the account with its cookie, and the
+/// cookie that keeps this browser known to it: `device`, the token it
+/// already has, or a new one.
 async fn sign_in(
     s: &AppState,
     caller: &Caller,
     user: User,
     status: StatusCode,
+    device: Option<&str>,
 ) -> AppResult<Response> {
+    let device = device.map_or_else(auth::new_secret, str::to_owned);
+    let known = remember(s, user.id, &auth::hash_secret(&device)).await;
+    let device = known.then(|| auth::device_cookie(&device, user.id, caller));
     let token = auth::new_secret();
     accounts::create_session(
         &s.pool,
@@ -102,12 +173,14 @@ async fn sign_in(
         auth::session_expiry(),
     )
     .await?;
-    Ok((
+    let mut res = (
         status,
         auth::session_cookies(Some(&token), caller),
         Json(user),
     )
-        .into_response())
+        .into_response();
+    res.headers_mut().extend(device);
+    Ok(res)
 }
 
 #[utoipa::path(
@@ -115,7 +188,7 @@ async fn sign_in(
     path = "/auth/register",
     summary = "Create an account and sign in",
     description = "The first account becomes the admin, and needs the setup code Rollcall wrote to its log when it started. After that it works only while registration is on. Passwords are 12 to 200 characters. Limited per address.",
-    responses((status = 201, description = "The new account, signed in: the answer sets the session cookie.", body = User)),
+    responses((status = 201, description = "The new account, signed in: the answer sets the session cookie and the account's `rollcall_device_…` cookie.", body = User)),
 )]
 async fn register(
     State(s): State<AppState>,
@@ -144,7 +217,7 @@ async fn register(
     let hash = auth::hash_password(&body.password).await?;
     let user = accounts::create_user(&s.pool, &username, &hash, false).await?;
     tracing::info!(username = %user.username, admin = user.is_admin, "account registered");
-    sign_in(&s, &caller, user, StatusCode::CREATED).await
+    sign_in(&s, &caller, user, StatusCode::CREATED, None).await
 }
 
 #[utoipa::path(
@@ -152,7 +225,7 @@ async fn register(
     path = "/auth/login",
     summary = "Sign in",
     responses(
-        (status = 200, description = "The account, signed in: the answer sets the session cookie, and a `rollcall_device` cookie that lets this browser past the per-account limit on failed sign-ins.", body = User),
+        (status = 200, description = "The account, signed in: the answer sets the session cookie, and a `rollcall_device_…` cookie (one for each account) that lets this browser past the account's limit on failed sign-ins.", body = User),
         (status = 429, description = "Too many tries. `Retry-After` says how long to wait.", body = crate::openapi::ApiError),
     ),
 )]
@@ -173,7 +246,9 @@ async fn login(
     };
     // A browser this account has signed in on isn't held up by its
     // username's limit, whatever its address.
-    let device = auth::device_token(&headers).filter(|t| t.len() == 64);
+    let device = found
+        .as_ref()
+        .and_then(|(user, _)| auth::device_token(&headers, user.id));
     let known = match (&found, device) {
         (Some((user, _)), Some(token)) => {
             accounts::known_device(&s.pool, user.id, &auth::hash_secret(token)).await?
@@ -207,15 +282,7 @@ async fn login(
     }
     attempt.signed_in();
     let user = user.expect("verified against a stored hash");
-    let device = match device.filter(|_| known) {
-        Some(token) => token.to_string(),
-        None => auth::new_secret(),
-    };
-    accounts::remember_device(&s.pool, user.id, &auth::hash_secret(&device)).await?;
-    let mut res = sign_in(&s, &caller, user, StatusCode::OK).await?;
-    let (name, value) = auth::device_cookie(&device, &caller);
-    res.headers_mut().append(name, value);
-    Ok(res)
+    sign_in(&s, &caller, user, StatusCode::OK, device.filter(|_| known)).await
 }
 
 #[utoipa::path(
@@ -269,9 +336,11 @@ async fn change_password(
     PASSWORD_CHANGES.refund(&user.id);
     auth::check_password(&body.new_password)?;
     let hash = auth::hash_password(&body.new_password).await?;
-    // Stay signed in here; sign out everywhere else and revoke API tokens.
+    // Stay signed in here, and known here; sign out everywhere else and
+    // revoke API tokens.
     let keep = auth::session_token(&headers).map(auth::hash_secret);
-    accounts::set_password(&s.pool, user.id, &hash, keep.as_deref()).await?;
+    let device = auth::device_token(&headers, user.id).map(auth::hash_secret);
+    accounts::set_password(&s.pool, user.id, &hash, keep.as_deref(), device.as_deref()).await?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
@@ -542,7 +611,7 @@ async fn reset_password(
 ) -> AppResult<StatusCode> {
     auth::check_password(&body.password)?;
     let hash = auth::hash_password(&body.password).await?;
-    accounts::set_password(&s.pool, id, &hash, None).await?;
+    accounts::set_password(&s.pool, id, &hash, None, None).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

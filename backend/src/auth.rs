@@ -20,6 +20,7 @@ use rand_core::{OsRng, RngCore};
 use sha2::{Digest, Sha256};
 use std::sync::OnceLock;
 use tokio::sync::Semaphore;
+use uuid::Uuid;
 
 pub const SESSION_COOKIE: &str = "rollcall_session";
 /// The session cookie's name on HTTPS at the site's root. A browser takes a
@@ -183,14 +184,34 @@ fn dummy_hash() -> &'static str {
 
 /// The session cookie's token, if the request has one: the `__Host-` cookie
 /// first, then the plain one (under a base path, on plain HTTP, and from
-/// before the `__Host-` name).
+/// before the `__Host-` name). Which one may sign in is [`signed_in`]'s
+/// business.
 pub fn session_token(headers: &HeaderMap) -> Option<&str> {
     cookie_value(headers, HOST_SESSION_COOKIE).or_else(|| cookie_value(headers, SESSION_COOKIE))
 }
 
-/// The known-browser cookie's token, if the request has one.
-pub fn device_token(headers: &HeaderMap) -> Option<&str> {
-    cookie_value(headers, HOST_DEVICE_COOKIE).or_else(|| cookie_value(headers, DEVICE_COOKIE))
+/// The known-browser cookie's token for this account, if the request has
+/// one. Each account has a cookie of its own (its id in the name), so a
+/// browser stays known for every account signed in on it; the one name of
+/// 0.8.0 is read too. Only a well-formed token counts.
+pub fn device_token(headers: &HeaderMap, user_id: Uuid) -> Option<&str> {
+    let (host, plain) = device_cookie_names(user_id);
+    [
+        host.as_str(),
+        plain.as_str(),
+        HOST_DEVICE_COOKIE,
+        DEVICE_COOKIE,
+    ]
+    .into_iter()
+    .find_map(|name| cookie_value(headers, name))
+    .filter(|t| t.len() == 64 && t.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+/// The known-browser cookie's names for an account: the `__Host-` one and
+/// the plain one.
+fn device_cookie_names(user_id: Uuid) -> (String, String) {
+    let plain = format!("{DEVICE_COOKIE}_{}", user_id.simple());
+    (format!("__Host-{plain}"), plain)
 }
 
 /// The value of the cookie called `name`.
@@ -207,14 +228,11 @@ fn cookie_value<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
 
 /// The `Set-Cookie` header that marks this browser as one the account has
 /// signed in on, with the same rules as the session cookie's.
-pub fn device_cookie(token: &str, caller: &Caller) -> (HeaderName, HeaderValue) {
+pub fn device_cookie(token: &str, user_id: Uuid, caller: &Caller) -> (HeaderName, HeaderValue) {
     let secure = if caller.https { "; Secure" } else { "" };
     let path = caller.cookie_path.as_str();
-    let name = if caller.https && path == "/" {
-        HOST_DEVICE_COOKIE
-    } else {
-        DEVICE_COOKIE
-    };
+    let (host, plain) = device_cookie_names(user_id);
+    let name = if host_cookie(caller) { host } else { plain };
     let max_age = DEVICE_DAYS * 24 * 60 * 60;
     let text =
         format!("{name}={token}; Path={path}; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}");
@@ -233,6 +251,35 @@ pub(crate) fn bearer_token(headers: &HeaderMap) -> Option<&str> {
         .ok()?
         .strip_prefix("Bearer ")
         .map(str::trim)
+}
+
+/// Whether a request comes from an HTTPS page at the site's root, by the
+/// browser's own word: `caller.https` alone may come from `PUBLIC_URL` for
+/// a page opened over plain HTTP, where a `__Host-` cookie is refused.
+/// Browsers send `Sec-Fetch-Site` from HTTPS pages and localhost only, and
+/// a loopback `Host` is left out for localhost. Where it can't tell, a
+/// plain session cookie counts, as it did before.
+fn secure_root(caller: &Caller, headers: &HeaderMap) -> bool {
+    let host = headers
+        .get(header::HOST)
+        .and_then(|h| h.to_str().ok())
+        .unwrap_or_default();
+    let name = host
+        .rsplit_once(':')
+        .filter(|(_, port)| port.bytes().all(|b| b.is_ascii_digit()))
+        .map_or(host, |(name, _)| name)
+        .to_ascii_lowercase();
+    let loopback = name == "localhost"
+        || name.ends_with(".localhost")
+        || name == "[::1]"
+        || name.starts_with("127.");
+    host_cookie(caller) && headers.contains_key("sec-fetch-site") && !loopback
+}
+
+/// Whether the session cookie for this caller is the `__Host-` one: on
+/// HTTPS at the root.
+pub fn host_cookie(caller: &Caller) -> bool {
+    caller.https && caller.cookie_path == "/"
 }
 
 /// The `Set-Cookie` headers that start a session (`Some(token)`) or end it.
@@ -281,6 +328,9 @@ pub struct SignedIn {
     pub user: User,
     /// The API token's scope, for a request that carries a token.
     pub scope: Option<TokenScope>,
+    /// Signed in with a plain session cookie that can be given the
+    /// `__Host-` name now (see [`signed_in`]).
+    pub old_cookie: bool,
 }
 
 /// What a request may do: the account's role, narrowed by the scope of the
@@ -377,29 +427,57 @@ const SIGN_IN: &str = "Sign in to use Rollcall.";
 /// Who a session cookie or an API token belongs to. With a token, the
 /// session cookie isn't looked at; an expired token is refused by name
 /// rather than as an unknown one.
-pub async fn signed_in(state: &AppState, headers: &HeaderMap) -> AppResult<Option<SignedIn>> {
+///
+/// On HTTPS at the root the session cookie is the `__Host-` one, which a
+/// host beside Rollcall under the same domain can't set, so a plain one
+/// there was planted. It counts only for a session from before the
+/// `__Host-` name whose browser hasn't sent that one back yet, and on a
+/// page the browser says is secure it is given the `__Host-` one. (Sessions last [`SESSION_MAX_DAYS`] at
+/// most, so the ones from before the `__Host-` name run out by themselves;
+/// a later release can then refuse the plain cookie on HTTPS.)
+pub async fn signed_in(
+    state: &AppState,
+    caller: &Caller,
+    headers: &HeaderMap,
+) -> AppResult<Option<SignedIn>> {
     if let Some(token) = bearer_token(headers) {
         return match accounts::token_user(&state.pool, &hash_secret(token)).await? {
             TokenUser::Found(user, scope) => Ok(Some(SignedIn {
                 user,
                 scope: Some(scope),
+                old_cookie: false,
             })),
             TokenUser::Expired => Err(AppError::Unauthorized(EXPIRED_TOKEN.into())),
             TokenUser::Unknown => Ok(None),
         };
     }
-    if let Some(token) = session_token(headers) {
-        let user =
-            accounts::session_user(&state.pool, &hash_secret(token), session_expiry()).await?;
-        return Ok(user.map(|user| SignedIn { user, scope: None }));
-    }
-    Ok(None)
+    let (token, plain_name) = match cookie_value(headers, HOST_SESSION_COOKIE) {
+        Some(token) => (token, false),
+        None => match cookie_value(headers, SESSION_COOKIE) {
+            Some(token) => (token, true),
+            None => return Ok(None),
+        },
+    };
+    let hash = hash_secret(token);
+    let plain = plain_name && secure_root(caller, headers);
+    let old_cookie = plain;
+    let user =
+        accounts::session_user(&state.pool, &hash, session_expiry(), plain, !plain_name).await?;
+    Ok(user.map(|user| SignedIn {
+        user,
+        scope: None,
+        old_cookie,
+    }))
 }
 
 /// The signed-in account from a session cookie or an API token, as it is.
 /// An expired token is nobody.
-pub async fn user_from_headers(state: &AppState, headers: &HeaderMap) -> AppResult<Option<User>> {
-    match signed_in(state, headers).await {
+pub async fn user_from_headers(
+    state: &AppState,
+    caller: &Caller,
+    headers: &HeaderMap,
+) -> AppResult<Option<User>> {
+    match signed_in(state, caller, headers).await {
         Ok(who) => Ok(who.map(|w| w.user)),
         Err(AppError::Unauthorized(_)) => Ok(None),
         Err(e) => Err(e),
@@ -413,9 +491,15 @@ pub async fn require_user(
     mut req: Request,
     next: Next,
 ) -> Result<Response, AppError> {
-    let who = signed_in(&state, req.headers())
+    let caller = Caller::of(req.extensions(), req.headers());
+    let who = signed_in(&state, &caller, req.headers())
         .await?
         .ok_or_else(|| AppError::Unauthorized(SIGN_IN.into()))?;
+    // A session with the plain cookie gets the `__Host-` one now.
+    let renew = who
+        .old_cookie
+        .then(|| session_token(req.headers()).map(str::to_owned))
+        .flatten();
     let rights = Rights {
         role: who.user.role,
         scope: who.scope,
@@ -426,7 +510,14 @@ pub async fn require_user(
     // nothing an admin's narrower token does counts as an admin doing it.
     req.extensions_mut()
         .insert(CurrentUser(who.user.acting_as(rights.acts_as())));
-    Ok(next.run(req).await)
+    let mut response = next.run(req).await;
+    if let Some(token) = renew {
+        let AppendHeaders(cookies) = session_cookies(Some(&token), &caller);
+        for (name, value) in cookies {
+            response.headers_mut().append(name, value);
+        }
+    }
+    Ok(response)
 }
 
 /// The signed-in account, for handlers behind `require_user`. Its role is
