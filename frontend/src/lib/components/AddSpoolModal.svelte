@@ -2,17 +2,19 @@
 	import { unsaved } from '#lib/state/unsaved.svelte.ts';
 	import Modal from '#lib/components/Modal.svelte';
 	import Notice from '#lib/components/Notice.svelte';
-	import { inTreeOrder, locationLabel, placeable, roomNote } from '#lib/util/locations.ts';
-	import { api } from '#lib/api/client.ts';
+	import { api, isAborted } from '#lib/api/client.ts';
+	import { readProblem, saveProblem, type Problem } from '#lib/util/addSpoolErrors.ts';
 	import {
-		labelProblem,
-		readProblem,
-		saveProblem,
-		type Problem
-	} from '#lib/util/addSpoolErrors.ts';
-	import { MAX_LABEL_PHOTOS, shrinkPhoto } from '#lib/util/labelPhoto.ts';
-	import { labelMatches, labelQueries, labelSize } from '#lib/util/labelMatch.ts';
-	import ColorSwatch from './ColorSwatch.svelte';
+		catalogDraft,
+		dryingValues,
+		emptyForm,
+		fillFromLabel,
+		formFromDraft,
+		num,
+		stillPicked,
+		text,
+		type Form
+	} from '#lib/util/addSpoolForm.ts';
 	import type {
 		FieldSource,
 		Location,
@@ -23,30 +25,24 @@
 		CatalogMatch,
 		CatalogSize,
 		Spool,
-		SpoolStatus,
-		AcquisitionKind,
-		Finish,
-		FilamentLook,
-		MultiColor
+		FilamentLook
 	} from '#lib/api/types.ts';
 	import AcquisitionFields from './AcquisitionFields.svelte';
+	import AddSpoolPlacement, { place, type Placement } from './AddSpoolPlacement.svelte';
 	import SpoolKindField from './SpoolKindField.svelte';
 	import ReusableSpoolField from './ReusableSpoolField.svelte';
 	import SpoolWeightSuggestions from './SpoolWeightSuggestions.svelte';
 	import DuplicateMerge from './DuplicateMerge.svelte';
 	import ExistingFilament from './ExistingFilament.svelte';
 	import CatalogSearch from './CatalogSearch.svelte';
+	import LabelMatches from './LabelMatches.svelte';
+	import LabelPhotoParse from './LabelPhotoParse.svelte';
 	import { storeName } from '#lib/util/format.ts';
 	import { catalogName } from '#lib/util/catalog.ts';
 	import FilamentLookFields from './FilamentLookFields.svelte';
 	import MaterialPicker from './MaterialPicker.svelte';
-	import { finishLabel, guessFinish, guessMultiColor, materialCode } from '#lib/util/finish.ts';
-	import { colorList } from '#lib/util/swatch.ts';
+	import { finishLabel, guessFinish, guessMultiColor } from '#lib/util/finish.ts';
 	import Help from './Help.svelte';
-	import DryerSlotField from './DryerSlotField.svelte';
-	import PrinterSlotField from './PrinterSlotField.svelte';
-	import { loadPrinters } from '#lib/state/printers.svelte.ts';
-	import { untrack } from 'svelte';
 	const uid = $props.id();
 
 	let {
@@ -82,82 +78,6 @@
 		draft?: (ParseDraft & FilamentLook) | null;
 	} = $props();
 
-	type Form = {
-		brand_name: string;
-		material_code: string;
-		product_name: string;
-		color_name: string;
-		colors: string[];
-		finish: Finish | null;
-		multi_color: MultiColor | null;
-		diameter_mm: number;
-		nozzle_temp_min_c: number | null;
-		nozzle_temp_max_c: number | null;
-		bed_temp_min_c: number | null;
-		bed_temp_max_c: number | null;
-		print_speed_min_mm_s: number | null;
-		print_speed_max_mm_s: number | null;
-		drying_temp_c: number | null;
-		drying_time_h: number | null;
-		image_url: string;
-		source_url: string;
-		spool_count: number | null;
-		initial_weight_g: number | null;
-		remaining_weight_g: number | null;
-		tare_weight_g: number | null;
-		is_refill: boolean;
-		purchase_price: number | null;
-		purchase_date: string;
-		vendor: string;
-		acquisition: AcquisitionKind;
-		discounted: boolean;
-		discount_note: string;
-		location_id: string;
-		status: SpoolStatus;
-		label_code: string;
-		lot_number: string;
-		notes: string;
-	};
-
-	const today = () => new Date().toISOString().slice(0, 10);
-	const emptyForm = (): Form => ({
-		brand_name: '',
-		material_code: 'PLA',
-		product_name: '',
-		color_name: '',
-		colors: [],
-		finish: null,
-		multi_color: null,
-		diameter_mm: 1.75,
-		nozzle_temp_min_c: null,
-		nozzle_temp_max_c: null,
-		bed_temp_min_c: null,
-		bed_temp_max_c: null,
-		print_speed_min_mm_s: null,
-		print_speed_max_mm_s: null,
-		drying_temp_c: null,
-		drying_time_h: null,
-		image_url: '',
-		source_url: '',
-		spool_count: 1,
-		initial_weight_g: 1000,
-		remaining_weight_g: null,
-		tare_weight_g: null,
-		is_refill: false,
-		purchase_price: null,
-		purchase_date: today(),
-		vendor: '',
-		acquisition: 'bought',
-		discounted: false,
-		discount_note: '',
-		// The Shelf, once it's known; a link, catalog pick or label keeps it.
-		location_id: shelf?.id ?? '',
-		status: 'sealed',
-		label_code: '',
-		lot_number: '',
-		notes: ''
-	});
-
 	let step = $state<'url' | 'match' | 'review' | 'duplicate' | 'saved'>('url');
 	// Where a new spool goes besides its location: a dryer, to dry now, or a
 	// printer slot ("printerId:slot"). One spool only: each takes a slot.
@@ -176,9 +96,7 @@
 	let parsing = $state(false);
 	// Read a label: offered when the server says it reads labels, with or without an AI step.
 	let readsLabels = $state(false);
-	let readingLabel = $state(false);
 	let labelError = $state<Problem | null>(null);
-	let labelInput = $state<HTMLInputElement>();
 	// What the label said, and the catalog entries that may be it.
 	let labelRead = $state<ParseResult | null>(null);
 	let labelFound = $state<CatalogEntry[]>([]);
@@ -187,27 +105,38 @@
 	// New spools go on the shelf unless another location is picked. It's made
 	// the first time it's needed.
 	let shelf = $state<Location | null>(null);
+	// Each time it opens: the shelf, and whether labels can be read. Closing
+	// it (or opening it again) cancels what hasn't answered yet, so a late
+	// answer from an earlier opening is never used.
 	$effect(() => {
 		if (!open) return;
+		const stop = new AbortController();
+		const { signal } = stop;
 		api
-			.shelf()
+			.shelf({ signal })
 			.then((l) => {
+				if (signal.aborted) return;
 				shelf = l;
 				if (!form.location_id) form.location_id = l.id;
 			})
-			.catch(() => (shelf = null));
-	});
-	$effect(() => {
-		if (!open) return;
+			.catch((e) => {
+				if (!signal.aborted && !isAborted(e)) shelf = null;
+			});
 		api
-			.aiStatus()
-			.then((r) => (readsLabels = r.reads_labels))
-			.catch(() => (readsLabels = false));
+			.aiStatus({ signal })
+			.then((r) => {
+				if (!signal.aborted) readsLabels = r.reads_labels;
+			})
+			.catch((e) => {
+				if (!signal.aborted && !isAborted(e)) readsLabels = false;
+			});
+		return () => stop.abort();
 	});
 	let saving = $state(false);
 	let error = $state<Problem | null>(null);
 	let parsed = $state<ParseResult | null>(null);
-	let form = $state<Form>(emptyForm());
+	const blankForm = () => emptyForm(shelf?.id ?? '');
+	let form = $state<Form>(blankForm());
 	// Until someone picks a finish (or the catalog gives one), it follows the
 	// names: "Silk Gold" is silk. The same for how several colors sit together.
 	let finishSet = $state(false);
@@ -267,7 +196,7 @@
 		multiSet = false;
 		fromCatalog = null;
 		catalogCodes = [];
-		form = emptyForm();
+		form = blankForm();
 		dryerId = '';
 		dryerSlot = null;
 		printerSlot = '';
@@ -315,41 +244,11 @@
 		}
 	}
 
-	async function readLabel(files: FileList | null) {
-		const picked = Array.from(files ?? []).slice(0, MAX_LABEL_PHOTOS);
-		if (labelInput) labelInput.value = '';
-		if (!picked.length) return;
-		readingLabel = true;
-		labelError = null;
-		error = null;
-		try {
-			const photos = await Promise.all(picked.map(shrinkPhoto));
-			const res = await api.readLabel(photos);
-			labelRead = res;
-			labelFound = await catalogFor(res.draft);
-			if (labelFound.length) step = 'match';
-			else useLabel(true);
-		} catch (err) {
-			labelError = labelProblem(err);
-		} finally {
-			readingLabel = false;
-		}
-	}
-
-	// The catalog entries that are the label's filament: the most exact search
-	// that finds any. A catalog that is off or can't be reached finds none.
-	async function catalogFor(d: ParseDraft): Promise<CatalogEntry[]> {
-		for (const q of labelQueries(d)) {
-			try {
-				const r = await api.catalog(q, 50);
-				if (!r.enabled) return [];
-				const found = labelMatches(r.results, d);
-				if (found.length) return found;
-			} catch {
-				return [];
-			}
-		}
-		return [];
+	// What a label said: one of the catalog entries found, if any, or a new filament.
+	function labelFoundIn(found: CatalogEntry[]) {
+		labelFound = found;
+		if (labelFound.length) step = 'match';
+		else useLabel(true);
 	}
 
 	// A new filament, filled in from what the label said.
@@ -368,70 +267,18 @@
 	function useMatch(e: CatalogEntry, size: CatalogSize | null) {
 		const d = labelRead?.draft;
 		applyCatalog(e, size);
-		if (!d) return;
-		form.lot_number = d.lot_number ?? '';
-		const fill = [
-			'nozzle_temp_min_c',
-			'nozzle_temp_max_c',
-			'bed_temp_min_c',
-			'bed_temp_max_c',
-			'drying_temp_c'
-		] as const;
-		for (const k of fill) if (form[k] == null && d[k] != null) form[k] = d[k];
-		if (form.drying_time_h == null && d.drying_time_min != null)
-			form.drying_time_h = Math.round((d.drying_time_min / 60) * 10) / 10;
-		if (!size && d.nominal_weight_g) form.initial_weight_g = d.nominal_weight_g;
+		if (d) fillFromLabel(form, d, size);
 	}
 
 	function applyDraft(d: ParseDraft & FilamentLook, finalUrl: string | null) {
-		const f = emptyForm();
-		form = {
-			...f,
-			brand_name: d.brand_name ?? '',
-			// A material that isn't in the list yet is added with the spool.
-			material_code: (d.material_code && materialCode(d.material_code)) || f.material_code,
-			product_name: d.product_name ?? '',
-			color_name: d.color_name ?? '',
-			colors: colorList(d),
-			finish: d.finish ?? null,
-			multi_color: d.multi_color ?? null,
-			diameter_mm: d.diameter_mm ?? 1.75,
-			nozzle_temp_min_c: d.nozzle_temp_min_c,
-			nozzle_temp_max_c: d.nozzle_temp_max_c,
-			bed_temp_min_c: d.bed_temp_min_c,
-			bed_temp_max_c: d.bed_temp_max_c,
-			print_speed_min_mm_s: d.print_speed_min_mm_s,
-			print_speed_max_mm_s: d.print_speed_max_mm_s,
-			drying_temp_c: d.drying_temp_c,
-			drying_time_h:
-				d.drying_time_min != null ? Math.round((d.drying_time_min / 60) * 10) / 10 : null,
-			image_url: d.image_url ?? '',
-			// The page it was read from; a catalog match has none, so you can paste one.
-			source_url: finalUrl ?? f.source_url,
-			initial_weight_g: d.nominal_weight_g ?? 1000,
-			purchase_price: d.price,
-			// Where the link came from, such as "amazon.com".
-			vendor: storeName(finalUrl)
-		};
+		form = formFromDraft(d, finalUrl, shelf?.id ?? '');
 		finishSet = !!d.finish;
 		multiSet = !!d.multi_color;
 	}
 
 	function applyCatalog(e: CatalogEntry, size: CatalogSize | null) {
 		parsed = null;
-		applyDraft(
-			{
-				...e,
-				title: null,
-				image_url: null,
-				diameter_mm: size?.diameter_mm ?? null,
-				nominal_weight_g: size?.weight_g ?? null,
-				price: null,
-				currency: null,
-				lot_number: null
-			},
-			null
-		);
+		applyDraft(catalogDraft(e, size), null);
 		// The maker's empty spool; a refill doesn't come with one.
 		catalogTare = size?.tare_g ?? null;
 		form.tare_weight_g = form.is_refill ? null : catalogTare;
@@ -451,76 +298,14 @@
 		parsed ? ESSENTIALS.filter((f) => parsed!.missing.includes(f)).length : 0
 	);
 
-	const num = (v: number | null | undefined) =>
-		v === null || v === undefined || Number.isNaN(v) ? null : v;
-	const text = (v: string) => (v.trim() ? v.trim() : null);
-	const several = $derived((num(form.spool_count) ?? 1) > 1);
+	const isSeveral = (count: number | null) => (num(count) ?? 1) > 1;
+	const several = $derived(isSeveral(form.spool_count));
 	// Several spools can't share one dryer or printer slot: they go on the shelf.
-	$effect(() => {
-		if (!several) return;
-		untrack(() => {
-			if (form.status === 'drying') form.status = 'sealed';
-			printerSlot = '';
-		});
-	});
-	// A spool loaded into a printer is open.
-	$effect(() => {
-		if (printerSlot && untrack(() => form.status) === 'sealed') form.status = 'active';
-	});
-
-	/** Where the spool goes once it's saved, as the form says when Save is pressed. */
-	interface Placement {
-		drying: boolean;
-		dryerId: string;
-		dryerSlot: number | null;
-		temperature: number | null;
-		minutes: number | null;
-		printerSlot: string;
-	}
-
-	/** The drying temperature and time from the form, or why they can't be used. */
-	function dryingValues(): { temperature: number | null; minutes: number | null } | string {
-		const t = num(form.drying_temp_c);
-		const h = num(form.drying_time_h);
-		if (t != null && !(t >= 20 && t <= 150))
-			return 'The drying temperature is between 20 and 150°C.';
-		const minutes = h != null && h > 0 ? Math.round(h * 60) : null;
-		if (minutes != null && minutes > 7 * 24 * 60)
-			return 'The drying time is at most a week (168 hours).';
-		return { temperature: t, minutes };
-	}
-
-	/**
-	 * Puts the saved spool in the dryer or printer slot picked. Returns what
-	 * went wrong, if anything: the spool is saved either way.
-	 */
-	async function place(spool: Spool, to: Placement): Promise<string | null> {
-		try {
-			if (to.drying) {
-				// The form's drying values, else the filament's (or its material's).
-				await api.startDrying({
-					spool_ids: [spool.id],
-					temperature_c: to.temperature,
-					planned_min: to.minutes,
-					dryer_id: to.dryerId || null,
-					slots:
-						to.dryerId && to.dryerSlot != null
-							? [{ spool_id: spool.id, slot: to.dryerSlot }]
-							: undefined,
-					note: null
-				});
-			} else if (to.printerSlot) {
-				const [printerId, slot] = to.printerSlot.split(':');
-				await api.setPrinterSlot(printerId, Number(slot), spool.id);
-				await loadPrinters(true);
-			}
-			return null;
-		} catch (err) {
-			const why = err instanceof Error ? err.message : '';
-			return to.drying
-				? `The spool is saved, but drying didn't start${why ? `: ${why}` : '.'} Start it from the spool's page.`
-				: `The spool is saved, but it couldn't be loaded into the printer${why ? `: ${why}` : '.'} Load it from the spool's page.`;
-		}
+	function setSpoolCount(v: number | null) {
+		form.spool_count = v;
+		if (!isSeveral(v)) return;
+		if (form.status === 'drying') form.status = 'sealed';
+		printerSlot = '';
 	}
 
 	async function save(e: SubmitEvent) {
@@ -530,7 +315,7 @@
 		error = null;
 		// Taken now: the dialog may be closed and reset while it saves.
 		const drying = form.status === 'drying';
-		const values = drying ? dryingValues() : { temperature: null, minutes: null };
+		const values = drying ? dryingValues(form) : { temperature: null, minutes: null };
 		if (typeof values === 'string') {
 			error = {
 				message: values,
@@ -557,16 +342,11 @@
 		// spool's filament unless you've linked it to another already.
 		// The catalog's codes only while it's still the filament picked: one
 		// renamed after the pick is another filament, not that box.
-		const same = (a: string | null | undefined, b: string | null | undefined) =>
-			(a ?? '').trim().toLowerCase() === (b ?? '').trim().toLowerCase();
-		const stillPicked =
-			fromCatalog != null &&
-			same(form.brand_name, fromCatalog.brand_name) &&
-			same(form.material_code, fromCatalog.material_code) &&
-			same(form.product_name, fromCatalog.product_name) &&
-			same(form.color_name, fromCatalog.color_name);
 		const codes = [
-			...new Set([...(barcode ? [barcode] : []), ...(stillPicked ? catalogCodes : [])])
+			...new Set([
+				...(barcode ? [barcode] : []),
+				...(stillPicked(form, fromCatalog) ? catalogCodes : [])
+			])
 		];
 		try {
 			const usedLlm = parsed && Object.values(parsed.sources).includes('llm');
@@ -725,43 +505,13 @@
 			{/if}
 		</div>
 		{#if readsLabels}
-			<div class="space-y-2 px-4 pb-4">
-				<button
-					type="button"
-					disabled={readingLabel || parsing}
-					class="flex w-full items-center justify-center gap-2 rounded-lg px-4 py-2.5 font-medium text-slate-700 ring-1 ring-slate-300 disabled:opacity-60 dark:text-slate-200 dark:ring-line-strong"
-					onclick={() => labelInput?.click()}
-				>
-					<svg
-						viewBox="0 0 24 24"
-						class="h-5 w-5"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="1.8"
-						aria-hidden="true"
-					>
-						<path
-							d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.6l1.4-2h5l1.4 2h1.6A2.5 2.5 0 0 1 20 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5z"
-						/><circle cx="12" cy="13" r="3.5" />
-					</svg>
-					{readingLabel ? 'Reading the label…' : 'Read a label'}
-				</button>
-				<input
-					bind:this={labelInput}
-					type="file"
-					accept="image/*"
-					multiple
-					class="hidden"
-					data-testid="label-photos"
-					onchange={(e) => readLabel(e.currentTarget.files)}
-				/>
-				<p class="text-xs text-slate-500 dark:text-slate-400">
-					Take or pick a photo of the spool's label or its box, up to {MAX_LABEL_PHOTOS}. The text
-					on it gives the brand, material, color, temperatures and lot number, and you check them
-					before saving. If an AI step is set up, it fills in what the text doesn't show.
-				</p>
-				{#if labelError}{@render problem(labelError)}{/if}
-			</div>
+			<LabelPhotoParse
+				bind:error={labelError}
+				disabled={parsing}
+				onstart={() => (error = null)}
+				onread={(r) => (labelRead = r)}
+				onfound={labelFoundIn}
+			/>
 			<div
 				class="flex items-center gap-3 px-4 pb-4 text-xs text-slate-500 uppercase dark:text-slate-400"
 			>
@@ -833,54 +583,13 @@
 			{/if}
 		</form>
 	{:else if step === 'match' && labelRead}
-		{@const d = labelRead.draft}
-		<div class="space-y-4 p-4">
-			<p class="text-sm">
-				The label says
-				<span class="font-medium">
-					{[d.brand_name, d.product_name || d.material_code, d.color_name]
-						.filter(Boolean)
-						.join(' · ')}
-				</span>{#if d.lot_number}, lot {d.lot_number}{/if}. These are in the catalog. Pick the one
-				it is, and the lot number comes along.
-			</p>
-			<ul
-				class="divide-y divide-slate-200 rounded-xl bg-white ring-1 ring-slate-200 dark:divide-line-soft dark:bg-slate-800 dark:ring-line-strong"
-			>
-				{#each labelFound as e, i (i)}
-					<li class="flex items-start gap-3 px-3 py-2">
-						<ColorSwatch of={e} size="sm" label="{e.color_name} swatch" />
-						<div class="min-w-0 flex-1">
-							<button
-								type="button"
-								class="block text-left text-sm hover:underline"
-								onclick={() => useMatch(e, labelSize(e, d))}
-							>
-								<span class="font-medium">{e.color_name}</span>
-								<span class="text-slate-500 dark:text-slate-400">
-									· {e.brand_name}
-									{e.product_name}{e.discontinued ? ' · discontinued' : ''} · {catalogName(
-										e.source
-									)}
-								</span>
-							</button>
-						</div>
-					</li>
-				{/each}
-			</ul>
-			<div class="flex flex-col gap-2 sm:flex-row-reverse">
-				<button type="button" class="btn-primary py-2.5 text-base" onclick={() => useLabel(false)}>
-					None of these: add a new filament from the label
-				</button>
-				<button
-					type="button"
-					class="rounded-lg px-4 py-2.5 font-medium text-slate-700 ring-1 ring-slate-300 dark:text-slate-200 dark:ring-line-strong"
-					onclick={reset}
-				>
-					Back
-				</button>
-			</div>
-		</div>
+		<LabelMatches
+			draft={labelRead.draft}
+			found={labelFound}
+			onpick={useMatch}
+			onnew={() => useLabel(false)}
+			onback={reset}
+		/>
 	{:else if step === 'saved' && created}
 		<div class="space-y-4 p-4">
 			<Notice kind="error"><p>{placeProblem}</p></Notice>
@@ -1104,7 +813,7 @@
 						min="1"
 						max="999"
 						step="1"
-						bind:value={form.spool_count}
+						bind:value={() => form.spool_count, setSpoolCount}
 						class="field mt-1 w-full"
 					/>
 				</div>
@@ -1183,46 +892,18 @@
 					bind:discountNote={form.discount_note}
 					count={Math.max(1, Math.floor(num(form.spool_count) ?? 1))}
 				/>
-				<label>
-					<span class="field-label">Status</span>
-					<select bind:value={form.status} class="field mt-1 w-full">
-						<!-- A spool going into a printer is open. -->
-						{#if !printerSlot}<option value="sealed">Sealed</option>{/if}
-						<option value="active">Open</option>
-						<!-- One spool only: it takes a dryer slot. -->
-						{#if !several}<option value="drying">Drying</option>{/if}
-					</select>
-				</label>
-				<label>
-					<span class="field-label">Location</span>
-					<select bind:value={form.location_id} class="field mt-1 w-full">
-						<option value="">None</option>
-						{#if shelf && !locations.some((l) => l.id === shelf?.id)}
-							<option value={shelf.id}>{shelf.name}</option>
-						{/if}
-						{#each inTreeOrder(placeable(locations)) as { location: l } (l.id)}<option value={l.id}>
-								{locationLabel(l, locations)}{roomNote(l)}
-							</option>{/each}
-					</select>
-				</label>
-				{#if form.status === 'drying'}
-					<div class="col-span-2 space-y-2">
-						<DryerSlotField bind:dryerId bind:slot={dryerSlot} bind:full={dryerFull} />
-						<p class="text-xs text-slate-500 dark:text-slate-400">
-							{#if form.drying_temp_c != null || form.drying_time_h != null}
-								It dries at the drying temperature and for the drying time above, and starts once
-								it's saved.
-							{:else}
-								It dries at what the filament or its material says, and starts once it's saved. Fill
-								in Drying above to set your own.
-							{/if}
-						</p>
-					</div>
-				{:else if !several}
-					<div class="col-span-2">
-						<PrinterSlotField bind:value={printerSlot} />
-					</div>
-				{/if}
+				<AddSpoolPlacement
+					bind:status={form.status}
+					bind:locationId={form.location_id}
+					bind:dryerId
+					bind:dryerSlot
+					bind:full={dryerFull}
+					bind:printerSlot
+					{several}
+					{shelf}
+					{locations}
+					ownDrying={form.drying_temp_c != null || form.drying_time_h != null}
+				/>
 				<div>
 					<span class="flex items-center gap-1">
 						<label for="{uid}-spool-labelCode" class="field-label">Label code</label>

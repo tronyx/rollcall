@@ -738,7 +738,7 @@ export const api = {
 	readLabel: (photos: LabelPhoto[]) =>
 		request<ParseResult>('POST', '/filaments/read-label', { photos }, LABEL),
 	/** Whether there is an AI step, for every account. */
-	aiStatus: () => request<AiStatus>('GET', '/ai'),
+	aiStatus: (opts?: RequestOptions) => request<AiStatus>('GET', '/ai', undefined, opts),
 	/** The filament in a pasted order email; saves nothing. */
 	parseOrder: (text: string) =>
 		request<{ items: OrderItem[] }>('POST', '/orders/parse', { text }, SLOW),
@@ -784,7 +784,7 @@ export const api = {
 	unshareAllLocations: (username: string) =>
 		request<void>('DELETE', `/locations/shares/${encodeURIComponent(username)}`),
 	/** Your shelf, where new spools go; made the first time it's asked for. */
-	shelf: () => request<Location>('POST', '/locations/shelf'),
+	shelf: (opts?: RequestOptions) => request<Location>('POST', '/locations/shelf', undefined, opts),
 	printers: () => request<Printer[]>('GET', '/printers'),
 	createPrinter: (body: NewPrinter) => request<Printer>('POST', '/printers', body),
 	updatePrinter: (id: string, body: NewPrinter) => request<Printer>('PUT', `/printers/${id}`, body),

@@ -111,7 +111,7 @@
 						viewBox="0 0 20 20"
 						fill="currentColor"
 						aria-hidden="true"
-						class="mt-0.5 size-4 shrink-0 text-slate-400 transition-transform group-hover:text-current {open
+						class="mt-0.5 size-4 shrink-0 text-slate-500 transition-transform dark:text-slate-400 group-hover:text-current {open
 							? 'rotate-90'
 							: ''}"
 					>

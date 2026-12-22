@@ -651,4 +651,91 @@ describe('where a new spool goes', () => {
 		await fireEvent.click(screen.getByRole('button', { name: 'Done' }));
 		expect(created).toHaveBeenCalledTimes(1);
 	});
+	it('opens a sealed spool when a printer slot is picked, and keeps it open when cleared', async () => {
+		start();
+		printerList.printers = [printer];
+		const status = (await screen.findByLabelText('Status')) as HTMLSelectElement;
+		expect(status.value).toBe('sealed');
+		const slot = (await screen.findByLabelText('Printer slot')) as HTMLSelectElement;
+		await fireEvent.change(slot, { target: { value: 'p1:2' } });
+		expect(status.value).toBe('active');
+		await fireEvent.change(slot, { target: { value: '' } });
+		expect(status.value).toBe('active');
+		expect([...status.options].map((o) => o.value)).toContain('sealed');
+	});
+
+	it('takes several spools out of the dryer and the printer slot', async () => {
+		start();
+		const status = (await screen.findByLabelText('Status')) as HTMLSelectElement;
+		await fireEvent.change(status, { target: { value: 'drying' } });
+		await screen.findByLabelText('Dryer slot');
+		await fireEvent.input(screen.getByLabelText('How many spools'), { target: { value: '2' } });
+		await waitFor(() => expect(status.value).toBe('sealed'));
+		expect(screen.queryByLabelText('Dryer slot')).toBeNull();
+	});
+});
+
+describe('opening it again', () => {
+	it("doesn't use an answer from an earlier opening", async () => {
+		const e: CatalogEntry = {
+			id: 'ofd-jade',
+			source: 'ofd',
+			brand_name: 'Bambu Lab',
+			material_code: 'PLA',
+			product_name: 'PLA Basic',
+			color_name: 'Jade White',
+			color_hex: '#FFFFFF',
+			color_hexes: [],
+			finish: null,
+			multi_color: null,
+			td_value: null,
+			density_g_cm3: null,
+			nozzle_temp_min_c: null,
+			nozzle_temp_max_c: null,
+			bed_temp_min_c: null,
+			bed_temp_max_c: null,
+			print_speed_min_mm_s: null,
+			print_speed_max_mm_s: null,
+			drying_temp_c: null,
+			drying_time_min: null,
+			discontinued: false,
+			sizes: [
+				{
+					weight_g: 1000,
+					diameter_mm: 1.75,
+					tare_g: null,
+					discontinued: false,
+					from_id: null,
+					barcodes: []
+				}
+			]
+		};
+		// The first opening's shelf answers late, after the second's.
+		let late: (v: unknown) => void = () => {};
+		let shelves = 0;
+		fakeServer((a) => {
+			if (a.path !== '/locations/shelf') return [];
+			shelves += 1;
+			if (shelves === 1) return new Promise((r) => (late = r));
+			return { id: 'shelf-2', name: 'Shelf' };
+		});
+		const props = {
+			open: true,
+			materials: [],
+			locations: [],
+			onCreated: () => {},
+			onMerged: () => {},
+			prefill: { entry: e, size: e.sizes[0] }
+		};
+		const { rerender } = render(AddSpoolModal, props);
+		await screen.findByLabelText('Location');
+		await rerender({ ...props, open: false });
+		await rerender({ ...props, open: true });
+		const where = (await screen.findByLabelText('Location')) as HTMLSelectElement;
+		await waitFor(() => expect(where.value).toBe('shelf-2'));
+		late({ id: 'shelf-1', name: 'Old shelf' });
+		await new Promise((r) => setTimeout(r, 20));
+		expect([...where.options].map((o) => o.textContent?.trim())).not.toContain('Old shelf');
+		expect(where.value).toBe('shelf-2');
+	});
 });
