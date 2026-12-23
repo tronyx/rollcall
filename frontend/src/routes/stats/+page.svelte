@@ -11,6 +11,16 @@
 	import { failureLabel, successRate } from '#lib/util/failure.ts';
 	import { onMount } from 'svelte';
 
+	/** What a ranking card shows beyond its bars. */
+	interface RankingOptions {
+		/** Names link to their project's prints. */
+		link?: boolean;
+		/** Show the success rate when some prints failed. */
+		rate?: boolean;
+		/** Show each row's electricity. */
+		power?: boolean;
+	}
+
 	const RANGES = [3, 6, 12, 24];
 	let months = $state(12);
 	let usage = $state<UsageStats | null>(null);
@@ -103,9 +113,7 @@
 	title: string,
 	groups: UsageGroup[],
 	empty: string,
-	link = false,
-	rate = false,
-	power = false
+	{ link = false, rate = false, power = false }: RankingOptions = {}
 )}
 	{@const max = Math.max(1, ...groups.map((g) => g.grams + g.other_grams))}
 	<section class="card">
@@ -447,12 +455,15 @@
 			<div class="grid gap-4 md:grid-cols-2">
 				{@render ranking('By material', usage.by_material, 'Nothing yet.')}
 				{@render ranking('By brand', usage.by_brand, 'Nothing yet.')}
-				{@render ranking('By printer', usage.by_printer, 'Nothing yet.', false, true, true)}
+				{@render ranking('By printer', usage.by_printer, 'Nothing yet.', {
+					rate: true,
+					power: true
+				})}
 				{@render ranking(
 					'Projects',
 					usage.top_projects,
 					'Put prints in a project on the Prints page to see what each one took.',
-					true
+					{ link: true }
 				)}
 				{#if usage.failure_reasons.length}
 					{@const most = Math.max(1, ...usage.failure_reasons.map((r) => r.prints))}

@@ -1465,3 +1465,125 @@ async fn printers_show_their_electricity() {
         }
     }
 }
+
+/// A printer's electricity priced in two currencies shows the account's
+/// currency when it has one, else the larger; and a print before the range
+/// counts toward neither the printer's electricity nor the records.
+#[tokio::test]
+async fn printer_electricity_mixes_currencies_and_keeps_to_the_range() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    let x1c = with_power(&app).await;
+    let spool = priced_spool(&app, "Red", "#ff0000", json!(20), "Red PLA (Rollcall)").await;
+    let spool = spool["id"].as_str().unwrap().to_string();
+    let red = "Red PLA (Rollcall)";
+    let run = |sql: &'static str, id: String| {
+        let pool = pool.clone();
+        async move {
+            pool.run(rollcall::db::q(sql).bind(uuid::Uuid::parse_str(&id).unwrap()))
+                .await
+                .unwrap();
+        }
+    };
+
+    let usd = record_print(
+        &app,
+        &spool,
+        "Usd",
+        &[(red, "10")],
+        "success",
+        Some(3600),
+        None,
+    )
+    .await;
+    let eur = record_print(
+        &app,
+        &spool,
+        "Eur",
+        &[(red, "10")],
+        "success",
+        Some(1800),
+        None,
+    )
+    .await;
+    let old = record_print(
+        &app,
+        &spool,
+        "Old",
+        &[(red, "90")],
+        "success",
+        Some(36000),
+        None,
+    )
+    .await;
+    // Slicer prints have no printer of their own; the X1C prices them all.
+    for id in [&usd, &eur, &old] {
+        pool.run(
+            rollcall::db::q("UPDATE prints SET printer_id = $1 WHERE id = $2")
+                .bind(uuid::Uuid::parse_str(&x1c).unwrap())
+                .bind(uuid::Uuid::parse_str(id).unwrap()),
+        )
+        .await
+        .unwrap();
+    }
+    // The second print was priced in euros, at more than the first.
+    run(
+        "UPDATE prints SET power_currency = 'EUR', power_cost = 5 WHERE id = $1",
+        eur.clone(),
+    )
+    .await;
+    // The long, heavy one was three years ago.
+    pool.run(
+        rollcall::db::q("UPDATE prints SET created_at = $1, finished_at = $1 WHERE id = $2")
+            .bind(chrono::Utc::now() - chrono::Duration::days(3 * 365))
+            .bind(uuid::Uuid::parse_str(&old).unwrap()),
+    )
+    .await
+    .unwrap();
+
+    let mut wh = 0.0;
+    let mut usd_cost = 0.0;
+    for id in [&usd, &eur] {
+        let (_, p) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
+        wh += p["power_wh"].as_f64().expect("power_wh");
+        if id == &usd {
+            usd_cost = p["power_cost"].as_f64().expect("power_cost");
+        }
+    }
+    let kwh = (wh / 1000.0 * 100.0).round() / 100.0;
+
+    let x1c_row = |usage: &Value| {
+        usage["by_printer"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|g| g["id"] == x1c.as_str())
+            .unwrap_or_else(|| panic!("no X1C row: {usage}"))
+            .clone()
+    };
+
+    // The account's currency is USD: that part shows, though EUR is larger.
+    let (status, usage) = call(&app, Method::GET, "/stats/usage?months=12", None).await;
+    assert_eq!(status, StatusCode::OK, "{usage}");
+    let x = x1c_row(&usage);
+    assert_eq!(x["power_kwh"], kwh, "the old print stayed in: {x}");
+    assert_eq!(x["power_currency"], "USD", "{x}");
+    assert_eq!(x["power_cost"], (usd_cost * 100.0).round() / 100.0, "{x}");
+    // Nor does the old print hold a record.
+    let r = &usage["records"];
+    assert_eq!(r["longest_print"]["id"], usd.as_str(), "{r}");
+    assert_eq!(r["shortest_print"]["id"], eur.as_str(), "{r}");
+    for key in ["most_filament", "least_filament"] {
+        assert_ne!(r[key]["id"], old.as_str(), "{key}: {r}");
+    }
+
+    // An account in a third currency gets the largest part: EUR.
+    let (_, mut settings) = call(&app, Method::GET, "/settings", None).await;
+    settings["default_currency"] = json!("GBP");
+    let (status, _) = call(&app, Method::PUT, "/settings", Some(settings)).await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, usage) = call(&app, Method::GET, "/stats/usage?months=12", None).await;
+    let x = x1c_row(&usage);
+    assert_eq!(x["power_currency"], "EUR", "{x}");
+    assert_eq!(x["power_cost"], 5.0, "{x}");
+}
