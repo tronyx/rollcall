@@ -372,6 +372,7 @@ struct RecordPrint {
 #[derive(sqlx::FromRow)]
 struct RecordSlot {
     print_id: Uuid,
+    slot: i16,
     printed_at: DateTime<Utc>,
     filament_id: Option<Uuid>,
     #[sqlx(try_from = "Dec")]
@@ -416,6 +417,8 @@ struct FilamentAcc {
     prints: HashSet<Uuid>,
     /// The latest of its prints, to settle a tie.
     latest: Option<(DateTime<Utc>, Uuid)>,
+    /// The slot the name and colour come from: the newest one.
+    shown: Option<(DateTime<Utc>, Uuid, i16)>,
 }
 
 /// The records of your successful prints since `since`. A failed print, or
@@ -446,7 +449,7 @@ async fn records(pool: &Db, me: Uuid, since: DateTime<Utc>) -> AppResult<UsageRe
         .all(
             q(format!(
                 r#"
-        SELECT ps.print_id, {PRINTED_AT} AS printed_at, ps.filament_id, ps.grams,
+        SELECT ps.print_id, ps.slot, {PRINTED_AT} AS printed_at, ps.filament_id, ps.grams,
                ps.brand_name, ps.material_code, ps.color_name, ps.spool_color_hex,
                b.name AS f_brand, mt.code AS f_material, f.product_name AS f_product,
                f.color_name AS f_color, f.color_hex AS f_color_hex
@@ -488,8 +491,10 @@ async fn records(pool: &Db, me: Uuid, since: DateTime<Utc>) -> AppResult<UsageRe
             prints: m.prints,
         });
 
-    // Favorite filament: by grams, then the one printed most recently. A
-    // print counts once however many slots it used it in.
+    // Favorite filament: by grams, then the one printed most recently, then
+    // by filament (or name, for one no longer in the catalog), so an exact
+    // tie always goes the same way. A print counts once however many slots
+    // it used it in.
     let mut filaments: HashMap<(Option<Uuid>, String), FilamentAcc> = HashMap::new();
     for s in &slots {
         let name = if s.filament_id.is_some() && s.f_color.is_some() {
@@ -510,17 +515,23 @@ async fn records(pool: &Db, me: Uuid, since: DateTime<Utc>) -> AppResult<UsageRe
             None => (None, name.clone()),
         };
         let a = filaments.entry(key).or_default();
-        a.filament_id = s.filament_id;
-        a.name = name;
-        a.color_hex = s.f_color_hex.clone().or_else(|| s.spool_color_hex.clone());
+        // The name and colour follow the newest slot, so they don't depend on
+        // the order the rows came back in.
+        let at = Some((s.printed_at, s.print_id, s.slot));
+        if at > a.shown {
+            a.shown = at;
+            a.filament_id = s.filament_id;
+            a.name = name;
+            a.color_hex = s.f_color_hex.clone().or_else(|| s.spool_color_hex.clone());
+        }
         a.grams += s.grams;
         a.prints.insert(s.print_id);
         a.latest = a.latest.max(Some((s.printed_at, s.print_id)));
     }
     out.favorite_filament = filaments
-        .into_values()
-        .max_by_key(|a| (a.grams, a.latest))
-        .map(|a| FilamentRecord {
+        .into_iter()
+        .max_by_key(|(key, a)| (a.grams, a.latest, std::cmp::Reverse(key.clone())))
+        .map(|(_, a)| FilamentRecord {
             filament_id: a.filament_id,
             name: a.name,
             color_hex: a.color_hex,
