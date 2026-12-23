@@ -94,7 +94,7 @@ Rollcall keeps its files in two folders. Every example on this page mounts a vol
 | Folder | What's in it |
 | --- | --- |
 | `/app/uploads` | The photos and model files you upload |
-| `/app/data` | The backups (`/app/data/backups`), the log files, the catalog copies, the key for saved passwords and tokens (`secret.key`), and with SQLite the database file |
+| `/app/data` | The backups (`/app/data/backups`), the log files, the catalog copies, the files for reading labels (`ocr-models`), the key for saved passwords and tokens (`secret.key`), and with SQLite the database file |
 
 Mount both in your own setup too. The image declares both as volumes, so Docker gives a folder you leave out an anonymous volume: one with a random name that isn't in your compose file. `docker compose down` leaves it behind and the next start gets a new, empty one, and `docker compose down -v`, or a `docker volume prune` after a `down`, deletes it, backups included.
 
@@ -272,7 +272,7 @@ services:
 | `no-new-privileges` | No process in the container can gain privileges, for example through a program that runs as root whoever starts it. Giving root up, which is all the start-up does, still works |
 | `mem_limit` | The most memory the container may use. Each password check takes about 19 MB for a moment, and a print's file from a printer is read into memory, so raise it if Docker stops the container on a very large print (`docker inspect` then shows `OOMKilled`) |
 | `pids_limit` | The most processes and threads. Rollcall starts threads as it needs them, up to a few hundred when busy, so don't go much lower |
-| `logging` | By default Docker keeps everything a container prints, without limit. This keeps three files of 10 MB. Rollcall's own log files in `/app/data/logs`, one a day for 14 days, are apart from it |
+| `logging` | By default Docker keeps everything a container prints, without limit. This keeps three files of 10 MB. Rollcall's own log files in `/app/data/logs`, one a day for 14 days unless you change it in **Settings › Logging**, are apart from it |
 
 `docker compose exec rollcall rollcall backup`, `reset-password` and the image's health check keep working: they start as root, and switch to the same user the same way.
 

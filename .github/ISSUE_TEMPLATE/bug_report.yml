@@ -39,7 +39,7 @@ body:
     attributes:
       label: Server log
       description: |
-        Anything the server printed around the problem. With Docker: `docker compose logs app --tail 100`. For more detail, pick Debug in Settings › Logging (or set `LOG_LEVEL=debug`), and try again.
+        Anything the server printed around the problem. With Docker: `docker compose logs rollcall --tail 100`. For more detail, pick Debug in Settings › Logging (or set `LOG_LEVEL=debug`), and try again.
       render: text
 
   - type: dropdown

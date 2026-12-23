@@ -8,18 +8,18 @@ The examples send requests to Rollcall at `127.0.0.1:8080`, which fits a proxy o
 
 ## 📋 What Rollcall needs from the proxy
 
-Each example below already does all of this.
+Each example below already does all of this, except passing on WebSocket upgrades for `/spoolman/`.
 
 | Need | Why |
 | --- | --- |
 | Pass `Host` through unchanged | Rollcall checks that a request that changes something comes from its own pages, by comparing the browser's `Origin` with `Host`. If your proxy can't, set `PUBLIC_URL` |
 | Set `X-Forwarded-Proto: https` | Tells Rollcall the page is on HTTPS, so the sign-in cookie is marked secure. Believed only from a proxy in `TRUSTED_PROXIES`; without it, Rollcall goes by what the browser says about its own page |
-| No response buffering for `/api/events` | Pages update themselves over this one long-lived request ([live updates](usage.md)). Buffering holds the updates back. Rollcall sends `X-Accel-Buffering: no`, which nginx honors |
+| No response buffering for `/api/events` | Pages update themselves over this one long-lived request ([live updates](settings.md#-live-updates)). Buffering holds the updates back. Rollcall sends `X-Accel-Buffering: no`, which nginx honors |
 | Requests may stay open for at least a minute | `/api/events` stays open. Rollcall sends a keep-alive every 15 seconds, so a proxy timeout of 60 seconds or more is enough |
 | Set `X-Forwarded-For` (or `X-Real-IP`) | Rollcall limits failed sign-ins and new accounts per address. Behind a proxy, every request comes from the proxy, so Rollcall uses the address the proxy adds to `X-Forwarded-For` instead. Believed only from a proxy in `TRUSTED_PROXIES` |
-| Large uploads allowed | Photos are up to 20 MB, G-code from the slicer script up to 256 MB, and a backup to restore can be several GB. Many proxies stop at 1 MB unless you raise it |
+| Large uploads allowed | Photos are up to 20 MB, a G-code upload up to 256 MB, and model files or a backup to restore up to 4 GB. Many proxies stop at 1 MB unless you raise it |
 
-Rollcall doesn't use WebSockets, so the proxy needs no WebSocket setting.
+Rollcall's own pages don't use WebSockets. The [Spoolman API](printers.md#-spoolman-api) does: if a printer or app reaches it through the proxy, the proxy has to pass WebSocket upgrades on for `/spoolman/`.
 
 After setting up the proxy, [tell Rollcall about it](#-tell-rollcall-about-the-proxy). If the proxy runs on the same machine, set `BIND_ADDR=127.0.0.1:8080` (or publish the port as `127.0.0.1:8080:8080` in Docker), so only the proxy can reach Rollcall.
 
@@ -101,7 +101,7 @@ On nginx older than 1.25.1, write `listen 443 ssl http2;` and leave out `http2 o
    - **Scheme**: `http`
    - **Forward Hostname / IP**: the address of the machine running Rollcall, or the container name (`rollcall`) when both are on the same Docker network
    - **Forward Port**: `8080`
-   - **Websockets Support** isn't needed. Leave **Cache Assets** off, so an update's new pages show at once.
+   - **Websockets Support** is needed only for a printer or app that uses the [Spoolman API](printers.md#-spoolman-api) through the proxy. Leave **Cache Assets** off, so an update's new pages show at once.
 3. On **SSL**, pick or request a certificate, and turn on **Force SSL** and **HTTP/2 Support**.
 4. On **Advanced**, under **Custom Nginx Configuration**, paste:
 

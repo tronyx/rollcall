@@ -420,8 +420,8 @@ const VIEW_ONLY: &str = "This account is view only, so it can't change anything.
                          if you need to make changes.";
 const READ_TOKEN: &str = "This API token is read-only, so it can't change anything. Use a token \
                           with write access.";
-const EXPIRED_TOKEN: &str = "This API token has expired. Make a new one under Settings › API \
-                             tokens.";
+const EXPIRED_TOKEN: &str = "This API token has expired. Make a new one under Settings › Your \
+                             account.";
 const SIGN_IN: &str = "Sign in to use Rollcall.";
 
 /// Who a session cookie or an API token belongs to. With a token, the

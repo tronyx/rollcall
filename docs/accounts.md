@@ -47,7 +47,7 @@ Under **Settings › Your account**, **API tokens** makes a token for a script, 
 | **Read only** (`read`) | Looks, and changes nothing | A dashboard, Home Assistant sensors, an AI assistant that should only look |
 | **Full access** (`full`) | Whatever your account can do, admin features included | A script that downloads backups |
 
-- New tokens are **Read and write** and **Never expire** unless you pick otherwise. **It lasts** can be 7, 30 or 90 days or a year; after its last day the token is refused with a message that says it has expired, and the list marks it **Expired** until you delete it.
+- New tokens are **Read and write** and **Never expires** unless you pick otherwise. **It lasts** can be 7, 30 or 90 days or a year; after its last day the token is refused with a message that says it has expired, and the list marks it **Expired** until you delete it.
 - A token never does more than its account. A view-only account's tokens only read, and when an account's role changes, its tokens follow.
 - The list shows what each token can do, when it was last used (to within a few minutes) and when it expires.
 - **Tokens from before 0.2.0** keep working exactly as they did, which is **Full access** with no expiry. To narrow one, make a new token with the access it needs, put it where the old one was (the slicer's `--token`, the scale, the assistant), and delete the old one. A token's access can't be changed after it is made.

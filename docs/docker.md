@@ -27,7 +27,7 @@ Rollcall backs itself up: once a day by default, keeping the last 7, into `/app/
 ```bash
 docker compose exec rollcall rollcall backup                 # prints the new file's path
 docker compose exec rollcall rollcall restore /app/data/backups/rollcall-backup-20261128-030000.zip
-# a backup made with a SECRET_KEY you no longer have: restore without its saved secrets
+# a backup made with a key you no longer have: restore without its saved secrets
 docker compose exec rollcall rollcall restore /app/data/backups/rollcall-backup-20261128-030000.zip --without-secrets
 # a password-protected backup: the password is the first line of a file (- reads it from standard input)
 docker compose exec rollcall rollcall restore /app/data/backups/rollcall-backup-20261128-030000.zip.enc --password-file /run/secrets/backup_password
@@ -44,7 +44,7 @@ A restore replaces everything with the backup and signs everyone out. It works o
 A backup you can't restore is no backup, so Rollcall tries each one. After a backup is made, and when you select **Check** next to one in the list, it:
 
 1. opens the file and reads every row and every photo and model file back, comparing them with the list the backup carries of what should be in it (row counts for each table, a checksum of the data, the size of every file);
-2. checks that the backup isn't from a newer Rollcall than this one, and that its saved secrets can be read with this server's `SECRET_KEY`;
+2. checks that the backup isn't from a newer Rollcall than this one, and that its saved secrets can be read with this server's key (`SECRET_KEY` or `secret.key`);
 3. restores the rows into a new, empty SQLite database in a temporary folder, the same way a real restore would, and deletes it again.
 
 Nothing you have is touched. The list shows when each backup was last checked and how it went. A backup that fails its check counts as a failed backup: the page says why, admins are told, it isn't copied to other storage, and the newest backup that passed is kept even when that means one more file than **Keep the last** says.
@@ -118,7 +118,7 @@ Stop Rollcall before copying an SQLite file, so the copy isn't taken halfway thr
 
 ## 🔒 The container
 
-Rollcall runs as an unprivileged user and listens on port 8080. Uploaded photos and model files are saved in `/app/uploads`, and backups, logs and an SQLite database in `/app/data`; both are volumes, and [both need mounting](installation.md#-the-two-volumes). Settings are environment variables; see [Configuration](configuration.md).
+Rollcall runs as an unprivileged user and listens on port 8080. Uploaded photos and model files are saved in `/app/uploads`, and backups, logs, the key for saved secrets and an SQLite database in `/app/data`; both are volumes, and [both need mounting](installation.md#-the-two-volumes). Settings are environment variables; see [Configuration](configuration.md).
 
 By default that user is UID and GID 10001. To have the files belong to your own user, for example when `/app/data` is a folder on the host, set `PUID` and `PGID`:
 
