@@ -47,6 +47,7 @@ rollcall/
 │   │   ├── scan.yml             # midweek Trivy scan of the published images
 │   │   ├── sync-develop.yml     # fast-forwards develop after a merge into main
 │   │   ├── docs.yml             # builds the docs site (MkDocs) and publishes it on GitHub Pages
+│   │   ├── preview-cleanup.yml  # removes a preview-<name> image tag when its preview/ branch is deleted
 │   │   └── dockerhub-description.yml
 │   ├── scripts/                 # test-native-install.sh
 │   ├── mkdocs/                  # the docs site's hooks (GitHub-style anchors) and requirements
@@ -64,13 +65,14 @@ rollcall/
 │   │   ├── web.rs               # the built frontend, served from memory with BASE_PATH filled in
 │   │   ├── db.rs                # Db (one pool per backend), queries and their values, migrations
 │   │   ├── error.rs             # AppError -> IntoResponse
-│   │   ├── catalog/             # the Open Filament Database, SpoolmanDB and the Rollcall Filament Database: download, cache, merged in-memory search (one file per feed, plus search.rs and cache.rs)
+│   │   ├── catalog/             # the Open Filament Database, SpoolmanDB and the Rollcall Filament Database (with its corrections): download, cache, merged in-memory search (one file per feed, plus search.rs and cache.rs)
 │   │   ├── backup.rs            # backups: every table and photo in a zip, restorable on any database
 │   │   ├── backup/
 │   │   │   ├── tables.rs        # every table and column a backup holds, and what it leaves out on purpose
 │   │   │   ├── values.rs        # a value to JSON and back, for each kind of column
 │   │   │   ├── make.rs          # making a backup: reads the tables as of one moment, writes the zip; listing and pruning
 │   │   │   ├── restore.rs       # restoring: unlocks and reads a backup, checks it in full, puts rows and files back
+│   │   │   ├── stream.rs        # restoring a backup a row at a time, without reading its data into memory whole
 │   │   │   ├── schedule.rs      # the backup settings, the schedule, and what happens after a backup is written
 │   │   │   ├── check.rs         # the restore check: reads a backup back and restores it into a throwaway SQLite database
 │   │   │   ├── crypt.rs         # password-protected backups: Argon2id, ChaCha20-Poly1305 in chunks, readable in place
@@ -79,6 +81,8 @@ rollcall/
 │   │   ├── auth.rs              # passwords, session cookie, API tokens, require_user middleware
 │   │   ├── site.rs              # TRUSTED_PROXIES: the client's address, HTTPS or not, and refusing writes from other sites' pages
 │   │   ├── ratelimit.rs         # sign-in and registration limits, per address and per account
+│   │   ├── logging.rs           # the log: its level, where it's written, how often a new file starts and how many are kept (Settings › Logging)
+│   │   ├── logging/mask.rs      # replaces passwords, tokens and access codes with *** in what printers and services sent, and cuts long payloads
 │   │   ├── net.rs               # local or public addresses: how far an account's channels and printers may reach
 │   │   ├── events.rs            # live updates: announce middleware, GET /api/events (server-sent events); tells the streams and background jobs when the server shuts down
 │   │   ├── gcode.rs             # reads each filament's grams from a slicer's G-code comments
@@ -98,6 +102,12 @@ rollcall/
 │   │   │   ├── mqtt.rs, ftps.rs # small MQTT 3.1.1 and implicit-FTPS clients
 │   │   │   ├── threemf.rs       # reads the grams per filament from a print's 3MF
 │   │   │   └── tls.rs           # TLS to printers, which sign their own certificates
+│   │   ├── spoolman/            # the Spoolman-compatible API at /spoolman/<token>/api/v1, for Moonraker, the U1 firmware, SpoolPainter and SpoolSense
+│   │   │   ├── mod.rs           # the routes, and what each client uses
+│   │   │   ├── auth.rs          # the token in the address, limits on wrong ones, answers in Spoolman's shape
+│   │   │   ├── routes.rs, shape.rs  # reading spools, filaments and vendors, in Spoolman's JSON shapes
+│   │   │   ├── write.rs         # the use of filament, a patch, and NFC tags
+│   │   │   └── socket.rs        # the WebSocket Moonraker and Fluidd open: kept open, no events sent
 │   │   ├── mcp.rs               # MCP server for AI assistants (POST /api/mcp); changes only when the account allows them
 │   │   ├── notify/              # notifications (ntfy, webhook, email, Home Assistant, Slack, Discord, Telegram, Pushover, Gotify), checked after changes and every 15 minutes
 │   │   │   ├── mod.rs           # the Notifier: when accounts are checked, what was told, channels that rest after failing
@@ -107,6 +117,9 @@ rollcall/
 │   │   │   ├── homeassistant.rs # Home Assistant sensors over MQTT, with discovery, availability and TLS
 │   │   │   └── ingest.rs        # humidity and scale readings that arrive on MQTT topics
 │   │   ├── secrets.rs           # encrypts saved passwords and tokens with SECRET_KEY or the key it makes (SECRET_KEY_AUTO) (ChaCha20-Poly1305)
+│   │   ├── mail.rs              # sending email through the mail server: notifications, the test email, invoices as PDF
+│   │   ├── etsy.rs              # Etsy: the orders of your Etsy shop come into Rollcall by themselves
+│   │   ├── model_size.rs        # how big a model file is, for which printers it fits on
 │   │   ├── metrics.rs           # Prometheus text at GET /metrics, behind METRICS_TOKEN
 │   │   ├── update.rs            # the update check: the newest release (and on develop, the newest build) from GitHub, once a day or on request
 │   │   ├── about.rs             # what Settings › About shows: this build, where it runs, the database and the software it's built with
@@ -135,6 +148,10 @@ rollcall/
 │   │       ├── colors.rs        # color phrases, swatch hex guesses
 │   │       ├── llm.rs           # the AI step with Claude
 │   │       ├── local.rs         # the AI step with an OpenAI-compatible server (Ollama and others)
+│   │       ├── ocr.rs           # reads the text on a label photo (ocrs); fetches its two model files the first time
+│   │       ├── label.rs, label_text.rs  # Read a label: checks the photos, turns their text into filament fields, and what the AI step is sent
+│   │       ├── order.rs         # the filament in a pasted order email, without AI
+│   │       ├── page_image.rs    # a picture from a link or a product page, for printer and dryer pictures
 │   │       └── sites/           # amazon.rs, shopify.rs, spec_table.rs
 │   ├── examples/parse_file.rs   # run the parser on a saved page
 │   └── tests/
@@ -157,11 +174,14 @@ rollcall/
 │       │   ├── api/             # typed fetch client; schema.d.ts (generated from docs/openapi.json) and types.ts, which names its types
 │       │   ├── components/      # SpoolCard, AddSpoolModal, DuplicateMerge, LabelDesigner, the settings sections, ...
 │       │   │   └── spool/, home/, prints/, equipment/   # the parts of the larger pages
+│       │   ├── drawings/        # Rollcall's drawings of printer and dryer models, and which model a name means
+│       │   ├── actions/         # small Svelte actions: focus, fading a scrolled edge
+│       │   ├── help.ts          # the short explanations behind each ? beside a field, with their docs links
 │       │   ├── state/           # live updates, the shared lists (locations, materials, brands), what the spool page, dashboard and prints page show, installing as an app
 │       │   ├── testing/         # a spool and a stand-in server for the component tests
 │       │   ├── theme.ts         # the theme, light or dark, and workshop mode saved in the browser
 │       │   └── util/            # formatting, labels, slicer presets, OpenSpool NFC tags and other helpers (+ vitest tests)
-│       └── routes/              # dashboard (/), spools/[id], prints, prints/queue, models, stats, activity, labels, equipment, wall, shop (orders, customers, pricing, sales), settings, login
+│       └── routes/              # dashboard (/), spools/[id], prints, prints/queue, models, stats, activity, labels, equipment, wall, shop (orders, customers, pricing, sales), settings, login, etsy (where Etsy sends you back); orders, customers and calculator only send old links on to the Shop
 ├── Dockerfile                   # multi-stage: node build -> cargo build -> slim runtime
 ├── docker/rollcall.sh           # the image's `rollcall`: runs the server as PUID:PGID
 ├── docker-compose.yml           # postgres:18 (+ healthcheck, volume); app service under a "full" profile
@@ -169,6 +189,9 @@ rollcall/
 ├── packaging/                   # native install: install.sh, systemd unit, FreeBSD rc.d script, settings file, `rollcall` command
 ├── scripts/seed-dev.sh          # sample data through the API
 ├── scripts/package-native.sh    # packs a native download (server + web interface + packaging/)
+├── scripts/changelog.py         # checks the entries in changelog.d/, and moves them into CHANGELOG.md for a release
+├── scripts/spoolz.py            # builds backend/data/spoolz.json, the empty spool weights by brand, from spoolz
+├── changelog.d/                 # one file per change for the next release (see changelog.d/README.md)
 ├── docs/                        # these pages (also published as the docs site), and openapi.json, the API's description
 ├── mkdocs.yml                   # the docs site: theme, navigation, checks
 ├── CHANGELOG.md
@@ -191,7 +214,7 @@ What keeps it honest is in [How it is tested](testing.md#-the-apis-description).
 
 See [`backend/migrations/postgres/`](../backend/migrations/postgres/), or the single-file schema for [SQLite](../backend/migrations/sqlite/0001_initial_schema.sql) and [MySQL/MariaDB](../backend/migrations/mysql/0001_initial_schema.sql). Key choices:
 
-- **Filament vs spool.** `filaments` is the product (brand, material, color, manufacturer specs, scraped source). `spools` is a physical roll with its own weight, price, location and status. A second roll of the same color and finish reuses the filament row and its specs.
+- **Filament vs spool.** `filaments` is the product (brand, material, color, manufacturer specs, scraped source). `spools` is a physical roll with its own weight, price, location and status. A second roll of the same color and finish reuses the filament row and its specs, so a matte and a Standard roll of one product are two filaments. One spool can also be given a filament of its own (`PUT /api/spools/{id}/filament`).
 - **Materials and locations are tables, not enums**, so you can add "PLA-WOOD" or "AMS Slot 5" from the UI. A material is created the first time a filament names its code (`repo::lookups::material_id_by_code`), with defaults worked out from the code in `materials.rs`; admins rename and remove them. Status and event kinds are a fixed list of text values, kept by a `CHECK`, because code branches on them.
 - **A filament's colors** are `color_hex` and `color_hex_secondary` for the first two, and `extra_color_hexes` (comma-separated) for the rest; the API gives them as one list, `color_hexes`. `finish` and `multi_color` are text values kept by a `CHECK`. One component, `ColorSwatch.svelte`, draws them everywhere, with the finishes in `app.css` (`.swatch`).
 - **Weights are net grams** (`NUMERIC(8,1)`; SQLite keeps them as numbers without a fixed scale). Tare is stored per spool so a scale weigh-in can be converted: `remaining = gross - tare`.
@@ -203,7 +226,9 @@ See [`backend/migrations/postgres/`](../backend/migrations/postgres/), or the si
 - **Weight log** (`spool_weight_events`) records every deduction or weigh-in, written in the same transaction as the update to `spools.remaining_weight_g`.
 - **Tuned overrides** (`tuned_settings`) are per filament per printer, with an optional "any printer" row. The spool page shows a tuned value next to the manufacturer value it overrides.
 - **Photos** (`photos`) belong to exactly one spool, filament, piece of equipment, print, printer or dryer, and a printer or dryer has one at most (a `CHECK` on PostgreSQL and SQLite; the app checks it on MySQL, which won't put a `CHECK` on columns whose foreign keys cascade) and are deleted with it. The image is a file named `<id>.<ext>` in `UPLOAD_DIR`; the row keeps its type, size, and caption. The type is read from the file's first bytes, and the file is served with `nosniff` and a sandboxing CSP. At startup, files no row names are removed.
+- **Dryers** are a table of their own, with 1 to 32 slots. A drying run is one spool in one dryer slot (or in no dryer), with its temperature, planned time and how it ended. Runs stay after they end, as the history.
 - **Prints** (`prints`, `print_slots`) are what a slicer upload used, per filament slot. A logged slot points at the weight event that took its grams, so undo can give back exactly that. `slicer_profiles` maps a slicer preset name and color (`color_hex`, `''` for any color) to a filament; `repo::prints::match_spool` prefers the preset in the print's color. The G-code parser is `backend/src/gcode.rs`.
+- **Spoolman tokens** are kept apart from API tokens, as a hash, with their own last day, so one works only for the Spoolman API.
 - **Accounts** (`users`, `sessions`, `api_tokens`; `0007_accounts.sql`). Passwords are Argon2id hashes. A browser session is a random token in an `HttpOnly`, `SameSite=Lax` cookie, and an API token is sent as `Authorization: Bearer`; the database keeps only the SHA-256 of either. `auth::require_user` guards every API route but `/health` and `/auth/*`. It is also the one place roles and token scopes are enforced (`0055_roles_token_scopes.sql`): `users.role` is `admin`, `member` or `viewer`, `api_tokens.scope` is `read`, `write` or `full`, and the two together are a request's `auth::Rights`. A request that isn't `GET`, `HEAD` or `OPTIONS` from a viewer or a `read` token gets a 403 there, apart from a short list (a signed-in viewer's own password and tokens, and `POST /mcp`, where the MCP server refuses the tools that write). Handlers see the account as the role the request acts as, so an admin's `read` or `write` token is a member to them, and the `Admin` extractor lets only an admin's session or `full` token through. `users.is_admin` stays, always equal to `role = 'admin'`, for older backups and API clients. `app_settings.registration_enabled` decides whether anyone but the first account can register. Changes that could remove the last admin first write the single `app_settings` row, so they run one at a time.
 - **Per-account inventory** (`0008_per_account_inventory.sql`). `locations`, `printers`, `filaments`, `spools`, `equipment`, `prints`, and `slicer_profiles` have an `owner_id`; their unique names and codes are unique per owner. Rows from before accounts get the first admin, or, on an install with no account yet, are adopted by the first account (`repo::accounts::adopt_unowned`). Per-account settings are in `user_settings`; `app_settings` holds the defaults for new accounts. `location_shares` gives another account `view` or `edit` access to a location's spools, and `repo::spool_access` builds the SQL that gives `owner`, `edit`, `view`, or NULL for a spool. Every query filters by the signed-in account; repo functions take `me`.
 - **Keys are UUIDv7**, made by the app (`db::new_id`), so new rows sort by creation time and index inserts stay local. They're `UUID` on PostgreSQL and 16 bytes (`BLOB`, `BINARY(16)`) on the others.
