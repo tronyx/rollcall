@@ -210,7 +210,7 @@ export const HELP = {
 		doc: 'prints/#-straight-from-a-bambu-lab-printer'
 	},
 	'conn.bambu.code': {
-		text: 'The 8-character LAN access code on the printer’s network (WLAN) screen. It isn’t in backups, and isn’t sent to a new address: enter it again then.',
+		text: 'The 8-character LAN access code on the printer’s network (WLAN) screen. With a secret key, which a new install makes, it’s kept encrypted and a backup brings it back on a server with the same key. It isn’t sent to a new address: enter it again then.',
 		doc: 'prints/#-straight-from-a-bambu-lab-printer'
 	},
 	'conn.prusa.user': {
@@ -218,7 +218,7 @@ export const HELP = {
 		doc: 'prints/#-straight-from-a-prusa-printer'
 	},
 	'conn.prusa.password': {
-		text: 'The PrusaLink password from the printer, or the API key for an older PrusaLink. It isn’t in backups.',
+		text: 'The PrusaLink password from the printer, or the API key for an older PrusaLink. With a secret key, which a new install makes, it’s kept encrypted and a backup brings it back on a server with the same key.',
 		doc: 'prints/#-straight-from-a-prusa-printer'
 	},
 	'conn.klipper.address': {
@@ -234,7 +234,7 @@ export const HELP = {
 		doc: 'prints/#-straight-from-octoprint'
 	},
 	'conn.octoprint.key': {
-		text: 'An application key from OctoPrint’s Settings › Application Keys: enter a name such as Rollcall and choose Generate. It isn’t in backups.',
+		text: 'An application key from OctoPrint’s Settings › Application Keys: enter a name such as Rollcall and choose Generate. With a secret key, which a new install makes, it’s kept encrypted and a backup brings it back on a server with the same key.',
 		doc: 'prints/#-straight-from-octoprint'
 	},
 	'conn.enabled': {

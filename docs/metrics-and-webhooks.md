@@ -36,7 +36,7 @@ Every event has the same shape:
 | `title` | One line for a person, like the title of the push notification |
 | `message` | The items as text, one per line |
 | `items` | What the event is about. Several things of one kind that came up together arrive as one event with several items |
-| `items[].kind` | What `id` is the id of: `spool`, `filament`, `print`, `printer`, `backup` or `update` |
+| `items[].kind` | What `id` is the id of: `spool`, `filament`, `print`, `printer`, `location`, `equipment`, `backup` or `update` |
 | `items[].id` | The id to use with the [API](api.md#-api), or `null` for a backup or an update |
 | `items[].name`, `items[].detail` | Its name, and what there is to say about it (`null` when nothing) |
 | `url` | The page to open, or `null` while `PUBLIC_URL` isn't set |

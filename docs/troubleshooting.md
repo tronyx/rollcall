@@ -140,7 +140,7 @@ Rollcall caps what it reads so that one large or broken file can't use up the se
 | A backup file restored from your computer | 4 GB. Put a larger one in `BACKUP_DIR` and restore it from the list or with `rollcall restore` |
 | A print file Rollcall reads from a Klipper or Prusa printer | 4 GB, read in passing without keeping it |
 | A sliced 3MF Rollcall fetches from a Bambu Lab printer | 256 MB |
-| What a 3MF or ZIP may unpack to | 4 GB, and 100,000 files in a ZIP |
+| What a 3MF or ZIP may unpack to | 4 GB for a 3MF. 8 GB and 2,000 model files for a ZIP of models, and a ZIP of more than 100,000 entries isn't opened |
 
 ## 🔑 "Saved passwords and tokens can't be read"
 
@@ -150,7 +150,7 @@ To change the key on purpose, set the new one as `SECRET_KEY` and the old one as
 
 ## 💾 "This backup holds saved secrets encrypted with a SECRET_KEY that isn't the one this server has"
 
-The backup was made on a server with another `SECRET_KEY`. Set that key and restore again, or restore without the secrets and enter them again afterwards: **Restore without the saved secrets** under **Settings › Backups**, or `rollcall restore FILE --without-secrets`.
+The backup was made with another key: another `SECRET_KEY`, or another server's `secret.key`. Set that key (as `SECRET_KEY`, or as `SECRET_KEY_OLD` next to a new one; for a key Rollcall made, the contents of its `secret.key`) and restore again, or restore without the secrets and enter them again afterwards: **Restore without the saved secrets** under **Settings › Backups**, or `rollcall restore FILE --without-secrets`.
 
 ## 🔒 "This backup is protected with a password"
 
@@ -195,8 +195,8 @@ Live updates come over one long-lived request to `/api/events`. A reverse proxy 
 
 ## 🆕 "A newer Rollcall is out" after updating
 
-The notice and **Settings › About Rollcall** describe the server that is running, not the image you pulled. `docker compose pull` only downloads the new image: the container keeps running the old one until it is made again. Run `docker compose up -d` (add `--force-recreate` if it says the container is up to date), then reload the page. `docker compose exec app rollcall --version` shows the version and build the container runs. On `develop`, the build is newer once its tests on GitHub finish and publish it, which takes about 15 minutes after a change is merged.
+The notice and **Settings › About Rollcall** describe the server that is running, not the image you pulled. `docker compose pull` only downloads the new image: the container keeps running the old one until it is made again. Run `docker compose up -d` (add `--force-recreate` if it says the container is up to date), then reload the page. `docker compose exec rollcall rollcall --version` shows the version and build the container runs. On `develop`, the build is newer once its tests on GitHub finish and publish it, which takes about 15 minutes after a change is merged.
 
 ## 🪲 Still stuck?
 
-[Open an issue](https://github.com/tronyx/rollcall/issues/new/choose) with the server log: the files in `logs/` in the data volume, or `docker compose logs rollcall`. Every response has an `X-Request-Id` header (the browser's developer tools show it under **Network**), and the log lines of that request carry the same id, which helps find the ones for a request that failed.
+[Open an issue](https://github.com/tronyx/rollcall/issues/new/choose) with the server log: **Download logs** under **Settings › Logging** (pick **Debug** there first and try again for more detail), the files in `logs/` in the data volume, or `docker compose logs rollcall`. Every response has an `X-Request-Id` header (the browser's developer tools show it under **Network**), and the log lines of that request carry the same id, which helps find the ones for a request that failed.

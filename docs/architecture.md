@@ -64,7 +64,7 @@ rollcall/
 │   │   ├── web.rs               # the built frontend, served from memory with BASE_PATH filled in
 │   │   ├── db.rs                # Db (one pool per backend), queries and their values, migrations
 │   │   ├── error.rs             # AppError -> IntoResponse
-│   │   ├── catalog/             # the Open Filament Database and SpoolmanDB: download, cache, merged in-memory search (one file per feed, plus search.rs and cache.rs)
+│   │   ├── catalog/             # the Open Filament Database, SpoolmanDB and the Rollcall Filament Database: download, cache, merged in-memory search (one file per feed, plus search.rs and cache.rs)
 │   │   ├── backup.rs            # backups: every table and photo in a zip, restorable on any database
 │   │   ├── backup/
 │   │   │   ├── tables.rs        # every table and column a backup holds, and what it leaves out on purpose
@@ -99,14 +99,14 @@ rollcall/
 │   │   │   ├── threemf.rs       # reads the grams per filament from a print's 3MF
 │   │   │   └── tls.rs           # TLS to printers, which sign their own certificates
 │   │   ├── mcp.rs               # MCP server for AI assistants (POST /api/mcp); changes only when the account allows them
-│   │   ├── notify/              # notifications (ntfy, webhook, email, Home Assistant), checked after changes and every 15 minutes
+│   │   ├── notify/              # notifications (ntfy, webhook, email, Home Assistant, Slack, Discord, Telegram, Pushover, Gotify), checked after changes and every 15 minutes
 │   │   │   ├── mod.rs           # the Notifier: when accounts are checked, what was told, channels that rest after failing
 │   │   │   ├── event.rs         # the events, what they are about, and the message each is told with
 │   │   │   ├── current.rs       # what is true now for an account: every event that holds
-│   │   │   ├── send.rs          # sending through a channel: ntfy, webhook (signed or not), email
+│   │   │   ├── send.rs          # sending through a channel: ntfy, webhook (signed or not), email, Slack, Discord, Telegram, Pushover, Gotify
 │   │   │   ├── homeassistant.rs # Home Assistant sensors over MQTT, with discovery, availability and TLS
 │   │   │   └── ingest.rs        # humidity and scale readings that arrive on MQTT topics
-│   │   ├── secrets.rs           # encrypts saved passwords and tokens with SECRET_KEY (ChaCha20-Poly1305)
+│   │   ├── secrets.rs           # encrypts saved passwords and tokens with SECRET_KEY or the key it makes (SECRET_KEY_AUTO) (ChaCha20-Poly1305)
 │   │   ├── metrics.rs           # Prometheus text at GET /metrics, behind METRICS_TOKEN
 │   │   ├── update.rs            # the update check: the newest release (and on develop, the newest build) from GitHub, once a day or on request
 │   │   ├── about.rs             # what Settings › About shows: this build, where it runs, the database and the software it's built with
@@ -118,7 +118,7 @@ rollcall/
 │   │   │   ├── filaments.rs     # list/get/edit, POST /filaments/parse-url
 │   │   │   ├── prints.rs        # slicer uploads, assigning spools, slicer presets
 │   │   │   ├── lookups.rs       # brands, materials, locations and sharing, printers
-│   │   │   └── ...              # activity, auth, ai, backups, barcodes, catalog, connections, custom, drying, equipment, humidity, jobs, labels, library, notifications, photos, projects, queue, reorder, settings, stats, tuned, update
+│   │   │   └── ...              # activity, auth, ai, backups, barcodes, catalog, connections, custom, dryers, drying, equipment, humidity, jobs, labels, library, logging, notifications, orders, photos, projects, queue, reorder, settings, stats, tuned, update
 │   │   ├── models/              # FromRow structs + request/response DTOs
 │   │   ├── repo/                # SQL lives here, routes stay thin; the largest are folders of their own
 │   │   │   ├── spools/          # listing.rs (queries, filters, order), change.rs, weight.rs, groups.rs (several in one entry, merging, taking one out)
@@ -161,7 +161,7 @@ rollcall/
 │       │   ├── testing/         # a spool and a stand-in server for the component tests
 │       │   ├── theme.ts         # the theme, light or dark, and workshop mode saved in the browser
 │       │   └── util/            # formatting, labels, slicer presets, OpenSpool NFC tags and other helpers (+ vitest tests)
-│       └── routes/              # dashboard (/), spools/[id], prints, prints/queue, models, stats, activity, labels, equipment, wall, settings, login
+│       └── routes/              # dashboard (/), spools/[id], prints, prints/queue, models, stats, activity, labels, equipment, wall, shop (orders, customers, pricing, sales), settings, login
 ├── Dockerfile                   # multi-stage: node build -> cargo build -> slim runtime
 ├── docker/rollcall.sh           # the image's `rollcall`: runs the server as PUID:PGID
 ├── docker-compose.yml           # postgres:18 (+ healthcheck, volume); app service under a "full" profile
@@ -191,7 +191,7 @@ What keeps it honest is in [How it is tested](testing.md#-the-apis-description).
 
 See [`backend/migrations/postgres/`](../backend/migrations/postgres/), or the single-file schema for [SQLite](../backend/migrations/sqlite/0001_initial_schema.sql) and [MySQL/MariaDB](../backend/migrations/mysql/0001_initial_schema.sql). Key choices:
 
-- **Filament vs spool.** `filaments` is the product (brand, material, color, manufacturer specs, scraped source). `spools` is a physical roll with its own weight, price, location and status. A second roll of the same color reuses the filament row and its specs.
+- **Filament vs spool.** `filaments` is the product (brand, material, color, manufacturer specs, scraped source). `spools` is a physical roll with its own weight, price, location and status. A second roll of the same color and finish reuses the filament row and its specs.
 - **Materials and locations are tables, not enums**, so you can add "PLA-WOOD" or "AMS Slot 5" from the UI. A material is created the first time a filament names its code (`repo::lookups::material_id_by_code`), with defaults worked out from the code in `materials.rs`; admins rename and remove them. Status and event kinds are a fixed list of text values, kept by a `CHECK`, because code branches on them.
 - **A filament's colors** are `color_hex` and `color_hex_secondary` for the first two, and `extra_color_hexes` (comma-separated) for the rest; the API gives them as one list, `color_hexes`. `finish` and `multi_color` are text values kept by a `CHECK`. One component, `ColorSwatch.svelte`, draws them everywhere, with the finishes in `app.css` (`.swatch`).
 - **Weights are net grams** (`NUMERIC(8,1)`; SQLite keeps them as numbers without a fixed scale). Tare is stored per spool so a scale weigh-in can be converted: `remaining = gross - tare`.
@@ -202,12 +202,12 @@ See [`backend/migrations/postgres/`](../backend/migrations/postgres/), or the si
 - **Duplicates** are your other entries with the same filament, refill flag and roll size (`repo::spools::duplicates`). `merge_spools` adds them into one row in a transaction, moves their photos, humidity readings, prints and missing custom values, logs one correction, and deletes them.
 - **Weight log** (`spool_weight_events`) records every deduction or weigh-in, written in the same transaction as the update to `spools.remaining_weight_g`.
 - **Tuned overrides** (`tuned_settings`) are per filament per printer, with an optional "any printer" row. The spool page shows a tuned value next to the manufacturer value it overrides.
-- **Photos** (`photos`) belong to exactly one spool, filament, piece of equipment or print (a `CHECK` on PostgreSQL and SQLite; the app checks it on MySQL, which won't put a `CHECK` on columns whose foreign keys cascade) and are deleted with it. The image is a file named `<id>.<ext>` in `UPLOAD_DIR`; the row keeps its type, size, and caption. The type is read from the file's first bytes, and the file is served with `nosniff` and a sandboxing CSP. At startup, files no row names are removed.
+- **Photos** (`photos`) belong to exactly one spool, filament, piece of equipment, print, printer or dryer, and a printer or dryer has one at most (a `CHECK` on PostgreSQL and SQLite; the app checks it on MySQL, which won't put a `CHECK` on columns whose foreign keys cascade) and are deleted with it. The image is a file named `<id>.<ext>` in `UPLOAD_DIR`; the row keeps its type, size, and caption. The type is read from the file's first bytes, and the file is served with `nosniff` and a sandboxing CSP. At startup, files no row names are removed.
 - **Prints** (`prints`, `print_slots`) are what a slicer upload used, per filament slot. A logged slot points at the weight event that took its grams, so undo can give back exactly that. `slicer_profiles` maps a slicer preset name and color (`color_hex`, `''` for any color) to a filament; `repo::prints::match_spool` prefers the preset in the print's color. The G-code parser is `backend/src/gcode.rs`.
 - **Accounts** (`users`, `sessions`, `api_tokens`; `0007_accounts.sql`). Passwords are Argon2id hashes. A browser session is a random token in an `HttpOnly`, `SameSite=Lax` cookie, and an API token is sent as `Authorization: Bearer`; the database keeps only the SHA-256 of either. `auth::require_user` guards every API route but `/health` and `/auth/*`. It is also the one place roles and token scopes are enforced (`0055_roles_token_scopes.sql`): `users.role` is `admin`, `member` or `viewer`, `api_tokens.scope` is `read`, `write` or `full`, and the two together are a request's `auth::Rights`. A request that isn't `GET`, `HEAD` or `OPTIONS` from a viewer or a `read` token gets a 403 there, apart from a short list (a signed-in viewer's own password and tokens, and `POST /mcp`, where the MCP server refuses the tools that write). Handlers see the account as the role the request acts as, so an admin's `read` or `write` token is a member to them, and the `Admin` extractor lets only an admin's session or `full` token through. `users.is_admin` stays, always equal to `role = 'admin'`, for older backups and API clients. `app_settings.registration_enabled` decides whether anyone but the first account can register. Changes that could remove the last admin first write the single `app_settings` row, so they run one at a time.
 - **Per-account inventory** (`0008_per_account_inventory.sql`). `locations`, `printers`, `filaments`, `spools`, `equipment`, `prints`, and `slicer_profiles` have an `owner_id`; their unique names and codes are unique per owner. Rows from before accounts get the first admin, or, on an install with no account yet, are adopted by the first account (`repo::accounts::adopt_unowned`). Per-account settings are in `user_settings`; `app_settings` holds the defaults for new accounts. `location_shares` gives another account `view` or `edit` access to a location's spools, and `repo::spool_access` builds the SQL that gives `owner`, `edit`, `view`, or NULL for a spool. Every query filters by the signed-in account; repo functions take `me`.
 - **Keys are UUIDv7**, made by the app (`db::new_id`), so new rows sort by creation time and index inserts stay local. They're `UUID` on PostgreSQL and 16 bytes (`BLOB`, `BINARY(16)`) on the others.
-- **A print's times.** `prints.created_at` is when the row was made (the upload, the slice) and never moves. `finished_at` is when it was printed: set when a slice is confirmed, a printer reports the job, or a print is logged as printed, and null while a slice waits. `started_at` is the finish less the time the printer measured, so only printer-reported prints have one. Lists, the 10-minute duplicate window, power costs and the usage months go by `coalesce(finished_at, created_at)` (`repo::prints::PRINTED_AT`). Usage months are months on the reader's clock: the page sends its offset from UTC as `tz`.
+- **A print's times.** `prints.created_at` is when the row was made (the upload, the slice) and never moves. `finished_at` is when it was printed: set when a slice is confirmed, a printer reports the job, or a print is logged as printed, and null while a slice waits. `started_at` is the finish less the time the printer measured, so only printer-reported prints have one. Lists, the 10-minute duplicate window, power costs and the usage months go by `prints.printed_at` (`repo::prints::PRINTED_AT`), a column the database works out as `coalesce(finished_at, created_at)` and indexes with the owner. Usage months are months on the reader's clock: the page sends its offset from UTC as `tz`.
 - **One at a time for each account.** Two things must not happen twice at once: the same G-code upload being logged, and a second default printer (MySQL has no partial unique index to stop it). Both transactions start by writing the account's `user_settings` row (`repo::settings::lock_account`), which the database holds until they end, the same way account changes use the `app_settings` row.
 - **Storage limit.** `app_settings.storage_quota_mb` (null for none) caps each account's uploads. `repo::storage` adds up the photos of what the account owns and its uploaded model files, and photo and model uploads check the room left before they keep anything. Two uploads at the same moment can together pass the limit by one upload; the next one is refused.
 - **Reads have limits.** Printer answers, print files, archives and uploads are read through caps (`connect::http`, `connect::threemf::Archive`, `gcode::Comments`, `model_files`), streamed where they can be large, and parsed on the blocking pool, so a large or hostile file costs neither memory nor the async workers.

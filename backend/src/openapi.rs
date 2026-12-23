@@ -96,7 +96,7 @@ Rollcall's own API: everything the web app does goes through it.
 
 **Signing in.** Every address except the few marked as open needs an account: \
 either the `rollcall_session` cookie that `POST /api/auth/login` sets, or an API \
-token (made under Settings › API tokens) sent as `Authorization: Bearer <token>`. \
+token (made under Settings › Your account) sent as `Authorization: Bearer <token>`. \
 A browser request that changes something must come from Rollcall's own pages \
 (same origin); a token has no such rule.
 
@@ -228,7 +228,7 @@ fn build() -> Value {
                 TOKEN: {
                     "type": "http",
                     "scheme": "bearer",
-                    "description": "An API token from Settings › API tokens. Its scope \
+                    "description": "An API token from Settings › Your account. Its scope \
                                     decides what it may do, within its account's role: \
                                     `read` reads, `write` also changes things, and `full` \
                                     on an admin's account also does what is marked `admin`.",

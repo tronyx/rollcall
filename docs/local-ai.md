@@ -73,7 +73,7 @@ ollama ps
 
 Your computer's address on the network is in `ipconfig` under **IPv4 Address**, such as `192.168.1.50`. Give it a fixed address (a DHCP reservation in your router), so Rollcall can always find it.
 
-Out of the box, Ollama starts when you sign in to Windows, so the computer has to be on and signed in for **Read a label** to work. To have it ready as soon as the PC starts, signed in or not, run it from Task Scheduler instead (next).
+Out of the box, Ollama starts when you sign in to Windows, so the computer has to be on and signed in for the model to help **Read a label**. To have it ready as soon as the PC starts, signed in or not, run it from Task Scheduler instead (next).
 
 ### Start it with Windows, without signing in
 
@@ -224,7 +224,7 @@ With **Active workers** at 0 (the cheapest), RunPod starts a worker when a reque
 
 ![Settings › AI with OpenAI-compatible (local or hosted) picked, the address of the Windows PC running Ollama and gemma3:12b, saved and ready to Test](images/ai-local-model.png)
 
-Now **Add spool** has **Read a label**: take a photo of the label or box (up to 3 photos), and Rollcall offers the matching catalog filaments, or fills in a new one from the label, for you to check before saving. See [reading a label](spools.md#-reading-a-label).
+Now **Read a label** in **Add spool** has the model to fall back on: take a photo of the label or box (up to 3 photos), and Rollcall offers the matching catalog filaments, or fills in a new one from the label, for you to check before saving. See [reading a label](spools.md#-reading-a-label).
 
 ![On a phone: Read a label found the filament in the Open Filament Database and filled in the form with the lot number from the label](images/read-a-label-result.png)
 
@@ -242,4 +242,4 @@ The request goes from Rollcall's server to Ollama, not from your browser. So it 
 | It works but takes minutes | The model runs (partly) on the processor. `ollama ps` shows how much is on the graphics card; pick a smaller model if it isn't 100% GPU. |
 | The first label after a while is slow | The model was unloaded. Set `OLLAMA_KEEP_ALIVE` (above). |
 
-For anything else, Rollcall's log has the full message: `docker logs rollcall` (see [Troubleshooting](troubleshooting.md)).
+For anything else, Rollcall's log has the full message: `docker compose logs rollcall` (see [Troubleshooting](troubleshooting.md)).

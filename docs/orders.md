@@ -128,7 +128,7 @@ To set it up, Etsy asks each shop to use its own app. It's free, and an app for 
 
 **Read orders now** reads them straight away. Untick **Every 15 minutes** to read them only when you ask. **Remove** forgets the app and the sign-in; the orders that came in stay. If Etsy stops taking the sign-in (say, you removed the app's access on Etsy), Settings says so: **Connect to Etsy** again.
 
-The shared secret and the sign-in are kept like Rollcall's other [saved passwords and tokens](configuration.md#-saved-passwords-and-tokens): encrypted when `SECRET_KEY` is set.
+The shared secret and the sign-in are kept like Rollcall's other [saved passwords and tokens](configuration.md#-saved-passwords-and-tokens): encrypted with your `SECRET_KEY`, or with the key Rollcall makes when there is none.
 
 ## 📈 Sales
 

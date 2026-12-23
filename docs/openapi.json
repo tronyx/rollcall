@@ -11336,20 +11336,20 @@
         "type": "apiKey"
       },
       "token": {
-        "description": "An API token from Settings › API tokens. Its scope decides what it may do, within its account's role: `read` reads, `write` also changes things, and `full` on an admin's account also does what is marked `admin`.",
+        "description": "An API token from Settings › Your account. Its scope decides what it may do, within its account's role: `read` reads, `write` also changes things, and `full` on an admin's account also does what is marked `admin`.",
         "scheme": "bearer",
         "type": "http"
       }
     }
   },
   "info": {
-    "description": "Rollcall's own API: everything the web app does goes through it.\n\n**Signing in.** Every address except the few marked as open needs an account: either the `rollcall_session` cookie that `POST /api/auth/login` sets, or an API token (made under Settings › API tokens) sent as `Authorization: Bearer <token>`. A browser request that changes something must come from Rollcall's own pages (same origin); a token has no such rule.\n\n**What a caller may do** is written on each operation as `read`, `write` or `admin`. An account's role decides it: a viewer reads, a member also writes, an admin does everything. An API token has a scope of its own (`read`, `write` or `full`) and never does more than its account: `read` only looks, `write` does what a member can, and only an admin's `full` token may use what is marked `admin`.\n\n**Errors** all have one shape: `{\"error\":{\"code\":\"...\",\"message\":\"...\"}}`, with the HTTP status saying what kind (400 or 422 for a value that isn't right, 401 not signed in, 403 not allowed, 404 not there, 409 a conflict, 413 too large, 503 something Rollcall needs isn't answering). A few 409s carry more beside `error`, for the app to ask a question with.\n\n**Lists in pages.** Lists that take `limit` and `cursor` answer with the plain array as always; `X-Next-Cursor` holds the `cursor` for the next page (absent on the last one) and `X-Total-Count`, where given, how many there are in all.\n\nWeights are grams, lengths millimetres unless a name says otherwise, money is a number in the account's currency, and times are RFC 3339 in UTC.",
+    "description": "Rollcall's own API: everything the web app does goes through it.\n\n**Signing in.** Every address except the few marked as open needs an account: either the `rollcall_session` cookie that `POST /api/auth/login` sets, or an API token (made under Settings › Your account) sent as `Authorization: Bearer <token>`. A browser request that changes something must come from Rollcall's own pages (same origin); a token has no such rule.\n\n**What a caller may do** is written on each operation as `read`, `write` or `admin`. An account's role decides it: a viewer reads, a member also writes, an admin does everything. An API token has a scope of its own (`read`, `write` or `full`) and never does more than its account: `read` only looks, `write` does what a member can, and only an admin's `full` token may use what is marked `admin`.\n\n**Errors** all have one shape: `{\"error\":{\"code\":\"...\",\"message\":\"...\"}}`, with the HTTP status saying what kind (400 or 422 for a value that isn't right, 401 not signed in, 403 not allowed, 404 not there, 409 a conflict, 413 too large, 503 something Rollcall needs isn't answering). A few 409s carry more beside `error`, for the app to ask a question with.\n\n**Lists in pages.** Lists that take `limit` and `cursor` answer with the plain array as always; `X-Next-Cursor` holds the `cursor` for the next page (absent on the last one) and `X-Total-Count`, where given, how many there are in all.\n\nWeights are grams, lengths millimetres unless a name says otherwise, money is a number in the account's currency, and times are RFC 3339 in UTC.",
     "license": {
       "identifier": "AGPL-3.0-or-later",
       "name": "AGPL-3.0-or-later"
     },
     "title": "Rollcall API",
-    "version": "0.8.8"
+    "version": "0.8.9"
   },
   "openapi": "3.1.0",
   "paths": {

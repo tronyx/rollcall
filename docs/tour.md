@@ -8,7 +8,7 @@ The bar at the top of every page leads to **Spools**, **Printers**, **Prints**, 
 
 ## 🔐 Signing in
 
-The first account you create is the admin. The admin decides whether others can register, and whether each account is an admin, a member, or view only. Each account has its own inventory, and you can share a location, such as a dry box, with other accounts.
+The first account you create is the admin; it asks for the setup code Rollcall writes to its log. The admin decides whether others can register, and whether each account is an admin, a member, or view only. Each account has its own inventory, and you can share a location, such as a dry box, with other accounts.
 
 ![The sign-in page](images/login.png)
 
@@ -36,7 +36,7 @@ More: [the dashboard](spools.md#-dashboard), [updating the weight](spools.md#-up
 
 **Add spool** gives you several ways in:
 
-- **Search the community catalog**: the Open Filament Database and SpoolmanDB, over 20,000 colors. Pick one and the form is filled in.
+- **Search the community catalog**: the Open Filament Database, SpoolmanDB and the Rollcall Filament Database, over 20,000 colors. Pick one and the form is filled in.
 - **Read a label**: take a photo of the label or the box. Rollcall reads it, looks for the filament in the catalog, and fills in the form.
 - **Paste a product link**: Rollcall reads the store page.
 - **Enter it by hand.**
@@ -59,7 +59,7 @@ More: [adding a spool](spools.md#-adding-a-spool), [reading a label](spools.md#-
 
 ## 🔎 A spool's page
 
-Everything about one spool: the filament, the maker's temperatures and drying, the weight history, photos, the printer slot it's in, and colors from your stock that go with it. From here you weigh it, set what's left, log a print, move it, dry it, take one spool out of an entry, write an NFC tag, or print its label.
+Everything about one spool: the filament, the maker's temperatures and drying, the weight history, photos, the printer slot it's in (a loaded spool's **Location**, with **Goes back to** for where it lives), and colors from your stock that go with it. From here you weigh it, set what's left, log a print, move it, dry it, take one spool out of an entry, write an NFC tag, or print its label.
 
 ![A spool's page](images/spool-page.png)
 
@@ -121,9 +121,9 @@ More: [orders](orders.md).
 
 ## 📊 Stats
 
-What you printed over the last 3, 6, 12 or 24 months: prints, filament used, filament and electricity cost, and failed prints. It also shows grams by month, and by material, brand, printer and project. **Share your stock** makes a picture of your collection.
+What you printed over the last 3, 6, 12 or 24 months: prints, filament used, filament and electricity cost, and failed prints. It also shows grams by month, and by material, brand, printer (with each printer's electricity) and project, and your **Records**, such as your most printed model and longest print. **Share your stock** makes a picture of your collection.
 
-![The Stats page: prints, filament used and costs, filament by month, and grams by material, brand and printer](images/stats.png)
+![The Stats page: prints, filament used and costs, records, filament by month, and grams by material, brand and printer, with each printer's electricity](images/stats.png)
 
 More: [stats](prints.md#-stats), [share images](spools.md#-share-images).
 
@@ -149,7 +149,7 @@ More: [QR labels](labels-and-tags.md#-qr-labels), [designing labels](labels-and-
 
 ## 🔧 Settings
 
-Your own settings come first: general, appearance, locations, your account, notifications, AI assistants, apps and printers, custom fields and exporting spools. Under them are the server's, for admins: accounts, materials, reusable spools, backups, AI, and email and Home Assistant. A **?** beside a field opens a short explanation of it.
+Your own settings come first: general, appearance, locations, shop, your account, notifications, AI assistants, apps and printers, custom fields and exporting spools. Under them are the server's, for admins: accounts, materials, reusable spools, backups, AI, email, Home Assistant and logging. A **?** beside a field opens a short explanation of it.
 
 ![The settings page](images/settings.png)
 

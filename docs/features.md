@@ -6,10 +6,10 @@ Everything Rollcall does, in one list. The [README](../README.md) has the highli
 
 ## Your inventory
 
-- **Spools**: brand, material, color, weights, spool or refill, location, status (sealed, active, drying, empty, archived), how you got it (bought or gifted, when, where from, price, discount), photos, notes and your own custom fields.
-- **Several spools, one entry**: `3 × 1 kg` of the same filament is one entry with the combined weight left. **Take one out** gives a spool its own entry when you open or dry it, and duplicates are spotted and merged.
+- **Spools**: brand, material, color, weights, spool or refill, location, status (sealed, open, drying, empty, archived), how you got it (bought or gifted, when, where from, price, discount), photos, notes and your own custom fields.
+- **Several spools, one entry**: `3 × 1 kg` of the same filament is one entry with the combined weight left. **Take one out** gives a spool its own entry when you open or dry it, and duplicates are spotted and merged, one at a time or several from **Select**.
 - **Weights**: `−10g`, `−50g`, **Log print**, scale weigh-ins and **Set remaining**, with undo and the full history. Empty spool weights for common brands and your reusable spools are built in, and metres left come from the density.
-- **Dashboard**: card or list view, search, filters by material, brand, location, status, color, finish and your fields (several of each at once), starred spools, low-stock alerts, a reorder list that also knows which filaments run out soon at the pace you use them, **Find it** links to shop for more (the product page, Amazon, the maker's store, where you bought it), and bulk changes to many spools at once.
+- **Dashboard**: card or list view, search, filters by material, brand, location or printer, status, color, finish and your fields (several of each at once), starred spools, low-stock alerts, a reorder list that also knows which filaments run out soon at the pace you use them, **Find it** links to shop for more (the product page, Amazon, the maker's store, where you bought it), and bulk changes to many spools at once.
 - **Locations**: dry boxes, shelves and AMS slots, nested inside each other with how many spools each holds. Add many at once, and share one with other accounts to view or edit.
 - **The shelf and the printers**: new spools go on the Shelf, and you put one in a printer slot to use it. Filament only comes off a spool in a printer, and a print that needs one from the shelf tells you what to check out and where. See [The shelf and the printers](spools.md#-the-shelf-and-the-printers).
 - **Drying and humidity**: each material says how long an open spool stays dry, and a spool past it gets a **needs drying** tag. Log hygrometer readings with a trend line, for a spool or for a whole dry box, and dry spools in your dryers, slot by slot, with a timer that puts each spool back when it's done.
@@ -38,7 +38,7 @@ Everything Rollcall does, in one list. The [README](../README.md) has the highli
 - **Print queue**: the models to print next, in your order, with copies, a plate and a printer. Prints tick off their copies as they finish, each entry says whether your spools cover its filament, and open order items can be queued with the pieces they still need.
 - **Costs**: what each print cost in filament and in power, from your spools' prices, each printer's watts and your electricity rate.
 - **Tuned settings**: the temperatures, flow ratio, pressure advance, retraction and more that work for each filament on each printer, exported as OrcaSlicer or Bambu Studio presets.
-- **Printers and equipment**: your printers, and the nozzles, AMS units, build plates, tools and spares for each, and your dryers in their own section, with print hours and grams counted for what's on a printer and a badge when it's due for replacement, plus a full-screen wall view of the printers and their spools.
+- **Printers and equipment**: your printers, each with a picture of its model, and the nozzles, AMS units, build plates, tools and spares for each, and your dryers in their own section, with print hours and grams counted for what's on a printer and a badge when it's due for replacement, plus a full-screen wall view of the printers and their spools.
 
 ## Models
 
@@ -49,7 +49,7 @@ Everything Rollcall does, in one list. The [README](../README.md) has the highli
 
 ## Keeping track
 
-- **Stats**: prints, filament used, cost and failed-print waste by month, material, brand, printer and project, and a share image of your stock.
+- **Stats**: prints, filament used, cost and failed-print waste by month, material, brand, printer and project, each printer's electricity, your records (most printed model, favorite filament, longest print and more), and a share image of your stock.
 - **Activity**: a live console of who added, changed, moved, weighed or printed with what, and the grams each print took.
 - **Notifications**: low stock, prints that finished, failed or wait for a spool, printers that go offline or report an error, damp filament, drying, failed backups and more, picked per channel, through ntfy, Home Assistant, email, Slack, Discord, Telegram, Pushover, Gotify or a signed webhook.
 - **Home Assistant and AI assistants**: sensors over MQTT with discovery (TLS too), humidity sensors and scales read from MQTT topics, a scale endpoint, Prometheus metrics, and an MCP server so an assistant such as Claude can answer questions about your inventory.
@@ -61,6 +61,6 @@ Everything Rollcall does, in one list. The [README](../README.md) has the highli
 - **Backups**: scheduled and on-demand, of everything including photos and uploaded models, restorable on any supported database. Each one is checked by restoring it on the side, and can be encrypted with a password and copied to S3-compatible storage.
 - **One container, or none**: one image for `amd64` and `arm64`, or a service on Linux or FreeBSD [without Docker](native-install.md). Serve it under a sub-path, run it as your own user with `PUID` and `PGID`, and read passwords from Docker secrets.
 - **Your choice of database**: PostgreSQL, MySQL or MariaDB, or SQLite with no database server at all. See [the database](configuration.md#-the-database).
-- **Themes and shortcuts**: Rollcall's orange or a printer maker's colors, light or dark, a standard, wide or full page width, and keyboard shortcuts (`?` lists them). Leaving a form with changes you haven't saved asks first.
+- **Themes and shortcuts**: Rollcall's orange or a printer maker's colors, light or dark, a standard, wide or full page width, workshop mode with bigger text and buttons for the phone at the printer, and keyboard shortcuts (`?` lists them). Leaving a form with changes you haven't saved asks first.
 - **Help in the app**: a **?** beside a field that needs explaining opens a short explanation, with a link to the docs.
 - **Updates**: admins are told when a newer release or preview is out, and **Settings › About Rollcall** shows the version, build, Docker tags and the software it is built with.
