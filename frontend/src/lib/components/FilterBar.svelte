@@ -66,17 +66,17 @@
 	);
 	const brandChoices = $derived(brands.map((b) => ({ value: b.id, label: b.name })));
 	// Your printers are places too: a spool in one of their slots is there,
-	// not at its location.
+	// not at its location. They come first, then the locations.
 	$effect(() => void loadPrinters());
 	const placeChoices = $derived([
+		...printerList.printers.map((p) => ({
+			value: PRINTER_PLACE + p.id,
+			label: `${p.name} (printer)`
+		})),
 		...inTreeOrder(locations).map(({ location: l, depth }) => ({
 			value: l.id,
 			label: l.owner_username ? `${l.name} (${l.owner_username})` : l.name,
 			depth
-		})),
-		...printerList.printers.map((p) => ({
-			value: PRINTER_PLACE + p.id,
-			label: `${p.name} (printer)`
 		}))
 	]);
 	const active = $derived(filtering(filter) || !!hue);

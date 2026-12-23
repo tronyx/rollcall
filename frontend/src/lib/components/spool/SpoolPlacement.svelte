@@ -8,12 +8,18 @@
 	import MoveDialog from '#lib/components/MoveDialog.svelte';
 	import NfcMoveButton from '#lib/components/NfcMoveButton.svelte';
 	import SpoolPrinterSlot from '#lib/components/spool/SpoolPrinterSlot.svelte';
+	import { printerList } from '#lib/state/printers.svelte.ts';
 	import type { SpoolView } from '#lib/state/spoolView.svelte.ts';
 	import { inTreeOrder, locationLabel, roomFor, roomNote } from '#lib/util/locations.ts';
 	import { spoolLabel } from '#lib/util/prints.ts';
 	import { statusChoices } from '#lib/util/spoolList.ts';
 
 	let { view, spool }: { view: SpoolView; spool: Spool } = $props();
+
+	// A spool in a printer slot is at the printer (the row below says which).
+	// Its location stays as its home: where Back to shelf puts it, the Shelf
+	// when it has none.
+	const loaded = $derived(printerList.printers.length > 0 && spool.in_printers.length > 0);
 
 	// A move into a full location, waiting for what to do about it.
 	let moveTarget = $state<Location | null>(null);
@@ -98,14 +104,14 @@
 		</select>
 	</label>
 	<label>
-		<span class="field-label"> Location </span>
+		<span class="field-label">{loaded ? 'Goes back to' : 'Location'}</span>
 		<select
 			class="field w-full mt-1"
 			value={spool.location_id ?? ''}
 			disabled={view.busy}
 			onchange={(e) => pickLocation(e.currentTarget)}
 		>
-			<option value="">None</option>
+			<option value="">{loaded ? 'The Shelf' : 'None'}</option>
 			{#each inTreeOrder(view.locations) as { location: l } (l.id)}
 				<option value={l.id}>
 					{locationLabel(l, view.locations)}{l.id === spool.location_id ? '' : roomNote(l)}

@@ -166,6 +166,10 @@ describe('storageSize', () => {
 describe('duration', () => {
 	it('reads like a clock', () => {
 		expect(duration(2700)).toBe('45 min');
+		// Under a minute, in seconds: a 20 s print isn't "0 min".
+		expect(duration(20)).toBe('20 s');
+		expect(duration(59.6)).toBe('60 s');
+		expect(duration(60)).toBe('1 min');
 		expect(duration(7500)).toBe('2 h 5 min');
 		expect(duration(7200)).toBe('2 h');
 		expect(duration(97200)).toBe('1 d 3 h');

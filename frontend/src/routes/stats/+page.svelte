@@ -6,8 +6,8 @@
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { UsageGroup, UsageStats } from '#lib/api/types.ts';
 	import { onLiveChange } from '#lib/state/live.ts';
-	import { costs, grams, kwh, money } from '#lib/util/format.ts';
-	import { recordRows } from '#lib/util/records.ts';
+	import { costs, grams, money } from '#lib/util/format.ts';
+	import { powerLine, recordRows } from '#lib/util/records.ts';
 	import { failureLabel, successRate } from '#lib/util/failure.ts';
 	import { onMount } from 'svelte';
 
@@ -140,13 +140,8 @@
 						{#if g.other_grams}
 							<p class="text-right {muted}">{grams(g.other_grams)} of it other use</p>
 						{/if}
-						{#if power && g.power_kwh != null}
-							<p class="text-right {muted}">
-								{kwh(g.power_kwh)}{#if g.power_cost != null && g.power_currency}&nbsp;· {money(
-										g.power_cost,
-										g.power_currency
-									)} electricity{/if}
-							</p>
+						{#if power && powerLine(g)}
+							<p class="text-right {muted}">{powerLine(g)}</p>
 						{/if}
 						<!-- Printed, then other use, as shares of the longest bar. -->
 						<div
@@ -304,11 +299,13 @@
 					<h2 class="stat-label">Records</h2>
 					<span class={muted}>Successful prints</span>
 				</div>
-				<ul class="space-y-2.5">
+				<dl class="space-y-2.5">
 					{#each records as r (r.label)}
-						<li class="flex items-baseline justify-between gap-3 text-sm">
-							<div class="min-w-0">
-								<div class={muted}>{r.label}</div>
+						<!-- The label, with its detail on the right; the name below. -->
+						<div class="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 text-sm">
+							<dt class={muted}>{r.label}</dt>
+							<dd class="text-right tabular-nums">{r.detail}</dd>
+							<dd class="col-span-2 min-w-0">
 								{#if r.href}
 									<a
 										href={r.href}
@@ -320,11 +317,10 @@
 								{:else}
 									<span title={r.name} class="block truncate font-medium">{r.name}</span>
 								{/if}
-							</div>
-							<span class="shrink-0 text-right tabular-nums">{r.detail}</span>
-						</li>
+							</dd>
+						</div>
 					{/each}
-				</ul>
+				</dl>
 			</section>
 		{/if}
 

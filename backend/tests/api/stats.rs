@@ -1273,6 +1273,48 @@ async fn records_count_successful_prints_only() {
 }
 
 #[tokio::test]
+async fn an_exact_tie_for_favorite_filament_always_goes_the_same_way() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    with_power(&app).await;
+    let red = priced_spool(&app, "Red", "#ff0000", json!(20), "Red PLA (Rollcall)").await;
+    let blue = priced_spool(&app, "Blue", "#0000ff", json!(20), "Blue PLA (Rollcall)").await;
+    // One print, the same grams of each.
+    let print = record_print(
+        &app,
+        red["id"].as_str().unwrap(),
+        "Two%20tone",
+        &[("Red PLA (Rollcall)", "10"), ("Blue PLA (Rollcall)", "10")],
+        "success",
+        Some(600),
+        None,
+    )
+    .await;
+    let (_, p) = call(&app, Method::GET, &format!("/prints/{print}"), None).await;
+    let used: Vec<&str> = p["slots"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["filament_id"].as_str().unwrap())
+        .collect();
+    assert!(used.contains(&blue["filament_id"].as_str().unwrap()), "{p}");
+    // The lower filament id wins, every time.
+    let winner = [
+        red["filament_id"].as_str().unwrap(),
+        blue["filament_id"].as_str().unwrap(),
+    ]
+    .into_iter()
+    .min()
+    .unwrap();
+    for _ in 0..12 {
+        let (_, usage) = call(&app, Method::GET, "/stats/usage", None).await;
+        let fav = &usage["records"]["favorite_filament"];
+        assert_eq!(fav["filament_id"], winner, "{fav}");
+        assert_eq!(fav["grams"], 10.0);
+    }
+}
+
+#[tokio::test]
 async fn records_are_empty_when_every_print_failed() {
     let pool = test_db().await;
     let (app, _) = as_user(&pool, "alice").await;

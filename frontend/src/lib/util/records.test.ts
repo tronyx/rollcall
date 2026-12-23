@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { recordRows } from './records';
+import { powerLine, recordRows } from './records';
 import type { UsageRecords } from '#lib/api/types.ts';
 
 const href = (id: string) => `/models/${id}`;
@@ -71,5 +71,23 @@ describe('recordRows', () => {
 	it('leaves out null records, and all null gives none', () => {
 		expect(recordRows({ ...full, favorite_filament: null }, href)).toHaveLength(5);
 		expect(recordRows(none, href)).toEqual([]);
+	});
+});
+
+describe('powerLine', () => {
+	it('gives the kWh and what it cost', () => {
+		const line = powerLine({ power_kwh: 0.59, power_cost: 0.09, power_currency: 'USD' });
+		expect(line).toMatch(/^0\.59 kWh · .*0\.09 electricity$/);
+	});
+
+	it('gives just the kWh without a cost', () => {
+		expect(powerLine({ power_kwh: 12.345, power_cost: null, power_currency: null })).toBe(
+			'12.3 kWh'
+		);
+		expect(powerLine({ power_kwh: 0.3, power_cost: 0.1, power_currency: null })).toBe('0.3 kWh');
+	});
+
+	it('is null for a printer without watts', () => {
+		expect(powerLine({ power_kwh: null, power_cost: null, power_currency: null })).toBeNull();
 	});
 });
