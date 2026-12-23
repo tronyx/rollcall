@@ -4,6 +4,12 @@ The notable changes to Rollcall, newest first.
 
 Rollcall uses [semantic versioning](https://semver.org). Each release is a merge of `develop` into `main`, with its own [GitHub release](https://github.com/tronyx/rollcall/releases) and Docker image tag (such as `:0.1.0`). Versions before 1.0 are betas: things can still change between them. Changes waiting on `develop` are in [changelog.d/](changelog.d/), one file each, until the next release lists them here.
 
+## 0.8.9 (beta), 2026-12-23
+
+### Changed
+
+- **Stats**: new tests check that a printer's electricity uses your account's currency when its prints were priced in more than one, and that prints from before the chosen range don't count toward it or the records. The page's ranking cards name their options in the code. Nothing looks different.
+
 ## 0.8.8 (beta), 2026-12-22
 
 ### Changed

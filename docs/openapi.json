@@ -11349,7 +11349,7 @@
       "name": "AGPL-3.0-or-later"
     },
     "title": "Rollcall API",
-    "version": "0.8.8"
+    "version": "0.8.9"
   },
   "openapi": "3.1.0",
   "paths": {
