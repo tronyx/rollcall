@@ -190,6 +190,7 @@ export function costs(c: Record<string, number>): string {
 
 /** How long a print ran: "45 min", "2 h 5 min", "1 d 3 h". */
 export function duration(seconds: number): string {
+	if (seconds < 60) return `${Math.round(seconds)} s`;
 	const m = Math.round(seconds / 60);
 	if (m < 60) return `${m} min`;
 	const h = Math.floor(m / 60);

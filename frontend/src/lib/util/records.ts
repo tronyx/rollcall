@@ -1,5 +1,17 @@
-import type { PrintRecord, UsageRecords } from '#lib/api/types.ts';
-import { duration, grams } from './format';
+import type { PrintRecord, UsageGroup, UsageRecords } from '#lib/api/types.ts';
+import { duration, grams, kwh, money } from './format';
+
+/**
+ * The electricity line under a printer's row: "0.59 kWh · $0.09 electricity",
+ * or just the kWh without a cost. Null for a printer without watts.
+ */
+export function powerLine(
+	g: Pick<UsageGroup, 'power_kwh' | 'power_cost' | 'power_currency'>
+): string | null {
+	if (g.power_kwh == null) return null;
+	if (g.power_cost == null || !g.power_currency) return kwh(g.power_kwh);
+	return `${kwh(g.power_kwh)} · ${money(g.power_cost, g.power_currency)} electricity`;
+}
 
 /** One line of the Stats page's Records card. */
 export type RecordRow = { label: string; name: string; detail: string; href: string | null };
