@@ -49,14 +49,14 @@ The install script:
 3. Writes a settings file, using SQLite, so Rollcall works right away with no database server.
 4. Sets up the service (systemd on Linux, rc.d on FreeBSD), turns it on at boot, and starts it.
 
-Then open `http://SERVER:8080` and create the first account, which is the admin. It asks for the setup code in Rollcall's log (`journalctl -u rollcall`). If you make Rollcall reachable from the internet, put it behind a [reverse proxy](reverse-proxy.md) with HTTPS; see the [security policy](../.github/SECURITY.md).
+Then open `http://SERVER:8080` and create the first account, which is the admin. It asks for the setup code in Rollcall's log (`journalctl -u rollcall` on Linux, `/var/log/rollcall.log` on FreeBSD). If you make Rollcall reachable from the internet, put it behind a [reverse proxy](reverse-proxy.md) with HTTPS; see the [security policy](../.github/SECURITY.md).
 
 What goes where:
 
 | | Linux | FreeBSD |
 | --- | --- | --- |
 | Settings | `/etc/rollcall/rollcall.env` | `/usr/local/etc/rollcall/rollcall.env` |
-| Data: SQLite database, photos, backups | `/var/lib/rollcall` | `/var/db/rollcall` |
+| Data: SQLite database, photos, backups, the key for saved passwords and tokens (`secret.key`) | `/var/lib/rollcall` | `/var/db/rollcall` |
 | Server and `rollcall` command | `/usr/local/bin` | `/usr/local/bin` |
 | Web interface | `/usr/local/share/rollcall` | `/usr/local/share/rollcall` |
 | Service | `rollcall.service` | `/usr/local/etc/rc.d/rollcall` |
@@ -178,11 +178,11 @@ The `rollcall` command runs Rollcall's own commands with the settings file, as t
 sudo rollcall reset-password USERNAME   # a new password for a locked-out account
 sudo rollcall backup                    # a backup now, in the data folder's backups/
 sudo rollcall restore FILE              # restore a backup; stop the service first
-sudo rollcall restore FILE --without-secrets   # one made with a SECRET_KEY you no longer have
+sudo rollcall restore FILE --without-secrets   # one made with a key you no longer have
 sudo rollcall --version
 ```
 
-Backups work as in [Docker](docker.md#-backups): set the schedule under **Settings › Backups**, and copy the `backups` folder somewhere else now and then. Back up the settings file too.
+Backups work as in [Docker](docker.md#-backups): set the schedule under **Settings › Backups**, and copy the `backups` folder somewhere else now and then. Back up the settings file and `secret.key` too.
 
 ## 🔼 Upgrading
 

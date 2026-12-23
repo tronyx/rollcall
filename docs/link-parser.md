@@ -9,7 +9,7 @@
 The parser runs these steps from the most to the least trustworthy. Each field gets its value from the first step that finds one.
 
 1. **Safety check.** Only `http` and `https` links. A host that resolves to a private, loopback, or link-local address is refused, and so is a redirect to one. If the host can't be resolved, the parser skips the fetch and uses only the link itself.
-2. **Fetch.** A browser-like user agent, a 12 second timeout, a 4 MB limit, and up to 5 redirects. Captcha and "access denied" pages (the Amazon robot check, a Cloudflare challenge, HTTP 403, 429, or 503) are marked as blocked.
+2. **Fetch.** A browser-like user agent, a 12 second timeout, a 4 MB limit, and up to 5 redirects. Captcha and "access denied" pages (the Amazon robot check, a Cloudflare challenge, HTTP 401, 403, 429, or 503) are marked as blocked.
 3. **Shopify product data.** Many filament stores run on Shopify (Polymaker, eSUN, HATCHBOX, and more). Their `/products/<handle>.js` gives the vendor, the title, the selected color variant, the price, and the description.
 4. **schema.org data** (`Product` in JSON-LD).
 5. **Amazon** pages: the title, the brand line, the overview and technical tables, the bullet points, the image, and the price.

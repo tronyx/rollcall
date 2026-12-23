@@ -81,7 +81,7 @@ Things to know:
 - Bambu Lab limits third-party access on newer firmware. If Rollcall can't connect, turn on **LAN Only** mode and **Developer Mode** on the printer. Developer Mode disconnects the printer from Bambu's cloud, so Bambu Handy and cloud printing stop working.
 - The connection is encrypted, but Rollcall doesn't check the printer's certificate, which Bambu Lab signs itself. The access code keeps others out.
 - Rollcall only logs a print it saw start. If Rollcall restarts during a print, it still logs it when the print ends.
-- The access code isn't in backups. Enter it again after restoring on a new server, and when you change the printer's address: a saved code is never sent to a new address.
+- The access code is one of Rollcall's [saved passwords and tokens](configuration.md#-saved-passwords-and-tokens): kept encrypted, and in backups that way, so a restore on a server with the same key brings it back. Without that key, or with encryption turned off, enter it again after restoring. Enter it again too when you change the printer's address: a saved code is never sent to a new address.
 - The script and the connection work together: the script's slice waits, and the printer's report prints it (or replaces it, when the printer shared its own file), so nothing is logged twice. Only a script line with `--printed` logs the print at once, and then the printer logs it again; leave `--printed` out for a connected printer.
 
 ### 🔌 Straight from a Klipper printer
@@ -115,7 +115,7 @@ Things to know:
   ```
 
   This needs the WebSocket, and a Moonraker that lets Rollcall register as an agent; when another agent already holds the place Rollcall would take, it follows the printer as a plain client and the macro does nothing.
-- The API key isn't in backups. Enter it again after restoring on a new server, and when you change the printer's address.
+- The API key is one of Rollcall's [saved passwords and tokens](configuration.md#-saved-passwords-and-tokens): kept encrypted, and in backups that way, so a restore on a server with the same key brings it back. Without that key, or with encryption turned off, enter it again after restoring. Enter it again too when you change the printer's address.
 - With the slicer script set up too, leave `--printed` out of its line, as with Bambu Lab, or the print is logged twice.
 - Moonraker can also report to Rollcall as if Rollcall were Spoolman, which the U1's Extended Firmware uses for its NFC cards: see the [Spoolman API](printers.md#-spoolman-api). With both, a spool in this printer's slots is charged from the print log only.
 
@@ -147,7 +147,7 @@ Things to know:
 
 - Rollcall only logs a print it saw start. If Rollcall restarts during a print, it still logs it, and a print that ended while Rollcall was away is logged when it's back, as long as the printer still shows it.
 - PrusaLink signs in with HTTP Digest over plain HTTP, as the printer's own web page does. Keep the printer on a network you trust.
-- The password isn't in backups. Enter it again after restoring on a new server.
+- The password is one of Rollcall's [saved passwords and tokens](configuration.md#-saved-passwords-and-tokens): kept encrypted, and in backups that way, so a restore on a server with the same key brings it back. Without that key, or with encryption turned off, enter it again after restoring.
 - With the slicer script set up too, leave `--printed` out of its line, or the print is logged twice.
 
 ### 🔌 Straight from OctoPrint
@@ -167,7 +167,7 @@ Things to know:
 - OctoPrint analyses a file after you upload it, which can take a minute for a large one. A print started before the analysis is done, and a print from the printer's own SD card, has no lengths and waits for its grams.
 - Rollcall only logs a print it saw start. If Rollcall restarts during a print, it still logs it when the print ends.
 - Rollcall reads OctoPrint's job and printer state, and nothing else. It never starts, pauses or stops a print.
-- The key isn't in backups. Enter it again after restoring on a new server, and when you change the address.
+- The key is one of Rollcall's [saved passwords and tokens](configuration.md#-saved-passwords-and-tokens): kept encrypted, and in backups that way, so a restore on a server with the same key brings it back. Without that key, or with encryption turned off, enter it again after restoring. Enter it again too when you change the address.
 - With the slicer script set up too, leave `--printed` out of its line, or the print is logged twice.
 
 ### Set up the slicer script once
@@ -263,10 +263,10 @@ A project shows **Planned filament** when you pick it. **+ Plan a filament** add
 
 The Stats page adds up the prints of the last 3, 6, 12 or 24 months: how many, how much filament and what it cost, and how much went to failed prints. Below that are the grams by month, and by material, brand, printer and project. Each printer with a failed print shows its success rate, and **Why prints failed** counts the failed prints by their reason. A month is the month on the clock of the device you look from, and a print counts in the month it finished, not the month it was sliced. The costs come in three tiles: **Filament cost** from each spool's purchase price (spools without one add grams but no cost), **Electricity cost** from your printers' watts and rate per kWh, and **Total cost**, the two together. A print waiting for a spool counts once you pick it. **Records** names the most printed model, your favorite filament by grams, the longest and shortest print, and the prints that took the most and least filament, counting successful prints only. Each printer's row also shows the kWh its prints took and what that cost, when it has its watts.
 
-![The Stats page: prints, filament used and costs, filament by month, and grams by material, brand and printer](images/stats.png)
+![The Stats page: prints, filament used and costs, records, filament by month, and grams by material, brand and printer, with each printer's electricity](images/stats.png)
 
 Costs are what each print cost when it was logged (see [what Rollcall does with a print](#what-rollcall-does-with-a-print) and [power costs](#-power-costs)), so a price or rate you change today doesn't rewrite last year's numbers, and a spool you delete stays in them.
 
 **Other use** is filament that left a spool without a logged print: a weigh-in that came out lighter, a quick deduct, a new remaining weight, or a reading from an NFC scale. It counts as used, in the month it happened and under the spool's material and brand, and shows as its own share next to what your prints took: in the **Filament used** and **Filament cost** tiles, as the grey part of each month's bar, and under each material and brand. Nothing is counted twice: for each spool and month, Rollcall takes what those changes removed, less what they put back, and never less than nothing. So a weigh-in that only confirms what your prints took adds nothing, and undoing a print doesn't count as use. Other use is priced like a print's filament, at the spool's price when it happened. Filament on spools shared with you counts for their owner.
 
-When you update to this version, Rollcall fills these in once for the prints and weight changes you already have, from the prices, rate and watts you have today, since the older values were never kept. It does that when the server starts (and after a backup is restored), and running it again changes nothing.
+When you update from a version before 0.2.0, Rollcall fills these in once for the prints and weight changes you already have, from the prices, rate and watts you have today, since the older values were never kept. It does that when the server starts (and after a backup is restored), and running it again changes nothing.
