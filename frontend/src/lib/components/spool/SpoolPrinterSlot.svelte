@@ -47,7 +47,8 @@
 
 {#if printerList.printers.length > 0}
 	<div class="col-span-full">
-		<span class="field-label">Printer</span>
+		<!-- A loaded spool is there, whatever its home: it reads as its location. -->
+		<span class="field-label">{spool.in_printers.length > 0 ? 'Location' : 'Printer'}</span>
 		{#if spool.in_printers.length > 0}
 			<div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
 				<span>
