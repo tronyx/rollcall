@@ -4,6 +4,17 @@ The notable changes to Rollcall, newest first.
 
 Rollcall uses [semantic versioning](https://semver.org). Each release is a merge of `develop` into `main`, with its own [GitHub release](https://github.com/tronyx/rollcall/releases) and Docker image tag (such as `:0.1.0`). Versions before 1.0 are betas: things can still change between them. Changes waiting on `develop` are in [changelog.d/](changelog.d/), one file each, until the next release lists them here.
 
+## 0.8.8 (beta), 2026-12-22
+
+### Changed
+
+- **Spools filter**: your printers come first in the Location list, above your locations.
+- **A spool in a printer**: its page names the printer slot as its location, and its own location becomes **Goes back to**, where Back to shelf puts it (the Shelf when it has none). Before, it showed the old location and the printer side by side.
+
+### Fixed
+
+- **Stats records**: when two filaments tie exactly for favorite filament, the same one wins every time, and its name and color come from its newest print. Prints under a minute show in seconds ("20 s") instead of "0 min", here and on the Prints page.
+
 ## 0.8.7 (beta), 2026-12-22
 
 ### Added
