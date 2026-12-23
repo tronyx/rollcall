@@ -75,6 +75,24 @@ Rollcall listens on every network interface, port 8080 (`BIND_ADDR=0.0.0.0:8080`
 
 The install script writes the settings file once and never overwrites it, so upgrades keep your settings. It's readable by root and the `rollcall` user only, since it can hold a database password.
 
+### 🔑 The key for saved passwords and tokens
+
+Rollcall keeps a few secrets it has to read back, such as printer access codes and notification tokens, and encrypts them. A new install keeps the key in the data folder, in `secret.key` (`/var/lib/rollcall/secret.key` on Linux, `/var/db/rollcall/secret.key` on FreeBSD), which Rollcall makes the first time it starts. The settings file names it with `SECRET_KEY_AUTO`.
+
+- **Back it up** with the settings file. A backup holds the secrets encrypted, so restoring on another machine needs this key (see [saved passwords and tokens](configuration.md#-saved-passwords-and-tokens)). Without it, restore with `--without-secrets` and enter the secrets again.
+- **An install from before 0.8.0** kept its settings file, which has no `SECRET_KEY_AUTO` line, so its secrets are stored as typed. To encrypt them, add the line and restart Rollcall. It makes the key and encrypts what's already saved:
+
+  ```bash
+  # Linux
+  SECRET_KEY_AUTO=/var/lib/rollcall/secret.key
+  # FreeBSD
+  SECRET_KEY_AUTO=/var/db/rollcall/secret.key
+  ```
+
+  Add only your system's line, and keep comments on their own lines: the service reads the file without removing comments at the end of a line.
+
+- A `SECRET_KEY` kept outside the data folder protects more than a key next to the database. See [saved passwords and tokens](configuration.md#-saved-passwords-and-tokens).
+
 ## 💾 The database
 
 SQLite, the default, needs nothing else: the database is the file `rollcall.db` in the data folder. For PostgreSQL or MySQL/MariaDB, install the server, create a database and a user for Rollcall, set `DATABASE_URL` in the settings file, and restart Rollcall. It creates its tables when it starts. To bring your spools over from SQLite, see [moving to another database](docker.md#-moving-to-another-database).
@@ -172,6 +190,8 @@ SELinux, on by default on RHEL and its relatives, needs no change: the install s
 | Stop, and keep it off at boot | `sudo systemctl disable --now rollcall` | `service rollcall stop && sysrc rollcall_enable=NO` |
 | Log | `journalctl -u rollcall -f` | `tail -f /var/log/rollcall.log` |
 
+A native install logs only to the service's log above, so **Settings › Logging** can change the level but has no files to keep or download. For log files as well, set `LOG_DIR` in the settings file to a folder in the data folder, such as `LOG_DIR=/var/lib/rollcall/logs` (`/var/db/rollcall/logs` on FreeBSD), and restart. On Linux, a folder outside the data folder must also be added to `ReadWritePaths` in the service.
+
 The `rollcall` command runs Rollcall's own commands with the settings file, as the `rollcall` user. Run it as root (with `sudo` on Linux):
 
 ```bash
@@ -179,10 +199,11 @@ sudo rollcall reset-password USERNAME   # a new password for a locked-out accoun
 sudo rollcall backup                    # a backup now, in the data folder's backups/
 sudo rollcall restore FILE              # restore a backup; stop the service first
 sudo rollcall restore FILE --without-secrets   # one made with a key you no longer have
+sudo rollcall restore FILE --password-file PASSFILE   # a password-protected backup (- reads it from standard input)
 sudo rollcall --version
 ```
 
-Backups work as in [Docker](docker.md#-backups): set the schedule under **Settings › Backups**, and copy the `backups` folder somewhere else now and then. Back up the settings file and `secret.key` too.
+Backups work as in [Docker](docker.md#-backups): set the schedule under **Settings › Backups**, and copy the `backups` folder somewhere else now and then. Back up the settings file and `secret.key` too: a backup's saved passwords and tokens can only be read with that key.
 
 ## 🔼 Upgrading
 
@@ -192,6 +213,8 @@ Download and unpack the new version the same way, and run its `install.sh` again
 sudo rollcall backup
 cd rollcall-linux-x86_64 && sudo ./install.sh
 ```
+
+The new version's settings file isn't copied over yours, so a setting added since your install isn't in it. An install from before 0.8.0 lacks `SECRET_KEY_AUTO`; see [the key for saved passwords and tokens](#-the-key-for-saved-passwords-and-tokens).
 
 ## 🧹 Uninstalling
 

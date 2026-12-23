@@ -8,7 +8,7 @@ The examples send requests to Rollcall at `127.0.0.1:8080`, which fits a proxy o
 
 ## 📋 What Rollcall needs from the proxy
 
-Each example below already does all of this, except passing on WebSocket upgrades for `/spoolman/`.
+Each example below already does all of this. The nginx and Apache examples also pass on WebSocket upgrades for `/spoolman/`; Nginx Proxy Manager does with its **Websockets Support** switch.
 
 | Need | Why |
 | --- | --- |
@@ -19,7 +19,7 @@ Each example below already does all of this, except passing on WebSocket upgrade
 | Set `X-Forwarded-For` (or `X-Real-IP`) | Rollcall limits failed sign-ins and new accounts per address. Behind a proxy, every request comes from the proxy, so Rollcall uses the address the proxy adds to `X-Forwarded-For` instead. Believed only from a proxy in `TRUSTED_PROXIES` |
 | Large uploads allowed | Photos are up to 20 MB, a G-code upload up to 256 MB, and model files or a backup to restore up to 4 GB. Many proxies stop at 1 MB unless you raise it |
 
-Rollcall's own pages don't use WebSockets. The [Spoolman API](printers.md#-spoolman-api) does: if a printer or app reaches it through the proxy, the proxy has to pass WebSocket upgrades on for `/spoolman/`.
+Rollcall's own pages don't use WebSockets. The [Spoolman API](printers.md#-spoolman-api) does: if a printer or app reaches it through the proxy, the proxy has to pass WebSocket upgrades on for `/spoolman/`. Caddy, Traefik, HAProxy and Cloudflare Tunnel do that by themselves; nginx and Apache need the lines in their sections below, and Nginx Proxy Manager needs **Websockets Support** on. A printer that reaches Rollcall directly, at `http://SERVER:8080`, needs nothing here.
 
 After setting up the proxy, [tell Rollcall about it](#-tell-rollcall-about-the-proxy). If the proxy runs on the same machine, set `BIND_ADDR=127.0.0.1:8080` (or publish the port as `127.0.0.1:8080:8080` in Docker), so only the proxy can reach Rollcall.
 
@@ -49,13 +49,19 @@ Without `TRUSTED_PROXIES`, Rollcall still works behind a proxy, but it sees ever
 
 List only addresses that are really your proxy. Whoever can connect to Rollcall from a listed address can claim to be any visitor, so don't list your whole home network when Rollcall's port is open to it.
 
-The nginx, Apache, Caddy, Traefik and HAProxy setups here, with and without a sub-path, were tested against a running Rollcall (nginx 1.24, Apache 2.4.58, Caddy 2, Traefik 3, HAProxy 2.8): sign-in, live updates, and a 30 MB upload. Nginx Proxy Manager runs nginx with the same settings.
+The nginx, Apache, Caddy, Traefik and HAProxy setups here, with and without a sub-path, were tested against a running Rollcall (nginx 1.24, Apache 2.4.58, Caddy 2, Traefik 3, HAProxy 2.8): sign-in, live updates, and a 30 MB upload. Nginx Proxy Manager runs nginx with the same settings. The WebSocket lines for `/spoolman/` haven't been tested through a proxy yet; if one doesn't work for you, please [open an issue](https://github.com/tronyx/rollcall/issues).
 
 To serve Rollcall under a path such as `https://example.com/rollcall/` instead of its own name, see [a sub-path](#-a-sub-path) at the end.
 
 ## 🟩 nginx
 
 ```nginx
+# For the Spoolman API's WebSocket: "upgrade" when the client asks for one.
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
 server {
     listen 443 ssl;
     http2 on;
@@ -80,6 +86,20 @@ server {
         proxy_read_timeout 1h;
         proxy_request_buffering off;
     }
+
+    # The Spoolman API, for Klipper printers and apps: passes its WebSocket on.
+    # Its addresses hold a secret: see printers.md for keeping it out of the access log.
+    location /spoolman/ {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 1h;
+    }
 }
 
 server {
@@ -89,7 +109,7 @@ server {
 }
 ```
 
-On nginx older than 1.25.1, write `listen 443 ssl http2;` and leave out `http2 on;`. Rollcall's `X-Accel-Buffering: no` header already turns buffering off for live updates.
+On nginx older than 1.25.1, write `listen 443 ssl http2;` and leave out `http2 on;`. Rollcall's `X-Accel-Buffering: no` header already turns buffering off for live updates. The `map` goes outside the `server` blocks; in a file under `sites-available` or `conf.d`, the top of the file is the right place. You need the `location /spoolman/` block only when a printer or app reaches the [Spoolman API](printers.md#-spoolman-api) through nginx.
 
 `Strict-Transport-Security` (HSTS) tells a browser to use HTTPS for this site from then on, so a password is never sent in plain text by mistake. Rollcall doesn't send it itself, because it can't tell how it is reached. Add it once HTTPS works, since a browser keeps to it for the `max-age` (here a year) even if you go back to plain HTTP. Caddy and Traefik don't add it by themselves either: in Caddy, add `header Strict-Transport-Security "max-age=31536000"` inside the site block.
 
@@ -144,6 +164,10 @@ Then add a site, such as `/etc/apache2/sites-available/rollcall.conf`, and turn 
     ProxyPass        /api/events http://127.0.0.1:8080/api/events flushpackets=on timeout=3600
     ProxyPassReverse /api/events http://127.0.0.1:8080/api/events
 
+    # The Spoolman API, for Klipper printers and apps: passes its WebSocket on.
+    ProxyPass        /spoolman/ http://127.0.0.1:8080/spoolman/ upgrade=websocket timeout=3600
+    ProxyPassReverse /spoolman/ http://127.0.0.1:8080/spoolman/
+
     ProxyPass        / http://127.0.0.1:8080/ timeout=3600
     ProxyPassReverse / http://127.0.0.1:8080/
 </VirtualHost>
@@ -154,11 +178,11 @@ Then add a site, such as `/etc/apache2/sites-available/rollcall.conf`, and turn 
 </VirtualHost>
 ```
 
-The `/api/events` lines must come before the `/` lines, because Apache uses the first `ProxyPass` that matches. On RHEL, Rocky and Oracle Linux, the modules are on already in the `httpd` and `mod_ssl` packages, and the site goes in `/etc/httpd/conf.d/rollcall.conf`.
+The `/api/events` and `/spoolman/` lines must come before the `/` lines, because Apache uses the first `ProxyPass` that matches. `upgrade=websocket` needs Apache 2.4.47 or newer; on an older one, such as 2.4.37 on RHEL 8, leave it off (Apache won't start with it), and the Spoolman WebSocket won't pass through. On RHEL, Rocky and Oracle Linux, the modules are on already in the `httpd` and `mod_ssl` packages, and the site goes in `/etc/httpd/conf.d/rollcall.conf`.
 
 ## 🔒 Caddy
 
-Caddy gets a certificate by itself, sets the forwarded headers, and sends live updates on at once, so this is the whole `Caddyfile`:
+Caddy gets a certificate by itself, sets the forwarded headers, sends live updates on at once and passes the Spoolman API's WebSocket on, so this is the whole `Caddyfile`:
 
 ```caddyfile
 rollcall.example.com {
@@ -206,7 +230,7 @@ services:
       TRUSTED_PROXIES: 172.18.0.0/16
 ```
 
-Rollcall and Traefik must share a Docker network. Traefik sets the forwarded headers and sends live updates on at once by itself, and doesn't limit upload size unless you add a buffering middleware.
+Rollcall and Traefik must share a Docker network. Traefik sets the forwarded headers, sends live updates on at once and passes WebSockets on by itself, and doesn't limit upload size unless you add a buffering middleware.
 
 ## 🔀 HAProxy
 
@@ -229,11 +253,11 @@ backend rollcall
     server rollcall 127.0.0.1:8080
 ```
 
-The `.pem` file holds the certificate chain followed by its private key. HAProxy passes the `Host` header through and doesn't buffer live updates or limit upload size.
+The `.pem` file holds the certificate chain followed by its private key. HAProxy passes the `Host` header and WebSockets through, and doesn't buffer live updates or limit upload size.
 
 ## ⛅ Cloudflare Tunnel
 
-A tunnel needs no open ports. In the Cloudflare dashboard, under **Networks › Tunnels**, add a public hostname such as `rollcall.example.com` with the service `http://rollcall:8080` (or `http://localhost:8080` when `cloudflared` runs on the same machine as Rollcall). Cloudflare sets `X-Forwarded-Proto` and passes live updates through. For `TRUSTED_PROXIES`, the proxy is `cloudflared`: `127.0.0.1` when it runs on the same machine, or its Docker network's range.
+A tunnel needs no open ports. In the Cloudflare dashboard, under **Networks › Tunnels**, add a public hostname such as `rollcall.example.com` with the service `http://rollcall:8080` (or `http://localhost:8080` when `cloudflared` runs on the same machine as Rollcall). Cloudflare sets `X-Forwarded-Proto` and passes live updates and WebSockets through. For `TRUSTED_PROXIES`, the proxy is `cloudflared`: `127.0.0.1` when it runs on the same machine, or its Docker network's range.
 
 On Cloudflare's free and Pro plans, uploads through Cloudflare are limited to 100 MB, which can stop a large backup restore or G-code upload. Restore a large backup from the server instead (see [backups](docker.md#-backups)).
 
@@ -255,9 +279,9 @@ location /rollcall/ {
 }
 ```
 
-Write `proxy_pass` without a path after the port, so nginx passes `/rollcall/` on unchanged.
+Write `proxy_pass` without a path after the port, so nginx passes `/rollcall/` on unchanged. For the [Spoolman API](printers.md#-spoolman-api)'s WebSocket, add a `location /rollcall/spoolman/` block like the one above with the two `Upgrade` and `Connection` lines from the [nginx](#-nginx) example, and the same `map`.
 
-**Nginx Proxy Manager**: in the proxy host for `example.com`, add the block above under **Advanced › Custom Nginx Configuration**, with the container name or address in `proxy_pass`. A **Custom location** there replaces the path, so use the Advanced box instead.
+**Nginx Proxy Manager**: in the proxy host for `example.com`, add the block above under **Advanced › Custom Nginx Configuration**, with the container name or address in `proxy_pass`. A **Custom location** there replaces the path, so use the Advanced box instead. The `map` can't go in that box, so on a sub-path the Spoolman WebSocket doesn't pass through: point the printer at Rollcall directly, or give Rollcall its own name.
 
 **Apache**:
 
@@ -265,6 +289,8 @@ Write `proxy_pass` without a path after the port, so nginx passes `/rollcall/` o
 SetEnvIf Request_URI "/rollcall/api/events" no-gzip
 ProxyPass        /rollcall/api/events http://127.0.0.1:8080/rollcall/api/events flushpackets=on timeout=3600
 ProxyPassReverse /rollcall/api/events http://127.0.0.1:8080/rollcall/api/events
+ProxyPass        /rollcall/spoolman/ http://127.0.0.1:8080/rollcall/spoolman/ upgrade=websocket timeout=3600
+ProxyPassReverse /rollcall/spoolman/ http://127.0.0.1:8080/rollcall/spoolman/
 ProxyPass        /rollcall/ http://127.0.0.1:8080/rollcall/ timeout=3600
 ProxyPassReverse /rollcall/ http://127.0.0.1:8080/rollcall/
 ```
@@ -294,6 +320,7 @@ use_backend rollcall if { hdr(host) -i example.com } { path_beg /rollcall }
 ## 🩺 If something doesn't work
 
 - **Pages don't update by themselves**: the proxy is buffering `/api/events`, or closing it too soon. See [pages don't update by themselves](troubleshooting.md#-pages-dont-update-by-themselves).
+- **Moonraker or Fluidd can't keep a connection to the Spoolman API**: the proxy doesn't pass WebSocket upgrades on for `/spoolman/`. Add the lines from your proxy's section above, or give the printer Rollcall's own address on your network.
 - **A photo, G-code or backup upload fails with `413`**: raise the proxy's upload limit, as in the examples.
 - **You're signed out at once, or every page asks you to sign in**: a proxy in `TRUSTED_PROXIES` sets `X-Forwarded-Proto: https` for a page opened over plain `http://`, so the browser drops the secure sign-in cookie. Open the `https://` address, and redirect `http://` to it as the examples do.
 - **Saving anything fails with "This request came from another site's page"**: the proxy changes the `Host` header, so Rollcall can't tell the page is its own. Pass `Host` through as the examples do, or set `PUBLIC_URL`. See [requests from other sites](configuration.md#-requests-from-other-sites).
