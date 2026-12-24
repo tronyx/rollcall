@@ -50,6 +50,7 @@ mod spool_tags;
 mod spoolman;
 mod spools;
 mod stats;
+mod stocktake;
 
 /// A new, migrated database for one test.
 ///

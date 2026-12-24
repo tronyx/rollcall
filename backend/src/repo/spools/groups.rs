@@ -443,13 +443,13 @@ pub(crate) async fn split_off(
             id, owner_id, filament_id, location_id, status, initial_weight_g,
             remaining_weight_g, tare_weight_g, purchase_price, currency, purchase_date,
             vendor, lot_number, acquisition, discounted, discount_note, opened_at,
-            last_dried_at, created_at, updated_at, is_refill, spool_count
+            last_dried_at, created_at, updated_at, is_refill, spool_count, last_checked_at
         )
         SELECT $2, owner_id, filament_id, location_id, $3, $4, $5, tare_weight_g, $6,
                currency, purchase_date, vendor, lot_number, acquisition, discounted,
                discount_note,
                CASE WHEN $3 IN ('active', 'drying') THEN coalesce(opened_at, $7) END,
-               last_dried_at, created_at, $7, is_refill, 1
+               last_dried_at, created_at, $7, is_refill, 1, last_checked_at
         FROM spools WHERE id = $1
         "#)
         .bind(id)

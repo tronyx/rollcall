@@ -19,6 +19,7 @@
 	} from '#lib/util/spoolList.ts';
 	import { FINISHES } from '#lib/util/finish.ts';
 	import { loadPrinters, printerList } from '#lib/state/printers.svelte.ts';
+	import { prefs } from '#lib/state/prefs.svelte.ts';
 
 	let {
 		filter = $bindable(),
@@ -244,6 +245,19 @@
 			/>
 			Starred only
 		</label>
+		<!-- Spools not seen in a stocktake or weighed for your months (Settings › General). -->
+		{#if prefs.stocktakeMonths != null || filter.not_checked}
+			<label class="inline-flex items-center gap-2 text-slate-600 dark:text-slate-300">
+				<input
+					type="checkbox"
+					bind:checked={filter.not_checked}
+					class="size-4 rounded accent-accent-600"
+				/>
+				{prefs.stocktakeMonths != null
+					? `Not checked in ${prefs.stocktakeMonths} months`
+					: 'Not checked'}
+			</label>
+		{/if}
 		<span class="mr-auto"></span>
 		<select
 			bind:value={sort}

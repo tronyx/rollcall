@@ -8,7 +8,7 @@
 	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
 	import RefillDialog from '#lib/components/RefillDialog.svelte';
 	import { page } from '$app/state';
-	import { addingFor, scanned } from '#lib/state/scan.svelte.ts';
+	import { addingFor, scanned, takeScan } from '#lib/state/scan.svelte.ts';
 	import { grams } from '#lib/util/format.ts';
 	import { classify } from '#lib/util/scan.ts';
 	import { spoolPlace } from '#lib/util/shelf.ts';
@@ -33,7 +33,8 @@
 		const text = scanned.text;
 		if (text == null) return;
 		scanned.text = null;
-		handle(text);
+		// A page taking the scans (a stocktake) gets it instead.
+		if (!takeScan(text)) handle(text);
 	});
 
 	async function handle(text: string) {

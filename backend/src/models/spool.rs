@@ -57,6 +57,9 @@ pub struct SpoolView {
     pub opened_at: Option<DateTime<Utc>>,
     pub last_dried_at: Option<DateTime<Utc>>,
     pub emptied_at: Option<DateTime<Utc>>,
+    /// When it was last seen where Rollcall says it is: confirmed in a
+    /// stocktake, or weighed. `None`: never.
+    pub last_checked_at: Option<DateTime<Utc>>,
     pub notes: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -188,6 +191,11 @@ pub struct SpoolFilter {
     /// out: no purchase price, or no starting weight to share it over.
     #[serde(default)]
     pub no_price: bool,
+    /// Only spools not checked (in a stocktake or by weighing) within your
+    /// `stocktake_flag_months`, counting one never checked from when it was
+    /// added. With that setting off, none.
+    #[serde(default)]
+    pub not_checked: bool,
     /// Only filaments with one of these finishes, e.g. `silk,matte`.
     #[serde(default, deserialize_with = "comma_list")]
     #[param(value_type = Option<String>)]

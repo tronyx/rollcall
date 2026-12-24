@@ -1,6 +1,20 @@
 /** The last code a barcode scanner or the camera read, for the scan dialog. */
 export const scanned = $state<{ text: string | null }>({ text: null });
 
+/**
+ * A page that wants the scans for itself, such as a stocktake, which marks
+ * each spool scanned as seen instead of opening it. Set it while the page
+ * shows and clear it when it goes.
+ */
+export const scanTaker: { take: ((text: string) => void) | null } = { take: null };
+
+/** Hands a scan to the page that takes them; false when none does. */
+export function takeScan(text: string): boolean {
+	if (!scanTaker.take) return false;
+	scanTaker.take(text);
+	return true;
+}
+
 import type { CatalogMatch, FilamentLook, ParseDraft } from '#lib/api/types.ts';
 
 /**

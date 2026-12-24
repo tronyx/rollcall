@@ -306,4 +306,11 @@ pub struct AppSettings {
     /// out of an update, it stays.
     #[serde(default)]
     pub share_filaments: Option<bool>,
+    /// After how many months a spool not checked in a stocktake or by
+    /// weighing is flagged: 3, 6 (to start with) or 12, or null for never.
+    /// Left out of an update, it stays.
+    #[serde(default, deserialize_with = "super::print::present")]
+    #[sqlx(try_from = "Option<i32>")]
+    #[schema(value_type = Option<i32>)]
+    pub stocktake_flag_months: Option<Option<i32>>,
 }

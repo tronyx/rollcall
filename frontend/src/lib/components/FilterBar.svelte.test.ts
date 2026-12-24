@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Location } from '#lib/api/types.ts';
+import type { Location, SpoolFilter } from '#lib/api/types.ts';
+import { prefs } from '#lib/state/prefs.svelte.ts';
 import { printerList } from '#lib/state/printers.svelte.ts';
 import { fakeServer } from '#lib/testing/server.ts';
 import FilterBar from './FilterBar.svelte';
@@ -46,5 +47,20 @@ describe('FilterBar', () => {
 			// The places, not the bar's other ticks (starred, empty spools).
 			.filter((t) => t && ['None', 'P3C-1 (printer)', 'Attic', 'Yoopai Dry Box 46'].includes(t));
 		expect(places).toEqual(['None', 'P3C-1 (printer)', 'Attic', 'Yoopai Dry Box 46']);
+	});
+
+	it('finds the spools not checked for a while, unless that is turned off', async () => {
+		fakeServer(() => []);
+		const filter: SpoolFilter = {};
+		const { unmount } = render(FilterBar, { filter, brands: [], materials: [], locations: [] });
+		const box = screen.getByRole('checkbox', { name: 'Not checked in 6 months' });
+		await fireEvent.click(box);
+		expect(filter.not_checked).toBe(true);
+		unmount();
+
+		prefs.stocktakeMonths = null;
+		render(FilterBar, { filter: {}, brands: [], materials: [], locations: [] });
+		expect(screen.queryByRole('checkbox', { name: /Not checked/ })).toBeNull();
+		prefs.stocktakeMonths = 6;
 	});
 });

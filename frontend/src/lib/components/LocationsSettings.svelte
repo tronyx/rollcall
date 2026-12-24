@@ -16,6 +16,7 @@
 	import ShareAllLocations from '#lib/components/ShareAllLocations.svelte';
 	import { heldNote, inTreeOrder, withInsides } from '#lib/util/locations.ts';
 	import Help from './Help.svelte';
+	import { resolve } from '$app/paths';
 	const uid = $props.id();
 
 	let { locations = $bindable() }: { locations: Location[] } = $props();
@@ -521,6 +522,14 @@
 						>
 							{l.share_count ? `Shared (${l.share_count})` : 'Share'}
 						</button>
+						<a
+							href="{resolve('/spools/stocktake')}?location_id={l.id}"
+							class="link-action"
+							data-write
+							aria-label="Stocktake of {l.name}"
+						>
+							Stocktake
+						</a>
 						<NfcLocationWrite id={l.id} name={l.name} class="link-action" />
 						<button type="button" class="link-action" onclick={() => startEdit(l)}>Edit</button>
 						<button

@@ -19,11 +19,17 @@
 
 	let {
 		class: className = '',
-		onLocation
+		onLocation,
+		onSpool
 	}: {
 		class?: string;
 		/** A location's tag was read; without it, the spool list opens filtered to it. */
 		onLocation?: (id: string) => void;
+		/**
+		 * A spool's tag was read. With it, the spool's page doesn't open and the
+		 * scan goes on, for the next tag (a stocktake).
+		 */
+		onSpool?: (id: string) => void;
 	} = $props();
 
 	let supported = $state(false);
@@ -72,6 +78,11 @@
 				? null
 				: locationIdFromRecords(e.message.records, window.location.origin, BASE_PATH);
 			if (place) {
+				// Counting spools (`onSpool`), the scan goes on for their tags.
+				if (onSpool && onLocation) {
+					onLocation(place);
+					return;
+				}
 				stop();
 				status = null;
 				if (onLocation) onLocation(place);
@@ -105,6 +116,11 @@
 			if (!id) {
 				status =
 					"That tag doesn't open a spool or location on this Rollcall. Link it on a spool's page.";
+				return;
+			}
+			if (onSpool) {
+				onSpool(id);
+				status = 'Read. Hold the next tag to your phone, or close this when done.';
 				return;
 			}
 			stop();

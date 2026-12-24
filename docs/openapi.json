@@ -569,6 +569,14 @@
               "boolean",
               "null"
             ]
+          },
+          "stocktake_flag_months": {
+            "description": "After how many months a spool not checked in a stocktake or by\nweighing is flagged: 3, 6 (to start with) or 12, or null for never.\nLeft out of an update, it stays.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "required": [
@@ -1450,6 +1458,35 @@
           "current_password",
           "new_password"
         ],
+        "type": "object"
+      },
+      "CheckSpool": {
+        "description": "`POST /api/spools/{id}/checked`: the spool was seen. A weight is\noptional, as the weight endpoint takes it: the scale's reading with the\nspool on it, or the net grams left. Not both.",
+        "properties": {
+          "allow_empty": {
+            "description": "Whether the weight may use the spool up, as the weight endpoint takes\nit. `false` asks first: a scale reading at or under the empty spool's\nweight, or 0 g left, is refused with the code `would_empty` and\nchanges nothing, the check included. Left out, it's taken as given.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "gross_reading_g": {
+            "description": "The scale's reading, spool and all, in grams: logged as a weigh-in.\nThe spool needs its empty weight (`tare_weight_g`).",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "remaining_g": {
+            "description": "The grams of filament left (net), as \"Set what's left\" takes them:\nlogged as a correction when it differs.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
         "type": "object"
       },
       "Component": {
@@ -10041,6 +10078,14 @@
               "null"
             ]
           },
+          "last_checked_at": {
+            "description": "When it was last seen where Rollcall says it is: confirmed in a\nstocktake, or weighed. `None`: never.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "last_dried_at": {
             "format": "date-time",
             "type": [
@@ -10244,6 +10289,7 @@
           "is_low_stock",
           "is_refill",
           "label_code",
+          "last_checked_at",
           "last_dried_at",
           "location_id",
           "location_kind",
@@ -23288,6 +23334,15 @@
             }
           },
           {
+            "description": "Only spools not checked (in a stocktake or by weighing) within your\n`stocktake_flag_months`, counting one never checked from when it was\nadded. With that setting off, none.",
+            "in": "query",
+            "name": "not_checked",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Only filaments with one of these finishes, e.g. `silk,matte`.",
             "in": "query",
             "name": "finish",
@@ -24003,6 +24058,15 @@
             }
           },
           {
+            "description": "Only spools not checked (in a stocktake or by weighing) within your\n`stocktake_flag_months`, counting one never checked from when it was\nadded. With that setting off, none.",
+            "in": "query",
+            "name": "not_checked",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Only filaments with one of these finishes, e.g. `silk,matte`.",
             "in": "query",
             "name": "finish",
@@ -24261,6 +24325,70 @@
           }
         ],
         "summary": "Change a spool",
+        "tags": [
+          "Spools"
+        ]
+      }
+    },
+    "/api/spools/{id}/checked": {
+      "post": {
+        "operationId": "spools_checked",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/CheckSpool"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          },
+          "description": "Optional: what it weighs."
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpoolView"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Mark a spool as seen, as in a stocktake",
         "tags": [
           "Spools"
         ]

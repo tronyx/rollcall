@@ -40,6 +40,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
             .routes(routes!(favorite))
             .routes(routes!(move_to))
             .routes(routes!(adjust_weight))
+            .routes(routes!(checked))
             .routes(routes!(history))
             .routes(routes!(duplicates))
             .routes(routes!(merge))
@@ -661,6 +662,38 @@ async fn adjust_weight(
     )
     .await;
     Ok(Json(change))
+}
+
+/// Marks a spool as seen where Rollcall says it is, as in a stocktake. A
+/// weight is optional: the scale's reading is logged as a weigh-in, the net
+/// grams left as a correction. Weighing a spool the usual way counts as a
+/// check too.
+#[utoipa::path(
+    post,
+    path = "/spools/{id}/checked",
+    summary = "Mark a spool as seen, as in a stocktake",
+    request_body(content = Option<spools::CheckSpool>, description = "Optional: what it weighs."),
+    responses((status = 200, body = SpoolView)),
+)]
+async fn checked(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+    body: axum::body::Bytes,
+) -> AppResult<Json<SpoolView>> {
+    // No body at all is a check without a weight.
+    let body: spools::CheckSpool = if body.iter().all(u8::is_ascii_whitespace) {
+        Default::default()
+    } else {
+        serde_json::from_slice(&body)
+            .map_err(|e| AppError::BadRequest(format!("The request body isn't valid: {e}")))?
+    };
+    let (spool, event) = spools::check_spool(&s.pool, me.id, id, body).await?;
+    if let Some(event) = event {
+        let detail = activity::weight(&event);
+        activity::spool(&s.pool, Some(me.id), &spool, Action::Weight, Some(detail)).await;
+    }
+    Ok(Json(spool))
 }
 
 /// `POST /api/spools/scale`: a scale's reading for the spool whose tag it read.
