@@ -261,6 +261,10 @@ export const HELP = {
 		text: 'On the printer now counts its wear from that printer’s prints, and the card reads “On X1C now”. A spare, or one that just fits, reads “For X1C” and counts nothing.',
 		doc: 'printers/#-printers-and-equipment'
 	},
+	'equipment.keep': {
+		text: 'Rollcall warns on the Printers page when you have fewer than this. Leave it empty for no minimum.',
+		doc: 'printers/#-running-low'
+	},
 	'equipment.hardened': {
 		text: 'A hardened nozzle on a printer ticks the printer’s Hardened nozzle, so the warning for abrasive filament (CF, GF) goes by what’s fitted. A brass one unticks it.',
 		doc: 'printers/#-printers-and-equipment'

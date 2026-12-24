@@ -23,6 +23,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         OpenApiRouter::default()
             .routes(routes!(list, create))
             .routes(routes!(show, update, remove))
+            .routes(routes!(use_one))
             .routes(routes!(wear_list))
             .routes(routes!(wear_save))
             .routes(routes!(wear_reset)),
@@ -109,6 +110,22 @@ async fn remove(
     equipment::delete(&s.pool, me.id, id).await?;
     photos::remove_files(&s.uploads, &files).await;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// `POST /api/equipment/{id}/use`: one was used, so there's one fewer.
+#[utoipa::path(
+    post,
+    path = "/equipment/{id}/use",
+    summary = "Take one off an item's quantity",
+    description = "For a swap: the quantity goes down by one, never below 0. Nothing else changes. `running_low` in the answer says whether it's now under its Keep at least.",
+    responses((status = 200, body = Equipment)),
+)]
+async fn use_one(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Equipment>> {
+    Ok(Json(equipment::use_one(&s.pool, me.id, id).await?))
 }
 
 /// `GET /api/equipment/wear`: the print hours and grams each item has been

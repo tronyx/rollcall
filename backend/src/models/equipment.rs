@@ -17,6 +17,12 @@ pub struct Equipment {
     pub printer_name: Option<String>,
     pub model: Option<String>,
     pub quantity: i32,
+    /// How many to keep: fewer than this and it's running low. Null keeps
+    /// no minimum.
+    pub keep_at_least: Option<i32>,
+    /// Not retired, with a minimum, and fewer than it.
+    #[sqlx(skip)]
+    pub running_low: bool,
     pub retired: bool,
     pub acquisition: AcquisitionKind,
     pub acquired_on: Option<NaiveDate>,
@@ -61,6 +67,10 @@ pub struct SaveEquipment {
     pub model: Option<String>,
     #[serde(default = "one")]
     pub quantity: i32,
+    /// At least 1. Fewer than this and it's running low; leave out for no
+    /// minimum.
+    #[serde(default)]
+    pub keep_at_least: Option<i32>,
     #[serde(default)]
     pub retired: bool,
     #[serde(default)]
@@ -88,6 +98,13 @@ pub struct SaveEquipment {
 
 fn one() -> i32 {
     1
+}
+
+impl Equipment {
+    /// Not retired, with a minimum, and fewer than it.
+    pub fn is_running_low(&self) -> bool {
+        !self.retired && self.keep_at_least.is_some_and(|k| self.quantity < k)
+    }
 }
 
 /// Query-string filters for `GET /api/equipment`.

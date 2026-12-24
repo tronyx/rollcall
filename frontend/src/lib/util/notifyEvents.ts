@@ -55,6 +55,13 @@ export const EVENT_CHOICES: EventChoice[] = [
 		hint: 'When an item on a printer passes the “replace after” limit you gave it on the Equipment page.'
 	},
 	{
+		key: 'equipment_low',
+		label: 'Nozzles, plates or other spares running low',
+		short: 'equipment running low',
+		byDefault: false,
+		hint: 'When an item has fewer than its Keep at least. Told again only after it’s been restocked.'
+	},
+	{
 		key: 'backup_failed',
 		label: 'Automatic backup failed',
 		short: 'failed backups',

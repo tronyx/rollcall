@@ -62,6 +62,7 @@ More fields may be added later, so ignore the ones you don't know.
 | `spool_emptied` | A spool is used up | `spool` | `SUNLU TPU · Black`, `null` |
 | `drying_finished` | A drying run reached its planned time (a spool set to **Drying** without the Dry dialog gets a run of its filament's drying time) | `spool` | `Prusament ASA · Prusa Orange`, `4 h at 80°C are up` |
 | `maintenance_due` | An item on a printer reached a replace-after limit | `equipment` | `Hardened steel nozzle`, `262 of 250 h` |
+| `equipment_low` | An item has fewer than its Keep at least | `equipment` | `Brass nozzle 0.4`, `1 left, keep 2` |
 | `backup_failed` | A backup couldn't be made, didn't pass its check, or couldn't be copied to the remote storage (admins) | `backup` | `Automatic backup`, the error |
 | `backup_ok` | A backup was made, and passed its check and was copied where those are on (admins) | `backup` | `Backup`, `2026-12-05 03:00 UTC` |
 | `update_available` | A newer Rollcall is out (admins) | `update` | `Build 1a2b3c4`, `12 changes` |

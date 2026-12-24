@@ -30,11 +30,31 @@ export function filterEquipment(items: Equipment[], f: EquipmentFilter): Equipme
 			(!f.brand_id || e.brand_id === f.brand_id) &&
 			(!f.printer || (f.printer === 'none' ? !e.printer_id : e.printer_id === f.printer)) &&
 			(f.include_retired || !e.retired) &&
+			(!f.low || e.running_low) &&
 			(!needle ||
 				[e.name, e.kind, e.model, e.brand_name, e.notes].some((v) =>
 					v?.toLowerCase().includes(needle)
 				))
 	);
+}
+
+/** How many items are running low. */
+export function lowCount(items: Pick<Equipment, 'running_low'>[]): number {
+	return items.filter((e) => e.running_low).length;
+}
+
+/** An item with a minimum: "2 left, keep 3"; null without one. */
+export function lowLine(e: Pick<Equipment, 'quantity' | 'keep_at_least'>): string | null {
+	return e.keep_at_least == null ? null : `${e.quantity} left, keep ${e.keep_at_least}`;
+}
+
+/** The address's query with the low-only filter on (`low=1`) or off, the rest kept. */
+export function withLow(search: string, low: boolean): string {
+	const p = new URLSearchParams(search);
+	if (low) p.set('low', '1');
+	else p.delete('low');
+	const s = p.toString();
+	return s ? `?${s}` : '';
 }
 
 /** "BUILD_PLATE" or "build plate" as "Build plate"; null for no kind. */
