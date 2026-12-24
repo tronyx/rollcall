@@ -1183,7 +1183,8 @@ impl SpoolPairs<'_> {
 
 /// The SQL that picks, for each of your spools, where reading its weight
 /// log starts (`read_from`) for pairs closed since `$2`. `$1` is you, `$3`
-/// a time before any line, for a spool with nothing to cut.
+/// a time before any line, for a spool with nothing to cut. A spool not
+/// weighed since `$2` is left out: every pair closes on a weigh-in.
 ///
 /// A pair closed in range may have opened long before it, with prints on
 /// both sides of the range's start, so a log isn't cut at `since` but at a
@@ -1219,6 +1220,10 @@ const CUTOFF: &str = r#"
                        AS last_change
             FROM spools s
             WHERE s.owner_id = $1
+              -- A pair closes on a weigh-in in range: no such weigh-in, no pair.
+              AND EXISTS (SELECT 1 FROM spool_weight_events w
+                          WHERE w.spool_id = s.id AND w.kind = 'weigh_in'
+                            AND w.created_at >= $2)
         ),
         lt AS (
             SELECT c.spool_id, c.last_change,
@@ -1376,7 +1381,7 @@ pub async fn slicer_accuracy(
     months: u32,
     tz: FixedOffset,
 ) -> AppResult<crate::models::SlicerAccuracy> {
-    Ok(accuracy(pool, me, months, tz, true).await?.0)
+    Ok(accuracy(pool, me, months, tz, Read::Cut).await?.0)
 }
 
 /// For tests: [`slicer_accuracy`] read from every spool's whole log, with
@@ -1388,7 +1393,7 @@ pub async fn slicer_accuracy_uncut(
     months: u32,
     tz: FixedOffset,
 ) -> AppResult<crate::models::SlicerAccuracy> {
-    Ok(accuracy(pool, me, months, tz, false).await?.0)
+    Ok(accuracy(pool, me, months, tz, Read::Whole).await?.0)
 }
 
 /// For tests: the ids of the weight-log lines [`slicer_accuracy`] read, and
@@ -1400,7 +1405,18 @@ pub async fn slicer_accuracy_read(
     months: u32,
     tz: FixedOffset,
 ) -> AppResult<(Vec<i64>, Vec<Uuid>)> {
-    Ok(accuracy(pool, me, months, tz, true).await?.1)
+    Ok(accuracy(pool, me, months, tz, Read::CutAndTell).await?.1)
+}
+
+/// How [`accuracy`] reads the logs.
+#[derive(Clone, Copy, PartialEq)]
+enum Read {
+    /// Each log from its cut.
+    Cut,
+    /// The same, also saying which lines it read (for tests).
+    CutAndTell,
+    /// Every log whole (for tests).
+    Whole,
 }
 
 async fn accuracy(
@@ -1408,18 +1424,22 @@ async fn accuracy(
     me: Uuid,
     months: u32,
     tz: FixedOffset,
-    cut: bool,
+    how: Read,
 ) -> AppResult<(crate::models::SlicerAccuracy, (Vec<i64>, Vec<Uuid>))> {
     use crate::models::{SlicerAccuracy, SlicerAccuracyRow, SlicerAccuracyTotal};
     let months = months.clamp(1, 120);
     let now = crate::db::now().with_timezone(&tz);
     let since = month_start(now, months - 1).with_timezone(&Utc);
-    let mut events = if cut {
-        accuracy_events(pool, me, since).await?
-    } else {
+    let mut events = if how == Read::Whole {
         all_logs(pool, me).await?
+    } else {
+        accuracy_events(pool, me, since).await?
     };
-    let read: Vec<i64> = lines(&events).iter().map(|e| e.id).collect();
+    let read: Vec<i64> = if how == Read::CutAndTell {
+        lines(&events).iter().map(|e| e.id).collect()
+    } else {
+        Vec::new()
+    };
     let mut groups: HashMap<(Uuid, Option<Uuid>), AccuracyAcc> = HashMap::new();
     let mut skipped = 0;
     let mut reader = SpoolPairs {

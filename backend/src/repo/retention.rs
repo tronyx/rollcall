@@ -219,7 +219,9 @@ async fn old_activity(pool: &Db, limit: DateTime<Utc>) -> AppResult<u64> {
 }
 
 /// How far the humidity thinning has got: every reading measured before
-/// `before` is thinned, as of the run at `at`.
+/// `before` is thinned, as of the run at `at`. With `before` empty, `at`
+/// is when the mark was last forgotten (if ever), and the next run reads
+/// every reading.
 #[derive(sqlx::FromRow)]
 struct Thinned {
     humidity_thinned_before: Option<DateTime<Utc>>,
@@ -248,25 +250,58 @@ async fn thin_humidity(
         }
         _ => thin_all(pool, limit).await?,
     };
-    // This run's limit, even when an earlier one reached further back:
-    // a reading put in later between the two is then read once the limit
-    // passes its day.
-    pool.run(
-        q("UPDATE app_settings SET humidity_thinned_before = $1, humidity_thinned_at = $2")
-            .bind(limit)
-            .bind(now),
-    )
-    .await?;
+    save_thinning_mark(pool, mark.humidity_thinned_at, limit, now).await?;
     Ok(done)
+}
+
+/// Saves how far a thinning run got, `limit` as of `now`, unless the mark
+/// changed since the run read it as `seen` (a merge or a restore forgot it
+/// meanwhile, for readings the run may have missed): then the next run
+/// goes through every reading. Answers whether it saved.
+///
+/// This run's limit, even when an earlier one reached further back: a
+/// reading put in later between the two is then read once the limit
+/// passes its day.
+#[doc(hidden)]
+pub async fn save_thinning_mark(
+    pool: &Db,
+    seen: Option<DateTime<Utc>>,
+    limit: DateTime<Utc>,
+    now: DateTime<Utc>,
+) -> AppResult<bool> {
+    let set = "UPDATE app_settings SET humidity_thinned_before = $1, humidity_thinned_at = $2";
+    let saved = match seen {
+        Some(seen) => {
+            pool.run(
+                q(format!("{set} WHERE humidity_thinned_at = $3"))
+                    .bind(limit)
+                    .bind(now)
+                    .bind(seen),
+            )
+            .await?
+        }
+        None => {
+            pool.run(
+                q(format!("{set} WHERE humidity_thinned_at IS NULL"))
+                    .bind(limit)
+                    .bind(now),
+            )
+            .await?
+        }
+    };
+    Ok(saved > 0)
 }
 
 /// Forgets how far the humidity thinning has got, in `tx`: for a change
 /// that leaves thinned days with more than one reading, such as a restore
-/// or merging spools. The next clean-up goes through every reading.
+/// or merging spools. The next clean-up goes through every reading. The
+/// time it forgot stays as `humidity_thinned_at`, so a run that read the
+/// mark before doesn't save it back (see [`save_thinning_mark`]).
 pub(crate) async fn forget_thinning(tx: &mut crate::db::Tx) -> AppResult<()> {
-    tx.run(q(
-        "UPDATE app_settings SET humidity_thinned_before = NULL, humidity_thinned_at = NULL",
-    ))
+    tx.run(
+        q("UPDATE app_settings SET humidity_thinned_before = NULL, humidity_thinned_at = $1")
+            .bind(crate::db::now()),
+    )
     .await?;
     Ok(())
 }

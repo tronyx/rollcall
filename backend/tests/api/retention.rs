@@ -478,6 +478,72 @@ async fn a_clean_up_after_a_merge_thins_the_merged_readings() {
     assert_eq!(ids(&pool, "humidity_readings").await, vec![last]);
 }
 
+/// A merge that lands while a clean-up is thinning: the clean-up doesn't
+/// save its mark over the merge's reset, so the next one still goes
+/// through every reading.
+#[tokio::test]
+async fn a_merge_during_a_clean_up_keeps_its_reset() {
+    let (pool, admin, _, _) = admin_and_member().await;
+    keep(&admin, json!({ "humidity_full_days": 30 })).await;
+    let at = |m, d, h| Utc.with_ymd_and_hms(2026, m, d, h, 0, 0).unwrap();
+    let (a, b) = (add_spool(&admin).await, add_spool(&admin).await);
+    add_reading(&pool, &Of::Spool(a), at(4, 1, 8)).await;
+    add_reading(&pool, &Of::Spool(b), at(4, 1, 9)).await;
+    let last = add_reading(&pool, &Of::Spool(b), at(4, 1, 20)).await;
+    retention::clean_up(&pool, noon()).await.unwrap();
+    // What a clean-up starting now reads as its mark.
+    let (seen,): (Option<DateTime<Utc>>,) = pool
+        .one(q("SELECT humidity_thinned_at FROM app_settings"))
+        .await
+        .unwrap();
+    assert!(seen.is_some());
+
+    let (status, m) = call(
+        &admin,
+        Method::POST,
+        &format!("/spools/{a}/merge"),
+        Some(json!({ "spool_ids": [b] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{m}");
+    // The clean-up ends after the merge and goes to save its mark.
+    let later = noon() + Duration::days(1);
+    let saved = retention::save_thinning_mark(&pool, seen, later, later)
+        .await
+        .unwrap();
+    assert!(!saved);
+
+    // Again for a run that read the forgotten mark: a second merge while
+    // it runs isn't saved over either.
+    let c = add_spool(&admin).await;
+    add_reading(&pool, &Of::Spool(c), at(4, 1, 10)).await;
+    let (before, seen): (Option<DateTime<Utc>>, Option<DateTime<Utc>>) = pool
+        .one(q(
+            "SELECT humidity_thinned_before, humidity_thinned_at FROM app_settings",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(before, None);
+    let (status, m) = call(
+        &admin,
+        Method::POST,
+        &format!("/spools/{a}/merge"),
+        Some(json!({ "spool_ids": [c] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{m}");
+    let saved = retention::save_thinning_mark(&pool, seen, later, later)
+        .await
+        .unwrap();
+    assert!(!saved);
+
+    let done = retention::clean_up(&pool, noon() + Duration::days(2))
+        .await
+        .unwrap();
+    assert_eq!(done.humidity, 2);
+    assert_eq!(ids(&pool, "humidity_readings").await, vec![last]);
+}
+
 /// A reading put in with an old time, while the limit is longer than it
 /// was, is thinned once the limit passes its day, however many runs
 /// came between.
