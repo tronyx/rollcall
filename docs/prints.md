@@ -219,7 +219,7 @@ Untick the box for a one-off, such as a spool you're trying once, so the next pr
 
 Under each print, pick a project for it, or **+ New project…** to start one. Pick a project next to **All** and **Needs a spool** to see only its prints, with what they took and cost; **Rename**, **Archive** and **Delete…** are there too. Deleting a project keeps its prints. Archived projects drop out of the list under each print.
 
-With [Orders](orders.md) on, each print also has an order menu that lists the items of your confirmed, printing and ready orders. Pick one to count the print toward it as one piece (the order page changes how many), and **View order** opens it. **Not for an order** stops counting it.
+With [Orders](orders.md) on, each print also has an order menu that lists the items of your open orders: confirmed, printing, assembling and ready ones, and ones waiting for pickup or delivery. Pick one to count the print toward it as one piece (the order page changes how many), and **View order** opens it. **Not for an order** stops counting it.
 
 ### 🧩 Pieces on the plate
 

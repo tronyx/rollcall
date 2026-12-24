@@ -14,6 +14,7 @@ import type {
 	Spool
 } from '#lib/api/types.ts';
 import { grams } from '#lib/util/format.ts';
+import { OPEN_STATUSES } from '#lib/util/orders.ts';
 import { gcodeSummary, spoolChoices, spoolLabel } from '#lib/util/prints.ts';
 
 // Prints come a page at a time, newest first; the rest load as the end of
@@ -199,10 +200,10 @@ export class PrintsView {
 		this.loadOrders();
 	}
 
-	/** The orders a print can count toward: confirmed and not yet sent. */
+	/** The orders a print can count toward: the open ones. */
 	loadOrders() {
 		api
-			.orders({ status: 'confirmed,printing,ready' })
+			.orders({ status: OPEN_STATUSES.join(',') })
 			.then((r) => (this.openOrders = r))
 			.catch(() => (this.openOrders = []));
 	}

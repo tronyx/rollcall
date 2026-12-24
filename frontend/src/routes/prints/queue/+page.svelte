@@ -9,7 +9,7 @@
 	import { onLiveChange } from '#lib/state/live.ts';
 	import { prefs } from '#lib/state/prefs.svelte.ts';
 	import { duration } from '#lib/util/format.ts';
-	import { orderName } from '#lib/util/orders.ts';
+	import { OPEN_STATUSES, orderName } from '#lib/util/orders.ts';
 	import { moved, needLine, orderLinesToQueue, timeLeft } from '#lib/util/queue.ts';
 	import Help from '#lib/components/Help.svelte';
 	const uid = $props.id();
@@ -70,7 +70,7 @@
 	// be known after the page opens, as when it's opened from its address.
 	function loadOrders() {
 		api
-			.orders({ status: 'confirmed,printing,ready' })
+			.orders({ status: OPEN_STATUSES.join(',') })
 			.then((o) => (orders = o))
 			.catch(() => {});
 	}
