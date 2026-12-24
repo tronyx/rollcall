@@ -12,7 +12,7 @@ export const SORTS: { value: SpoolSort; label: string }[] = [
 ];
 
 const TEXT = ['q', 'material_family', 'brand_id', 'location_id', 'printer_id', 'color'] as const;
-const FLAGS = ['low_stock', 'include_empty', 'favorite', 'no_location'] as const;
+const FLAGS = ['low_stock', 'include_empty', 'favorite', 'no_location', 'no_price'] as const;
 
 /** The spool statuses, as the Status filter lists them. */
 export const STATUSES = [
@@ -197,6 +197,7 @@ export function filtering(f: SpoolFilter): boolean {
 		f.status ||
 		f.low_stock ||
 		f.favorite ||
+		f.no_price ||
 		f.fields
 	);
 }

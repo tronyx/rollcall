@@ -184,6 +184,10 @@ pub struct SpoolFilter {
     /// Only starred spools.
     #[serde(default)]
     pub favorite: bool,
+    /// Only your own spools without a price, which the Value counts leave
+    /// out: no purchase price, or no starting weight to share it over.
+    #[serde(default)]
+    pub no_price: bool,
     /// Only filaments with one of these finishes, e.g. `silk,matte`.
     #[serde(default, deserialize_with = "comma_list")]
     #[param(value_type = Option<String>)]

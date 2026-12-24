@@ -21961,6 +21961,15 @@
             }
           },
           {
+            "description": "Only your own spools without a price, which the Value counts leave\nout: no purchase price, or no starting weight to share it over.",
+            "in": "query",
+            "name": "no_price",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Only filaments with one of these finishes, e.g. `silk,matte`.",
             "in": "query",
             "name": "finish",
@@ -22661,6 +22670,15 @@
             "description": "Only starred spools.",
             "in": "query",
             "name": "favorite",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Only your own spools without a price, which the Value counts leave\nout: no purchase price, or no starting weight to share it over.",
+            "in": "query",
+            "name": "no_price",
             "required": false,
             "schema": {
               "type": "boolean"

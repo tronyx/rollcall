@@ -165,8 +165,10 @@
 		const t = setTimeout(
 			() => {
 				list.load(q);
+				// The address bar, not page.url: replaceState doesn't move page.url,
+				// so clearing the last filter would leave its address behind.
 				untrack(() => {
-					if (query !== page.url.search) replaceState(resolve('/') + query, page.state);
+					if (query !== location.search) replaceState(resolve('/') + query, page.state);
 				});
 			},
 			asked ? 200 : 0
@@ -370,6 +372,8 @@
 		{stats}
 		lowStockActive={!!filter.low_stock}
 		onLowStock={() => (filter.low_stock = !filter.low_stock)}
+		noPriceActive={!!filter.no_price}
+		onNoPrice={() => (filter.no_price = !filter.no_price)}
 	/>
 	{#if list.loading || list.spools.length || narrowed || filter.include_empty || (stats?.spools_in_stock ?? 0) + (stats?.spools_empty ?? 0) > 0}
 		<FilterBar
