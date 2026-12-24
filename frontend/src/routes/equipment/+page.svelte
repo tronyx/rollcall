@@ -7,13 +7,12 @@
 	import ListSkeleton from '#lib/components/ListSkeleton.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import { resolve } from '$app/paths';
-	import { replaceState } from '$app/navigation';
+	import { afterNavigate, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type {
 		Dryer,
 		Equipment,
-		EquipmentCategory,
 		EquipmentFilter,
 		MaintenanceTask,
 		Photo,
@@ -35,6 +34,7 @@
 	import { activity } from '#lib/util/printerSlots.ts';
 	import { dueByPrinter } from '#lib/util/maintenance.ts';
 	import {
+		addressFilter,
 		filterEquipment,
 		fittedByPrinter,
 		lowCount,
@@ -83,14 +83,19 @@
 
 	// The filters start from the address, so other pages can link here
 	// (?printer=<id> shows one printer's items, ?low=1 the ones running low).
-	const params = page.url.searchParams;
 	let filter = $state<EquipmentFilter>({
-		category: (params.get('category') as EquipmentCategory | null) ?? '',
-		brand_id: params.get('brand_id') ?? '',
-		printer: params.get('printer') ?? '',
+		...addressFilter(page.url.searchParams),
 		q: '',
-		include_retired: false,
-		low: params.get('low') === '1'
+		include_retired: false
+	});
+	// A link to this page while it shows (the menu, a notification) reuses it:
+	// the filters follow the new address, as a fresh visit's would.
+	afterNavigate(({ type }) => {
+		if (type === 'enter') return;
+		Object.assign(filter, addressFilter(page.url.searchParams), {
+			q: '',
+			include_retired: false
+		});
 	});
 
 	// Running low only stays in the address, so Back and a reload keep it.
@@ -263,7 +268,8 @@
 	const filtered = $derived(
 		!!(filter.brand_id || filter.printer || filter.q?.trim() || filter.low)
 	);
-	const low = $derived(lowCount(items));
+	// Of the items the tab and filters would show, so "Show only these" shows that many.
+	const low = $derived(lowCount(items, filter));
 
 	async function reloadItems() {
 		try {

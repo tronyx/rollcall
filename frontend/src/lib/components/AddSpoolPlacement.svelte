@@ -52,7 +52,13 @@
 	// dryer, to dry now, or a printer slot. One spool only for those: each
 	// takes a slot.
 	import type { Location, SpoolStatus } from '#lib/api/types.ts';
-	import { inTreeOrder, locationLabel, placeable, roomNote } from '#lib/util/locations.ts';
+	import {
+		inTreeOrder,
+		locationLabel,
+		placeable,
+		roomNote,
+		shelfNote
+	} from '#lib/util/locations.ts';
 	import DryerSlotField from './DryerSlotField.svelte';
 	import PrinterSlotField from './PrinterSlotField.svelte';
 
@@ -107,7 +113,10 @@
 	<select bind:value={locationId} class="field mt-1 w-full">
 		<option value="">None</option>
 		{#if shelf && !locations.some((l) => l.id === shelf?.id)}
-			<option value={shelf.id}>{shelf.name}</option>
+			<!-- Whatever the server says of it, this is the Shelf. -->
+			<option value={shelf.id}>
+				{shelf.name}{shelfNote({ name: shelf.name, is_shelf: true })}
+			</option>
 		{/if}
 		{#each inTreeOrder(placeable(locations)) as { location: l } (l.id)}<option value={l.id}>
 				{locationLabel(l, locations)}{roomNote(l)}

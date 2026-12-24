@@ -79,7 +79,7 @@ Give a nozzle, a plate or another spare a **Keep at least** to be warned before 
 
 A card with a minimum has a **Used one** button. Select it when you swap one in: the quantity goes down by one, and never below 0. You can still change the quantity in the form, for example when you restock.
 
-When anything is low, a notice above the list says how many items are running low. Select it to show only those, and again to show all. The address keeps this filter, so a link or a reload keeps it too.
+When anything is low, a notice above the list says how many items are running low. It counts only what the list would show with the tab, printer and other filters you've picked. Select it to show only those, and again to show all. The address keeps this filter, so a link or a reload keeps it too, and a link to the page without it (such as **Printers** in the menu) shows everything again.
 
 With **Nozzles, plates or other spares running low** ticked on a [notification](notifications.md#-notifications) channel, you're told when an item goes under its minimum. You're told again only after it has been back at its minimum. It's off until you tick it, and an item that was already low when you ticked it is told the next time it goes under.
 

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { render, screen } from '@testing-library/svelte';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Print, PrintSlot, Spool } from '#lib/api/types.ts';
 import type { PrintsView } from '#lib/state/printsView.svelte.ts';
 import { makeSpool } from '#lib/testing/fixtures.ts';
@@ -80,6 +80,7 @@ function print(over: Partial<Print>): Print {
 function fakeView(open: boolean, choices: Spool[], picked: Record<number, string> = {}) {
 	return {
 		isOpen: () => open,
+		toggle: vi.fn(),
 		orderOf: () => null,
 		openOrders: [],
 		projects: [],
@@ -119,6 +120,49 @@ describe('a print from more than one lot', () => {
 		expect(badge.getAttribute('title')).toBe(
 			'Spools from different lots: Bambu Lab PLA Basic · Black (lots A123, B456). Color may differ.'
 		);
+	});
+
+	it('says which lots without hovering: to screen readers, and by opening the card', async () => {
+		const view = fakeView(false, []);
+		const p = print({
+			slots: [taken(lotA), { ...taken(lotB), slot: 2 }],
+			mixed_lots: true,
+			mixed_lot_filaments: [
+				{ filament_id: 'f1', name: 'Bambu Lab PLA Basic · Black', lots: ['A123', 'B456'] }
+			]
+		});
+		render(PrintCard, { view, print: p });
+		const badge = screen.getByRole('button', {
+			name: 'Mixed lots',
+			description:
+				'Spools from different lots: Bambu Lab PLA Basic · Black (lots A123, B456). Color may differ.'
+		});
+		expect(badge.getAttribute('aria-expanded')).toBe('false');
+		badge.focus();
+		await fireEvent.click(badge);
+		expect(view.toggle).toHaveBeenCalledWith(p);
+		// The badge goes once the card opens: focus stays on the card.
+		await waitFor(() =>
+			expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Big vase' }))
+		);
+	});
+
+	it('shows the lots as text once a sliced print waiting for its printer is opened', () => {
+		render(PrintCard, {
+			view: fakeView(true, []),
+			print: print({
+				awaiting_print: true,
+				slots: [
+					slot(1, { spool_id: 'a', spool: { ...lotA, cost: null, currency: 'EUR' } }),
+					slot(2, { spool_id: 'b', spool: { ...lotB, cost: null, currency: 'EUR' } })
+				],
+				mixed_lots: true,
+				mixed_lot_filaments: [
+					{ filament_id: 'f1', name: 'Bambu Lab PLA Basic · Black', lots: ['A123', 'B456'] }
+				]
+			})
+		});
+		expect(screen.getByText(/different lots/).textContent).toContain('(lots A123, B456)');
 	});
 
 	it('has no badge when its lots match', () => {

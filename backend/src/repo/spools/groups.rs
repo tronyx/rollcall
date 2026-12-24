@@ -244,14 +244,20 @@ pub async fn merge_spools(pool: &Db, me: Uuid, id: Uuid, from: &[Uuid]) -> AppRe
             "drying_sessions",
             "spool_tags",
         ] {
-            tx.run(
-                q(format!(
-                    "UPDATE {table} SET spool_id = $1 WHERE spool_id = $2"
-                ))
-                .bind(id)
-                .bind(sid),
-            )
-            .await?;
+            let moved = tx
+                .run(
+                    q(format!(
+                        "UPDATE {table} SET spool_id = $1 WHERE spool_id = $2"
+                    ))
+                    .bind(id)
+                    .bind(sid),
+                )
+                .await?;
+            // Readings moved onto days the daily clean-up has thinned
+            // already: it goes through them all again next time.
+            if table == "humidity_readings" && moved > 0 {
+                crate::repo::retention::forget_thinning(&mut tx).await?;
+            }
         }
         tx.run(
             q(r#"

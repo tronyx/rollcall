@@ -14,7 +14,7 @@
 	} from '#lib/api/types.ts';
 	import { canWrite, session } from '#lib/state/session.svelte.ts';
 	import ShareAllLocations from '#lib/components/ShareAllLocations.svelte';
-	import { heldNote, inTreeOrder, withInsides } from '#lib/util/locations.ts';
+	import { heldNote, inTreeOrder, shelfNote, withInsides } from '#lib/util/locations.ts';
 	import Help from './Help.svelte';
 	import { resolve } from '$app/paths';
 	const uid = $props.id();
@@ -368,7 +368,9 @@
 			>
 				<option value={null}>Nothing (top level)</option>
 				{#each parents as p (p.location.id)}
-					<option value={p.location.id}>{'\u00a0\u00a0'.repeat(p.depth)}{p.location.name}</option>
+					<option value={p.location.id}>
+						{'\u00a0\u00a0'.repeat(p.depth)}{p.location.name}{shelfNote(p.location)}
+					</option>
 				{/each}
 			</select>
 		</label>
@@ -498,6 +500,12 @@
 									└
 								</span>{/if}
 							{l.name}
+							<!-- Renamed, it's still the one that can't be deleted. -->
+							{#if shelfNote(l)}<span
+									class="ml-1 rounded-full bg-slate-100 px-2 py-0.5 align-middle text-xs font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+								>
+									the Shelf
+								</span>{/if}
 						</p>
 						<p class="truncate text-xs text-slate-500 dark:text-slate-400">
 							{kindLabel(l.kind)}{heldNote(l) ? ` · ${heldNote(l)}` : ''}{l.description

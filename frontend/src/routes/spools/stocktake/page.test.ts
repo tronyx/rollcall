@@ -97,6 +97,8 @@ function server(
 		loaded?: Spool;
 		/** More locations, such as ones shared with you. */
 		places?: Location[];
+		/** What the Shelf is called, if not "The Shelf". */
+		shelfName?: string;
 		/** More spools, by id. */
 		more?: Spool[];
 		/** NFC tag serial numbers, to the spool each is linked to. */
@@ -114,7 +116,7 @@ function server(
 	function answer({ method, path, body }: Asked): unknown {
 		if (path === '/locations')
 			return [
-				location(SHELF, 'The Shelf', { is_shelf: true }),
+				location(SHELF, opts.shelfName ?? 'The Shelf', { is_shelf: true }),
 				location(BOX, 'Dry box'),
 				location(INNER, 'Small box', { parent_id: BOX }),
 				...(opts.places ?? [])
@@ -281,6 +283,30 @@ describe('a stocktake', () => {
 			await waitFor(() => expect(counted()).toContain('1 of 3 seen'));
 		}
 	);
+
+	it('offers the Shelf, by its new name and marked, to count and to move to', async () => {
+		server({ shelfName: 'Garage rack' });
+		render(Page);
+		const pick = await screen.findByLabelText('Location');
+		await waitFor(() =>
+			expect(within(pick).getByRole('option', { name: 'Garage rack (the Shelf)' })).toBeTruthy()
+		);
+		await start();
+		await fireEvent.click(screen.getByRole('button', { name: 'Finish' }));
+		const missing = await screen.findByRole('region', { name: 'Not seen' });
+		const row = within(missing).getByText('Red').closest('li') as HTMLElement;
+		const to = within(row).getByRole('combobox');
+		expect(within(to).getByRole('option', { name: 'Garage rack (the Shelf)' })).toBeTruthy();
+	});
+
+	it("doesn't mark a Shelf whose name says so already", async () => {
+		server();
+		render(Page);
+		const pick = await screen.findByLabelText('Location');
+		await waitFor(() =>
+			expect(within(pick).getByRole('option', { name: 'The Shelf' })).toBeTruthy()
+		);
+	});
 
 	it('takes a tag read twice once, and says nothing is seen when the check fails', async () => {
 		const asked = server({ failCheck: blue.id });

@@ -9,6 +9,7 @@
 	import type { Location, MqttInput, Spool } from '#lib/api/types.ts';
 	import { dateTime } from '#lib/util/format.ts';
 	import { sortByName } from '#lib/util/prints.ts';
+	import { shelfNote } from '#lib/util/locations.ts';
 	import { onLiveChange } from '#lib/state/live.ts';
 	import { onMount } from 'svelte';
 	import Help from './Help.svelte';
@@ -218,7 +219,7 @@
 				<select class="field mt-1 w-full" required bind:value={locationId}>
 					<option value="" disabled>Pick a location</option>
 					{#each mine as l (l.id)}
-						<option value={l.id}>{l.name}</option>
+						<option value={l.id}>{l.name}{shelfNote(l)}</option>
 					{/each}
 				</select>
 				<span class="mt-1 block text-xs text-slate-500 dark:text-slate-400">

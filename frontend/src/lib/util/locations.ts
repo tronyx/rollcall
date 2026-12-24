@@ -20,8 +20,28 @@ export function ancestors(l: Location, all: Location[]): Location[] {
  * pass them all, and its owner's when someone shared it with you.
  */
 export function locationLabel(l: Location, all: Location[] = []): string {
-	const name = [...ancestors(l, all), l].map((x) => x.name).join(' › ');
-	return l.owner_username ? `${name} (${l.owner_username})` : name;
+	return withOwner(l, path(l, all) + shelfNote(l));
+}
+
+/** As `locationLabel` but without the Shelf's mark: for a sentence, such as "Moved to …". */
+export function locationPath(l: Location, all: Location[] = []): string {
+	return withOwner(l, path(l, all));
+}
+
+const path = (l: Location, all: Location[]) =>
+	[...ancestors(l, all), l].map((x) => x.name).join(' › ');
+const withOwner = (l: Location, name: string) =>
+	l.owner_username ? `${name} (${l.owner_username})` : name;
+
+/**
+ * " (the Shelf)" for your Shelf once it's renamed, so it's still known as
+ * the one that can't be deleted; "" for any other location, or a Shelf
+ * still called that (or "The Shelf").
+ */
+export function shelfNote(l: Pick<Location, 'name' | 'is_shelf'>): string {
+	// A half-read location (no name yet) has nothing to mark.
+	const said = /^(the\s+)?shelf$/i.test(l.name?.trim() ?? 'shelf');
+	return l.is_shelf && !said ? ' (the Shelf)' : '';
 }
 
 /** Spots left, or null when the location doesn't say how many spools fit. */

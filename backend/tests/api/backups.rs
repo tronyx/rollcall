@@ -2438,6 +2438,76 @@ async fn restoring_an_older_backup_makes_the_shelves() {
     assert_eq!(all[0]["is_shelf"], true);
 }
 
+/// What the humidity thinning has done so far isn't in a backup, and a
+/// restore forgets it here: the next clean-up goes through all the
+/// restored readings.
+#[tokio::test]
+async fn a_restore_forgets_how_far_humidity_was_thinned() {
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    st.uploads = Arc::new(test_upload_dir());
+    st.backups = Arc::new(test_upload_dir());
+    let app = signed_in(st).await;
+    let set = rollcall::db::q(
+        "UPDATE app_settings SET humidity_thinned_before = $1, humidity_thinned_at = $1",
+    )
+    .bind(rollcall::db::now());
+    pool.run(set).await.unwrap();
+    let (status, file) = call(&app, Method::POST, "/admin/backups", None).await;
+    assert_eq!(status, StatusCode::CREATED, "{file}");
+    let name = file["name"].as_str().unwrap().to_string();
+    let (status, r) = call(
+        &app,
+        Method::POST,
+        &format!("/admin/backups/{name}/restore"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    let (before, at): (
+        Option<chrono::DateTime<chrono::Utc>>,
+        Option<chrono::DateTime<chrono::Utc>>,
+    ) = pool
+        .one(rollcall::db::q(
+            "SELECT humidity_thinned_before, humidity_thinned_at FROM app_settings",
+        ))
+        .await
+        .unwrap();
+    assert_eq!((before, at), (None, None));
+}
+
+/// A backup asked for while a restore or the daily clean-up runs says it's
+/// waiting, then goes ahead once that's done.
+#[tokio::test]
+async fn a_backup_says_it_is_waiting_for_the_clean_up() {
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    st.uploads = Arc::new(test_upload_dir());
+    st.backups = Arc::new(test_upload_dir());
+    let app = signed_in(st).await;
+    let busy = rollcall::backup::exclusive().await;
+    let (status, job) = call(&app, Method::POST, "/admin/backups?background=true", None).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{job}");
+    let id = job["id"].as_str().unwrap().to_string();
+    let mut seen = Value::Null;
+    for _ in 0..200 {
+        let (_, j) = call(&app, Method::GET, &format!("/jobs/{id}"), None).await;
+        if j["message"].is_string() {
+            seen = j;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    assert_eq!(seen["state"], "running", "{seen}");
+    assert_eq!(
+        seen["message"],
+        "Waiting for a restore or the daily clean-up to finish"
+    );
+    drop(busy);
+    let job = job_done(&app, &job).await;
+    assert_eq!(job["state"], "done", "{job}");
+}
+
 /// Typed exchange rates come back from a backup. One made before Rollcall
 /// had exchange rates leaves the rates here as they are.
 #[tokio::test]
