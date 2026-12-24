@@ -53,7 +53,7 @@ Each account becomes a device, **Rollcall** and the account's name, with sensors
 Each [dryer](printers.md#-dryers) gets sensors on the account's device too, named after it:
 
 - **Sunlu S4 drying**: on while any spool dries in it.
-- **Sunlu S4 spools**: how many spools are in it, with each one's slot and name as attributes.
+- **Sunlu S4 spools**: how many spools are in it, with each one's slot, name, temperature, start and end as attributes.
 - **Sunlu S4 temperature**: the temperature the dry was started at, in °C. With spools started at different temperatures, the highest.
 - **Sunlu S4 started** and **Sunlu S4 ends**: when the dry started and when its planned time is up. With spools that went in at different times, the first start and the last end.
 - **Sunlu S4 time left**: minutes until then. It updates every minute while a dry has a planned time.
