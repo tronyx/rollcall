@@ -113,6 +113,8 @@ pub async fn create_user_as(
         // Data from before accounts existed belongs to the first one.
         adopt_unowned(&mut tx, id).await?;
     }
+    // Every account has its shelf, where new spools go.
+    super::lookups::shelf_in(&mut tx, id).await?;
     let user = tx
         .one(q(format!("SELECT {USER_COLUMNS} FROM users WHERE id = $1")).bind(id))
         .await?;

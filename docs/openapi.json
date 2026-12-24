@@ -3734,6 +3734,10 @@
             "format": "uuid",
             "type": "string"
           },
+          "is_shelf": {
+            "description": "Whether this is your Shelf, where new spools and spools out of a\nprinter go. It can't be deleted or put inside another location.",
+            "type": "boolean"
+          },
           "kind": {
             "$ref": "#/components/schemas/LocationKind"
           },
@@ -3782,6 +3786,7 @@
           "capacity",
           "description",
           "id",
+          "is_shelf",
           "kind",
           "name",
           "owner_username",

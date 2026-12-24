@@ -75,6 +75,12 @@ async fn run() -> anyhow::Result<()> {
         Ok(n) => tracing::info!("took {n} spools out of their entries for the printers they're in"),
         Err(e) => tracing::warn!("could not tidy spools in printers: {e}"),
     }
+    // Every account has its shelf: one from before that was so gets it, once.
+    match rollcall::repo::lookups::make_shelves(&pool).await {
+        Ok(0) => {}
+        Ok(n) => tracing::info!("made a shelf for {n} accounts that had none"),
+        Err(e) => tracing::warn!("could not make shelves: {e}"),
+    }
 
     // Commands: `rollcall reset-password USERNAME` for a locked-out account,
     // `rollcall backup`, and `rollcall restore FILE`.

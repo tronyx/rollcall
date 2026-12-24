@@ -936,7 +936,7 @@ async fn humidity_for_a_location() {
         &app,
         Method::POST,
         "/locations",
-        Some(json!({ "name": "Shelf", "kind": "shelf" })),
+        Some(json!({ "name": "Rack", "kind": "shelf" })),
     )
     .await;
     let shelf = shelf["id"].as_str().unwrap().to_string();

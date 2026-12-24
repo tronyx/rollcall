@@ -118,6 +118,9 @@
 		return tree.filter((t) => !out.has(t.location.id));
 	});
 	const shared = $derived(locations.filter((l) => l.access !== 'owner'));
+	// The Shelf stays at the top and of its kind; the API refuses otherwise.
+	const editingShelf = $derived(own.find((l) => l.id === editingId && l.is_shelf));
+	const SHELF_STAYS = "The Shelf stays at the top, of the shelf kind: it's where new spools go.";
 
 	// The location whose sharing panel is open, and its shares.
 	let sharingId = $state<string | null>(null);
@@ -344,13 +347,24 @@
 				<label for="{uid}-locations-kind" class="field-label">Kind</label>
 				<Help id="locations.kind" label="Kind" />
 			</span>
-			<select id="{uid}-locations-kind" bind:value={form.kind} class="field w-full mt-1">
+			<select
+				id="{uid}-locations-kind"
+				bind:value={form.kind}
+				class="field w-full mt-1"
+				disabled={editingShelf?.kind === 'shelf'}
+				title={editingShelf?.kind === 'shelf' ? SHELF_STAYS : undefined}
+			>
 				{#each kinds as k (k.value)}<option value={k.value}>{k.label}</option>{/each}
 			</select>
 		</div>
 		<label class="col-span-2 sm:col-span-2">
 			<span class="field-label">Inside</span>
-			<select bind:value={form.parent_id} class="field w-full mt-1">
+			<select
+				bind:value={form.parent_id}
+				class="field w-full mt-1"
+				disabled={!!editingShelf && !editingShelf.parent_id}
+				title={editingShelf && !editingShelf.parent_id ? SHELF_STAYS : undefined}
+			>
 				<option value={null}>Nothing (top level)</option>
 				{#each parents as p (p.location.id)}
 					<option value={p.location.id}>{'\u00a0\u00a0'.repeat(p.depth)}{p.location.name}</option>
@@ -511,8 +525,12 @@
 						<button type="button" class="link-action" onclick={() => startEdit(l)}>Edit</button>
 						<button
 							type="button"
-							class="text-sm text-slate-500 dark:text-slate-400 hover:text-red-600"
+							class="text-sm text-slate-500 dark:text-slate-400 hover:text-red-600 disabled:opacity-50 disabled:hover:text-slate-500"
 							aria-label="Delete {l.name}"
+							disabled={l.is_shelf}
+							title={l.is_shelf
+								? "The Shelf can't be deleted: it's where new spools and spools out of a printer go."
+								: undefined}
 							onclick={() => (confirmId = l.id)}
 						>
 							Delete
