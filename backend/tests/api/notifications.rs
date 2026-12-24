@@ -1089,6 +1089,501 @@ async fn home_assistant_sensors() {
     assert_eq!(spool_state["remaining_g"], 120.0);
 }
 
+/// What one round of publishing sends, read off a stand-in broker: topic
+/// and payload: Null when empty, which takes a retained message back, the
+/// JSON when it parses, else the text.
+async fn published_by(
+    st: &AppState,
+    publisher: &mut rollcall::notify::homeassistant::Publisher,
+) -> Vec<(String, Value)> {
+    round_by(st, publisher, false).await
+}
+
+/// The same for a round of the minute's tick (`tick`), or a full one.
+async fn round_by(
+    st: &AppState,
+    publisher: &mut rollcall::notify::homeassistant::Publisher,
+    tick: bool,
+) -> Vec<(String, Value)> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let (ours, mut broker) = tokio::io::duplex(1 << 20);
+    broker.write_all(&[0x20, 2, 0, 0]).await.unwrap();
+    let mut client = rollcall::connect::mqtt::Client::connect(ours, "test", "", "", 60)
+        .await
+        .unwrap();
+    if tick {
+        publisher
+            .publish_tick(&st.notify, &mut client)
+            .await
+            .unwrap();
+    } else {
+        publisher.publish(&st.notify, &mut client).await.unwrap();
+    }
+    drop(client);
+    let mut raw = Vec::new();
+    broker.read_to_end(&mut raw).await.unwrap();
+    let mut published = Vec::new();
+    let mut i = 0;
+    while i < raw.len() {
+        let kind = raw[i];
+        let (mut len, mut mult, mut j) = (0usize, 1usize, i + 1);
+        loop {
+            let b = raw[j] as usize;
+            len += (b & 127) * mult;
+            mult *= 128;
+            j += 1;
+            if b & 128 == 0 {
+                break;
+            }
+        }
+        let body = &raw[j..j + len];
+        if kind == 0x31 {
+            let tlen = u16::from_be_bytes([body[0], body[1]]) as usize;
+            let topic = String::from_utf8(body[2..2 + tlen].to_vec()).unwrap();
+            let bytes = &body[2 + tlen..];
+            let payload = if bytes.is_empty() {
+                Value::Null
+            } else {
+                serde_json::from_slice(bytes)
+                    .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(bytes).into_owned()))
+            };
+            published.push((topic, payload));
+        }
+        i = j + len;
+    }
+    published
+}
+
+/// Each dryer gets a binary sensor for whether it's drying, and sensors for
+/// the spools in it, the temperature, when the dry started and ends, and
+/// the minutes left, keyed by the dryer's id; they're taken back when the
+/// dryer is deleted.
+#[tokio::test]
+async fn home_assistant_dryer_sensors() {
+    let pool = test_db().await;
+    let st = state(pool.clone());
+    let (app, me) = as_user_in(st.clone(), "alice").await;
+    let me = me.replace('-', "");
+    let (status, busy) = call(
+        &app,
+        Method::POST,
+        "/dryers",
+        Some(json!({ "name": "Sunlu S4", "model": "S4", "slots": 4 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{busy}");
+    let busy_id = busy["id"].as_str().unwrap().to_string();
+    let (_, idle) = call(
+        &app,
+        Method::POST,
+        "/dryers",
+        Some(json!({ "name": "Eibos", "slots": 2 })),
+    )
+    .await;
+    let idle_id = idle["id"].as_str().unwrap().to_string();
+    let mut spools = Vec::new();
+    for color in ["Green", "Blue"] {
+        let (_, spool) = call(
+            &app,
+            Method::POST,
+            "/spools",
+            Some(new_spool(color, "#00ff00", 800.0)),
+        )
+        .await;
+        spools.push(spool["id"].as_str().unwrap().to_string());
+    }
+    let (status, sessions) = call(
+        &app,
+        Method::POST,
+        "/spools/drying",
+        Some(json!({
+            "spool_ids": spools, "temperature_c": 55, "planned_min": 240,
+            "dryer_id": busy_id,
+            "slots": [{ "spool_id": spools[1], "slot": 3 }]
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{sessions}");
+    // A second batch later, hotter and shorter: the dryer shows the highest
+    // temperature, the first start and the last end.
+    let (_, third) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Red", "#ff0000", 800.0)),
+    )
+    .await;
+    let third_id = third["id"].as_str().unwrap().to_string();
+    let (status, later) = call(
+        &app,
+        Method::POST,
+        "/spools/drying",
+        Some(json!({
+            "spool_ids": [third_id], "temperature_c": 65, "planned_min": 60,
+            "dryer_id": busy_id
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{later}");
+    pool.run(
+        rollcall::db::q("UPDATE drying_sessions SET started_at = $1 WHERE id = $2")
+            .bind(rollcall::db::now() + chrono::Duration::minutes(10))
+            .bind(
+                later[0]["id"]
+                    .as_str()
+                    .unwrap()
+                    .parse::<uuid::Uuid>()
+                    .unwrap(),
+            ),
+    )
+    .await
+    .unwrap();
+    // Another account, with nothing of alice's.
+    let (_, bob) = as_user_in(st.clone(), "bob").await;
+    let bob = bob.replace('-', "");
+
+    let mut publisher = rollcall::notify::homeassistant::Publisher::new("homeassistant");
+    let published = published_by(&st, &mut publisher).await;
+    let find = |t: &str| {
+        published
+            .iter()
+            .rev()
+            .find(|p| p.0 == t)
+            .map(|p| p.1.clone())
+            .unwrap_or_else(|| panic!("nothing on {t}"))
+    };
+    let busy_key = busy_id.replace('-', "");
+    let idle_key = idle_id.replace('-', "");
+    let config = |kind: &str, key: &str, what: &str| {
+        find(&format!(
+            "homeassistant/{kind}/rollcall_{me}/dryer_{key}_{what}/config"
+        ))
+    };
+
+    // Discovery, on the account's device, reading the dryer's own topic.
+    let topic = format!("rollcall/{me}/dryer/{busy_key}");
+    let drying = config("binary_sensor", &busy_key, "drying");
+    assert_eq!(drying["name"], "Sunlu S4 drying");
+    assert_eq!(
+        drying["unique_id"],
+        format!("rollcall_{me}_dryer_{busy_key}_drying")
+    );
+    assert_eq!(drying["state_topic"], topic.as_str());
+    assert_eq!(drying["device"]["name"], "Rollcall alice");
+    assert_eq!(drying["availability_topic"], "rollcall/status");
+    let in_it = config("sensor", &busy_key, "spools");
+    assert_eq!(in_it["name"], "Sunlu S4 spools");
+    assert_eq!(in_it["json_attributes_topic"], topic.as_str());
+    let temperature = config("sensor", &busy_key, "temperature");
+    assert_eq!(temperature["unit_of_measurement"], "°C");
+    assert_eq!(temperature["device_class"], "temperature");
+    for what in ["started_at", "ends_at"] {
+        assert_eq!(
+            config("sensor", &busy_key, what)["device_class"],
+            "timestamp"
+        );
+    }
+    let left = config("sensor", &busy_key, "time_left");
+    assert_eq!(left["unit_of_measurement"], "min");
+    assert_eq!(left["device_class"], "duration");
+
+    // The values, as JSON on the dryer's topic.
+    let state = find(&topic);
+    assert_eq!(state["name"], "Sunlu S4");
+    assert_eq!(state["model"], "S4");
+    assert_eq!(state["slots"], 4);
+    assert_eq!(state["drying"], true);
+    assert_eq!(state["spool_count"], 3);
+    let listed = state["spools"].as_array().unwrap();
+    assert_eq!(listed.len(), 3);
+    assert_eq!(listed[0]["slot"], 1);
+    assert_eq!(listed[0]["spool_id"], spools[0].as_str());
+    assert_eq!(listed[1]["slot"], 2);
+    assert_eq!(listed[1]["spool_id"], third_id.as_str());
+    assert_eq!(listed[1]["temperature_c"], 65);
+    assert_eq!(listed[2]["slot"], 3);
+    assert_eq!(listed[2]["spool_id"], spools[1].as_str());
+    assert!(
+        listed[2]["name"].as_str().unwrap().contains("Blue"),
+        "{}",
+        listed[2]
+    );
+    assert_eq!(state["temperature_c"], 65);
+    assert_eq!(state["started_at"], sessions[0]["started_at"]);
+    let ends = chrono::DateTime::parse_from_rfc3339(state["ends_at"].as_str().unwrap()).unwrap();
+    let started =
+        chrono::DateTime::parse_from_rfc3339(state["started_at"].as_str().unwrap()).unwrap();
+    assert_eq!(ends - started, chrono::Duration::minutes(240));
+    let left = state["time_left_min"].as_i64().unwrap();
+    assert!((239..=240).contains(&left), "{left}");
+    assert!(publisher.ticking(), "a timed dry is running");
+
+    // Each entity's templates read fields that are on the topic.
+    for (kind, what) in [
+        ("binary_sensor", "drying"),
+        ("sensor", "spools"),
+        ("sensor", "temperature"),
+        ("sensor", "started_at"),
+        ("sensor", "ends_at"),
+        ("sensor", "time_left"),
+    ] {
+        let cfg = config(kind, &busy_key, what);
+        for template in ["value_template", "json_attributes_template"] {
+            let Some(t) = cfg[template].as_str() else {
+                continue;
+            };
+            let fields: Vec<&str> = t
+                .split("value_json.")
+                .skip(1)
+                .map(|rest| {
+                    rest.split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                        .next()
+                        .unwrap()
+                })
+                .collect();
+            assert!(!fields.is_empty(), "{what}: {t}");
+            for field in fields {
+                assert!(state.get(field).is_some(), "{what} reads {field}: {t}");
+            }
+        }
+    }
+    let drying_template = drying["value_template"].as_str().unwrap();
+    assert!(drying_template.contains("'ON'") && drying_template.contains("'OFF'"));
+    assert!(
+        in_it["json_attributes_template"]
+            .as_str()
+            .unwrap()
+            .contains("value_json.spools")
+    );
+    // Nothing of alice's on bob's device or topics.
+    assert!(
+        !published
+            .iter()
+            .any(|p| p.0.contains(&bob) && (p.0.contains(&busy_key) || p.0.contains(&idle_key))),
+        "bob gets none of alice's dryers"
+    );
+    assert!(
+        !published
+            .iter()
+            .any(|p| p.0.contains(&format!("rollcall_{bob}/dryer_"))),
+        "bob has no dryers"
+    );
+
+    // A dry that runs until stopped: no end, nor time left. One whose time
+    // is up but hasn't been ended: no time left.
+    pool.run(
+        rollcall::db::q("UPDATE drying_sessions SET planned_min = NULL WHERE id = $1").bind(
+            later[0]["id"]
+                .as_str()
+                .unwrap()
+                .parse::<uuid::Uuid>()
+                .unwrap(),
+        ),
+    )
+    .await
+    .unwrap();
+    let published = published_by(&st, &mut publisher).await;
+    let again = |t: &str| {
+        published
+            .iter()
+            .rev()
+            .find(|p| p.0 == t)
+            .map(|p| p.1.clone())
+    };
+    let state = again(&topic).unwrap();
+    assert_eq!(state["ends_at"], Value::Null);
+    assert_eq!(state["time_left_min"], Value::Null);
+    assert!(publisher.ticking(), "the first batch is still timed");
+    assert_eq!(
+        again(&format!(
+            "homeassistant/sensor/rollcall_{me}/dryer_{busy_key}_spools/config"
+        )),
+        None,
+        "an unchanged dryer isn't announced again"
+    );
+    pool.run(
+        rollcall::db::q(
+            "UPDATE drying_sessions SET planned_min = 60, started_at = $1 WHERE dryer_id = $2",
+        )
+        .bind(rollcall::db::now() - chrono::Duration::hours(5))
+        .bind(busy_id.parse::<uuid::Uuid>().unwrap()),
+    )
+    .await
+    .unwrap();
+    let published = published_by(&st, &mut publisher).await;
+    let state = published
+        .iter()
+        .rev()
+        .find(|p| p.0 == topic)
+        .map(|p| p.1.clone())
+        .unwrap();
+    assert_eq!(state["time_left_min"], 0);
+    assert!(state["ends_at"].is_string());
+
+    // An idle dryer: off, empty, and nothing known about a dry.
+    let state = find(&format!("rollcall/{me}/dryer/{idle_key}"));
+    assert_eq!(state["drying"], false);
+    assert_eq!(state["spool_count"], 0);
+    assert_eq!(state["spools"], json!([]));
+    for key in ["temperature_c", "started_at", "ends_at", "time_left_min"] {
+        assert_eq!(state[key], Value::Null, "{key}");
+    }
+    assert_eq!(
+        config("sensor", &idle_key, "temperature")["name"],
+        "Eibos temperature"
+    );
+
+    // Renamed: announced again under the same id. Deleted: taken back.
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/dryers/{busy_id}"),
+        Some(json!({ "name": "Garage dryer", "slots": 4 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = call(&app, Method::DELETE, &format!("/dryers/{idle_id}"), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let published = published_by(&st, &mut publisher).await;
+    let find = |t: &str| {
+        published
+            .iter()
+            .rev()
+            .find(|p| p.0 == t)
+            .map(|p| p.1.clone())
+    };
+    let renamed = find(&format!(
+        "homeassistant/binary_sensor/rollcall_{me}/dryer_{busy_key}_drying/config"
+    ))
+    .expect("announced again");
+    assert_eq!(renamed["name"], "Garage dryer drying");
+    assert_eq!(
+        renamed["unique_id"],
+        format!("rollcall_{me}_dryer_{busy_key}_drying")
+    );
+    for (kind, what) in [
+        ("binary_sensor", "drying"),
+        ("sensor", "spools"),
+        ("sensor", "temperature"),
+        ("sensor", "started_at"),
+        ("sensor", "ends_at"),
+        ("sensor", "time_left"),
+    ] {
+        let topic = format!("homeassistant/{kind}/rollcall_{me}/dryer_{idle_key}_{what}/config");
+        assert_eq!(find(&topic), Some(Value::Null), "{topic} taken back");
+    }
+    assert_eq!(
+        find(&format!("rollcall/{me}/dryer/{idle_key}")),
+        Some(Value::Null)
+    );
+    assert!(publisher.ticking());
+    // Once nothing timed is drying, the minute's tick stops.
+    pool.run(
+        rollcall::db::q("UPDATE drying_sessions SET planned_min = NULL WHERE dryer_id = $1")
+            .bind(busy_id.parse::<uuid::Uuid>().unwrap()),
+    )
+    .await
+    .unwrap();
+    published_by(&st, &mut publisher).await;
+    assert!(!publisher.ticking());
+    // A rename announces each of its sensors again.
+    assert_eq!(
+        find(&format!(
+            "homeassistant/sensor/rollcall_{me}/dryer_{busy_key}_spools/config"
+        ))
+        .map(|c| c["name"].clone()),
+        Some(json!("Garage dryer spools")),
+        "a rename announces all of its sensors"
+    );
+}
+
+/// The minute's tick publishes the dryers of the accounts with a timed dry,
+/// with the minutes left brought up to date, and nothing else; once no
+/// timed dry runs, it publishes nothing.
+#[tokio::test]
+async fn home_assistant_dryer_minutes_left_each_minute() {
+    let pool = test_db().await;
+    let st = state(pool.clone());
+    let (app, me) = as_user_in(st.clone(), "alice").await;
+    let me = me.replace('-', "");
+    let (bob_app, bob) = as_user_in(st.clone(), "bob").await;
+    let bob = bob.replace('-', "");
+    let (_, dryer) = call(
+        &app,
+        Method::POST,
+        "/dryers",
+        Some(json!({ "name": "Sunlu S4", "slots": 2 })),
+    )
+    .await;
+    let dryer_id = dryer["id"].as_str().unwrap().to_string();
+    let (status, _) = call(
+        &bob_app,
+        Method::POST,
+        "/dryers",
+        Some(json!({ "name": "Bob's dryer", "slots": 1 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (_, spool) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Green", "#00ff00", 800.0)),
+    )
+    .await;
+    let (status, sessions) = call(
+        &app,
+        Method::POST,
+        "/spools/drying",
+        Some(json!({
+            "spool_ids": [spool["id"]], "temperature_c": 55, "planned_min": 240,
+            "dryer_id": dryer_id
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{sessions}");
+    let session = sessions[0]["id"]
+        .as_str()
+        .unwrap()
+        .parse::<uuid::Uuid>()
+        .unwrap();
+
+    let mut publisher = rollcall::notify::homeassistant::Publisher::new("homeassistant");
+    published_by(&st, &mut publisher).await;
+    assert!(publisher.ticking());
+
+    // Half an hour on.
+    pool.run(
+        rollcall::db::q("UPDATE drying_sessions SET started_at = $1 WHERE id = $2")
+            .bind(rollcall::db::now() - chrono::Duration::minutes(30))
+            .bind(session),
+    )
+    .await
+    .unwrap();
+    let ticked = round_by(&st, &mut publisher, true).await;
+    let topic = format!("rollcall/{me}/dryer/{}", dryer_id.replace('-', ""));
+    let topics: Vec<&str> = ticked.iter().map(|p| p.0.as_str()).collect();
+    assert_eq!(topics, [topic.as_str()], "only alice's timed dryer");
+    let left = ticked[0].1["time_left_min"].as_i64().unwrap();
+    assert!((209..=210).contains(&left), "{left}");
+    assert_eq!(ticked[0].1["drying"], true);
+    assert!(!topics.iter().any(|t| t.contains(&bob)));
+
+    // Ended: the tick says so once, then stops.
+    pool.run(
+        rollcall::db::q("UPDATE drying_sessions SET ended_at = $1 WHERE id = $2")
+            .bind(rollcall::db::now())
+            .bind(session),
+    )
+    .await
+    .unwrap();
+    let ticked = round_by(&st, &mut publisher, true).await;
+    assert_eq!(ticked.len(), 1);
+    assert_eq!(ticked[0].1["drying"], false);
+    assert!(!publisher.ticking());
+    assert_eq!(round_by(&st, &mut publisher, true).await, []);
+}
+
 /// What a stand-in MQTT broker heard on one connection.
 #[derive(Default)]
 struct BrokerHeard {
@@ -1346,6 +1841,24 @@ async fn the_mqtt_link_says_when_it_is_there_and_reads_sensors() {
     assert_eq!(spool_config["availability_topic"], "rollcall/status");
     let (_, i) = call(&app, Method::GET, "/admin/integrations", None).await;
     assert_eq!(i["mqtt_status"], "connected");
+
+    // A dryer added while connected is announced a few seconds later.
+    let (status, dryer) = call(
+        &app,
+        Method::POST,
+        "/dryers",
+        Some(json!({ "name": "Sunlu S4", "slots": 2 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{dryer}");
+    let dryer_topic = format!(
+        "homeassistant/binary_sensor/rollcall_{me}/dryer_{}_drying/config",
+        dryer["id"].as_str().unwrap().replace('-', "")
+    );
+    until("the dryer's sensors", || async {
+        published(&heard, &dryer_topic).is_some()
+    })
+    .await;
 
     // A hygrometer's message becomes a reading; the one in the box, a
     // reading for the spool there.

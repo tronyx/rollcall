@@ -113,9 +113,10 @@ An admin sets the broker under **Settings › Home Assistant**. See [Home Assist
 | Topic | Retained | What |
 | --- | --- | --- |
 | `rollcall/status` | yes | `online` while Rollcall is connected, `offline` when it isn't. The broker publishes `offline` by itself when Rollcall goes away without saying so (its last will) |
-| `<prefix>/sensor/.../config` | yes | Home Assistant discovery for each sensor, published again on every connect. Each names `rollcall/status` as its availability topic, so the sensors turn unavailable while Rollcall is away |
+| `<prefix>/sensor/.../config`, `<prefix>/binary_sensor/.../config` | yes | Home Assistant discovery for each sensor, published again on every connect. Each names `rollcall/status` as its availability topic, so the sensors turn unavailable while Rollcall is away |
 | `rollcall/<account id>/state` | yes | An account's numbers, as JSON |
 | `rollcall/<account id>/spool/<spool id>` | yes | An open spool, as JSON |
+| `rollcall/<account id>/dryer/<dryer id>` | yes | A dryer, as JSON: `name`, `model`, `slots`, `drying`, `spool_count`, `spools` (each with `slot`, `spool_id`, `name`, `temperature_c`, `started_at`, `ends_at`), and `temperature_c` (the highest), `started_at` (the first), `ends_at` (the last) and `time_left_min`, which are `null` when nothing is drying (`ends_at` and `time_left_min` also while a spool dries until stopped) |
 
 ### What Rollcall reads
 

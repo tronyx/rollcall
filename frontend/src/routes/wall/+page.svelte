@@ -1,39 +1,48 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { api, ApiError } from '#lib/api/client.ts';
-	import type { Printer, PrinterConnection, Spool, Tray } from '#lib/api/types.ts';
+	import type { Dryer, Printer, PrinterConnection, Spool, Tray } from '#lib/api/types.ts';
 	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
+	import WallDryer from '#lib/components/wall/WallDryer.svelte';
 	import { onLiveChange } from '#lib/state/live.ts';
 	import { grams } from '#lib/util/format.ts';
 	import { activity, slotTrays } from '#lib/util/printerSlots.ts';
 	import { spoolLabel } from '#lib/util/prints.ts';
 	import { onMount } from 'svelte';
 
-	// A screen by the printers: what's loaded where, how much is left, and
-	// what each printer is doing. It refreshes by itself.
+	// A screen by the printers: what's loaded where, how much is left, what
+	// each printer is doing, and what's in the dryers. It refreshes by itself.
 	const POLL_MS = 15_000;
 
 	let printers = $state<Printer[]>([]);
 	let connections = $state<PrinterConnection[]>([]);
+	let dryers = $state<Dryer[]>([]);
 	let spools = $state<Spool[]>([]);
 	let loading = $state(true);
 	let error = $state<string | null>(null);
 	let updated = $state<Date | null>(null);
 	let fullscreen = $state(false);
+	// The clock the dryers' countdowns go by.
+	let now = $state(new Date());
 
-	// Up to this many loaded spools are asked for one by one; a wall of more
-	// printers than that reads the whole inventory in one go instead.
-	const ONE_BY_ONE = 16;
+	// Up to this many loaded and drying spools are asked for one by one; a wall
+	// of more than that reads the whole inventory in one go instead. Room for
+	// four 4-slot printers and a couple of dryers.
+	const ONE_BY_ONE = 24;
 
-	/** The spools in the printers' slots, which are all this page shows of the inventory. */
-	async function loaded(of: PrinterConnection[]): Promise<Spool[]> {
+	/**
+	 * The spools in the printers' slots and in the dryers, which are all this
+	 * page shows of the inventory.
+	 */
+	async function loaded(of: PrinterConnection[], drying: Dryer[]): Promise<Spool[]> {
 		const ids = [
-			...new Set(
-				of
+			...new Set([
+				...of
 					.filter((c) => c.enabled)
 					.flatMap((c) => c.slots.map((sl) => sl.spool_id))
-					.filter((id): id is string => !!id)
-			)
+					.filter((id): id is string => !!id),
+				...drying.flatMap((d) => d.drying.map((run) => run.spool_id))
+			])
 		];
 		if (ids.length > ONE_BY_ONE) return api.spools({ include_empty: true });
 		// One that is gone (deleted, or no longer shared) just doesn't show.
@@ -43,13 +52,13 @@
 
 	async function load() {
 		try {
-			const [p, c] = await Promise.all([api.printers(), api.printerConnections()]);
-			const sp = await loaded(c);
-			[printers, connections, spools] = [p, c, sp];
+			const [p, c, d] = await Promise.all([api.printers(), api.printerConnections(), api.dryers()]);
+			const sp = await loaded(c, d);
+			[printers, connections, dryers, spools] = [p, c, d, sp];
 			error = null;
-			updated = new Date();
+			updated = now = new Date();
 		} catch (e) {
-			error = e instanceof ApiError ? e.message : 'Could not load the printers.';
+			error = e instanceof ApiError ? e.message : 'Could not load the wall.';
 		} finally {
 			loading = false;
 		}
@@ -58,7 +67,13 @@
 	onMount(() => {
 		load();
 		const t = setInterval(load, POLL_MS);
-		const stop = onLiveChange(['spools', 'printers', 'printer-connections', 'prints'], load);
+		// Between loads, so a dryer's time left counts down by the minute.
+		const tick = setInterval(() => (now = new Date()), 10_000);
+		// Starting and ending a dry are changes to spools.
+		const stop = onLiveChange(
+			['spools', 'printers', 'printer-connections', 'prints', 'dryers'],
+			load
+		);
 		// Keep the screen on while it's showing, where the browser allows it.
 		let lock: WakeLockSentinel | null = null;
 		const wake = async () => {
@@ -75,6 +90,7 @@
 		document.addEventListener('fullscreenchange', onFull);
 		return () => {
 			clearInterval(t);
+			clearInterval(tick);
 			stop();
 			lock?.release().catch(() => {});
 			document.removeEventListener('visibilitychange', wake);
@@ -130,7 +146,9 @@
 			>
 				←
 			</a>
-			<h1 class="text-xl font-bold tracking-tight sm:text-2xl">Printers</h1>
+			<h1 class="text-xl font-bold tracking-tight sm:text-2xl">
+				{dryers.length ? 'Printers and dryers' : 'Printers'}
+			</h1>
 		</div>
 		<div class="flex items-center gap-3 text-sm text-slate-400">
 			{#if updated}
@@ -155,7 +173,7 @@
 	{#if loading}
 		<p class="py-16 text-center text-slate-400">Loading…</p>
 	{:else if !shown.length}
-		<div class="mx-auto max-w-md py-16 text-center">
+		<div class="mx-auto max-w-md text-center {dryers.length ? 'py-6' : 'py-16'}">
 			<p class="text-lg font-medium">No connected printers yet.</p>
 			<p class="mt-2 text-slate-400" data-write>
 				Connect a Bambu Lab, Klipper or Prusa printer on the
@@ -270,5 +288,16 @@
 				</section>
 			{/each}
 		</div>
+	{/if}
+
+	{#if !loading && dryers.length}
+		<section class="mt-8" aria-labelledby="wall-dryers">
+			<h2 id="wall-dryers" class="mb-3 text-lg font-semibold text-slate-300 sm:text-xl">Dryers</h2>
+			<div class="grid gap-4 {dryers.length > 1 ? 'xl:grid-cols-2' : ''}">
+				{#each dryers as d (d.id)}
+					<WallDryer dryer={d} {spools} {now} wide={dryers.length === 1} />
+				{/each}
+			</div>
+		</section>
 	{/if}
 </div>

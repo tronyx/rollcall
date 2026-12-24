@@ -41,7 +41,7 @@ Everything Rollcall does, in one list. The [README](../README.md) has the highli
 - **Print queue**: the models to print next, in your order, with copies, a plate and a printer. Prints tick off their copies as they finish, each entry says whether your spools cover its filament, and open order items can be queued with the pieces they still need.
 - **Costs**: what each print cost in filament and in power, from your spools' prices, each printer's watts and your electricity rate.
 - **Tuned settings**: the temperatures, flow ratio, pressure advance, retraction and more that work for each filament on each printer, exported as OrcaSlicer or Bambu Studio presets.
-- **Printers and equipment**: your printers, each with a picture of its model, and the nozzles, AMS units, build plates, tools and spares for each, and your dryers in their own section, each with a picture too, with print hours and grams counted for what's on a printer and a badge when it's due for replacement, plus a full-screen wall view of the printers and their spools.
+- **Printers and equipment**: your printers, each with a picture of its model, and the nozzles, AMS units, build plates, tools and spares for each, and your dryers in their own section, each with a picture too, with print hours and grams counted for what's on a printer and a badge when it's due for replacement, plus a full-screen wall view of the printers and dryers and their spools.
 - **Maintenance**: jobs for each printer that come round every so many print hours or days, marked **Due soon** and **Due**, with a log of what was done and parts replaced. See [Maintenance](printers.md#-maintenance).
 - **Spares running low**: give a nozzle, a plate or another spare a **Keep at least**, and Rollcall warns when you have fewer, with **Used one** to count one off. See [Running low](printers.md#-running-low).
 
@@ -57,7 +57,7 @@ Everything Rollcall does, in one list. The [README](../README.md) has the highli
 - **Stats**: prints, filament used, cost and failed-print waste by month, material, brand, printer and project, each printer's electricity, your records (most printed model, favorite filament, longest print and more), how far the slicer's grams are from what your scale sees, and a share image of your stock.
 - **Activity**: a live console of who added, changed, moved, weighed or printed with what, and the grams each print took.
 - **Notifications**: low stock, prints that finished, failed or wait for a spool, printers that go offline or report an error, damp filament, drying, failed backups and more, picked per channel, through ntfy, Home Assistant, email, Slack, Discord, Telegram, Pushover, Gotify or a signed webhook.
-- **Home Assistant and AI assistants**: sensors over MQTT with discovery (TLS too), humidity sensors and scales read from MQTT topics, a scale endpoint, Prometheus metrics, and an MCP server so an assistant such as Claude can answer questions about your inventory.
+- **Home Assistant and AI assistants**: sensors for your stock, each open spool and each dryer, over MQTT with discovery (TLS too), humidity sensors and scales read from MQTT topics, a scale endpoint, Prometheus metrics, and an MCP server so an assistant such as Claude can answer questions about your inventory.
 - **Live updates**: open pages update themselves when something changes in another tab, on your phone, or in a shared location.
 
 ## Running it

@@ -50,7 +50,17 @@ An admin can have Rollcall publish sensors to an MQTT broker, under **Settings �
 
 Each account becomes a device, **Rollcall** and the account's name, with sensors for its spools, kilograms left, low spools, prints needing a spool, and spools due for drying. Each open spool gets a sensor with its grams left, and its brand, material, color, location and drying state as attributes. A spool's sensor goes away when it's no longer open. They update a few seconds after a change, and every five minutes.
 
-The values are also on plain MQTT topics: `rollcall/<account id>/state` and `rollcall/<account id>/spool/<spool id>`, as JSON.
+Each [dryer](printers.md#-dryers) gets sensors on the account's device too, named after it:
+
+- **Sunlu S4 drying**: on while any spool dries in it.
+- **Sunlu S4 spools**: how many spools are in it, with each one's slot, name, temperature, start and end as attributes.
+- **Sunlu S4 temperature**: the temperature the dry was started at, in °C. With spools started at different temperatures, the highest.
+- **Sunlu S4 started** and **Sunlu S4 ends**: when the dry started and when its planned time is up. With spools that went in at different times, the first start and the last end.
+- **Sunlu S4 time left**: minutes until then. It updates every minute while a dry has a planned time.
+
+An idle dryer is off with no spools, and its temperature, times and time left are unknown, as is the end of a dry that runs until stopped. Renaming a dryer renames its sensors, which keep their entity IDs. Deleting it removes them. As with spool sensors, a dryer deleted while Rollcall isn't connected to the broker keeps its sensors, because their discovery messages stay on the broker. To remove them, clear those retained messages: send an empty retained message to each of the dryer's `config` topics under your discovery prefix, with MQTT Explorer or `mosquitto_pub -r -n -t <topic>`.
+
+The values are also on plain MQTT topics: `rollcall/<account id>/state`, `rollcall/<account id>/spool/<spool id>` and `rollcall/<account id>/dryer/<dryer id>`, as JSON.
 
 Rollcall says whether it's there on `rollcall/status`: `online` while connected, and `offline` when it stops or drops off the network (the broker says so for it). The sensors in Home Assistant turn unavailable while it's away, and are announced again each time it connects, so they come back after Home Assistant or the broker restarts.
 
@@ -65,14 +75,14 @@ The list shows when each topic was last heard, and what Rollcall made of the mes
 
 ## 🤖 AI assistants
 
-Rollcall is an [MCP](https://modelcontextprotocol.io/) server, so an AI assistant such as Claude can answer questions about your inventory: what's low, which PETG you have, what last month's prints cost, what's loaded in the AMS. **Settings › AI assistants** has the address, `https://<your Rollcall>/api/mcp`, and the line to add it to Claude Code:
+Rollcall is an [MCP](https://modelcontextprotocol.io/) server, so an AI assistant such as Claude can answer questions about your inventory: what's low, which PETG you have, what last month's prints cost, what's loaded in the AMS, what's drying. **Settings › AI assistants** has the address, `https://<your Rollcall>/api/mcp`, and the line to add it to Claude Code:
 
 ```sh
 claude mcp add --transport http rollcall https://rollcall.example.com/api/mcp --header "Authorization: Bearer YOUR_TOKEN"
 ```
 
-It signs in with an [API token](accounts.md#-api-tokens), so it sees what that account sees. The assistant can search spools (by material, color, finish and more), read one in full, and look at the inventory summary, usage stats, prints, printers and locations (with each location's newest humidity reading). It can also read your [reorder list](spools.md#-time-to-reorder) and how long each filament and material lasts.
+It signs in with an [API token](accounts.md#-api-tokens), so it sees what that account sees. The assistant can search spools (by material, color, finish and more), read one in full, and look at the inventory summary, usage stats, prints, printers and locations (with each location's newest humidity reading). It can list your dryers, one or all, with the spool in each slot (its label code and grams left), the temperature, when it started and how long is left, and your own spools drying in no dryer (as `GET /api/spools/drying` lists them; a spool shared with you isn't among them). It can also read your [reorder list](spools.md#-time-to-reorder) and how long each filament and material lasts.
 
-Changing things is off until you tick **Allow changes** there. Then it can also log a print against a spool, set what's left on a spool, and pick the spool for a print that's waiting. Those changes show in the spool's history like any other.
+Changing things is off until you tick **Allow changes** there. Then it can also log a print against a spool, set what's left on a spool, pick the spool for a print that's waiting, start drying spools (in a dryer and its slots, at a temperature and for a time, as the **Dry** dialog does) and take a spool, or everything in a dryer, out again. Those changes show in the spool's history like any other.
 
 The token decides too. An assistant with a **Read only** token only looks, whatever **Allow changes** says, and so does one signed in to a [view-only account](accounts.md#-view-only-accounts): the tools that change things aren't offered to it, and a call to one is refused. Give an assistant a **Read only** token unless you want it to change things.

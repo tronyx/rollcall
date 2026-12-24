@@ -1,6 +1,8 @@
 //! Home Assistant sensors over MQTT, with MQTT discovery: each account is a
 //! device with its spool count, kilograms left, low spools, prints waiting
-//! for a spool and spools due for drying, plus a sensor for each open spool.
+//! for a spool and spools due for drying, plus a sensor for each open spool
+//! and a few for each dryer: whether it's drying, the spools in it, the
+//! temperature, when the dry started and ends, and the minutes left.
 //!
 //! The connection can be TLS (`mqtt_tls`). Rollcall says it's `online` on
 //! `rollcall/status`, which every sensor names as its availability topic,
@@ -17,8 +19,9 @@ use crate::{
     db::q,
     events::{Change, Events},
     models::{PrintFilter, SpoolFilter, SpoolStatus, SpoolView},
-    repo::{mqtt_inputs, notifications, prints, spools, stats},
+    repo::{dryers, mqtt_inputs, notifications, prints, spools, stats},
 };
+use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
@@ -34,6 +37,8 @@ use tokio::{
 use uuid::Uuid;
 
 const REFRESH: Duration = Duration::from_secs(5 * 60);
+/// How often the dryers' minutes left are published while a timed dry runs.
+const TICK: Duration = Duration::from_secs(60);
 const SETTLE: Duration = Duration::from_secs(3);
 const RETRY: Duration = Duration::from_secs(30);
 /// Where Rollcall says whether it's there: `online`, or `offline` (also
@@ -194,19 +199,18 @@ async fn run(
         tracing::debug!("Home Assistant MQTT: listening to {topic}");
         client.subscribe(topic).await?;
     }
-    let mut publisher = Publisher {
-        prefix: s.mqtt_prefix.clone(),
-        spools: HashMap::new(),
-        announced: HashSet::new(),
-    };
+    let mut publisher = Publisher::new(&s.mqtt_prefix);
     publisher.publish_all(n, &mut client).await?;
     let mut ping = tokio::time::interval(Duration::from_secs(30));
     let mut refresh = tokio::time::interval(REFRESH);
     refresh.tick().await;
+    let mut tick = Tick::new();
+    tick.set(publisher.ticking());
     let mut flush: Option<Instant> = None;
     enum Step {
         Ping,
         Refresh,
+        Tick,
         Reload,
         Changed,
         Flush,
@@ -217,6 +221,7 @@ async fn run(
         let step = tokio::select! {
             _ = ping.tick() => Step::Ping,
             _ = refresh.tick() => Step::Refresh,
+            _ = tick.wait(), if tick.on => Step::Tick,
             _ = n.mqtt_reload.notified() => Step::Reload,
             change = rx.recv() => match change {
                 Err(RecvError::Closed) => Step::Reload,
@@ -228,6 +233,7 @@ async fn run(
         match step {
             Step::Ping => client.ping().await?,
             Step::Refresh => publisher.publish_all(n, &mut client).await?,
+            Step::Tick => publisher.publish_tick(n, &mut client).await?,
             Step::Reload => {
                 // Leaving on purpose: say so, since no will follows a goodbye.
                 let _ = client.publish_retained(STATUS_TOPIC, b"offline").await;
@@ -252,6 +258,37 @@ async fn run(
                 }
             }
         }
+        tick.set(publisher.ticking());
+    }
+}
+
+/// The minute's tick for the dryers' minutes left. Off, it isn't waited on;
+/// turned on, its first tick is a minute later, and ticks it missed (off,
+/// or busy publishing) aren't made up in a burst.
+struct Tick {
+    interval: tokio::time::Interval,
+    on: bool,
+}
+
+impl Tick {
+    fn new() -> Self {
+        let mut interval = tokio::time::interval_at(Instant::now() + TICK, TICK);
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        Self {
+            interval,
+            on: false,
+        }
+    }
+
+    fn set(&mut self, on: bool) {
+        if on && !self.on {
+            self.interval.reset();
+        }
+        self.on = on;
+    }
+
+    async fn wait(&mut self) {
+        self.interval.tick().await;
     }
 }
 
@@ -288,22 +325,26 @@ pub async fn publish_once<S>(n: &Notifier, c: &mut Client<S>, prefix: &str) -> i
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
 {
-    Publisher {
-        prefix: prefix.to_string(),
-        spools: HashMap::new(),
-        announced: HashSet::new(),
-    }
-    .publish_all(n, c)
-    .await
+    Publisher::new(prefix).publish(n, c).await
 }
 
-struct Publisher {
+/// What has been announced over one connection, so the next round of
+/// publishing sends discovery only for what's new or renamed, and takes
+/// back what's gone.
+pub struct Publisher {
     prefix: String,
     /// The spool sensors announced for each account, to take back when a
     /// spool is no longer open.
     spools: HashMap<Uuid, HashSet<Uuid>>,
     /// Accounts whose summary sensors are announced.
     announced: HashSet<Uuid>,
+    /// The dryers announced for each account, with the name they were
+    /// announced under, to announce again when renamed and take back when
+    /// deleted.
+    dryers: HashMap<Uuid, HashMap<Uuid, String>>,
+    /// The accounts, with their names, where a dry with a planned time is
+    /// running, whose dryers' minutes left are published every minute.
+    timed: HashMap<Uuid, String>,
 }
 
 /// The summary sensors: key, name, unit, icon.
@@ -330,6 +371,141 @@ const SENSORS: &[(&str, &str, Option<&str>, &str)] = &[
     ),
 ];
 
+/// A dryer's sensors: component, key, name after the dryer's, the field
+/// of its topic, unit, device class, icon.
+type DryerSensor = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    Option<&'static str>,
+    Option<&'static str>,
+    &'static str,
+);
+const DRYER_SENSORS: &[DryerSensor] = &[
+    (
+        "binary_sensor",
+        "drying",
+        "drying",
+        "drying",
+        None,
+        Some("running"),
+        "mdi:heat-wave",
+    ),
+    (
+        "sensor",
+        "spools",
+        "spools",
+        "spool_count",
+        None,
+        None,
+        "mdi:printer-3d-nozzle",
+    ),
+    (
+        "sensor",
+        "temperature",
+        "temperature",
+        "temperature_c",
+        Some("°C"),
+        Some("temperature"),
+        "mdi:thermometer",
+    ),
+    (
+        "sensor",
+        "started_at",
+        "started",
+        "started_at",
+        None,
+        Some("timestamp"),
+        "mdi:clock-start",
+    ),
+    (
+        "sensor",
+        "ends_at",
+        "ends",
+        "ends_at",
+        None,
+        Some("timestamp"),
+        "mdi:clock-end",
+    ),
+    (
+        "sensor",
+        "time_left",
+        "time left",
+        "time_left_min",
+        Some("min"),
+        Some("duration"),
+        "mdi:timer-sand",
+    ),
+];
+
+/// A dryer's values: on while anything dries in it, the spools by slot,
+/// and for the dry, the highest temperature, the first start, and the last
+/// end (none while a spool dries until stopped) with the minutes left to
+/// it, rounded up.
+fn dryer_state(d: &dryers::Dryer, at: DateTime<Utc>) -> Value {
+    let s = &d.drying;
+    let sessions: Vec<_> = s
+        .iter()
+        .map(|s| (s.temperature_c, s.started_at, s.ends_at))
+        .collect();
+    let dry = Dry::of(&sessions, at);
+    let spools: Vec<Value> = s
+        .iter()
+        .map(|s| {
+            json!({
+                "slot": s.slot,
+                "spool_id": s.spool_id,
+                "name": s.spool_name,
+                "temperature_c": s.temperature_c,
+                "started_at": s.started_at,
+                "ends_at": s.ends_at,
+            })
+        })
+        .collect();
+    json!({
+        "name": d.name,
+        "model": d.model,
+        "slots": d.slots,
+        "drying": !s.is_empty(),
+        "spool_count": s.len(),
+        "spools": spools,
+        "temperature_c": dry.temperature_c,
+        "started_at": dry.started_at,
+        "ends_at": dry.ends_at,
+        "time_left_min": dry.time_left_min,
+    })
+}
+
+/// A session's temperature, start and end.
+type Session = (Option<i16>, DateTime<Utc>, Option<DateTime<Utc>>);
+
+/// What a dryer shows for the sessions in it.
+#[derive(Debug, Default, PartialEq)]
+struct Dry {
+    temperature_c: Option<i16>,
+    started_at: Option<DateTime<Utc>>,
+    ends_at: Option<DateTime<Utc>>,
+    time_left_min: Option<i64>,
+}
+
+impl Dry {
+    /// From the sessions, at `at`.
+    fn of(sessions: &[Session], at: DateTime<Utc>) -> Self {
+        let ends_at = if sessions.iter().all(|s| s.2.is_some()) {
+            sessions.iter().filter_map(|s| s.2).max()
+        } else {
+            None
+        };
+        Self {
+            temperature_c: sessions.iter().filter_map(|s| s.0).max(),
+            started_at: sessions.iter().map(|s| s.1).min(),
+            ends_at,
+            time_left_min: ends_at.map(|e| ((e - at).num_seconds().max(0) + 59) / 60),
+        }
+    }
+}
+
 fn device(user: Uuid, username: &str) -> Value {
     json!({
         "identifiers": [format!("rollcall_{}", user.simple())],
@@ -345,19 +521,169 @@ fn spool_label(s: &SpoolView) -> String {
 }
 
 impl Publisher {
+    /// Nothing announced yet, with discovery under `prefix`.
+    pub fn new(prefix: &str) -> Self {
+        Self {
+            prefix: prefix.to_string(),
+            spools: HashMap::new(),
+            announced: HashSet::new(),
+            dryers: HashMap::new(),
+            timed: HashMap::new(),
+        }
+    }
+
+    /// Whether a dry with a planned time is running, as of the last round:
+    /// the minutes left are then worth publishing every minute.
+    pub fn ticking(&self) -> bool {
+        !self.timed.is_empty()
+    }
+
+    /// Publishes every account's sensors: discovery for what's new or
+    /// renamed since the last time, the values, and empty discovery for
+    /// what's gone. For tests and tools.
+    pub async fn publish<S>(&mut self, n: &Notifier, c: &mut Client<S>) -> io::Result<()>
+    where
+        S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+    {
+        self.publish_all(n, c).await
+    }
+
+    /// One round of the minute's tick: the dryers of the accounts with a
+    /// timed dry running. For tests and tools.
+    pub async fn publish_tick<S>(&mut self, n: &Notifier, c: &mut Client<S>) -> io::Result<()>
+    where
+        S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+    {
+        self.publish_dryers(n, c).await
+    }
+
+    async fn users(n: &Notifier) -> io::Result<Vec<(Uuid, String)>> {
+        n.pool()
+            .all(q("SELECT id, username FROM users ORDER BY username"))
+            .await
+            .map_err(io::Error::other)
+    }
+
+    /// Only the dryers of the accounts with a timed dry running: what the
+    /// minute's tick sends.
+    async fn publish_dryers<S>(&mut self, n: &Notifier, c: &mut Client<S>) -> io::Result<()>
+    where
+        S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+    {
+        let timed: Vec<(Uuid, String)> = self.timed.clone().into_iter().collect();
+        for (user, username) in timed {
+            if !self.publish_user_dryers(n, c, user, &username).await? {
+                self.timed.remove(&user);
+            }
+        }
+        Ok(())
+    }
+
     async fn publish_all<S>(&mut self, n: &Notifier, c: &mut Client<S>) -> io::Result<()>
     where
         S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
     {
-        let users: Vec<(Uuid, String)> = n
-            .pool()
-            .all(q("SELECT id, username FROM users ORDER BY username"))
-            .await
-            .map_err(io::Error::other)?;
-        for (user, username) in users {
+        let mut timed = HashMap::new();
+        for (user, username) in Self::users(n).await? {
             self.publish_user(n, c, user, &username).await?;
+            if self.publish_user_dryers(n, c, user, &username).await? {
+                timed.insert(user, username);
+            }
         }
+        self.timed = timed;
         Ok(())
+    }
+
+    /// An account's dryers. Says whether a dry with a planned time runs in
+    /// one.
+    async fn publish_user_dryers<S>(
+        &mut self,
+        n: &Notifier,
+        c: &mut Client<S>,
+        user: Uuid,
+        username: &str,
+    ) -> io::Result<bool>
+    where
+        S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+    {
+        let list = dryers::list(n.pool(), user)
+            .await
+            .map_err(|e| io::Error::other(e.to_string()))?;
+        let node = format!("rollcall_{}", user.simple());
+        let base = format!("rollcall/{}", user.simple());
+        let dev = device(user, username);
+        let had = self.dryers.entry(user).or_default();
+        let now: HashMap<Uuid, String> = list.iter().map(|d| (d.id, d.name.clone())).collect();
+        for gone in had
+            .keys()
+            .filter(|id| !now.contains_key(id))
+            .copied()
+            .collect::<Vec<_>>()
+        {
+            for (component, key, ..) in DRYER_SENSORS {
+                c.publish_retained(
+                    &format!(
+                        "{}/{component}/{node}/dryer_{}_{key}/config",
+                        self.prefix,
+                        gone.simple()
+                    ),
+                    b"",
+                )
+                .await?;
+            }
+            c.publish_retained(&format!("{base}/dryer/{}", gone.simple()), b"")
+                .await?;
+        }
+        let at = Utc::now();
+        let mut timed = false;
+        for d in &list {
+            let topic = format!("{base}/dryer/{}", d.id.simple());
+            if had.get(&d.id) != Some(&d.name) {
+                for (component, key, name, field, unit, class, icon) in DRYER_SENSORS {
+                    let object = format!("dryer_{}_{key}", d.id.simple());
+                    let mut cfg = json!({
+                        "name": format!("{} {name}", d.name),
+                        "unique_id": format!("{node}_{object}"),
+                        "state_topic": topic,
+                        "icon": icon,
+                        "availability_topic": STATUS_TOPIC,
+                        "device": dev,
+                    });
+                    if *component == "binary_sensor" {
+                        cfg["value_template"] =
+                            json!(format!("{{{{ 'ON' if value_json.{field} else 'OFF' }}}}"));
+                    } else {
+                        // A null renders as None, which Home Assistant
+                        // takes as unknown.
+                        cfg["value_template"] = json!(format!("{{{{ value_json.{field} }}}}"));
+                    }
+                    if let Some(u) = unit {
+                        cfg["unit_of_measurement"] = json!(u);
+                    }
+                    if let Some(class) = class {
+                        cfg["device_class"] = json!(class);
+                    }
+                    if matches!(*key, "spools" | "temperature" | "time_left") {
+                        cfg["state_class"] = json!("measurement");
+                    }
+                    if *key == "spools" {
+                        cfg["json_attributes_topic"] = json!(topic);
+                        cfg["json_attributes_template"] =
+                            json!("{{ {'spools': value_json.spools} | tojson }}");
+                    }
+                    c.publish_retained(
+                        &format!("{}/{component}/{node}/{object}/config", self.prefix),
+                        cfg.to_string().as_bytes(),
+                    )
+                    .await?;
+                }
+            }
+            timed |= d.drying.iter().any(|s| s.ends_at.is_some());
+            c.publish_retained(&topic, dryer_state(d, at).to_string().as_bytes())
+                .await?;
+        }
+        *had = now;
+        Ok(timed)
     }
 
     async fn publish_user<S>(
@@ -485,5 +811,77 @@ impl Publisher {
         }
         *had = now;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::TimeZone;
+
+    /// How often the tick fires in the next `secs` seconds.
+    async fn count(tick: &mut Tick, secs: u64) -> usize {
+        let until = Instant::now() + Duration::from_secs(secs);
+        let mut n = 0;
+        loop {
+            tokio::select! {
+                _ = tick.wait() => n += 1,
+                _ = tokio::time::sleep_until(until) => return n,
+            }
+        }
+    }
+
+    /// Turned on after a long time off, the minute's tick waits a minute
+    /// instead of firing for every minute it was off.
+    #[tokio::test(start_paused = true)]
+    async fn the_tick_does_not_catch_up() {
+        let mut tick = Tick::new();
+        tick.set(false);
+        tokio::time::sleep(Duration::from_secs(2 * 60 * 60)).await;
+        tick.set(true);
+        assert_eq!(count(&mut tick, 5).await, 0);
+        assert_eq!(count(&mut tick, 3 * 60).await, 3);
+        // Left on but not waited on (a long publish), it still doesn't burst.
+        tokio::time::sleep(Duration::from_secs(10 * 60)).await;
+        assert!(count(&mut tick, 5).await <= 1);
+    }
+
+    fn at(min: i64) -> DateTime<Utc> {
+        Utc.with_ymd_and_hms(2026, 12, 24, 10, 0, 0).unwrap() + chrono::Duration::minutes(min)
+    }
+
+    #[test]
+    fn a_dry_sums_up_its_batches() {
+        // Nothing drying: nothing known.
+        assert_eq!(Dry::of(&[], at(0)), Dry::default());
+        // Two batches: the highest temperature, the first start, the last
+        // end, and the minutes to it, rounded up.
+        let dry = Dry::of(
+            &[
+                (Some(55), at(0), Some(at(240))),
+                (Some(65), at(10), Some(at(70))),
+                (None, at(20), Some(at(80))),
+            ],
+            at(100) + chrono::Duration::seconds(30),
+        );
+        assert_eq!(
+            dry,
+            Dry {
+                temperature_c: Some(65),
+                started_at: Some(at(0)),
+                ends_at: Some(at(240)),
+                time_left_min: Some(140),
+            }
+        );
+        // One until stopped: no end, nor time left.
+        let dry = Dry::of(
+            &[(Some(55), at(0), Some(at(240))), (None, at(5), None)],
+            at(1),
+        );
+        assert_eq!((dry.ends_at, dry.time_left_min), (None, None));
+        assert_eq!(dry.started_at, Some(at(0)));
+        // Time up but not ended yet: none left, not less.
+        let dry = Dry::of(&[(None, at(0), Some(at(60)))], at(90));
+        assert_eq!(dry.time_left_min, Some(0));
     }
 }

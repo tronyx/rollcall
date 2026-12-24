@@ -32,7 +32,7 @@ It runs as one Docker image or a plain service, on PostgreSQL, MySQL/MariaDB or 
 - **What it all costs**: filament and power for each print, stats by month, material, brand, printer and project, what you paid for a filament before, and totals in several currencies added up at the day's exchange rates. Weigh a spool before and after a few prints to see how close the slicer's grams are to your scale's.
 - **Never run out**: low-stock alerts, a reorder list that knows what runs out soon at the pace you print, and a warning when nozzles, plates or other spares run low.
 - **Stocktake and maintenance**: walk up to a shelf and scan each spool to check that Rollcall's records match it, and keep each printer's maintenance jobs, with a log of what was done.
-- **Dry filament**: a **needs drying** tag when an open spool has been out too long, humidity readings, and your dryers slot by slot, with a timer for each spool.
+- **Dry filament**: a **needs drying** tag when an open spool has been out too long, humidity readings, and your dryers slot by slot, with a timer for each spool, also on the wall view and in Home Assistant.
 - **Labels and tags**: QR labels from your own designs, and NFC tags in the [OpenSpool](https://openspool.io/) format. Link tags you already have by their serial number, and match one another app wrote to your spools.
 - **Model library**: your STL, 3MF, OBJ and STEP files in 3D, with the filament each model needs and whether you have it, which of your printers each fits on, and a print queue for what's next.
 - **A shop for what you sell**: optional orders and customers, with Etsy orders coming in by themselves, prints counted toward each order, which pays only its share of a plate, what you made, and invoices to print.
