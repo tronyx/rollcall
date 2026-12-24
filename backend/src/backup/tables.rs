@@ -497,6 +497,33 @@ pub const TABLES: &[Table] = &[
             ("removed_at", Kind::Time),
         ],
     },
+    // Older backups have neither: a restore leaves them empty.
+    Table {
+        name: "maintenance_tasks",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("owner_id", Kind::Uuid),
+            ("printer_id", Kind::Uuid),
+            ("name", Kind::Text),
+            ("every_hours", Kind::I32),
+            ("every_days", Kind::I32),
+            ("notes", Kind::Text),
+            ("created_at", Kind::Time),
+        ],
+    },
+    Table {
+        name: "maintenance_log",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("owner_id", Kind::Uuid),
+            ("printer_id", Kind::Uuid),
+            ("task_id", Kind::Uuid),
+            ("equipment_id", Kind::Uuid),
+            ("done_at", Kind::Time),
+            ("note", Kind::Text),
+            ("created_at", Kind::Time),
+        ],
+    },
     Table {
         name: "dryers",
         columns: &[

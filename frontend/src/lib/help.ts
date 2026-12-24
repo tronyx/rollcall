@@ -277,6 +277,14 @@ export const HELP = {
 		text: 'Grams of carbon fibre, glass fibre, glow and metal-filled filament printed while it was on. These wear a nozzle fastest.',
 		doc: 'printers/#-wear-and-when-to-replace'
 	},
+	'maintenance.hours': {
+		text: 'Print hours between one time and the next. Every print the printer logs counts. Leave it empty to go by days only.',
+		doc: 'printers/#-maintenance'
+	},
+	'maintenance.days': {
+		text: 'Days between one time and the next, printing or not. With hours set too, it’s due at whichever comes first.',
+		doc: 'printers/#-maintenance'
+	},
 	'wear.since': {
 		text: 'When it went on the printer. Prints from then on count. Set it earlier if it has been on longer than Rollcall knows.',
 		doc: 'printers/#-wear-and-when-to-replace'

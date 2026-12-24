@@ -267,15 +267,19 @@ pub async fn running_low(pool: &Db, me: Uuid) -> AppResult<Vec<Equipment>> {
 }
 
 pub async fn delete(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
-    let n = pool
-        .run(
-            q("DELETE FROM equipment WHERE id = $1 AND owner_id = $2")
+    let mut tx = pool.begin().await?;
+    let name: String = tx
+        .scalar_opt(
+            q("SELECT name FROM equipment WHERE id = $1 AND owner_id = $2")
                 .bind(id)
                 .bind(me),
         )
+        .await?
+        .ok_or(AppError::NotFound("equipment"))?;
+    // Its replacements stay in the printers' maintenance logs, by name.
+    super::maintenance::keep_name(&mut tx, "equipment_id", id, &format!("Replaced {name}")).await?;
+    tx.run(q("DELETE FROM equipment WHERE id = $1").bind(id))
         .await?;
-    if n == 0 {
-        return Err(AppError::NotFound("equipment"));
-    }
+    tx.commit().await?;
     Ok(())
 }

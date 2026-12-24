@@ -1320,6 +1320,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/maintenance/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Your maintenance tasks on all your printers
+         * @description Each task says the print hours and days since it was last done, and whether it is `due` or `due_soon` (90% of an interval).
+         */
+        get: operations["maintenance_all_tasks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/maintenance/tasks/{id}/done": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark a maintenance task done
+         * @description Writes a log entry for the task, with an optional `note`, at `done_at` or now. Its hours and days count from the newest entry.
+         */
+        post: operations["maintenance_done"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/materials": {
         parameters: {
             query?: never;
@@ -2243,6 +2283,89 @@ export interface paths {
         post?: never;
         /** Remove a printer's connection */
         delete: operations["printer_connections_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/printers/{id}/maintenance/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What was done on a printer, newest first
+         * @description Tasks done, parts replaced (a wear reset) and free-form entries. The newest 500.
+         */
+        get: operations["maintenance_log"];
+        put?: never;
+        /**
+         * Write down work done on a printer
+         * @description A `note` like "Replaced the belt", one of the printer's tasks (`task_id`), or both.
+         */
+        post: operations["maintenance_add_entry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/printers/{id}/maintenance/log/{entry_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a maintenance log entry */
+        delete: operations["maintenance_delete_entry"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/printers/{id}/maintenance/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A printer's maintenance tasks */
+        get: operations["maintenance_tasks"];
+        put?: never;
+        /**
+         * Add a maintenance task to a printer
+         * @description Set `every_hours` (print hours), `every_days`, or both: the task is due at whichever comes first.
+         */
+        post: operations["maintenance_create_task"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/printers/{id}/maintenance/tasks/{task_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change a maintenance task */
+        put: operations["maintenance_update_task"];
+        post?: never;
+        /**
+         * Delete a maintenance task
+         * @description Its log entries stay, with the task's name in their note.
+         */
+        delete: operations["maintenance_delete_task"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4811,6 +4934,84 @@ export interface components {
              */
             rust_log: boolean;
         };
+        /** @description `POST /api/maintenance/tasks/{id}/done`. */
+        MaintenanceDone: {
+            /**
+             * Format: date-time
+             * @description When it was done. Empty: now.
+             */
+            done_at?: string | null;
+            note?: string | null;
+        };
+        /** @description One thing done on a printer. */
+        MaintenanceEntry: {
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            done_at: string;
+            /**
+             * Format: uuid
+             * @description The part that was replaced, when its wear was reset.
+             */
+            equipment_id: string | null;
+            equipment_name: string | null;
+            /** Format: uuid */
+            id: string;
+            note: string | null;
+            /** Format: uuid */
+            printer_id: string;
+            /**
+             * Format: uuid
+             * @description The task it was, if any.
+             */
+            task_id: string | null;
+            task_name: string | null;
+        };
+        /** @description A job that comes round on a printer, and how close it is. */
+        MaintenanceTask: {
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: int64
+             * @description Whole days since then.
+             */
+            days_since: number;
+            /** @description An interval is reached. */
+            due: boolean;
+            /** @description Which, in words: "212 of 200 h". */
+            due_reason: string | null;
+            /** @description Not due yet, but 90% of an interval is gone. */
+            due_soon: boolean;
+            /**
+             * Format: int32
+             * @description Every so many days.
+             */
+            every_days: number | null;
+            /**
+             * Format: int32
+             * @description Every so many print hours. At least one of the two is set.
+             */
+            every_hours: number | null;
+            /**
+             * Format: double
+             * @description The print hours the printer logged since then.
+             */
+            hours_since: number;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: date-time
+             * @description The newest log entry for it. None: never done, so it counts from
+             *     `created_at`.
+             */
+            last_done_at: string | null;
+            /** @description "Lubricate the Z rods". */
+            name: string;
+            notes: string | null;
+            /** Format: uuid */
+            printer_id: string;
+            printer_name: string;
+        };
         /** @description `PUT /api/orders/{id}/items/{item_id}/printed`. */
         MarkPrinted: {
             /**
@@ -5129,6 +5330,21 @@ export interface components {
             count: number;
             /** Format: int32 */
             start?: number | null;
+        };
+        /**
+         * @description `POST /api/printers/{id}/maintenance/log`: work done, in a note, or one
+         *     of the printer's tasks.
+         */
+        NewMaintenanceEntry: {
+            /**
+             * Format: date-time
+             * @description When it was done. Empty: now.
+             */
+            done_at?: string | null;
+            /** @description "Replaced the belt". Needed when there's no task. */
+            note?: string | null;
+            /** Format: uuid */
+            task_id?: string | null;
         };
         /**
          * @description `POST /api/materials` (admins): a material by its code, like `PCTG`.
@@ -6533,6 +6749,15 @@ export interface components {
         SaveLabelTemplate: {
             design: unknown;
             name: string;
+        };
+        /** @description `POST /api/printers/{id}/maintenance/tasks` and its `PUT`. */
+        SaveMaintenanceTask: {
+            /** Format: int32 */
+            every_days?: number | null;
+            /** Format: int32 */
+            every_hours?: number | null;
+            name: string;
+            notes?: string | null;
         };
         /** @description `PUT /api/models/{id}`: everything you can change about a model. */
         SaveModel: {
@@ -10119,6 +10344,54 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    maintenance_all_tasks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaintenanceTask"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    maintenance_done: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MaintenanceDone"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaintenanceTask"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     brands_and_materials_materials: {
         parameters: {
             query?: never;
@@ -12063,6 +12336,178 @@ export interface operations {
             header?: never;
             path: {
                 id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    maintenance_log: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaintenanceEntry"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    maintenance_add_entry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewMaintenanceEntry"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaintenanceEntry"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    maintenance_delete_entry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                entry_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    maintenance_tasks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaintenanceTask"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    maintenance_create_task: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveMaintenanceTask"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaintenanceTask"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    maintenance_update_task: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveMaintenanceTask"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaintenanceTask"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    maintenance_delete_task: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                task_id: string;
             };
             cookie?: never;
         };

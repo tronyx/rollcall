@@ -20,6 +20,7 @@ pub mod labels;
 pub mod library;
 pub mod logging;
 pub mod lookups;
+pub mod maintenance;
 pub mod metrics;
 pub mod mqtt_inputs;
 pub mod notifications;

@@ -2306,6 +2306,109 @@ async fn backups_are_protected_with_a_password() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// A printer's maintenance tasks and log come back from a backup, and a
+/// backup from before there were any restores with none.
+#[tokio::test]
+async fn maintenance_is_backed_up_and_older_backups_have_none() {
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    let backups = test_upload_dir();
+    st.backups = Arc::new(backups.clone());
+    st.uploads = Arc::new(test_upload_dir());
+    let app = signed_in(st).await;
+    let (_, x1) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({ "name": "X1C" })),
+    )
+    .await;
+    let x1 = x1["id"].as_str().unwrap().to_string();
+    let (status, task) = call(
+        &app,
+        Method::POST,
+        &format!("/printers/{x1}/maintenance/tasks"),
+        Some(json!({ "name": "Lubricate the Z rods", "every_hours": 200, "every_days": 90 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{task}");
+    let tid = task["id"].as_str().unwrap().to_string();
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/maintenance/tasks/{tid}/done"),
+        Some(json!({ "note": "Super lube" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, nozzle) = call(
+        &app,
+        Method::POST,
+        "/equipment",
+        Some(json!({
+            "category": "accessory", "kind": "nozzle", "name": "Brass 0.4",
+            "printer_id": x1, "installed": true
+        })),
+    )
+    .await;
+    let nozzle = nozzle["id"].as_str().unwrap().to_string();
+    call(
+        &app,
+        Method::POST,
+        &format!("/equipment/{nozzle}/wear/reset"),
+        None,
+    )
+    .await;
+    let log_path = format!("/printers/{x1}/maintenance/log");
+    let (_, before) = call(&app, Method::GET, &log_path, None).await;
+    assert_eq!(before.as_array().unwrap().len(), 2, "{before}");
+
+    let (status, file) = call(&app, Method::POST, "/admin/backups", None).await;
+    assert_eq!(status, StatusCode::CREATED, "{file}");
+    let zip = std::fs::read(backups.join(file["name"].as_str().unwrap())).unwrap();
+
+    // Taken away, then back from the backup.
+    call(
+        &app,
+        Method::DELETE,
+        &format!("/printers/{x1}/maintenance/tasks/{tid}"),
+        None,
+    )
+    .await;
+    let (status, body) = restore_upload(&app, &unzip(&zip)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (_, tasks) = call(&app, Method::GET, "/maintenance/tasks", None).await;
+    assert_eq!(tasks[0]["id"], tid.as_str(), "{tasks}");
+    assert_eq!(tasks[0]["every_days"], 90);
+    assert!(tasks[0]["last_done_at"].is_string());
+    let (_, after) = call(&app, Method::GET, &log_path, None).await;
+    assert_eq!(after, before);
+
+    // Made the way an older version made it: no maintenance tables.
+    let older: Vec<_> = unzip(&zip)
+        .into_iter()
+        .filter(|(n, _)| n != "manifest.json")
+        .map(|(n, d)| {
+            if n != "rollcall.json" {
+                return (n, d);
+            }
+            let mut data: Value = serde_json::from_slice(&d).unwrap();
+            let tables = data["tables"].as_object_mut().unwrap();
+            assert!(tables.remove("maintenance_tasks").is_some());
+            assert!(tables.remove("maintenance_log").is_some());
+            (n, data.to_string().into_bytes())
+        })
+        .collect();
+    let (status, body) = restore_upload(&app, &older).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (_, tasks) = call(&app, Method::GET, "/maintenance/tasks", None).await;
+    assert_eq!(tasks, json!([]));
+    let (status, log) = call(&app, Method::GET, &log_path, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(log, json!([]));
+    std::fs::remove_dir_all(backups).ok();
+}
+
 /// A backup from before every account had a Shelf gives each account one
 /// when it's restored, without waiting for a restart.
 #[tokio::test]
