@@ -21890,12 +21890,21 @@
             }
           },
           {
-            "description": "In these locations, or in a location inside one of them, and in no\nprinter slot; comma-separated ids. With `printer_id`, a spool in\neither place matches.",
+            "description": "In these locations, or in a location inside one of them, and in no\nprinter slot; comma-separated ids. With `printer_id` or\n`no_location`, a spool in any of the places matches.",
             "in": "query",
             "name": "location_id",
             "required": false,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "description": "In no location and no printer slot.",
+            "in": "query",
+            "name": "no_location",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -22587,12 +22596,21 @@
             }
           },
           {
-            "description": "In these locations, or in a location inside one of them, and in no\nprinter slot; comma-separated ids. With `printer_id`, a spool in\neither place matches.",
+            "description": "In these locations, or in a location inside one of them, and in no\nprinter slot; comma-separated ids. With `printer_id` or\n`no_location`, a spool in any of the places matches.",
             "in": "query",
             "name": "location_id",
             "required": false,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "description": "In no location and no printer slot.",
+            "in": "query",
+            "name": "no_location",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           },
           {

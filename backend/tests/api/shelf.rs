@@ -360,6 +360,72 @@ async fn a_printer_has_filament_slots_and_lists_what_is_loaded() {
     assert_eq!(p["filament_slots"], Value::Null);
 }
 
+/// `no_location` keeps the spools in no location and no printer slot, and
+/// with a location or a printer keeps what is in any of them.
+#[tokio::test]
+async fn spools_in_no_location() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    let (_, shelf) = call(&app, Method::POST, "/locations/shelf", None).await;
+    let shelf_id = shelf["id"].as_str().unwrap().to_string();
+    let mut ids = Vec::new();
+    for (color, on_shelf) in [
+        ("Ivory White", true),
+        ("Jade Green", false),
+        ("Coal Black", false),
+    ] {
+        let mut body = new_spool(color, "#00aa55", 1000.0);
+        if on_shelf {
+            body["location_id"] = shelf["id"].clone();
+        }
+        let (status, spool) = call(&app, Method::POST, "/spools", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{spool}");
+        ids.push(spool["id"].as_str().unwrap().to_string());
+    }
+    let (_, printer) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({ "name": "Voron 2.4" })),
+    )
+    .await;
+    let printer_id = printer["id"].as_str().unwrap().to_string();
+    // Loaded, with no location to go back to: at the printer, not nowhere.
+    put_in_printer(&app, &printer_id, 0, &ids[2]).await;
+
+    let colors = |list: &Value| -> Vec<String> {
+        let mut v: Vec<String> = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["color_name"].as_str().unwrap().to_string())
+            .collect();
+        v.sort();
+        v
+    };
+    let (status, list) = call(&app, Method::GET, "/spools?no_location=true", None).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    assert_eq!(colors(&list), ["Jade Green"]);
+    let (_, list) = call(
+        &app,
+        Method::GET,
+        &format!("/spools?no_location=true&location_id={shelf_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(colors(&list), ["Ivory White", "Jade Green"]);
+    let (_, list) = call(
+        &app,
+        Method::GET,
+        &format!("/spools?no_location=true&printer_id={printer_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(colors(&list), ["Coal Black", "Jade Green"]);
+    let (_, summary) = call(&app, Method::GET, "/spools/summary?no_location=true", None).await;
+    assert_eq!(summary["total"], 1, "{summary}");
+}
+
 /// A spool in a printer slot is at that printer, not at its location: a
 /// search finds it by the printer's name, the location filter leaves it
 /// out, and the printer filter finds it.

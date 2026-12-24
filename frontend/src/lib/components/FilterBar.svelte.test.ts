@@ -27,7 +27,7 @@ afterEach(() => {
 });
 
 describe('FilterBar', () => {
-	it('lists your printers first among the places, then the locations', async () => {
+	it('lists None first among the places, then your printers, then the locations', async () => {
 		fakeServer(({ path }) =>
 			path === '/printers' ? [{ id: 'p1', name: 'P3C-1' }] : path.startsWith('/printer') ? [] : {}
 		);
@@ -43,7 +43,7 @@ describe('FilterBar', () => {
 			.getAllByRole('checkbox')
 			.map((c) => c.closest('label')?.textContent?.trim())
 			// The places, not the bar's other ticks (starred, empty spools).
-			.filter((t) => t && ['P3C-1 (printer)', 'Attic', 'Yoopai Dry Box 46'].includes(t));
-		expect(places).toEqual(['P3C-1 (printer)', 'Attic', 'Yoopai Dry Box 46']);
+			.filter((t) => t && ['None', 'P3C-1 (printer)', 'Attic', 'Yoopai Dry Box 46'].includes(t));
+		expect(places).toEqual(['None', 'P3C-1 (printer)', 'Attic', 'Yoopai Dry Box 46']);
 	});
 });

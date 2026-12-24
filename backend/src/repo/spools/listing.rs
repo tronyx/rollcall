@@ -224,6 +224,9 @@ pub(in crate::repo) async fn spool_where(
         let marks = push_marks(&mut args, &f.printer_id);
         places.push(in_printer_slot(&marks));
     }
+    if f.no_location {
+        places.push(format!("(s.location_id IS NULL AND {})", at_its_location()));
+    }
     if !places.is_empty() {
         sql.push_str(&format!(" AND ({})", places.join(" OR ")));
     }
