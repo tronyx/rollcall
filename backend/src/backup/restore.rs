@@ -164,6 +164,10 @@ pub async fn restore_opts(
     let mut tx = db.begin().await?;
     write_plan(&mut tx, &plan, &path, &unlocked).await?;
     write_secrets(&mut tx, &secrets).await?;
+    // A backup from before every account had a Shelf: each gets one now,
+    // as at start-up, so none is without it until a restart. (Not in
+    // `write_plan`: checking a backup counts the rows it loads.)
+    crate::repo::lookups::make_shelves_in(&mut tx).await?;
 
     // The photo files go in before the commit, so the rows never name a file
     // that isn't there. If the commit fails, the startup cleanup removes them.
@@ -350,13 +354,24 @@ pub(super) async fn write_plan(
     match plan {
         Plan::Whole(_, rows) => write_tables(tx, rows).await,
         Plan::Stream(scan) => {
-            empty_tables(tx).await?;
+            // A backup with no exchange rates (one made before Rollcall had
+            // them) leaves the rates here as they are.
+            let keep: &[&str] = if scan.count("exchange_rates") == 0 {
+                &["exchange_rates"]
+            } else {
+                &[]
+            };
+            empty_tables(tx, keep).await?;
             super::stream::insert(tx, path, unlocked, scan).await?;
             let has_roles = scan
                 .columns
                 .get("users")
                 .is_some_and(|c| c.contains(&"role"));
-            finish_tables(tx, has_roles).await
+            let has_delivery = scan
+                .columns
+                .get("orders")
+                .is_some_and(|c| c.contains(&"delivery_method"));
+            finish_tables(tx, has_roles, has_delivery).await
         }
     }
 }
@@ -691,22 +706,40 @@ pub(super) fn check(data: &Data) -> Result<Rows> {
 }
 
 pub(super) async fn write_tables(tx: &mut Tx, rows: &Rows) -> Result<()> {
-    empty_tables(tx).await?;
+    let no_rates = rows
+        .iter()
+        .any(|(t, _, values)| t.name == "exchange_rates" && values.is_empty());
+    let keep: &[&str] = if no_rates { &["exchange_rates"] } else { &[] };
+    empty_tables(tx, keep).await?;
     for (t, cols, values) in rows {
         insert_rows(tx, t, cols, values, 1).await?;
     }
     let has_roles = rows
         .iter()
         .any(|(t, cols, _)| t.name == "users" && cols.contains(&"role"));
-    finish_tables(tx, has_roles).await
+    let has_delivery = rows
+        .iter()
+        .any(|(t, cols, _)| t.name == "orders" && cols.contains(&"delivery_method"));
+    finish_tables(tx, has_roles, has_delivery).await
 }
 
-/// Empties every table but the settings, the ones pointing at others
-/// first, and signs everyone out.
-async fn empty_tables(tx: &mut Tx) -> Result<()> {
+/// A backup from before orders had a delivery method comes back with every
+/// order shipping: one waiting for pickup, or with Pickup as its carrier,
+/// is picked up instead, as the database migration has it.
+async fn older_delivery(tx: &mut Tx) -> Result<()> {
+    tx.run(q("UPDATE orders SET delivery_method = 'pickup' \
+         WHERE status = 'pickup' OR lower(trim(carrier)) = 'pickup'"))
+        .await
+        .context("setting the delivery method of older orders")?;
+    Ok(())
+}
+
+/// Empties every table but the settings and `keep`, the ones pointing at
+/// others first, and signs everyone out.
+async fn empty_tables(tx: &mut Tx, keep: &[&str]) -> Result<()> {
     tx.run(q("DELETE FROM sessions")).await?;
     for t in TABLES.iter().rev() {
-        if t.name != "app_settings" {
+        if t.name != "app_settings" && !keep.contains(&t.name) {
             tx.run(q(format!("DELETE FROM {}", t.name)))
                 .await
                 .with_context(|| format!("emptying {}", t.name))?;
@@ -763,8 +796,9 @@ pub(super) async fn insert_rows(
 }
 
 /// What follows the rows: the counters PostgreSQL keeps, the accounts'
-/// roles, and drying sessions older backups lack.
-async fn finish_tables(tx: &mut Tx, has_roles: bool) -> Result<()> {
+/// roles, drying sessions older backups lack, and how their orders reach
+/// the customer.
+async fn finish_tables(tx: &mut Tx, has_roles: bool, has_delivery: bool) -> Result<()> {
     if tx.backend() == Backend::Postgres {
         tx.run(q(
             "SELECT setval(pg_get_serial_sequence('spool_weight_events', 'id'), \
@@ -794,6 +828,9 @@ async fn finish_tables(tx: &mut Tx, has_roles: bool) -> Result<()> {
     crate::repo::drying::start_missing(tx)
         .await
         .context("starting drying sessions for drying spools")?;
+    if !has_delivery {
+        older_delivery(tx).await?;
+    }
     Ok(())
 }
 

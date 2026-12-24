@@ -2,7 +2,7 @@
 import { render, screen } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { UsageGroup, UsageStats } from '#lib/api/types.ts';
-import { fakeServer } from '#lib/testing/server.ts';
+import { fakeServer, refusal } from '#lib/testing/server.ts';
 import Page from './+page.svelte';
 
 vi.mock('$app/paths', () => ({ resolve: (p: string) => p, asset: (p: string) => p }));
@@ -37,7 +37,8 @@ const usage: UsageStats = {
 		other_costs: {},
 		hours: 2,
 		power_cost: null,
-		power_currency: null
+		power_currency: null,
+		home: null
 	},
 	months: [],
 	by_material: [group('m', 'PLA')],
@@ -84,5 +85,63 @@ describe('the ranking cards', () => {
 			expect(c.textContent).not.toContain('% succeeded');
 			expect(c.querySelector('a')).toBeNull();
 		}
+	});
+
+	it('show the slicer accuracy card', async () => {
+		fakeServer(({ path }) => {
+			if (path.startsWith('/stats/usage')) return usage;
+			if (path.startsWith('/stats/slicer-accuracy'))
+				return {
+					rows: [],
+					total: { pairs: 0, weigh_ins: 0, slicer_g: 0, scale_g: 0, percent: null },
+					skipped: 0
+				};
+			return [];
+		});
+		render(Page);
+		const accuracy = await card('Slicer accuracy');
+		expect(accuracy.textContent).toContain('Weigh a spool before and after a few prints.');
+	});
+
+	it('still show when the slicer accuracy fails to load', async () => {
+		fakeServer(({ path }) => {
+			if (path.startsWith('/stats/usage')) return usage;
+			if (path.startsWith('/stats/slicer-accuracy')) return refusal(500, 'internal', 'Down.');
+			return [];
+		});
+		render(Page);
+		await card('By printer');
+		expect(screen.queryByRole('heading', { name: 'Slicer accuracy' })).toBeNull();
+	});
+});
+
+describe('the cost totals', () => {
+	afterEach(() => vi.unstubAllGlobals());
+
+	it('add up in your currency, saying what was converted', async () => {
+		const mixed: UsageStats = {
+			...usage,
+			totals: {
+				...usage.totals,
+				costs: { EUR: 3, GBP: 1, USD: 2 },
+				home: {
+					currency: 'USD',
+					filament: { GBP: 1, USD: 5.75 },
+					failed: {},
+					other: {},
+					total: { GBP: 1, USD: 5.75 },
+					converted: ['EUR'],
+					rates_date: '2026-12-23'
+				}
+			}
+		};
+		fakeServer(({ path }) => (path.startsWith('/stats/usage') ? mixed : []));
+		render(Page);
+		const filament = (await screen.findByText('Filament cost')).closest('div.stat-tile');
+		// Yours first, then a currency with no rate.
+		expect(filament?.textContent).toMatch(/\$5\.75 \+ £1\.00/);
+		expect(filament?.textContent).not.toContain('€');
+		const note = screen.getByText('Includes EUR converted');
+		expect(note.getAttribute('title')).toBe('At the exchange rates of Dec 23, 2026');
 	});
 });

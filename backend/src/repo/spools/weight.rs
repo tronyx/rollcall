@@ -181,13 +181,16 @@ pub(crate) async fn adjust_weight_in(
             opened_at  = CASE WHEN $3 IN ('active', 'drying', 'empty')
                               THEN coalesce(opened_at, $4) ELSE opened_at END,
             emptied_at = CASE WHEN $3 = 'empty' THEN coalesce(emptied_at, $4) END,
+            last_checked_at = CASE WHEN $5 THEN $4 ELSE last_checked_at END,
             updated_at = $4
         WHERE id = $1
         "#)
         .bind(spool_id)
         .bind(target)
         .bind(new_status)
-        .bind(at),
+        .bind(at)
+        // A weigh-in had the spool in hand: it counts as checked.
+        .bind(input.kind == WeightEventKind::WeighIn),
     )
     .await?;
     // Used up while drying: the drying session ends with it.
@@ -277,7 +280,7 @@ fn check_adjustment(input: &WeightAdjustment, cur: &CurrentWeight) -> AppResult<
 
 /// The answer to a change that would use a spool up, when the request
 /// asked to be told first.
-fn would_empty(message: String, remaining: Decimal) -> AppError {
+pub(super) fn would_empty(message: String, remaining: Decimal) -> AppError {
     AppError::Ask {
         code: "would_empty",
         message,

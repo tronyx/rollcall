@@ -190,6 +190,11 @@ pub const TABLES: &[Table] = &[
             // Settings › Logging's files (the level isn't saved).
             ("log_rotation", Kind::Text),
             ("log_keep", Kind::I32),
+            // Settings › Data kept.
+            ("activity_keep_days", Kind::I32),
+            ("humidity_full_days", Kind::I32),
+            // Settings › Exchange rates: whether the daily fetch runs.
+            ("exchange_rates_fetch", Kind::Bool),
         ],
     },
     Table {
@@ -214,6 +219,7 @@ pub const TABLES: &[Table] = &[
             ("invoice_email_subject", Kind::Text),
             ("invoice_email_message", Kind::Text),
             ("share_filaments", Kind::Bool),
+            ("stocktake_flag_months", Kind::I32),
         ],
     },
     Table {
@@ -366,6 +372,7 @@ pub const TABLES: &[Table] = &[
             ("is_refill", Kind::Bool),
             ("spool_count", Kind::I32),
             ("favorite", Kind::Bool),
+            ("last_checked_at", Kind::Time),
         ],
     },
     Table {
@@ -481,6 +488,7 @@ pub const TABLES: &[Table] = &[
             ("replace_after_g", Kind::Dec),
             ("replace_after_abrasive_g", Kind::Dec),
             ("wear_reset_at", Kind::Time),
+            ("keep_at_least", Kind::I32),
         ],
     },
     Table {
@@ -491,6 +499,46 @@ pub const TABLES: &[Table] = &[
             ("printer_id", Kind::Uuid),
             ("installed_at", Kind::Time),
             ("removed_at", Kind::Time),
+        ],
+    },
+    // Exchange rates, typed and fetched, so typed ones survive a restore.
+    // Older backups have none: a restore leaves the table empty, and the
+    // daily fetch fills it again.
+    Table {
+        name: "exchange_rates",
+        columns: &[
+            ("currency", Kind::Text),
+            ("source", Kind::Text),
+            ("rate", Kind::Dec),
+            ("rate_date", Kind::Date),
+            ("updated_at", Kind::Time),
+        ],
+    },
+    // Older backups have neither: a restore leaves them empty.
+    Table {
+        name: "maintenance_tasks",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("owner_id", Kind::Uuid),
+            ("printer_id", Kind::Uuid),
+            ("name", Kind::Text),
+            ("every_hours", Kind::I32),
+            ("every_days", Kind::I32),
+            ("notes", Kind::Text),
+            ("created_at", Kind::Time),
+        ],
+    },
+    Table {
+        name: "maintenance_log",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("owner_id", Kind::Uuid),
+            ("printer_id", Kind::Uuid),
+            ("task_id", Kind::Uuid),
+            ("equipment_id", Kind::Uuid),
+            ("done_at", Kind::Time),
+            ("note", Kind::Text),
+            ("created_at", Kind::Time),
         ],
     },
     Table {
@@ -876,6 +924,7 @@ pub const TABLES: &[Table] = &[
             ("updated_at", Kind::Time),
             ("address_id", Kind::Uuid),
             ("invoice_note", Kind::Text),
+            ("delivery_method", Kind::Text),
         ],
     },
     Table {

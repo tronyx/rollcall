@@ -1,5 +1,6 @@
 <script lang="ts">
 	import PageTitle from '#lib/components/PageTitle.svelte';
+	import MenuIcon from '#lib/components/MenuIcon.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import { resolve } from '$app/paths';
 	import { replaceState } from '$app/navigation';
@@ -165,8 +166,10 @@
 		const t = setTimeout(
 			() => {
 				list.load(q);
+				// The address bar, not page.url: replaceState doesn't move page.url,
+				// so clearing the last filter would leave its address behind.
 				untrack(() => {
-					if (query !== page.url.search) replaceState(resolve('/') + query, page.state);
+					if (query !== location.search) replaceState(resolve('/') + query, page.state);
 				});
 			},
 			asked ? 200 : 0
@@ -336,9 +339,25 @@
 			class="flex items-center justify-center rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 ring-1 ring-line-strong hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
 		/>
 		<NfcScanButton
-			onLocation={(id) => (filter = { ...filter, location_id: id, printer_id: undefined })}
+			onLocation={(id) =>
+				(filter = { ...filter, location_id: id, printer_id: undefined, no_location: undefined })}
 			class="flex items-center justify-center rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 ring-1 ring-line-strong hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
 		/>
+		<!-- A stocktake of the location the list shows, when it shows one. -->
+		<a
+			data-write
+			href={resolve('/spools/stocktake') +
+				(filter.location_id && !filter.location_id.includes(',')
+					? `?location_id=${filter.location_id}`
+					: '')}
+			title="Check that the spools are where Rollcall says"
+			class="flex items-center justify-center rounded-lg px-3 py-2 text-sm font-semibold whitespace-nowrap text-slate-700 ring-1 ring-line-strong hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
+		>
+			<!-- An icon on a phone, as the scan buttons beside it are. -->
+			<MenuIcon name="list" class="size-5" /><span class="sr-only md:not-sr-only md:ml-1">
+				Stocktake
+			</span>
+		</a>
 		<button
 			type="button"
 			data-write
@@ -369,6 +388,8 @@
 		{stats}
 		lowStockActive={!!filter.low_stock}
 		onLowStock={() => (filter.low_stock = !filter.low_stock)}
+		noPriceActive={!!filter.no_price}
+		onNoPrice={() => (filter.no_price = !filter.no_price)}
 	/>
 	{#if list.loading || list.spools.length || narrowed || filter.include_empty || (stats?.spools_in_stock ?? 0) + (stats?.spools_empty ?? 0) > 0}
 		<FilterBar

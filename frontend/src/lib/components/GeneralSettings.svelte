@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Settings › General: the low-stock threshold, currency, power rate,
-	// humidity limit, the quick deduct amounts and sharing filaments.
+	// humidity limit, the quick deduct amounts, sharing filaments and when
+	// spools not checked are flagged.
 	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { AppSettings } from '#lib/api/types.ts';
@@ -8,6 +9,7 @@
 	import { AMAZONS, amazonDomain, setAmazonDomain } from '#lib/util/findIt.ts';
 	import { untrack } from 'svelte';
 	import Help from './Help.svelte';
+	import { STOCKTAKE_MONTHS } from '#lib/util/stocktake.ts';
 	const uid = $props.id();
 
 	let { settings = $bindable() }: { settings: AppSettings } = $props();
@@ -23,7 +25,8 @@
 		humidity_alert_pct: s.humidity_alert_pct,
 		quick_deduct_1_g: s.quick_deduct_1_g,
 		quick_deduct_2_g: s.quick_deduct_2_g,
-		share_filaments: s.share_filaments ?? true
+		share_filaments: s.share_filaments ?? true,
+		stocktake_flag_months: s.stocktake_flag_months
 	});
 	let base: unknown = null;
 	$effect.pre(() => {
@@ -57,7 +60,8 @@
 						: Number(settings.humidity_alert_pct),
 				quick_deduct_1_g: Number(settings.quick_deduct_1_g) || null,
 				quick_deduct_2_g: Number(settings.quick_deduct_2_g) || null,
-				share_filaments: settings.share_filaments ?? true
+				share_filaments: settings.share_filaments ?? true,
+				stocktake_flag_months: settings.stocktake_flag_months
 			});
 			applyPrefs(settings);
 			saved = true;
@@ -180,6 +184,25 @@
 				A filament's page offers to send it, or a fix to it, to the Rollcall Filament Database on
 				GitHub.
 			</span>
+		</span>
+	</label>
+	<label class="block w-56">
+		<span class="field-label">Flag spools not checked</span>
+		<select
+			class="field mt-1 w-full"
+			value={String(settings.stocktake_flag_months ?? 'never')}
+			onchange={(e) => {
+				const v = e.currentTarget.value;
+				settings.stocktake_flag_months = v === 'never' ? null : Number(v);
+			}}
+		>
+			{#each STOCKTAKE_MONTHS as m (m.label)}
+				<option value={String(m.value ?? 'never')}>{m.label}</option>
+			{/each}
+		</select>
+		<span class="mt-1 block text-xs text-slate-500 dark:text-slate-400">
+			A spool not seen in a stocktake or weighed for this long shows "Not checked since". The Spools
+			page can list them.
 		</span>
 	</label>
 	<button type="submit" disabled={saving} class="btn-primary">

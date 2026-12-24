@@ -8,7 +8,7 @@ async fn a_swap_stays_inside_what_is_shared() {
     let (alice, _) = as_user(&pool, "alice").await;
     let (bob, _) = as_user(&pool, "bob").await;
     let mut locs = Vec::new();
-    for name in ["Slot", "Shelf", "Private"] {
+    for name in ["Slot", "Rack", "Private"] {
         let (_, l) = call(
             &alice,
             Method::POST,
@@ -86,14 +86,14 @@ async fn separate_inventories_and_shared_locations() {
     assert_eq!(locs[0]["name"], "Old shelf");
     assert_eq!(locs[0]["access"], "owner");
     let (_, locs) = call(&bob, Method::GET, "/locations", None).await;
-    assert_eq!(locs.as_array().unwrap().len(), 0);
+    assert_eq!(locs.as_array().unwrap().len(), 1, "only his own shelf");
 
     // Alice's spool in her location is invisible to Bob.
     let (_, shelf) = call(
         &alice,
         Method::POST,
         "/locations",
-        Some(json!({ "name": "Shelf", "kind": "shelf" })),
+        Some(json!({ "name": "Rack", "kind": "shelf" })),
     )
     .await;
     let shelf_id = shelf["id"].as_str().unwrap().to_string();
@@ -167,15 +167,16 @@ async fn separate_inventories_and_shared_locations() {
         "only the owner sees the shares"
     );
     let (_, locs) = call(&bob, Method::GET, "/locations", None).await;
-    assert_eq!(locs[0]["name"], "Shelf");
-    assert_eq!(locs[0]["access"], "view");
-    assert_eq!(locs[0]["owner_username"], "alice");
+    // His own shelf comes first.
+    assert_eq!(locs[1]["name"], "Rack");
+    assert_eq!(locs[1]["access"], "view");
+    assert_eq!(locs[1]["owner_username"], "alice");
     let (_, locs) = call(&alice, Method::GET, "/locations", None).await;
     let shelf = locs
         .as_array()
         .unwrap()
         .iter()
-        .find(|l| l["name"] == "Shelf")
+        .find(|l| l["name"] == "Rack")
         .unwrap();
     assert_eq!(shelf["share_count"], 1);
 
@@ -330,7 +331,7 @@ async fn a_share_reaches_only_its_own_location() {
     let (alice, _) = as_user(&pool, "alice").await;
     let (bob, _) = as_user(&pool, "bob").await;
     let mut places = Vec::new();
-    for name in ["Dry box", "Shelf"] {
+    for name in ["Dry box", "Rack"] {
         let (status, l) = call(
             &alice,
             Method::POST,
@@ -516,13 +517,7 @@ async fn a_viewer_gets_no_prices_and_stats_tell_shared_from_own() {
     let (alice, _) = as_user(&pool, "alice").await;
     let (bob, _) = as_user(&pool, "bob").await;
     let (carol, _) = as_user(&pool, "carol").await;
-    let (_, shelf) = call(
-        &alice,
-        Method::POST,
-        "/locations",
-        Some(json!({ "name": "Shelf", "kind": "shelf" })),
-    )
-    .await;
+    let (_, shelf) = call(&alice, Method::POST, "/locations/shelf", None).await;
     let shelf_id = shelf["id"].as_str().unwrap().to_string();
     let mut body = new_spool("Black", "000", 800.0);
     body["location_id"] = json!(shelf_id);

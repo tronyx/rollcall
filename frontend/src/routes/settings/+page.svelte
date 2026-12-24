@@ -48,7 +48,9 @@
 		{ id: 'ai', label: 'AI', icon: 'sparkle' },
 		{ id: 'email', label: 'Email', icon: 'mail' },
 		{ id: 'home-assistant', label: 'Home Assistant', icon: 'screen' },
-		{ id: 'logging', label: 'Logging', icon: 'terminal' }
+		{ id: 'logging', label: 'Logging', icon: 'terminal' },
+		{ id: 'data-kept', label: 'Data kept', icon: 'clock' },
+		{ id: 'exchange-rates', label: 'Exchange rates', icon: 'exchange' }
 	];
 	// A view-only account gets the sections it can use: the rest only change
 	// things, which it can't. In Locations it sees what is shared with it.
@@ -114,6 +116,7 @@
 		email: 'The mail server Rollcall sends email through, and a test email.',
 		'home-assistant': 'Your spools as Home Assistant sensors, over MQTT.',
 		logging: 'How much goes in the log, how long log files are kept, and downloading them.',
+		'data-kept': 'How long activity and humidity readings are kept.',
 		about: 'Which version this is, updates, links and how to support Rollcall.'
 	};
 </script>
@@ -328,6 +331,16 @@
 			{:else if active === 'logging'}
 				<section class="card">
 					{#await import('#lib/components/LoggingSettings.svelte') then { default: LoggingSettings }}<LoggingSettings
+						/>{:catch}<LoadFailed inline />{/await}
+				</section>
+			{:else if active === 'data-kept'}
+				<section class="card">
+					{#await import('#lib/components/RetentionSettings.svelte') then { default: RetentionSettings }}<RetentionSettings
+						/>{:catch}<LoadFailed inline />{/await}
+				</section>
+			{:else if active === 'exchange-rates'}
+				<section class="card">
+					{#await import('#lib/components/ExchangeRatesSettings.svelte') then { default: ExchangeRatesSettings }}<ExchangeRatesSettings
 						/>{:catch}<LoadFailed inline />{/await}
 				</section>
 			{:else if active === 'about'}

@@ -14,17 +14,21 @@ export const prefs = $state<{
 	ordersKnown: boolean;
 	/** Whether a filament's page offers to share it with the Rollcall Filament Database. */
 	shareFilaments: boolean;
+	/** After how many months a spool not checked is flagged; null for never. */
+	stocktakeMonths: number | null;
 }>({
 	quick: [...DEFAULT_QUICK],
 	orders: false,
 	ordersKnown: false,
-	shareFilaments: true
+	shareFilaments: true,
+	stocktakeMonths: 6
 });
 
 /** Takes them from settings that were just loaded or saved. */
 export function applyPrefs(s: AppSettings) {
 	prefs.quick = quickAmounts(s);
 	prefs.shareFilaments = s.share_filaments ?? true;
+	prefs.stocktakeMonths = s.stocktake_flag_months === undefined ? 6 : s.stocktake_flag_months;
 }
 
 /** Loads them; on a failure the last known ones stay. */

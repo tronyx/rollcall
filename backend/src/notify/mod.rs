@@ -94,6 +94,9 @@ const TOPICS: &[&str] = &[
     // A wear limit, an item going on or off a printer, the days to be
     // warned ahead of a filament running out.
     "equipment",
+    // A maintenance task added, changed or done, and the printers it's on.
+    "maintenance",
+    "printers",
     "reorder",
     // Backups, made by hand (`/api/admin/backups`) or by the schedule.
     "admin",

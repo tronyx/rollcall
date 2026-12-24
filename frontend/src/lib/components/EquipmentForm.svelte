@@ -58,6 +58,7 @@
 				? 'yes'
 				: 'no') as '' | 'yes' | 'no',
 		quantity: (start?.quantity ?? 1) as number | null,
+		keep_at_least: (start?.keep_at_least ?? null) as number | null,
 		retired: start?.retired ?? false,
 		acquisition: (start?.acquisition ?? 'bought') as AcquisitionKind,
 		acquired_on: start?.acquired_on ?? '',
@@ -111,6 +112,7 @@
 					: (item?.nozzle_hardened ?? null),
 			model: blank(form.model),
 			quantity: num(form.quantity) ?? 1,
+			keep_at_least: num(form.keep_at_least),
 			retired: form.retired,
 			acquisition: form.acquisition,
 			acquired_on: form.acquired_on || null,
@@ -198,23 +200,12 @@
 		<span class="field-label">Model or part number</span>
 		<input type="text" bind:value={form.model} class="field mt-1 w-full" />
 	</label>
-	<label>
+	<label class="col-span-2">
 		<span class="field-label">Printer</span>
 		<select bind:value={form.printer_id} class="field mt-1 w-full">
 			<option value="">Any printer, or none</option>
 			{#each printers as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
 		</select>
-	</label>
-	<label>
-		<span class="field-label">Quantity</span>
-		<input
-			type="number"
-			inputmode="numeric"
-			min="0"
-			step="1"
-			bind:value={form.quantity}
-			class="field mt-1 w-full"
-		/>
 	</label>
 	{#if onPrinter}
 		<fieldset aria-labelledby="{uid}-equipment-where" class="col-span-2">
@@ -248,6 +239,33 @@
 			</div>
 		</fieldset>
 	{/if}
+	<label>
+		<span class="field-label">Quantity</span>
+		<input
+			type="number"
+			inputmode="numeric"
+			min="0"
+			step="1"
+			bind:value={form.quantity}
+			class="field mt-1 w-full"
+		/>
+	</label>
+	<div>
+		<span class="flex items-center gap-1">
+			<label for="{uid}-equipment-keep" class="field-label">Keep at least</label>
+			<Help id="equipment.keep" label="Keep at least" />
+		</span>
+		<input
+			id="{uid}-equipment-keep"
+			type="number"
+			inputmode="numeric"
+			min="1"
+			step="1"
+			placeholder="No minimum"
+			bind:value={form.keep_at_least}
+			class="field mt-1 w-full"
+		/>
+	</div>
 	{#if part === 'nozzle'}
 		<label class="col-span-2 sm:col-span-1">
 			<span class="field-label">Nozzle size (mm)</span>

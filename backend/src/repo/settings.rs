@@ -12,13 +12,26 @@ const PRINTER_COLUMNS: &str = "id, name, model, nozzle_diameter_mm, is_default, 
 /// The most one tap of a quick-deduct button takes.
 const MAX_QUICK_DEDUCT_G: Decimal = Decimal::from_parts(5000, 0, 0, false, 0);
 
+/// The months a spool may go unchecked before it's flagged, to pick from.
+const STOCKTAKE_MONTHS: [i32; 3] = [3, 6, 12];
+
+/// After how many months your spools not checked are flagged; None for never.
+pub async fn stocktake_months(pool: &Db, me: Uuid) -> AppResult<Option<i32>> {
+    Ok(pool
+        .scalar_opt::<Option<i32>>(
+            q("SELECT stocktake_flag_months FROM user_settings WHERE user_id = $1").bind(me),
+        )
+        .await?
+        .flatten())
+}
+
 pub async fn get_settings(pool: &Db, me: Uuid) -> AppResult<AppSettings> {
     Ok(pool
         .one(
             q(
                 "SELECT low_stock_threshold_g, default_currency, electricity_rate, \
                         humidity_alert_pct, quick_deduct_1_g, quick_deduct_2_g, \
-                        share_filaments \
+                        share_filaments, stocktake_flag_months \
                FROM user_settings WHERE user_id = $1",
             )
             .bind(me),
@@ -56,13 +69,22 @@ pub async fn update_settings(
             )));
         }
     }
+    if let Some(Some(months)) = input.stocktake_flag_months
+        && !STOCKTAKE_MONTHS.contains(&months)
+    {
+        return Err(AppError::BadRequest(
+            "Spools not checked are flagged after 3, 6 or 12 months, or never (null).".into(),
+        ));
+    }
     pool.run(
         q(r#"
         UPDATE user_settings SET low_stock_threshold_g = $2, default_currency = $3, updated_at = $4,
                                  electricity_rate = $5, humidity_alert_pct = $6,
                                  quick_deduct_1_g = coalesce($7, quick_deduct_1_g),
                                  quick_deduct_2_g = coalesce($8, quick_deduct_2_g),
-                                 share_filaments = coalesce($9, share_filaments)
+                                 share_filaments = coalesce($9, share_filaments),
+                                 stocktake_flag_months = CASE WHEN $10 THEN $11
+                                                              ELSE stocktake_flag_months END
         WHERE user_id = $1
         "#)
         .bind(me)
@@ -73,7 +95,9 @@ pub async fn update_settings(
         .bind(input.humidity_alert_pct)
         .bind(input.quick_deduct_1_g)
         .bind(input.quick_deduct_2_g)
-        .bind(input.share_filaments),
+        .bind(input.share_filaments)
+        .bind(input.stocktake_flag_months.is_some())
+        .bind(input.stocktake_flag_months.flatten()),
     )
     .await?;
     if input.electricity_rate.is_some() {

@@ -347,6 +347,96 @@ async fn an_older_backup_brings_its_nfc_tag() {
     std::fs::remove_dir_all(backups).ok();
 }
 
+/// A backup from before orders had a delivery method comes back with its
+/// orders shipping, except one waiting for pickup or with Pickup as its
+/// carrier: read whole, or streamed as a backup from 0.8 is.
+#[tokio::test]
+async fn an_older_backup_works_out_how_orders_are_delivered() {
+    for streamed in [false, true] {
+        older_backup_delivery(streamed).await;
+    }
+}
+
+async fn older_backup_delivery(streamed: bool) {
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    let backups = test_upload_dir();
+    st.backups = Arc::new(backups.clone());
+    st.uploads = Arc::new(test_upload_dir());
+    let app = signed_in(st).await;
+    let mut ids = vec![];
+    for body in [
+        json!({ "status": "pickup" }),
+        json!({ "status": "ready", "carrier": " pickup " }),
+        json!({ "status": "ready", "carrier": "USPS" }),
+        json!({ "status": "ready", "delivery_method": "delivery" }),
+    ] {
+        let (status, o) = call(&app, Method::POST, "/orders", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{o}");
+        ids.push(o["id"].as_str().unwrap().to_string());
+    }
+    let (status, file) = call(&app, Method::POST, "/admin/backups", None).await;
+    assert_eq!(status, StatusCode::CREATED, "{file}");
+    let zip = std::fs::read(backups.join(file["name"].as_str().unwrap())).unwrap();
+
+    // Made the way an older version made it: no delivery_method, and no
+    // manifest. Streamed, the text is cut as it is, since writing the JSON
+    // out again would sort its keys and it would be read whole.
+    let files: Vec<_> = unzip(&zip)
+        .into_iter()
+        .filter(|(n, _)| n != "manifest.json")
+        .map(|(n, d)| {
+            if n != "rollcall.json" {
+                return (n, d);
+            }
+            if streamed {
+                let text = String::from_utf8(d).unwrap();
+                let mut out = text.clone();
+                for m in ["ship", "pickup", "delivery"] {
+                    for (a, b) in [
+                        (format!(",\"delivery_method\":\"{m}\""), ""),
+                        (format!("\"delivery_method\":\"{m}\","), ""),
+                    ] {
+                        out = out.replace(&a, b);
+                    }
+                }
+                assert_ne!(out, text);
+                assert!(!out.contains("delivery_method"));
+                return (n, out.into_bytes());
+            }
+            let mut data: Value = serde_json::from_slice(&d).unwrap();
+            for o in data["tables"]["orders"].as_array_mut().unwrap() {
+                o.as_object_mut().unwrap().remove("delivery_method");
+            }
+            (n, data.to_string().into_bytes())
+        })
+        .collect();
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/admin/restore")
+        .header("content-type", "application/zip")
+        .body(Body::from(rezip(&files)))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let status = resp.status();
+    let body = resp.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    let mut got = vec![];
+    for id in &ids {
+        let (_, o) = call(&app, Method::GET, &format!("/orders/{id}"), None).await;
+        got.push(o["delivery_method"].clone());
+    }
+    assert_eq!(
+        got,
+        json!(["pickup", "pickup", "ship", "ship"])
+            .as_array()
+            .unwrap()
+            .clone(),
+        "streamed: {streamed}"
+    );
+    std::fs::remove_dir_all(backups).ok();
+}
+
 /// A backup from before a channel's address was a saved secret has it in
 /// the channel's row; restoring it puts the address back.
 #[tokio::test]
@@ -854,7 +944,7 @@ async fn backups_are_pruned() {
 async fn backup_moves_between_databases() {
     let source = test_db().await;
     let sqlite_path =
-        std::env::temp_dir().join(format!("rc_move_{}.db", uuid::Uuid::new_v4().simple()));
+        crate::run_dir().join(format!("rc_move_{}.db", uuid::Uuid::new_v4().simple()));
     let target = rollcall::db::connect(&format!("sqlite://{}", sqlite_path.display()))
         .await
         .unwrap();
@@ -2214,4 +2304,192 @@ async fn backups_are_protected_with_a_password() {
 
     std::fs::remove_dir_all(uploads).ok();
     std::fs::remove_dir_all(dir).ok();
+}
+
+/// A printer's maintenance tasks and log come back from a backup, and a
+/// backup from before there were any restores with none.
+#[tokio::test]
+async fn maintenance_is_backed_up_and_older_backups_have_none() {
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    let backups = test_upload_dir();
+    st.backups = Arc::new(backups.clone());
+    st.uploads = Arc::new(test_upload_dir());
+    let app = signed_in(st).await;
+    let (_, x1) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({ "name": "X1C" })),
+    )
+    .await;
+    let x1 = x1["id"].as_str().unwrap().to_string();
+    let (status, task) = call(
+        &app,
+        Method::POST,
+        &format!("/printers/{x1}/maintenance/tasks"),
+        Some(json!({ "name": "Lubricate the Z rods", "every_hours": 200, "every_days": 90 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{task}");
+    let tid = task["id"].as_str().unwrap().to_string();
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/maintenance/tasks/{tid}/done"),
+        Some(json!({ "note": "Super lube" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, nozzle) = call(
+        &app,
+        Method::POST,
+        "/equipment",
+        Some(json!({
+            "category": "accessory", "kind": "nozzle", "name": "Brass 0.4",
+            "printer_id": x1, "installed": true
+        })),
+    )
+    .await;
+    let nozzle = nozzle["id"].as_str().unwrap().to_string();
+    call(
+        &app,
+        Method::POST,
+        &format!("/equipment/{nozzle}/wear/reset"),
+        None,
+    )
+    .await;
+    let log_path = format!("/printers/{x1}/maintenance/log");
+    let (_, before) = call(&app, Method::GET, &log_path, None).await;
+    assert_eq!(before.as_array().unwrap().len(), 2, "{before}");
+
+    let (status, file) = call(&app, Method::POST, "/admin/backups", None).await;
+    assert_eq!(status, StatusCode::CREATED, "{file}");
+    let zip = std::fs::read(backups.join(file["name"].as_str().unwrap())).unwrap();
+
+    // Taken away, then back from the backup.
+    call(
+        &app,
+        Method::DELETE,
+        &format!("/printers/{x1}/maintenance/tasks/{tid}"),
+        None,
+    )
+    .await;
+    let (status, body) = restore_upload(&app, &unzip(&zip)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (_, tasks) = call(&app, Method::GET, "/maintenance/tasks", None).await;
+    assert_eq!(tasks[0]["id"], tid.as_str(), "{tasks}");
+    assert_eq!(tasks[0]["every_days"], 90);
+    assert!(tasks[0]["last_done_at"].is_string());
+    let (_, after) = call(&app, Method::GET, &log_path, None).await;
+    assert_eq!(after, before);
+
+    // Made the way an older version made it: no maintenance tables.
+    let older: Vec<_> = unzip(&zip)
+        .into_iter()
+        .filter(|(n, _)| n != "manifest.json")
+        .map(|(n, d)| {
+            if n != "rollcall.json" {
+                return (n, d);
+            }
+            let mut data: Value = serde_json::from_slice(&d).unwrap();
+            let tables = data["tables"].as_object_mut().unwrap();
+            assert!(tables.remove("maintenance_tasks").is_some());
+            assert!(tables.remove("maintenance_log").is_some());
+            (n, data.to_string().into_bytes())
+        })
+        .collect();
+    let (status, body) = restore_upload(&app, &older).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (_, tasks) = call(&app, Method::GET, "/maintenance/tasks", None).await;
+    assert_eq!(tasks, json!([]));
+    let (status, log) = call(&app, Method::GET, &log_path, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(log, json!([]));
+    std::fs::remove_dir_all(backups).ok();
+}
+
+/// A backup from before every account had a Shelf gives each account one
+/// when it's restored, without waiting for a restart.
+#[tokio::test]
+async fn restoring_an_older_backup_makes_the_shelves() {
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    st.uploads = Arc::new(test_upload_dir());
+    st.backups = Arc::new(test_upload_dir());
+    let app = signed_in(st).await;
+    pool.run(rollcall::db::q("DELETE FROM locations"))
+        .await
+        .unwrap();
+    let (status, file) = call(&app, Method::POST, "/admin/backups", None).await;
+    assert_eq!(status, StatusCode::CREATED, "{file}");
+    let name = file["name"].as_str().unwrap().to_string();
+    let (status, r) = call(
+        &app,
+        Method::POST,
+        &format!("/admin/backups/{name}/restore"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    let (_, all) = call(&app, Method::GET, "/locations", None).await;
+    let all = all.as_array().unwrap();
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert_eq!(all[0]["is_shelf"], true);
+}
+
+/// Typed exchange rates come back from a backup. One made before Rollcall
+/// had exchange rates leaves the rates here as they are.
+#[tokio::test]
+async fn exchange_rates_are_backed_up_and_older_backups_keep_them() {
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    let backups = test_upload_dir();
+    st.backups = Arc::new(backups.clone());
+    st.uploads = Arc::new(test_upload_dir());
+    let app = signed_in(st).await;
+    let set = async |body: Value| {
+        let (status, r) = call(&app, Method::PUT, "/exchange-rates", Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{r}");
+        r
+    };
+    set(json!({ "manual": { "USD": 1.25 } })).await;
+    let (status, file) = call(&app, Method::POST, "/admin/backups", None).await;
+    assert_eq!(status, StatusCode::CREATED, "{file}");
+    let zip = std::fs::read(backups.join(file["name"].as_str().unwrap())).unwrap();
+
+    // Changed, then back from the backup.
+    set(json!({ "manual": { "USD": 2, "GBP": 0.8 } })).await;
+    let (status, body) = restore_upload(&app, &unzip(&zip)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (_, r) = call(&app, Method::GET, "/exchange-rates", None).await;
+    assert_eq!(r["rates"].as_array().unwrap().len(), 1, "{r}");
+    assert_eq!(r["rates"][0]["manual"], 1.25, "{r}");
+
+    // Made the way an older version made it: no exchange rates.
+    set(json!({ "manual": { "GBP": 0.8 } })).await;
+    let older: Vec<_> = unzip(&zip)
+        .into_iter()
+        .filter(|(n, _)| n != "manifest.json")
+        .map(|(n, d)| {
+            if n != "rollcall.json" {
+                return (n, d);
+            }
+            let mut data: Value = serde_json::from_slice(&d).unwrap();
+            let tables = data["tables"].as_object_mut().unwrap();
+            assert!(tables.remove("exchange_rates").is_some());
+            (n, data.to_string().into_bytes())
+        })
+        .collect();
+    let (status, body) = restore_upload(&app, &older).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (_, r) = call(&app, Method::GET, "/exchange-rates", None).await;
+    let kept: Vec<&str> = r["rates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x["currency"].as_str().unwrap())
+        .collect();
+    assert_eq!(kept, ["GBP", "USD"], "{r}");
+    std::fs::remove_dir_all(backups).ok();
 }

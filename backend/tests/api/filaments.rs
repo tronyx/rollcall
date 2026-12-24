@@ -838,3 +838,207 @@ async fn a_product_page_is_kept_on_a_filament_that_had_none() {
     let (_, f) = call(&app, Method::GET, &format!("/filaments/{filament}"), None).await;
     assert_eq!(f["source_url"], "https://example.com/petg-hf-teal");
 }
+
+/// What you paid for a filament before: a kilo's price from each of your own
+/// spools of it, newest first, with the lowest, average and latest kept apart
+/// per currency.
+#[tokio::test]
+async fn prices_paid_for_a_filament() {
+    let pool = test_db().await;
+    let (alice, _) = as_user(&pool, "alice").await;
+    let (carol, _) = as_user(&pool, "carol").await;
+    let (dave, _) = as_user(&pool, "dave").await;
+    let add = async |app: &Router, extra: Value| {
+        let mut body = new_spool("Black", "000", 800.0);
+        for (k, v) in extra.as_object().unwrap() {
+            body[k] = v.clone();
+        }
+        let (code, s) = call(app, Method::POST, "/spools", Some(body)).await;
+        assert_eq!(code, StatusCode::CREATED, "{s}");
+        s
+    };
+    // 1 kg for 25 in March, on a shelf Alice shares.
+    let (_, shelf) = call(&alice, Method::POST, "/locations/shelf", None).await;
+    let shelf_id = shelf["id"].as_str().unwrap().to_string();
+    let first = add(
+        &alice,
+        json!({
+            "purchase_price": 25, "purchase_date": "2026-03-01", "vendor": "the shop",
+            "location_id": shelf_id
+        }),
+    )
+    .await;
+    let filament = first["filament_id"].as_str().unwrap().to_string();
+    let uri = format!("/filaments/{filament}/prices");
+    // Two 1 kg rolls for 40 in June, on sale, used up: 20 a kilo.
+    add(
+        &alice,
+        json!({
+            "purchase_price": 40, "purchase_date": "2026-06-01", "spool_count": 2,
+            "initial_weight_g": 2000, "remaining_weight_g": 0, "status": "empty",
+            "discounted": true, "discount_note": "Black Friday"
+        }),
+    )
+    .await;
+    // 0.5 kg for 15 in May, archived: 30 a kilo.
+    add(
+        &alice,
+        json!({
+            "purchase_price": 15, "purchase_date": "2026-05-01",
+            "initial_weight_g": 500, "remaining_weight_g": 100, "status": "archived"
+        }),
+    )
+    .await;
+    // In euros, with no purchase date: dated when it was added.
+    let euro = add(&alice, json!({ "purchase_price": 18, "currency": "EUR" })).await;
+    // No price: left out.
+    add(&alice, json!({ "purchase_price": null })).await;
+
+    let (code, r) = call(&alice, Method::GET, &uri, None).await;
+    assert_eq!(code, StatusCode::OK, "{r}");
+    let points = r["points"].as_array().unwrap();
+    assert_eq!(points.len(), 4, "{r}");
+    // The day it was added, in UTC.
+    let today = euro["created_at"].as_str().unwrap()[..10].to_string();
+    let dates: Vec<&str> = points.iter().map(|p| p["date"].as_str().unwrap()).collect();
+    assert_eq!(
+        dates,
+        [today.as_str(), "2026-06-01", "2026-05-01", "2026-03-01"]
+    );
+    assert_eq!(points[0]["currency"], "EUR");
+    assert_eq!(points[0]["undated"], true);
+    assert_eq!(points[0]["price_per_kg"], 18.0);
+    assert_eq!(points[1]["undated"], false);
+    assert_eq!(points[1]["price_per_kg"], 20.0);
+    assert_eq!(points[1]["price_paid"], 40.0);
+    assert_eq!(points[1]["spool_count"], 2);
+    assert_eq!(points[1]["weight_g"], 2000.0);
+    assert_eq!(points[1]["discounted"], true);
+    assert_eq!(points[1]["discount_note"], "Black Friday");
+    assert_eq!(points[1]["lowest"], true);
+    assert_eq!(points[2]["price_per_kg"], 30.0);
+    assert_eq!(points[2]["lowest"], false);
+    assert_eq!(points[3]["price_per_kg"], 25.0);
+    assert_eq!(points[3]["vendor"], "the shop");
+    assert_eq!(points[0]["lowest"], true);
+
+    // Each currency on its own, never converted.
+    let currencies = r["currencies"].as_array().unwrap();
+    assert_eq!(currencies.len(), 2, "{r}");
+    assert_eq!(currencies[0]["currency"], "EUR");
+    assert_eq!(currencies[0]["lowest"], 18.0);
+    assert_eq!(currencies[0]["average"], 18.0);
+    assert_eq!(currencies[0]["latest"], 18.0);
+    assert_eq!(currencies[0]["count"], 1);
+    assert_eq!(currencies[1]["currency"], "USD");
+    assert_eq!(currencies[1]["lowest"], 20.0);
+    // 80 paid for 3.5 kg in all.
+    assert_eq!(currencies[1]["average"], 22.86);
+    assert_eq!(currencies[1]["latest"], 20.0);
+    assert_eq!(currencies[1]["count"], 3);
+
+    // Someone Alice shares her spools with sees none of her prices, even
+    // allowed to edit them.
+    let (code, _) = call(
+        &alice,
+        Method::PUT,
+        &format!("/locations/{shelf_id}/shares"),
+        Some(json!({ "username": "carol", "access": "edit" })),
+    )
+    .await;
+    assert!(code.is_success());
+    let (code, seen) = call(&carol, Method::GET, &uri, None).await;
+    assert_eq!(code, StatusCode::OK, "{seen}");
+    assert_eq!(seen["points"], json!([]), "{seen}");
+    assert_eq!(seen["currencies"], json!([]), "{seen}");
+    // Alice still sees all of hers.
+    let (_, r) = call(&alice, Method::GET, &uri, None).await;
+    assert_eq!(r["points"].as_array().unwrap().len(), 4, "{r}");
+
+    // A filament you can't see at all isn't there.
+    let (code, _) = call(&dave, Method::GET, &uri, None).await;
+    assert_eq!(code, StatusCode::NOT_FOUND);
+    let (code, _) = call(
+        &alice,
+        Method::GET,
+        &format!("/filaments/{}/prices", uuid::Uuid::new_v4()),
+        None,
+    )
+    .await;
+    assert_eq!(code, StatusCode::NOT_FOUND);
+}
+
+/// One purchase is one price, even once its rolls are taken out one by one;
+/// a free spool or a gift is nothing paid; equal prices are all the lowest;
+/// two buys on one day list the one added last first.
+#[tokio::test]
+async fn prices_paid_fold_a_split_purchase_and_skip_free_spools() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let add = async |extra: Value| {
+        let mut body = new_spool("Black", "000", 800.0);
+        for (k, v) in extra.as_object().unwrap() {
+            body[k] = v.clone();
+        }
+        let (code, s) = call(&app, Method::POST, "/spools", Some(body)).await;
+        assert_eq!(code, StatusCode::CREATED, "{s}");
+        s
+    };
+    // Three sealed rolls of 333.33 g for 10.00 in all, with no purchase date.
+    let pack = add(json!({
+        "purchase_price": 10, "spool_count": 3, "initial_weight_g": 1000,
+        "remaining_weight_g": 1000, "status": "sealed"
+    }))
+    .await;
+    let filament = pack["filament_id"].as_str().unwrap().to_string();
+    let pack_id = pack["id"].as_str().unwrap().to_string();
+    let uri = format!("/filaments/{filament}/prices");
+    // Open two of them: each comes out into an entry of its own.
+    let mut opened = Vec::new();
+    for (count, weight) in [(3, json!(1000)), (2, json!(666.67))] {
+        let (code, one) = call(
+            &app,
+            Method::PUT,
+            &format!("/spools/{pack_id}"),
+            Some(json!({
+                "filament_id": filament, "status": "active", "initial_weight_g": weight,
+                "spool_count": count, "purchase_price": 10, "currency": "USD"
+            })),
+        )
+        .await;
+        assert_eq!(code, StatusCode::OK, "{one}");
+        assert_ne!(one["id"], pack["id"], "{one}");
+        // Dated as the pack, not the day it was opened.
+        assert_eq!(one["created_at"], pack["created_at"], "{one}");
+        opened.push(one);
+    }
+    let (_, r) = call(&app, Method::GET, &uri, None).await;
+    let points = r["points"].as_array().unwrap();
+    assert_eq!(points.len(), 1, "{r}");
+    assert_eq!(points[0]["price_per_kg"], 10.0, "{r}");
+    assert_eq!(points[0]["price_paid"], 10.0, "{r}");
+    assert_eq!(points[0]["spool_count"], 3, "{r}");
+    assert_eq!(points[0]["weight_g"], 1000.0, "{r}");
+    assert_eq!(points[0]["undated"], true, "{r}");
+    assert_eq!(points[0]["spool_ids"].as_array().unwrap().len(), 3, "{r}");
+    assert_eq!(r["currencies"][0]["lowest"], 10.0, "{r}");
+
+    // Free, or a gift: nothing paid, so left out.
+    add(json!({ "purchase_price": 0, "purchase_date": "2026-02-01" })).await;
+    add(json!({ "purchase_price": 5, "purchase_date": "2026-02-02", "acquisition": "gift" })).await;
+    let (_, r) = call(&app, Method::GET, &uri, None).await;
+    assert_eq!(r["points"].as_array().unwrap().len(), 1, "{r}");
+
+    // Two buys on one day: the one added last first. Equal lowest prices are
+    // both marked.
+    add(json!({ "purchase_price": 10, "purchase_date": "2026-04-01", "vendor": "A" })).await;
+    add(json!({ "purchase_price": 12, "purchase_date": "2026-04-01", "vendor": "B" })).await;
+    let (_, r) = call(&app, Method::GET, &uri, None).await;
+    let points = r["points"].as_array().unwrap();
+    assert_eq!(points.len(), 3, "{r}");
+    assert_eq!(points[1]["vendor"], "B", "{r}");
+    assert_eq!(points[2]["vendor"], "A", "{r}");
+    assert_eq!(points[0]["lowest"], true, "{r}");
+    assert_eq!(points[1]["lowest"], false, "{r}");
+    assert_eq!(points[2]["lowest"], true, "{r}");
+}

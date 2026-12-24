@@ -9,7 +9,7 @@ async fn a_move_swaps_or_moves_out_the_spool_that_is_there() {
     let mut locs = Vec::new();
     for (name, kind, capacity) in [
         ("AMS 1", "ams_slot", json!(1)),
-        ("Shelf", "shelf", json!(null)),
+        ("Rack", "shelf", json!(null)),
         ("Dry box", "dry_box", json!(null)),
     ] {
         let (status, l) = call(
@@ -236,7 +236,8 @@ async fn adds_many_locations_at_once() {
     assert_eq!(status, StatusCode::CREATED);
     assert_eq!(more[1]["name"], "Dry box 14");
     let (_, all) = call(&app, Method::GET, "/locations", None).await;
-    assert_eq!(all.as_array().unwrap().len(), 15);
+    // And the shelf every account has.
+    assert_eq!(all.as_array().unwrap().len(), 16);
 
     // All taken, too many, or no name.
     for (body, want) in [
@@ -258,7 +259,7 @@ async fn adds_many_locations_at_once() {
         assert_eq!(status, want);
     }
     let (_, all) = call(&app, Method::GET, "/locations", None).await;
-    assert_eq!(all.as_array().unwrap().len(), 15);
+    assert_eq!(all.as_array().unwrap().len(), 16);
 }
 
 #[tokio::test]
@@ -422,7 +423,11 @@ async fn nested_locations_and_activity() {
     assert_eq!(feed[1]["owner_username"], "alice");
     // The box's parent isn't shared with Bob... the garage is, and has no parent.
     let (_, locs) = call(&bob, Method::GET, "/locations", None).await;
-    assert_eq!(locs.as_array().unwrap().len(), 1);
+    assert_eq!(
+        locs.as_array().unwrap().len(),
+        2,
+        "his shelf and the garage"
+    );
 
     // Deleting the garage lifts the box to the top.
     let (status, _) = call(&alice, Method::DELETE, &format!("/spools/{red_id}"), None).await;
@@ -483,7 +488,8 @@ async fn locations_are_put_in_the_order_given() {
         .iter()
         .map(|l| l["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["Shelf C", "Shelf A", "Shelf B"]);
+    // The shelf every account has comes first, at its sort order 0.
+    assert_eq!(names, ["Shelf", "Shelf C", "Shelf A", "Shelf B"]);
 
     // Someone else's location stops the whole change.
     let (status, _) = call(
@@ -495,7 +501,7 @@ async fn locations_are_put_in_the_order_given() {
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     let (_, list) = call(&app, Method::GET, "/locations", None).await;
-    assert_eq!(list[0]["name"], "Shelf C");
+    assert_eq!(list[1]["name"], "Shelf C");
 
     let (status, _) = call(
         &app,
@@ -505,4 +511,386 @@ async fn locations_are_put_in_the_order_given() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+/// Your own locations of the shelf kind, or named Shelf.
+async fn shelves(app: &Router) -> Vec<Value> {
+    let (_, all) = call(app, Method::GET, "/locations", None).await;
+    all.as_array()
+        .unwrap()
+        .iter()
+        .filter(|l| {
+            l["access"] == "owner"
+                && (l["kind"] == "shelf"
+                    || l["name"].as_str().unwrap().eq_ignore_ascii_case("shelf"))
+        })
+        .cloned()
+        .collect()
+}
+
+#[tokio::test]
+async fn every_new_account_has_its_shelf() {
+    let pool = test_db().await;
+    let (alice, _) = as_user(&pool, "alice").await;
+    let mine = shelves(&alice).await;
+    assert_eq!(mine.len(), 1, "{mine:?}");
+    assert_eq!(mine[0]["name"], "Shelf");
+    assert_eq!(mine[0]["kind"], "shelf");
+    assert_eq!(mine[0]["parent_id"], Value::Null);
+    assert_eq!(mine[0]["is_shelf"], true);
+    // It's the one the app puts new spools on.
+    let (_, shelf) = call(&alice, Method::POST, "/locations/shelf", None).await;
+    assert_eq!(shelf["id"], mine[0]["id"]);
+    // Making shelves at start-up adds none for an account that has one.
+    let made = rollcall::repo::lookups::make_shelves(&pool).await.unwrap();
+    assert_eq!(made, 0);
+    assert_eq!(shelves(&alice).await.len(), 1);
+}
+
+#[tokio::test]
+async fn shelves_are_made_once_for_accounts_without_one() {
+    let pool = test_db().await;
+    let (alice, _) = as_user(&pool, "alice").await;
+    let (bob, _) = as_user(&pool, "bob").await;
+    let (carol, _) = as_user(&pool, "carol").await;
+    // Accounts from before every account had a shelf have none.
+    pool.run(rollcall::db::q("DELETE FROM locations"))
+        .await
+        .unwrap();
+    // Bob has a shelf-kind location he renamed; Carol one named "shelf"
+    // of another kind.
+    let (status, _) = call(
+        &bob,
+        Method::POST,
+        "/locations",
+        Some(json!({ "name": "Rack", "kind": "shelf" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, _) = call(
+        &carol,
+        Method::POST,
+        "/locations",
+        Some(json!({ "name": "shelf", "kind": "other" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    let made = rollcall::repo::lookups::make_shelves(&pool).await.unwrap();
+    assert_eq!(made, 1, "only Alice had none");
+    let again = rollcall::repo::lookups::make_shelves(&pool).await.unwrap();
+    assert_eq!(again, 0);
+    let alices = shelves(&alice).await;
+    assert_eq!(alices.len(), 1);
+    assert_eq!(alices[0]["name"], "Shelf");
+    let bobs = shelves(&bob).await;
+    assert_eq!(bobs.len(), 1);
+    assert_eq!(bobs[0]["name"], "Rack");
+    let carols = shelves(&carol).await;
+    assert_eq!(carols.len(), 1);
+    assert_eq!(carols[0]["kind"], "other");
+}
+
+#[tokio::test]
+async fn the_shelf_stays_put_but_can_be_renamed() {
+    let pool = test_db().await;
+    let (alice, _) = as_user(&pool, "alice").await;
+    let (_, shelf) = call(&alice, Method::POST, "/locations/shelf", None).await;
+    let uri = format!("/locations/{}", shelf["id"].as_str().unwrap());
+
+    // It can't be deleted.
+    let (status, err) = call(&alice, Method::DELETE, &uri, None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{err}");
+    assert_eq!(
+        err["error"]["message"],
+        "The Shelf can't be deleted: it's where new spools and spools out of a printer go. \
+         Rename it if you like."
+    );
+
+    // It can't go inside another location.
+    let (_, garage) = call(
+        &alice,
+        Method::POST,
+        "/locations",
+        Some(json!({ "name": "Garage", "kind": "other" })),
+    )
+    .await;
+    let garage_id = garage["id"].as_str().unwrap().to_string();
+    let (status, err) = call(
+        &alice,
+        Method::PUT,
+        &uri,
+        Some(json!({ "name": "Shelf", "kind": "shelf", "parent_id": garage_id })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{err}");
+    // Nor stop being of the shelf kind.
+    let (status, err) = call(
+        &alice,
+        Method::PUT,
+        &uri,
+        Some(json!({ "name": "Shelf", "kind": "dry_box" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{err}");
+
+    // It can be renamed, and stays the shelf.
+    let (status, renamed) = call(
+        &alice,
+        Method::PUT,
+        &uri,
+        Some(json!({ "name": "Main rack", "kind": "shelf", "description": "By the door" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{renamed}");
+    assert_eq!(renamed["name"], "Main rack");
+    assert_eq!(renamed["is_shelf"], true);
+    let (_, still) = call(&alice, Method::POST, "/locations/shelf", None).await;
+    assert_eq!(still["id"], shelf["id"]);
+    assert_eq!(shelves(&alice).await.len(), 1);
+
+    // Other locations still go, a second shelf-kind one too.
+    let (status, _) = call(
+        &alice,
+        Method::DELETE,
+        &format!("/locations/{garage_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, spare) = call(
+        &alice,
+        Method::POST,
+        "/locations",
+        Some(json!({ "name": "Spare shelf", "kind": "shelf" })),
+    )
+    .await;
+    let (status, _) = call(
+        &alice,
+        Method::DELETE,
+        &format!("/locations/{}", spare["id"].as_str().unwrap()),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+}
+
+/// Your own Shelf, as the API marks it.
+async fn the_shelf(app: &Router) -> Value {
+    let (_, all) = call(app, Method::GET, "/locations", None).await;
+    let marked: Vec<Value> = all
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|l| l["is_shelf"] == true)
+        .cloned()
+        .collect();
+    assert_eq!(marked.len(), 1, "{all}");
+    marked[0].clone()
+}
+
+async fn add_location(app: &Router, body: Value) -> String {
+    let (status, l) = call(app, Method::POST, "/locations", Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{l}");
+    l["id"].as_str().unwrap().to_string()
+}
+
+#[tokio::test]
+async fn a_shelf_known_by_its_name_keeps_its_name_or_takes_the_kind() {
+    let pool = test_db().await;
+    let (carol, _) = as_user(&pool, "carol").await;
+    pool.run(rollcall::db::q("DELETE FROM locations"))
+        .await
+        .unwrap();
+    let garage = add_location(&carol, json!({ "name": "Garage", "kind": "other" })).await;
+    let attic = add_location(&carol, json!({ "name": "Attic", "kind": "other" })).await;
+    let shelf = add_location(
+        &carol,
+        json!({ "name": "shelf", "kind": "other", "parent_id": garage }),
+    )
+    .await;
+    assert_eq!(the_shelf(&carol).await["id"], shelf.as_str());
+    let uri = format!("/locations/{shelf}");
+
+    // Already inside a location, it can move to another.
+    let (status, moved) = call(
+        &carol,
+        Method::PUT,
+        &uri,
+        Some(json!({ "name": "shelf", "kind": "other", "parent_id": attic })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{moved}");
+    assert_eq!(the_shelf(&carol).await["id"], shelf.as_str());
+
+    // Renamed, it would stop being the Shelf.
+    let (status, err) = call(
+        &carol,
+        Method::PUT,
+        &uri,
+        Some(json!({ "name": "Rack", "kind": "other", "parent_id": attic })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{err}");
+
+    // A new top-level location of the shelf kind would take its place.
+    let (status, err) = call(
+        &carol,
+        Method::POST,
+        "/locations",
+        Some(json!({ "name": "Rack", "kind": "shelf" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{err}");
+    let (status, err) = call(
+        &carol,
+        Method::POST,
+        "/locations/batch",
+        Some(json!({ "name": "Rack", "kind": "shelf", "count": 2 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{err}");
+    // Inside another location it's fine.
+    add_location(
+        &carol,
+        json!({ "name": "Rack", "kind": "shelf", "parent_id": garage }),
+    )
+    .await;
+
+    // At the top and of the shelf kind, it can then be renamed.
+    let (status, ok) = call(
+        &carol,
+        Method::PUT,
+        &uri,
+        Some(json!({ "name": "shelf", "kind": "shelf" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{ok}");
+    let (status, ok) = call(
+        &carol,
+        Method::PUT,
+        &uri,
+        Some(json!({ "name": "Main rack", "kind": "shelf" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{ok}");
+    assert_eq!(the_shelf(&carol).await["id"], shelf.as_str());
+}
+
+#[tokio::test]
+async fn another_location_cant_take_the_shelfs_place() {
+    let pool = test_db().await;
+    let (alice, _) = as_user(&pool, "alice").await;
+    // Locations from before every account had a Shelf, older than the one
+    // made at start-up.
+    pool.run(rollcall::db::q("DELETE FROM locations"))
+        .await
+        .unwrap();
+    let garage = add_location(&alice, json!({ "name": "Garage", "kind": "other" })).await;
+    let rack = add_location(
+        &alice,
+        json!({ "name": "Rack", "kind": "shelf", "parent_id": garage }),
+    )
+    .await;
+    assert_eq!(
+        rollcall::repo::lookups::make_shelves(&pool).await.unwrap(),
+        1
+    );
+    let shelf = the_shelf(&alice).await;
+    assert_eq!(shelf["name"], "Shelf");
+
+    // Rack moved to the top, or Garage made a shelf, would be the Shelf.
+    let (status, err) = call(
+        &alice,
+        Method::PUT,
+        &format!("/locations/{rack}"),
+        Some(json!({ "name": "Rack", "kind": "shelf" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{err}");
+    let (status, err) = call(
+        &alice,
+        Method::PUT,
+        &format!("/locations/{garage}"),
+        Some(json!({ "name": "Garage", "kind": "shelf" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{err}");
+    // Deleting Garage would lift Rack to the top.
+    let (status, err) = call(
+        &alice,
+        Method::DELETE,
+        &format!("/locations/{garage}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{err}");
+    let (_, all) = call(&alice, Method::GET, "/locations", None).await;
+    assert_eq!(all.as_array().unwrap().len(), 3, "nothing changed: {all}");
+    assert_eq!(the_shelf(&alice).await["id"], shelf["id"]);
+
+    // Changes that leave the Shelf alone still go through.
+    let (status, ok) = call(
+        &alice,
+        Method::PUT,
+        &format!("/locations/{rack}"),
+        Some(json!({ "name": "Top rack", "kind": "dry_box" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{ok}");
+    let (status, _) = call(
+        &alice,
+        Method::DELETE,
+        &format!("/locations/{garage}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(the_shelf(&alice).await["id"], shelf["id"]);
+}
+
+#[tokio::test]
+async fn someone_elses_shelf_is_not_yours() {
+    let pool = test_db().await;
+    let (alice, _) = as_user(&pool, "alice").await;
+    let (bob, _) = as_user(&pool, "bob").await;
+    let alices = the_shelf(&alice).await;
+    let (status, _) = call(
+        &alice,
+        Method::PUT,
+        &format!("/locations/{}/shares", alices["id"].as_str().unwrap()),
+        Some(json!({ "username": "bob", "access": "edit" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, all) = call(&bob, Method::GET, "/locations", None).await;
+    let shared = all
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["id"] == alices["id"])
+        .unwrap();
+    assert_eq!(shared["is_shelf"], false);
+    assert_ne!(the_shelf(&bob).await["id"], alices["id"]);
+}
+
+#[tokio::test]
+async fn the_first_account_keeps_an_older_shelf() {
+    let pool = test_db().await;
+    // A shelf from before accounts existed belongs to the first one.
+    pool.run(
+        rollcall::db::q(
+            "INSERT INTO locations (id, name, kind, created_at, updated_at) \
+             VALUES ($1, 'Old shelf', 'shelf', $2, $2)",
+        )
+        .bind(rollcall::db::new_id())
+        .bind(rollcall::db::now()),
+    )
+    .await
+    .unwrap();
+    let (alice, _) = as_user(&pool, "alice").await;
+    let mine = shelves(&alice).await;
+    assert_eq!(mine.len(), 1, "{mine:?}");
+    assert_eq!(mine[0]["name"], "Old shelf");
+    assert_eq!(mine[0]["is_shelf"], true);
 }

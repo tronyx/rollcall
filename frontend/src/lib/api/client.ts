@@ -16,6 +16,10 @@ import type {
 	SaveAiSettings,
 	LoggingSettings,
 	UpdateLoggingSettings,
+	RetentionSettings,
+	UpdateRetentionSettings,
+	ExchangeRates,
+	UpdateExchangeRates,
 	UpdateStatus,
 	About,
 	BackupCheck,
@@ -95,6 +99,7 @@ import type {
 	NewQueueEntry,
 	UpdateQueueEntry,
 	UsageStats,
+	SlicerAccuracy,
 	StorageUse,
 	AssignSlot,
 	SlicerProfile,
@@ -116,9 +121,11 @@ import type {
 	SpoolmanClient,
 	SpoolmanToken,
 	TunedSettings,
+	FilamentPrices,
 	UpdateFilament,
 	UpdateSpool,
 	WeightAdjustment,
+	CheckSpool,
 	WeightChange,
 	ByHandPrint,
 	MoveSpool,
@@ -135,7 +142,12 @@ import type {
 	Dryer,
 	DryingSession,
 	LocationHumidity,
+	MaintenanceDone,
+	MaintenanceEntry,
+	MaintenanceTask,
 	NewDryer,
+	NewMaintenanceEntry,
+	SaveMaintenanceTask,
 	ReorderOutlook,
 	SaveWear,
 	SpoolDrying,
@@ -585,6 +597,16 @@ export const api = {
 		request<LoggingSettings>('PUT', '/admin/logging', body),
 	/** Where the browser downloads the log files from, in one ZIP. */
 	logsUrl: () => serverUrl('/api/admin/logs.zip'),
+	retentionSettings: () => request<RetentionSettings>('GET', '/admin/retention'),
+	saveRetentionSettings: (body: UpdateRetentionSettings) =>
+		request<RetentionSettings>('PUT', '/admin/retention', body),
+	/** What 1 EUR buys in each currency, so totals in several currencies add up. */
+	exchangeRates: () => request<ExchangeRates>('GET', '/exchange-rates'),
+	/** Admins only: the daily fetch on or off, and typed rates (null takes one away). */
+	saveExchangeRates: (body: UpdateExchangeRates) =>
+		request<ExchangeRates>('PUT', '/exchange-rates', body),
+	/** Admins only: fetches the bank's rates now (409 when the fetch is off). */
+	fetchExchangeRates: () => request<ExchangeRates>('POST', '/admin/exchange-rates/fetch'),
 	/** Asks the chosen model to read a short sample. */
 	testAi: () => request<{ draft: ParseDraft }>('POST', '/admin/ai/test', undefined, AI),
 	updateBackupSettings: (body: BackupSettings) =>
@@ -704,6 +726,9 @@ export const api = {
 	deleteSpool: (id: string) => request<void>('DELETE', `/spools/${id}`),
 	adjustWeight: (id: string, body: WeightAdjustment) =>
 		request<WeightChange>('POST', `/spools/${id}/weight`, body),
+	/** Marks the spool as seen where Rollcall says it is, with what it weighs if given. */
+	checkSpool: (id: string, body: CheckSpool = {}) =>
+		request<Spool>('POST', `/spools/${id}/checked`, body),
 	/**
 	 * Puts the spool in a location and, when asked, moves the spools already
 	 * there out of its way in the same step.
@@ -804,6 +829,8 @@ export const api = {
 	updateEquipment: (id: string, body: SaveEquipment) =>
 		request<Equipment>('PUT', `/equipment/${id}`, body),
 	deleteEquipment: (id: string) => request<void>('DELETE', `/equipment/${id}`),
+	/** "Used one": one fewer, never below 0. */
+	useEquipment: (id: string) => request<Equipment>('POST', `/equipment/${id}/use`),
 	humidity: (spoolId: string) => request<HumidityReading[]>('GET', `/spools/${spoolId}/humidity`),
 	/** A spool's readings, newest first, 200 at a time. */
 	humidityPage: (spoolId: string, cursor?: string) =>
@@ -821,6 +848,24 @@ export const api = {
 	wear: () => request<Wear[]>('GET', '/equipment/wear'),
 	saveWear: (id: string, body: SaveWear) => request<Wear>('PUT', `/equipment/${id}/wear`, body),
 	resetWear: (id: string) => request<Wear>('POST', `/equipment/${id}/wear/reset`),
+	/** Every maintenance task on every printer, with how close each is. */
+	maintenanceTasks: () => request<MaintenanceTask[]>('GET', '/maintenance/tasks'),
+	createMaintenanceTask: (printerId: string, body: SaveMaintenanceTask) =>
+		request<MaintenanceTask>('POST', `/printers/${printerId}/maintenance/tasks`, body),
+	updateMaintenanceTask: (printerId: string, id: string, body: SaveMaintenanceTask) =>
+		request<MaintenanceTask>('PUT', `/printers/${printerId}/maintenance/tasks/${id}`, body),
+	deleteMaintenanceTask: (printerId: string, id: string) =>
+		request<void>('DELETE', `/printers/${printerId}/maintenance/tasks/${id}`),
+	/** A task was done: it's logged and counts again from then. */
+	maintenanceDone: (id: string, body: MaintenanceDone = {}) =>
+		request<MaintenanceTask>('POST', `/maintenance/tasks/${id}/done`, body),
+	/** What was done on a printer, newest first. */
+	maintenanceLog: (printerId: string) =>
+		request<MaintenanceEntry[]>('GET', `/printers/${printerId}/maintenance/log`),
+	addMaintenanceEntry: (printerId: string, body: NewMaintenanceEntry) =>
+		request<MaintenanceEntry>('POST', `/printers/${printerId}/maintenance/log`, body),
+	deleteMaintenanceEntry: (printerId: string, id: string) =>
+		request<void>('DELETE', `/printers/${printerId}/maintenance/log/${id}`),
 	/** Your spools that are drying now. */
 	drying: () => request<DryingSession[]>('GET', '/spools/drying'),
 	spoolDrying: (spoolId: string) => request<SpoolDrying>('GET', `/spools/${spoolId}/drying`),
@@ -1020,6 +1065,12 @@ export const api = {
 			'GET',
 			`/stats/usage${toQuery({ months, tz: -new Date().getTimezoneOffset() })}`
 		),
+	/** Slicer grams against the scale, for weigh-ins in the last `months` months. */
+	slicerAccuracy: (months = 12) =>
+		request<SlicerAccuracy>(
+			'GET',
+			`/stats/slicer-accuracy${toQuery({ months, tz: -new Date().getTimezoneOffset() })}`
+		),
 	/** G-code, or just its comment lines (see `gcodeSummary`). */
 	/** Logs a print from G-code you've printed, taking its filament now. */
 	logPrint: (name: string, gcode: string) =>
@@ -1048,6 +1099,9 @@ export const api = {
 		request<SlicerProfile[]>('GET', `/slicer-profiles${toQuery({ filament_id: filamentId })}`),
 	saveSlicerProfile: (body: SlicerProfile) =>
 		request<SlicerProfile>('PUT', '/slicer-profiles', body),
+	/** What you paid for a filament before, from your own spools of it. */
+	filamentPrices: (filamentId: string) =>
+		request<FilamentPrices>('GET', `/filaments/${filamentId}/prices`),
 	tuned: (filamentId: string) => request<TunedSettings[]>('GET', `/filaments/${filamentId}/tuned`),
 	saveTuned: (filamentId: string, body: SaveTunedSettings) =>
 		request<TunedSettings>('PUT', `/filaments/${filamentId}/tuned`, body),

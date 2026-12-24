@@ -6,11 +6,14 @@ import {
 	nozzleSetters,
 	KIND_SUGGESTIONS,
 	kindLabel,
+	lowCount,
+	lowLine,
 	makerLine,
 	partKind,
 	printerLine,
 	specLine,
-	usedIds
+	usedIds,
+	withLow
 } from './equipment';
 
 describe('equipment', () => {
@@ -154,5 +157,47 @@ describe('nozzleSetters', () => {
 				item({ name: 'Retired', retired: true, updated_at: '2026-12-09T00:00:00Z' })
 			])
 		).toEqual({ p1: 'Hardened 0.6' });
+	});
+});
+
+describe('running low', () => {
+	const item = (o: Partial<Equipment>) =>
+		({
+			id: 'e',
+			category: 'equipment',
+			brand_id: null,
+			printer_id: null,
+			retired: false,
+			kind: null,
+			model: null,
+			brand_name: null,
+			notes: null,
+			name: 'Brass 0.4',
+			quantity: 1,
+			keep_at_least: null,
+			running_low: false,
+			...o
+		}) as Equipment;
+
+	it('counts and lists only the items running low', () => {
+		const low = item({ id: 'low', quantity: 1, keep_at_least: 2, running_low: true });
+		const fine = item({ id: 'fine', quantity: 3, keep_at_least: 2 });
+		const none = item({ id: 'none', quantity: 0 });
+		expect(lowCount([low, fine, none])).toBe(1);
+		expect(filterEquipment([low, fine, none], { low: true }).map((e) => e.id)).toEqual(['low']);
+		expect(filterEquipment([low, fine, none], { low: false })).toHaveLength(3);
+	});
+
+	it('says how many are left against the minimum', () => {
+		expect(lowLine({ quantity: 2, keep_at_least: 3 })).toBe('2 left, keep 3');
+		expect(lowLine({ quantity: 2, keep_at_least: null })).toBeNull();
+	});
+
+	it('keeps the low-only filter in the address with the rest', () => {
+		expect(withLow('', true)).toBe('?low=1');
+		expect(withLow('?printer=p1', true)).toBe('?printer=p1&low=1');
+		expect(withLow('?printer=p1&low=1', false)).toBe('?printer=p1');
+		expect(withLow('?low=1', false)).toBe('');
+		expect(withLow('?low=1', true)).toBe('?low=1');
 	});
 });

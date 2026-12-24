@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Location } from '#lib/api/types.ts';
+import type { Location, SpoolFilter } from '#lib/api/types.ts';
+import { prefs } from '#lib/state/prefs.svelte.ts';
 import { printerList } from '#lib/state/printers.svelte.ts';
 import { fakeServer } from '#lib/testing/server.ts';
 import FilterBar from './FilterBar.svelte';
@@ -18,7 +19,8 @@ const loc = (name: string): Location => ({
 	parent_id: null,
 	capacity: null,
 	spools_here: 0,
-	spools_in_printers: 0
+	spools_in_printers: 0,
+	is_shelf: false
 });
 
 afterEach(() => {
@@ -27,7 +29,7 @@ afterEach(() => {
 });
 
 describe('FilterBar', () => {
-	it('lists your printers first among the places, then the locations', async () => {
+	it('lists None first among the places, then your printers, then the locations', async () => {
 		fakeServer(({ path }) =>
 			path === '/printers' ? [{ id: 'p1', name: 'P3C-1' }] : path.startsWith('/printer') ? [] : {}
 		);
@@ -43,7 +45,22 @@ describe('FilterBar', () => {
 			.getAllByRole('checkbox')
 			.map((c) => c.closest('label')?.textContent?.trim())
 			// The places, not the bar's other ticks (starred, empty spools).
-			.filter((t) => t && ['P3C-1 (printer)', 'Attic', 'Yoopai Dry Box 46'].includes(t));
-		expect(places).toEqual(['P3C-1 (printer)', 'Attic', 'Yoopai Dry Box 46']);
+			.filter((t) => t && ['None', 'P3C-1 (printer)', 'Attic', 'Yoopai Dry Box 46'].includes(t));
+		expect(places).toEqual(['None', 'P3C-1 (printer)', 'Attic', 'Yoopai Dry Box 46']);
+	});
+
+	it('finds the spools not checked for a while, unless that is turned off', async () => {
+		fakeServer(() => []);
+		const filter: SpoolFilter = {};
+		const { unmount } = render(FilterBar, { filter, brands: [], materials: [], locations: [] });
+		const box = screen.getByRole('checkbox', { name: 'Not checked in 6 months' });
+		await fireEvent.click(box);
+		expect(filter.not_checked).toBe(true);
+		unmount();
+
+		prefs.stocktakeMonths = null;
+		render(FilterBar, { filter: {}, brands: [], materials: [], locations: [] });
+		expect(screen.queryByRole('checkbox', { name: /Not checked/ })).toBeNull();
+		prefs.stocktakeMonths = 6;
 	});
 });

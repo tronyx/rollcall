@@ -3,9 +3,9 @@ use crate::{
     db::{Db, Dec, OptDec, q},
     error::{AppError, AppResult},
     models::{
-        FailureReasonCount, FilamentRecord, InventoryStats, ModelRecord, PrintFailureReason,
-        PrintOutcome, PrintRecord, UsageGroup, UsageMonth, UsageRecords, UsageStats, UsageTotals,
-        ValueLeft,
+        FailureReasonCount, FilamentRecord, HomeCosts, InventoryStats, ModelRecord,
+        PrintFailureReason, PrintOutcome, PrintRecord, UsageGroup, UsageMonth, UsageRecords,
+        UsageStats, UsageTotals, ValueLeft,
     },
 };
 use chrono::{DateTime, Datelike, FixedOffset, TimeZone, Utc};
@@ -78,7 +78,8 @@ pub async fn inventory_stats(pool: &Db, me: Uuid) -> AppResult<InventoryStats> {
     let priced: Vec<Priced> = pool
         .all(
             q(
-                "SELECT s.purchase_price, s.initial_weight_g, s.remaining_weight_g, s.currency \
+                "SELECT s.purchase_price, s.initial_weight_g, s.remaining_weight_g, s.currency, \
+                        s.spool_count \
                FROM spools s \
                WHERE s.owner_id = $1 AND s.status NOT IN ('empty', 'archived')",
             )
@@ -86,23 +87,43 @@ pub async fn inventory_stats(pool: &Db, me: Uuid) -> AppResult<InventoryStats> {
         )
         .await?;
     let mut worth: BTreeMap<String, Decimal> = BTreeMap::new();
+    let mut spools_in: BTreeMap<String, i64> = BTreeMap::new();
     for p in priced {
         match p.purchase_price {
             Some(price) if p.initial_weight_g > Decimal::ZERO => {
                 let left = p.remaining_weight_g.max(Decimal::ZERO);
-                *worth.entry(p.currency).or_default() += price * left / p.initial_weight_g;
+                let currency = p.currency.trim().to_string();
+                // Each roll of an entry counts.
+                *spools_in.entry(currency.clone()).or_default() += i64::from(p.spool_count);
+                *worth.entry(currency).or_default() += price * left / p.initial_weight_g;
             }
             _ => stats.unpriced_spools += 1,
         }
     }
-    let mut value_left: Vec<ValueLeft> = worth
+    // Other currencies are added into yours where there's a rate.
+    let home = super::power::currency(pool, me).await?;
+    let folded = super::rates::load(pool).await?.fold(&worth, &home);
+    stats.value_converted = folded
+        .converted
+        .iter()
+        .map(|c| spools_in.get(c).copied().unwrap_or(0))
+        .sum();
+    stats.value_rates_date = folded.date;
+    let mut value_left: Vec<ValueLeft> = folded
+        .amounts
         .into_iter()
         .map(|(currency, amount)| ValueLeft {
             currency,
             amount: amount.round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero),
         })
         .collect();
-    value_left.sort_by_key(|v| std::cmp::Reverse(v.amount));
+    let converted = stats.value_converted > 0;
+    value_left.sort_by_key(|v| {
+        (
+            !(converted && v.currency == home),
+            std::cmp::Reverse(v.amount),
+        )
+    });
     stats.value_left = value_left;
 
     stats.remaining_kg = (stats.remaining_kg / Decimal::ONE_THOUSAND)
@@ -150,6 +171,7 @@ struct Priced {
     #[sqlx(try_from = "Dec")]
     remaining_weight_g: Decimal,
     currency: String,
+    spool_count: i32,
 }
 
 #[derive(sqlx::FromRow)]
@@ -349,7 +371,50 @@ pub async fn usage(pool: &Db, me: Uuid, months: u32, tz: FixedOffset) -> AppResu
         }
     }
     stats.records = records(pool, me, since).await?;
+    let rates = super::rates::load(pool).await?;
+    stats.totals.home = home_costs(&stats.totals, &power.costs, &rates, &currency);
     Ok(stats)
+}
+
+/// The cost totals added up in `home`, or None when nothing was converted.
+fn home_costs(
+    t: &UsageTotals,
+    power: &BTreeMap<String, Decimal>,
+    rates: &super::rates::Rates,
+    home: &str,
+) -> Option<HomeCosts> {
+    let add = |a: &BTreeMap<String, Decimal>, b: &BTreeMap<String, Decimal>| {
+        let mut out = a.clone();
+        for (c, v) in b {
+            *out.entry(c.clone()).or_default() += *v;
+        }
+        out
+    };
+    let filament = add(&t.costs, &t.other_costs);
+    let total = add(&filament, power);
+    let parts = [
+        rates.fold(&filament, home),
+        rates.fold(&t.failed_costs, home),
+        rates.fold(&t.other_costs, home),
+        rates.fold(&total, home),
+    ];
+    let converted: std::collections::BTreeSet<String> =
+        parts.iter().flat_map(|f| f.converted.clone()).collect();
+    let rates_date = parts.iter().filter_map(|f| f.date).min()?;
+    let [filament, failed, other, total] = parts.map(|f| {
+        let mut amounts = f.amounts;
+        round_costs(&mut amounts);
+        amounts
+    });
+    Some(HomeCosts {
+        currency: home.to_string(),
+        filament,
+        failed,
+        other,
+        total,
+        converted: converted.into_iter().collect(),
+        rates_date,
+    })
 }
 
 /// One successful print in range, with what it took.
@@ -819,6 +884,365 @@ fn summarize(
         failure_reasons: by_reason(reasons),
         records: Default::default(),
     }
+}
+
+/// A pair the slicer put under this many grams says more about the scale
+/// than the slicer, so it's left out.
+const MIN_SLICER_G: Decimal = Decimal::from_parts(20, 0, 0, false, 0);
+/// A pair whose scale grams are under half or over twice the slicer's is
+/// a bad reading (or a change nobody logged), not the slicer being off.
+const MIN_RATIO: Decimal = Decimal::from_parts(5, 0, 0, false, 1);
+const MAX_RATIO: Decimal = Decimal::from_parts(2, 0, 0, false, 0);
+/// Two weigh-ins whose implied empty-spool weights differ by this much
+/// or more were taken with different tares.
+const TARE_SLACK: Decimal = Decimal::from_parts(5, 0, 0, false, 1);
+
+/// One line of the weight log of one of your spools, with the print that
+/// took it (for a print's line, while a logged slot still points at it).
+#[derive(sqlx::FromRow)]
+struct AccuracyEvent {
+    id: i64,
+    spool_id: Uuid,
+    kind: crate::models::WeightEventKind,
+    #[sqlx(try_from = "Dec")]
+    delta_g: Decimal,
+    #[sqlx(try_from = "Dec")]
+    weight_after_g: Decimal,
+    #[sqlx(try_from = "OptDec")]
+    gross_reading_g: Option<Decimal>,
+    created_at: DateTime<Utc>,
+    #[sqlx(try_from = "i32")]
+    spool_count: u32,
+    filament_id: Uuid,
+    f_brand: Option<String>,
+    f_material: Option<String>,
+    f_product: Option<String>,
+    f_color: Option<String>,
+    f_color_hex: Option<String>,
+    /// The print whose slot took this line; None once it's undone.
+    slot_print: Option<Uuid>,
+    #[sqlx(try_from = "OptDec")]
+    slot_grams: Option<Decimal>,
+    print_owner: Option<Uuid>,
+    started_at: Option<DateTime<Utc>>,
+    finished_at: Option<DateTime<Utc>>,
+    duration_s: Option<i32>,
+    printer_id: Option<Uuid>,
+    printer_name: Option<String>,
+}
+
+/// What a pair's prints were printed on so far.
+#[derive(Clone, Copy, PartialEq)]
+enum PairPrinter {
+    /// No print yet.
+    None,
+    One(Uuid),
+    /// More than one printer, or a print on none.
+    Mixed,
+}
+
+/// A weigh-in that opens or closes a pair.
+#[derive(Clone, Copy)]
+struct Reading {
+    id: i64,
+    at: DateTime<Utc>,
+    after: Decimal,
+    /// The empty spool's weight the reading was taken with, when it can be
+    /// told: a reading of one spool that wasn't cut off at 0 g.
+    tare: Option<Decimal>,
+    /// At or under the empty spool, so shown as 0 g: the real drop is unknown.
+    clamped: bool,
+}
+
+impl Reading {
+    fn of(e: &AccuracyEvent) -> Self {
+        let clamped = e.weight_after_g <= Decimal::ZERO;
+        Self {
+            id: e.id,
+            at: e.created_at,
+            after: e.weight_after_g,
+            tare: e
+                .gross_reading_g
+                .filter(|_| e.spool_count == 1 && !clamped)
+                .map(|g| g - e.weight_after_g),
+            clamped,
+        }
+    }
+}
+
+/// The prints and other changes since a pair's opening weigh-in.
+struct Between {
+    slicer: Decimal,
+    printer: PairPrinter,
+    /// Something besides a print changed the weight.
+    broken: bool,
+    /// Anything at all came after the opening weigh-in.
+    any: bool,
+}
+
+impl Between {
+    const NONE: Self = Self {
+        slicer: Decimal::ZERO,
+        printer: PairPrinter::None,
+        broken: false,
+        any: false,
+    };
+}
+
+#[derive(Default)]
+struct AccuracyAcc {
+    name: String,
+    color_hex: Option<String>,
+    pairs: i64,
+    weigh_ins: HashSet<i64>,
+    slicer_g: Decimal,
+    scale_g: Decimal,
+}
+
+/// The scale's grams against the slicer's, as a percentage difference.
+fn accuracy_percent(slicer: Decimal, scale: Decimal) -> Decimal {
+    ((scale - slicer) * Decimal::ONE_HUNDRED / slicer)
+        .round_dp_with_strategy(1, RoundingStrategy::MidpointAwayFromZero)
+}
+
+/// The pairs of one spool's weight log, oldest first.
+struct SpoolPairs<'a> {
+    since: DateTime<Utc>,
+    me: Uuid,
+    groups: &'a mut HashMap<(Uuid, Option<Uuid>), AccuracyAcc>,
+    skipped: &'a mut i64,
+}
+
+impl SpoolPairs<'_> {
+    fn read(&mut self, events: &[&AccuracyEvent]) {
+        use crate::models::WeightEventKind;
+        let Some(first) = events.first() else {
+            return;
+        };
+        // When each of the spool's prints ran. A scale that reports while
+        // the spool prints logs weigh-ins on the way down; those say
+        // nothing about the whole print, so they neither open nor close a
+        // pair. A print with no start or time of its own has no window.
+        let windows: Vec<(DateTime<Utc>, DateTime<Utc>)> = events
+            .iter()
+            .filter(|e| e.kind == WeightEventKind::Print && e.slot_print.is_some())
+            .filter_map(|e| {
+                let end = e.finished_at.unwrap_or(e.created_at);
+                let start = e.started_at.or_else(|| {
+                    e.duration_s
+                        .map(|d| end - chrono::Duration::seconds(i64::from(d)))
+                })?;
+                (start < end).then_some((start, end))
+            })
+            .collect();
+        let printing = |at: DateTime<Utc>| windows.iter().any(|(s, e)| *s < at && at < *e);
+
+        let mut start: Option<Reading> = None;
+        let mut close: Option<Reading> = None;
+        let mut between = Between::NONE;
+        for e in events {
+            match e.kind {
+                WeightEventKind::WeighIn if printing(e.created_at) => {}
+                WeightEventKind::WeighIn => {
+                    let r = Reading::of(e);
+                    // A weigh-in right after another replaces it: weighing
+                    // again fixes a wrong reading.
+                    if close.is_some() || between.any {
+                        close = Some(r);
+                    } else {
+                        start = Some(r);
+                    }
+                }
+                kind => {
+                    if let Some(c) = close.take() {
+                        self.pair(first, start, c, &between);
+                        start = Some(c);
+                        between = Between::NONE;
+                    }
+                    between.any = true;
+                    if kind == WeightEventKind::Print && e.slot_print.is_some() {
+                        // What the slicer said, even when less was left.
+                        between.slicer += (-e.delta_g).max(e.slot_grams.unwrap_or_default());
+                        let printer = e.printer_id.filter(|_| e.print_owner == Some(self.me));
+                        between.printer = match (between.printer, printer) {
+                            (PairPrinter::None, Some(id)) => PairPrinter::One(id),
+                            (PairPrinter::One(a), Some(b)) if a == b => PairPrinter::One(a),
+                            _ => PairPrinter::Mixed,
+                        };
+                    } else {
+                        // Not a print, or a print undone since: no pair across it.
+                        between.broken = true;
+                    }
+                }
+            }
+        }
+        if let Some(c) = close {
+            self.pair(first, start, c, &between);
+        }
+    }
+
+    /// Counts the pair from `start` to `close`, if it says something.
+    fn pair(
+        &mut self,
+        spool: &AccuracyEvent,
+        start: Option<Reading>,
+        close: Reading,
+        between: &Between,
+    ) {
+        let slicer = between.slicer.round_dp(2);
+        let Some(start) = start else {
+            return;
+        };
+        if between.broken || slicer < MIN_SLICER_G || close.at < self.since {
+            return;
+        }
+        let scale = (start.after - close.after).round_dp(2);
+        let tare_moved =
+            matches!((start.tare, close.tare), (Some(a), Some(b)) if (a - b).abs() >= TARE_SLACK);
+        let ratio = scale / slicer;
+        if start.clamped || close.clamped || tare_moved || ratio < MIN_RATIO || ratio > MAX_RATIO {
+            *self.skipped += 1;
+            return;
+        }
+        let printer_id = match between.printer {
+            PairPrinter::One(id) => Some(id),
+            _ => None,
+        };
+        let a = self
+            .groups
+            .entry((spool.filament_id, printer_id))
+            .or_default();
+        if a.pairs == 0 {
+            a.name = if spool.f_color.is_some() {
+                filament_name(
+                    spool.f_brand.as_deref(),
+                    spool.f_product.as_deref().or(spool.f_material.as_deref()),
+                    spool.f_color.as_deref(),
+                )
+            } else {
+                filament_name(spool.f_brand.as_deref(), spool.f_material.as_deref(), None)
+            };
+            a.color_hex = spool.f_color_hex.clone();
+        }
+        a.pairs += 1;
+        a.weigh_ins.insert(start.id);
+        a.weigh_ins.insert(close.id);
+        a.slicer_g += slicer;
+        a.scale_g += scale;
+    }
+}
+
+/// `GET /api/stats/slicer-accuracy`: pairs of weigh-ins of your own spools
+/// with only prints between them, whose second weigh-in falls in the last
+/// `months` months on the clock `tz`. See [`SlicerAccuracy`].
+pub async fn slicer_accuracy(
+    pool: &Db,
+    me: Uuid,
+    months: u32,
+    tz: FixedOffset,
+) -> AppResult<crate::models::SlicerAccuracy> {
+    use crate::models::{SlicerAccuracy, SlicerAccuracyRow, SlicerAccuracyTotal};
+    let months = months.clamp(1, 120);
+    let now = crate::db::now().with_timezone(&tz);
+    let since = month_start(now, months - 1).with_timezone(&Utc);
+    // Only spools weighed at least twice can hold a pair. A print's line
+    // finds its print through the logged slot that points at it; undoing
+    // the slot clears that.
+    let events: Vec<AccuracyEvent> = pool
+        .all(
+            q(r#"
+        SELECT e.id, e.spool_id, e.kind, e.delta_g, e.weight_after_g, e.gross_reading_g,
+               e.created_at, s.spool_count,
+               s.filament_id, b.name AS f_brand, mt.code AS f_material,
+               f.product_name AS f_product, f.color_name AS f_color, f.color_hex AS f_color_hex,
+               ps.print_id AS slot_print, ps.grams AS slot_grams, p.owner_id AS print_owner,
+               p.started_at, p.finished_at, p.duration_s, p.printer_id, pr.name AS printer_name
+        FROM spool_weight_events e
+        JOIN spools s ON s.id = e.spool_id
+        JOIN filaments f ON f.id = s.filament_id
+        LEFT JOIN brands b ON b.id = f.brand_id
+        LEFT JOIN materials mt ON mt.id = f.material_id
+        LEFT JOIN print_slots ps ON ps.weight_event_id = e.id AND e.kind = 'print'
+                                AND ps.status = 'logged'
+        LEFT JOIN prints p ON p.id = ps.print_id
+        LEFT JOIN printers pr ON pr.id = p.printer_id
+        WHERE s.owner_id = $1
+          AND e.spool_id IN (SELECT w.spool_id FROM spool_weight_events w
+                             JOIN spools ws ON ws.id = w.spool_id
+                             WHERE ws.owner_id = $1 AND w.kind = 'weigh_in'
+                             GROUP BY w.spool_id HAVING count(*) > 1)
+        ORDER BY e.spool_id, e.created_at, e.id
+        "#)
+            .bind(me),
+        )
+        .await?;
+
+    let mut groups: HashMap<(Uuid, Option<Uuid>), AccuracyAcc> = HashMap::new();
+    let mut skipped = 0;
+    let mut reader = SpoolPairs {
+        since,
+        me,
+        groups: &mut groups,
+        skipped: &mut skipped,
+    };
+    // A line joined to more than one slot is still one line.
+    let mut lines: Vec<&AccuracyEvent> = Vec::with_capacity(events.len());
+    for e in &events {
+        if lines.last().is_none_or(|l| l.id != e.id) {
+            lines.push(e);
+        }
+    }
+    for spool in lines.chunk_by(|a, b| a.spool_id == b.spool_id) {
+        reader.read(spool);
+    }
+    // The printer's name, from any of your prints on it.
+    let names: HashMap<Uuid, String> = events
+        .iter()
+        .filter(|e| e.print_owner == Some(me))
+        .filter_map(|e| Some((e.printer_id?, e.printer_name.clone()?)))
+        .collect();
+
+    let mut out = SlicerAccuracy {
+        skipped,
+        ..Default::default()
+    };
+    let mut all_weigh_ins = HashSet::new();
+    for ((filament_id, printer_id), a) in groups {
+        out.total.pairs += a.pairs;
+        out.total.slicer_g += a.slicer_g;
+        out.total.scale_g += a.scale_g;
+        all_weigh_ins.extend(a.weigh_ins.iter().copied());
+        out.rows.push(SlicerAccuracyRow {
+            filament_id,
+            name: a.name,
+            color_hex: a.color_hex,
+            printer_id,
+            printer_name: printer_id.and_then(|id| names.get(&id).cloned()),
+            pairs: a.pairs,
+            weigh_ins: a.weigh_ins.len() as i64,
+            percent: accuracy_percent(a.slicer_g, a.scale_g),
+            slicer_g: a.slicer_g.round_dp(1),
+            scale_g: a.scale_g.round_dp(1),
+        });
+    }
+    // The largest difference first, then the most grams, then by name.
+    out.rows.sort_by(|a, b| {
+        b.percent
+            .abs()
+            .cmp(&a.percent.abs())
+            .then_with(|| b.slicer_g.cmp(&a.slicer_g))
+            .then_with(|| a.name.cmp(&b.name))
+            .then_with(|| a.printer_name.cmp(&b.printer_name))
+    });
+    out.total = SlicerAccuracyTotal {
+        pairs: out.total.pairs,
+        weigh_ins: all_weigh_ins.len() as i64,
+        percent: (out.total.pairs > 0)
+            .then(|| accuracy_percent(out.total.slicer_g, out.total.scale_g)),
+        slicer_g: out.total.slicer_g.round_dp(1),
+        scale_g: out.total.scale_g.round_dp(1),
+    };
+    Ok(out)
 }
 
 #[cfg(test)]

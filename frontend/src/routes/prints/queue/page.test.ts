@@ -49,6 +49,8 @@ describe('the print queue page', () => {
 		flushSync();
 		expect(await screen.findByText('For your orders')).toBeTruthy();
 		expect(screen.getByRole('button', { name: 'Queue 3' })).toBeTruthy();
-		expect(api.orders).toHaveBeenCalledWith({ status: 'confirmed,printing,ready' });
+		expect(api.orders).toHaveBeenCalledWith({
+			status: 'confirmed,printing,assembling,ready,pickup,delivery'
+		});
 	});
 });

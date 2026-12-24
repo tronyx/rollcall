@@ -20,6 +20,7 @@ pub enum Event {
     SpoolEmptied,
     DryingFinished,
     MaintenanceDue,
+    EquipmentLow,
     BackupFailed,
     BackupOk,
     UpdateAvailable,
@@ -43,6 +44,7 @@ impl Event {
         Self::SpoolEmptied,
         Self::DryingFinished,
         Self::MaintenanceDue,
+        Self::EquipmentLow,
         Self::BackupFailed,
         Self::BackupOk,
         Self::UpdateAvailable,
@@ -65,6 +67,7 @@ impl Event {
             Self::SpoolEmptied => "spool_emptied",
             Self::DryingFinished => "drying_finished",
             Self::MaintenanceDue => "maintenance_due",
+            Self::EquipmentLow => "equipment_low",
             Self::BackupFailed => "backup_failed",
             Self::BackupOk => "backup_ok",
             Self::UpdateAvailable => "update_available",
@@ -94,6 +97,7 @@ impl Event {
             Self::PrintPending | Self::PrintNeedsGrams => "receipt",
             Self::DryingDue => "droplet",
             Self::MaintenanceDue => "wrench",
+            Self::EquipmentLow => "toolbox",
             Self::PrintFinished | Self::BackupOk | Self::DryingFinished => "white_check_mark",
             Self::PrintFailed | Self::BackupFailed => "x",
             Self::PrinterOffline => "electric_plug",
@@ -109,7 +113,7 @@ impl Event {
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct Item {
     /// What `id` is the id of: `spool`, `filament`, `print`, `printer`,
-    /// `location`, `equipment`, `backup` or `update`.
+    /// `location`, `equipment`, `maintenance_task`, `backup` or `update`.
     pub kind: &'static str,
     /// None for a backup or an update.
     pub id: Option<Uuid>,
@@ -267,13 +271,29 @@ pub fn message(event: Event, items: Vec<Item>) -> Message {
             },
             "/",
         ),
-        Event::MaintenanceDue => (
+        Event::MaintenanceDue => {
+            let tasks = items
+                .iter()
+                .filter(|i| i.kind == "maintenance_task")
+                .count();
+            (
+                match (one, tasks) {
+                    (true, 0) => "An item is due for replacement".to_string(),
+                    (false, 0) => format!("{n} items are due for replacement"),
+                    (true, _) => "A maintenance task is due".to_string(),
+                    (false, t) if t == n => format!("{n} maintenance tasks are due"),
+                    (false, _) => format!("{n} things are due for maintenance"),
+                },
+                "/equipment",
+            )
+        }
+        Event::EquipmentLow => (
             if one {
-                "An item is due for replacement".to_string()
+                "Equipment is running low".to_string()
             } else {
-                format!("{n} items are due for replacement")
+                format!("{n} items are running low")
             },
-            "/equipment",
+            "/equipment?low=1",
         ),
         Event::BackupFailed => (
             "The automatic backup failed".to_string(),

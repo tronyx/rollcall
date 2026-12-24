@@ -9,7 +9,7 @@ use super::*;
 #[tokio::test]
 async fn serves_frontend_with_spa_fallback() {
     let pool = test_db().await;
-    let dir = std::env::temp_dir().join(format!("rollcall-static-{}", uuid::Uuid::new_v4()));
+    let dir = crate::run_dir().join(format!("static-{}", uuid::Uuid::new_v4().simple()));
     std::fs::create_dir_all(dir.join("_app")).unwrap();
     std::fs::write(
         dir.join("index.html"),
@@ -29,6 +29,7 @@ async fn serves_frontend_with_spa_fallback() {
             base_path: base.to_string(),
             public_url: None,
             update_check: false,
+            exchange_rates_url: rollcall::repo::rates::DEFAULT_URL.into(),
             frame_ancestors: rollcall::config::DEFAULT_FRAME_ANCESTORS.into(),
             scraper: ScraperConfig::default(),
             llm: None,
@@ -55,6 +56,7 @@ async fn serves_frontend_with_spa_fallback() {
             notify: rollcall::notify::Notifier::new(pool.clone(), None),
             logging: rollcall::logging::Logging::detached(Default::default()),
             setup_code: None,
+            rates: rollcall::repo::rates::Fetcher::new("http://127.0.0.1:9/no-rates-in-tests"),
         };
         let web = rollcall::web::WebApp::load(&dir, base).unwrap();
         let app = routes::router(state, &config, Some(web));
@@ -740,7 +742,7 @@ async fn live_updates() {
         .header("content-type", "application/json")
         .header("x-rollcall-client", "tab-1")
         .body(Body::from(
-            json!({ "name": "Shelf", "kind": "shelf" }).to_string(),
+            json!({ "name": "Rack", "kind": "shelf" }).to_string(),
         ))
         .unwrap();
     let resp = alice.clone().oneshot(req).await.unwrap();

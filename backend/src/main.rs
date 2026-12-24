@@ -75,6 +75,12 @@ async fn run() -> anyhow::Result<()> {
         Ok(n) => tracing::info!("took {n} spools out of their entries for the printers they're in"),
         Err(e) => tracing::warn!("could not tidy spools in printers: {e}"),
     }
+    // Every account has its shelf: one from before that was so gets it, once.
+    match rollcall::repo::lookups::make_shelves(&pool).await {
+        Ok(0) => {}
+        Ok(n) => tracing::info!("made a shelf for {n} accounts that had none"),
+        Err(e) => tracing::warn!("could not make shelves: {e}"),
+    }
 
     // Commands: `rollcall reset-password USERNAME` for a locked-out account,
     // `rollcall backup`, and `rollcall restore FILE`.
@@ -182,6 +188,7 @@ async fn run() -> anyhow::Result<()> {
         printers,
         logging,
         setup_code,
+        rates: rollcall::repo::rates::Fetcher::new(config.exchange_rates_url.clone()),
     };
     state.logging.spawn();
     state.printers.start_all().await;
@@ -190,6 +197,8 @@ async fn run() -> anyhow::Result<()> {
     rollcall::about::started();
     rollcall::update::spawn(config.update_check, &state.events);
     rollcall::repo::drying::spawn(state.pool.clone(), &state.events);
+    rollcall::repo::retention::spawn(state.pool.clone(), &state.events);
+    state.rates.spawn(state.pool.clone(), &state.events);
     // 3MFs added before Rollcall read what they're set up to print on.
     {
         let (pool, uploads, library) = (

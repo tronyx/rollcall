@@ -26,6 +26,9 @@ describe('notification events', () => {
 		]);
 		expect(defaultEvents(true)).toContain('backup_failed');
 		expect(defaultEvents(true)).not.toContain('print_finished');
+		// Offered, and off until it's ticked.
+		expect(eventChoices(false).map((e) => e.key)).toContain('equipment_low');
+		expect(defaultEvents(true)).not.toContain('equipment_low');
 	});
 
 	it('adds and removes an event, keeping the listed order', () => {

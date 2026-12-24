@@ -187,7 +187,8 @@ fn query_of(url: &str) -> HashMap<String, String> {
 async fn etsy_orders_come_in_once_and_move_on() {
     let (fake, base) = fake_etsy().await;
     rollcall::etsy::use_servers(&base, "https://etsy.test/oauth/connect");
-    let app = app(test_db().await).await;
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
 
     // Nothing yet.
     let (_, s) = call(&app, Method::GET, "/orders/etsy", None).await;
@@ -296,6 +297,7 @@ async fn etsy_orders_come_in_once_and_move_on() {
     assert_eq!(o["source"], "Etsy");
     assert_eq!(o["external_ref"], "9001");
     assert_eq!(o["status"], "confirmed");
+    assert_eq!(o["delivery_method"], "ship");
     assert_eq!(o["currency"], "USD");
     assert_eq!(o["notes"], "Blue please");
     assert_eq!(o["due_date"], "2025-12-09");
@@ -338,8 +340,8 @@ async fn etsy_orders_come_in_once_and_move_on() {
     assert_eq!(since, 1_765_000_000 + 9001 - 300);
 
     // Shipped on Etsy: the order moves on with its tracking, even while it
-    // is being assembled here. The buyer's next order finds them, at the
-    // same address.
+    // is being assembled here, and ships though it was set to be picked
+    // up. The buyer's next order finds them, at the same address.
     let (status, _) = call(
         &app,
         Method::POST,
@@ -348,6 +350,11 @@ async fn etsy_orders_come_in_once_and_move_on() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
+    pool.run(rollcall::db::q(
+        "UPDATE orders SET delivery_method = 'pickup'",
+    ))
+    .await
+    .unwrap();
     fake.lock().unwrap().receipts = vec![receipt(9001, 42, true), receipt(9002, 42, false)];
     let (_, r) = call(&app, Method::POST, "/orders/etsy/sync", None).await;
     assert_eq!(
@@ -356,6 +363,7 @@ async fn etsy_orders_come_in_once_and_move_on() {
     );
     let (_, o) = call(&app, Method::GET, &format!("/orders/{order_id}"), None).await;
     assert_eq!(o["status"], "shipped");
+    assert_eq!(o["delivery_method"], "ship");
     assert_eq!(o["carrier"], "usps");
     assert_eq!(o["tracking"], "9400100000000000000000");
     let (_, list) = call(&app, Method::GET, "/orders", None).await;

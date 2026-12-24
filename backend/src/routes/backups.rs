@@ -422,6 +422,10 @@ async fn after_restore(s: &AppState) -> AppResult<()> {
     s.logging.load(&s.pool).await;
     s.printers.restart_all().await;
     s.notify.reload_mqtt();
+    // No bank rates after the restore: fetch them soon, not in a day.
+    if !crate::repo::rates::has_bank_rates(&s.pool).await? {
+        s.rates.wake();
+    }
     Ok(())
 }
 

@@ -7,6 +7,8 @@
 	import SpoolNfcTags from '#lib/components/spool/SpoolNfcTags.svelte';
 	import NfcToast from '#lib/components/NfcToast.svelte';
 	import type { SpoolView } from '#lib/state/spoolView.svelte.ts';
+	import { prefs } from '#lib/state/prefs.svelte.ts';
+	import { checkOverdue, notCheckedSince } from '#lib/util/stocktake.ts';
 	import {
 		acquiredLine,
 		dateTime,
@@ -141,6 +143,16 @@
 				<dt class="text-slate-500 dark:text-slate-400">Emptied</dt>
 				<dd>{dateTime(spool.emptied_at)}</dd>
 			{/if}
+			<dt class="text-slate-500 dark:text-slate-400">Last checked</dt>
+			<dd>
+				{#if checkOverdue(spool, prefs.stocktakeMonths)}
+					<span class="font-medium text-amber-800 dark:text-amber-300">
+						{notCheckedSince(spool)}
+					</span>
+				{:else}
+					{spool.last_checked_at ? dateTime(spool.last_checked_at) : 'Never'}
+				{/if}
+			</dd>
 			<dt class="text-slate-500 dark:text-slate-400">Added</dt>
 			<dd>{dateTime(spool.created_at)}</dd>
 		</dl>

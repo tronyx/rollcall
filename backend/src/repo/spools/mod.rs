@@ -1,4 +1,5 @@
 mod change;
+mod check;
 mod groups;
 mod listing;
 mod shelf;
@@ -11,6 +12,7 @@ pub use change::{
     as_update, create_spool, delete_spool, move_spool, set_favorite, unlink_printer_tag,
     update_spool,
 };
+pub use check::{CheckSpool, check_spool};
 use groups::check_spool_count;
 pub(crate) use groups::split_off;
 pub use groups::{

@@ -18,7 +18,8 @@ Under **Settings › Notifications**, add where Rollcall should tell you things,
 | **Humidity over your limit** | A spool's or a location's humidity reading is over the limit you set under **Settings › General** (see [humidity](filament-care.md#-humidity)) | Yes |
 | **Spool used up** | A spool becomes empty | No |
 | **Drying finished** | A [drying run](filament-care.md#-drying) reached its planned time. A spool set to **Drying** without the Dry dialog gets a run of its filament's drying time (or its material's), so it is told too | No |
-| **Nozzle, plate or other item due for replacement** | An item on a printer reached a limit you set for it (see [wear](printers.md#-wear-and-when-to-replace)). Told once, until you reset its counters | Yes |
+| **Maintenance due: a printer task, or a part to replace** | A printer's [maintenance](printers.md#-maintenance) task came due, or an item on a printer reached a limit you set for it (see [wear](printers.md#-wear-and-when-to-replace)). Told once, until you mark the task done or reset the item's counters | Yes |
+| **Nozzles, plates or other spares running low** | An item has fewer than its **Keep at least** (see [running low](printers.md#-running-low)). Told once, and again only after it has been back at its minimum | No |
 | **Automatic backup failed** | A backup couldn't be made, didn't pass its [check](docker.md#-checking-that-a-backup-restores), or couldn't be copied to the [other storage](docker.md#-a-copy-somewhere-else). Told once, until a backup works again (admins only) | Yes |
 | **Backup made** | A backup was made, and passed its check and was copied where those are on (admins only) | No |
 | **Newer Rollcall is out** | The update check found a newer build (admins only) | No |

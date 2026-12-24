@@ -49,6 +49,7 @@ export type UpdateFilament = S['NewFilament'];
 export type UpdateSpool = S['UpdateSpool'];
 export type CreateSpool = S['CreateSpool'];
 export type WeightAdjustment = S['WeightAdjustment'];
+export type CheckSpool = S['CheckSpool'];
 export type ByHandPrint = S['ByHandPrint'];
 export type MoveSpool = S['MoveSpool'];
 export type MovedSpools = S['MovedSpools'];
@@ -99,6 +100,8 @@ export type TunedValues = Pick<
 	| 'drying_time_min'
 >;
 export type TunedSettings = S['TunedSettings'];
+export type FilamentPrices = S['FilamentPrices'];
+export type PricePoint = S['PricePoint'];
 export type SaveTunedSettings = S['SaveTunedSettings'];
 export type AppSettings = S['AppSettings'];
 export type FieldSource = S['FieldSource'];
@@ -112,7 +115,14 @@ export type EquipmentCategory = S['EquipmentCategory'];
 export type Equipment = S['Equipment'];
 export type SaveEquipment = S['SaveEquipment'];
 /** `category` may be empty in the filter form, for every category. */
-export type EquipmentFilter = With<Query<'equipment_list'>, { category?: EquipmentCategory | '' }>;
+export type EquipmentFilter = With<
+	Query<'equipment_list'>,
+	{
+		category?: EquipmentCategory | '';
+		/** Only the items running low. The page's own filter; the server doesn't take it. */
+		low?: boolean;
+	}
+>;
 export type Photo = S['Photo'];
 export type PrintSlotStatus = S['PrintSlotStatus'];
 export type Print = S['Print'];
@@ -140,6 +150,7 @@ export type OrderLine = S['OrderLine'];
 export type OrderPrint = S['OrderPrint'];
 export type OrderEvent = S['OrderEvent'];
 export type OrderStatus = S['OrderStatus'];
+export type DeliveryMethod = S['DeliveryMethod'];
 export type NewOrder = S['NewOrder'];
 export type NewOrderLine = S['NewOrderLine'];
 export type OrderFilter = Query<'orders_list'>;
@@ -151,11 +162,14 @@ export type UpdateQueueEntry = S['UpdateQueueEntry'];
 export type NewProject = S['NewProject'];
 export type UsageStats = S['UsageStats'];
 export type UsageGroup = S['UsageGroup'];
+export type SlicerAccuracy = S['SlicerAccuracy'];
+export type SlicerAccuracyRow = S['SlicerAccuracyRow'];
 export type UsageRecords = S['UsageRecords'];
 export type PrintRecord = S['PrintRecord'];
 export type ModelRecord = S['ModelRecord'];
 export type FilamentRecord = S['FilamentRecord'];
 export type PrintSlot = S['PrintSlot'];
+export type MixedLot = S['MixedLot'];
 export type AssignSlot = S['AssignSlot'];
 export type SlicerProfile = S['SlicerProfile'];
 export type Role = S['Role'];
@@ -200,6 +214,12 @@ export type AiSettings = With<S['AiSettings'], { provider: AiProvider }>;
 export type SaveAiSettings = S['SaveAiSettings'];
 export type LoggingSettings = S['LoggingSettings'];
 export type UpdateLoggingSettings = S['UpdateLoggingSettings'];
+export type RetentionSettings = S['RetentionSettings'];
+export type UpdateRetentionSettings = S['UpdateRetentionSettings'];
+export type ExchangeRates = S['ExchangeRates'];
+export type ExchangeRate = S['ExchangeRate'];
+export type UpdateExchangeRates = S['UpdateExchangeRates'];
+export type HomeCosts = S['HomeCosts'];
 export type LogLevel = S['LogLevel'];
 export type LogRotation = S['LogRotation'];
 export type NotificationChannel = With<
@@ -223,6 +243,11 @@ export type LocationHumidity = S['LocationHumidity'];
 export type WearPeriod = S['WearPeriod'];
 export type Wear = S['Wear'];
 export type SaveWear = S['SaveWear'];
+export type MaintenanceTask = S['MaintenanceTask'];
+export type SaveMaintenanceTask = S['SaveMaintenanceTask'];
+export type MaintenanceEntry = S['MaintenanceEntry'];
+export type NewMaintenanceEntry = S['NewMaintenanceEntry'];
+export type MaintenanceDone = S['MaintenanceDone'];
 export type DryingSession = S['DryingSession'];
 export type StartDrying = S['StartDrying'];
 export type Dryer = S['Dryer'];
@@ -304,6 +329,7 @@ export type NotificationEvent =
 	| 'spool_emptied'
 	| 'drying_finished'
 	| 'maintenance_due'
+	| 'equipment_low'
 	| 'backup_failed'
 	| 'backup_ok'
 	| 'update_available';

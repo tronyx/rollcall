@@ -32,6 +32,7 @@ const order = {
 		{ id: 'p1', amount: 20, method: 'Venmo', paid_on: '2026-12-02', note: null, created_at: '' }
 	],
 	due_date: '2026-12-20',
+	delivery_method: 'ship',
 	paid_at: null,
 	shipped_at: null,
 	carrier: null,
@@ -122,6 +123,21 @@ describe('invoicePdf', () => {
 		])
 			expect(raw).toContain(text);
 		expect(raw).not.toContain('Just for me');
+	});
+
+	it('gives the tracking number only for an order that ships', async () => {
+		const tracked = { ...order, carrier: 'UPS', tracking: '1Z999' };
+		const shipped = (await invoicePdf({ order: tracked, customer, brand: {}, methods })).output();
+		expect(shipped).toContain('tracking number 1Z999');
+		const dropped = (
+			await invoicePdf({
+				order: { ...tracked, delivery_method: 'delivery' },
+				customer,
+				brand: {},
+				methods
+			})
+		).output();
+		expect(dropped).not.toContain('1Z999');
 	});
 });
 

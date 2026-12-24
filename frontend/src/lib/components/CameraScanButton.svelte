@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { scanned } from '#lib/state/scan.svelte.ts';
 	import {
 		cameraAvailable,
@@ -11,17 +11,43 @@
 
 	let {
 		class: className = '',
-		autostart = false
+		autostart = false,
+		keepOpen = false,
+		message = null,
+		messageIsError = false
 	}: {
 		class?: string;
 		/** Open the scanner as soon as the page shows: the app's "Scan" shortcut. */
 		autostart?: boolean;
+		/**
+		 * Keep reading after a code, for the next one (a stocktake). The same
+		 * code read again within a few seconds is passed over.
+		 */
+		keepOpen?: boolean;
+		/**
+		 * What the page made of the last code, shown in the camera's view: kept
+		 * open, the camera covers the page.
+		 */
+		message?: string | null;
+		/** The message is an error: shown in red and read out at once. */
+		messageIsError?: boolean;
 	} = $props();
 
 	let dialog = $state<HTMLDialogElement>();
 	let video = $state<HTMLVideoElement>();
 	let open = $state(false);
 	let status = $state<string | null>(null);
+	// The message the page had when the camera opened is from before (an NFC
+	// scan, say): it shows only once the page says something new.
+	let fresh = $state(false);
+	let openedWith: string | null = null;
+	$effect(() => {
+		const now = message;
+		untrack(() => {
+			if (open && now !== openedWith) fresh = true;
+		});
+	});
+	const said = $derived(fresh ? (message ?? '') : '');
 	let stream: MediaStream | null = null;
 	let running = false;
 
@@ -34,6 +60,8 @@
 
 	async function start() {
 		open = true;
+		fresh = false;
+		openedWith = message;
 		status = 'Starting the camera…';
 		dialog?.showModal();
 		if (!available) {
@@ -50,9 +78,21 @@
 			status = 'Point it at a barcode or a Rollcall QR label.';
 			const reader = await read;
 			running = true;
+			// The code read last and when, to pass over the same one read again.
+			let lastText = '';
+			let lastAt = 0;
 			while (running && open) {
 				const text = await reader(video).catch(() => null);
-				if (text) {
+				if (text && keepOpen) {
+					const now = Date.now();
+					if (text !== lastText || now - lastAt > 3000) {
+						navigator.vibrate?.(60);
+						scanned.text = text;
+						status = 'Read. Point it at the next one, or close this when done.';
+					}
+					lastText = text;
+					lastAt = now;
+				} else if (text) {
 					navigator.vibrate?.(60);
 					stop();
 					scanned.text = text;
@@ -104,14 +144,29 @@
 	aria-label="Scan with the camera"
 >
 	<div class="relative">
-		<video bind:this={video} playsinline muted class="aspect-[4/3] w-full bg-black object-cover"
+		<!-- No taller than most of the screen, so the footer shows on a phone held sideways. -->
+		<video
+			bind:this={video}
+			playsinline
+			muted
+			class="aspect-[4/3] max-h-[65svh] w-full bg-black object-cover"
 		></video>
 		<div
 			class="pointer-events-none absolute inset-x-8 top-1/2 h-24 -translate-y-1/2 rounded-xl ring-2 ring-accent-400/90"
 		></div>
 	</div>
 	<div class="flex items-center justify-between gap-3 p-3">
-		<p class="text-sm text-slate-200" role="status">{status}</p>
+		<div class="min-w-0 space-y-1">
+			{#if keepOpen}
+				<!-- Both always there, so a screen reader reads out what arrives; the
+					 line keeps its height, so nothing jumps when the first result comes. -->
+				<div class="min-h-5 text-sm font-medium">
+					<p class="text-white" aria-live="polite">{messageIsError ? '' : said}</p>
+					<p class="text-red-300" aria-live="assertive">{messageIsError ? said : ''}</p>
+				</div>
+			{/if}
+			<p class="text-sm text-slate-200" role="status">{status}</p>
+		</div>
 		<button
 			type="button"
 			onclick={stop}

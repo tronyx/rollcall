@@ -550,13 +550,7 @@ async fn shared_spool_counts_in_my_dryer() {
     let st = state(test_db().await);
     let (alice, _) = as_user_in(st.clone(), "alice").await;
     let (bob, _) = as_user_in(st, "bob").await;
-    let (_, shelf) = call(
-        &alice,
-        Method::POST,
-        "/locations",
-        Some(json!({ "name": "Shelf", "kind": "shelf" })),
-    )
-    .await;
+    let (_, shelf) = call(&alice, Method::POST, "/locations/shelf", None).await;
     let shelf = shelf["id"].as_str().unwrap().to_string();
     let mut body = new_spool("Black", "000", 800.0);
     body["location_id"] = json!(shelf);

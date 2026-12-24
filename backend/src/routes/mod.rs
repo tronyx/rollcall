@@ -39,6 +39,7 @@ mod labels;
 mod library;
 mod logging;
 mod lookups;
+mod maintenance;
 mod notifications;
 mod orders;
 mod paged;
@@ -46,7 +47,9 @@ mod photos;
 mod prints;
 mod projects;
 mod queue;
+mod rates;
 mod reorder;
+mod retention;
 mod settings;
 mod spools;
 mod stats;
@@ -120,6 +123,8 @@ pub(crate) fn described() -> (OpenApiRouter<AppState>, OpenApiRouter<AppState>) 
         .merge(ai::routes())
         .merge(backups::routes())
         .merge(logging::routes())
+        .merge(retention::routes())
+        .merge(rates::routes())
         .merge(spools::routes())
         .merge(custom::routes())
         .merge(filaments::routes())
@@ -137,6 +142,7 @@ pub(crate) fn described() -> (OpenApiRouter<AppState>, OpenApiRouter<AppState>) 
         .merge(drying::routes())
         .merge(reorder::routes())
         .merge(equipment::routes())
+        .merge(maintenance::routes())
         .merge(photos::routes())
         .merge(prints::routes())
         .merge(orders::routes())

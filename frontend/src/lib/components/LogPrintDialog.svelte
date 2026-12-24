@@ -7,7 +7,7 @@
 	import type { Print, Spool } from '#lib/api/types.ts';
 	import { checkDeduct, maxDeduct } from '#lib/util/deduct.ts';
 	import { grams } from '#lib/util/format.ts';
-	import { spoolLabel, spoolsToLogFrom } from '#lib/util/prints.ts';
+	import { lotWarning, mixedLots, spoolLabel, spoolsToLogFrom } from '#lib/util/prints.ts';
 	import Modal from './Modal.svelte';
 	import Notice from './Notice.svelte';
 	import SpoolPicker from './SpoolPicker.svelte';
@@ -74,6 +74,10 @@
 	const emptying = $derived(filled.filter((r) => check(r) === 'empties'));
 	const impossible = $derived(filled.some((r) => check(r) === 'impossible'));
 	const total = $derived(filled.reduce((g, r) => g + (r.grams ?? 0), 0));
+	// Spools of one filament from different lots: only a warning.
+	const lots = $derived(
+		lotWarning(mixedLots(rows.map((r) => (r.spool ? byId.get(r.spool) : undefined))))
+	);
 	// A spool gives to one row only.
 	const taken = (r: Row) => new Set(rows.filter((x) => x !== r && x.spool).map((x) => x.spool));
 
@@ -204,6 +208,9 @@
 				{/if}
 			</fieldset>
 
+			{#if lots}
+				<div role="status"><Notice kind="warning">{lots}</Notice></div>
+			{/if}
 			{#if asking && emptying.length}
 				<Notice kind="warning">
 					<p class="font-medium">

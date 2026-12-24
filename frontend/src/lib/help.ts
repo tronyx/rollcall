@@ -92,6 +92,16 @@ export const HELP = {
 		doc: 'settings/#-logging'
 	},
 
+	// Settings › Data kept
+	'retention.activity': {
+		text: 'How long entries in the activity feed are kept. Older ones are deleted once a day, but each spool keeps its newest entry, and a drying spool the one that says when it began drying.',
+		doc: 'settings/#-data-kept'
+	},
+	'retention.humidity': {
+		text: 'How long every humidity reading is kept. Older readings are thinned to the last one of each day (by UTC), for each spool and each location, so charts keep their shape.',
+		doc: 'settings/#-data-kept'
+	},
+
 	// Settings › Backups
 	'backups.keep': {
 		text: 'How many backups to keep. Older ones are deleted after each new one, here and in the copy somewhere else. 7 to start with.',
@@ -251,6 +261,10 @@ export const HELP = {
 		text: 'On the printer now counts its wear from that printer’s prints, and the card reads “On X1C now”. A spare, or one that just fits, reads “For X1C” and counts nothing.',
 		doc: 'printers/#-printers-and-equipment'
 	},
+	'equipment.keep': {
+		text: 'Rollcall warns on the Printers page when you have fewer than this. Leave it empty for no minimum.',
+		doc: 'printers/#-running-low'
+	},
 	'equipment.hardened': {
 		text: 'A hardened nozzle on a printer ticks the printer’s Hardened nozzle, so the warning for abrasive filament (CF, GF) goes by what’s fitted. A brass one unticks it.',
 		doc: 'printers/#-printers-and-equipment'
@@ -262,6 +276,14 @@ export const HELP = {
 	'wear.abrasive': {
 		text: 'Grams of carbon fibre, glass fibre, glow and metal-filled filament printed while it was on. These wear a nozzle fastest.',
 		doc: 'printers/#-wear-and-when-to-replace'
+	},
+	'maintenance.hours': {
+		text: 'Print hours between one time and the next. Every print the printer logs counts. Leave it empty to go by days only.',
+		doc: 'printers/#-maintenance'
+	},
+	'maintenance.days': {
+		text: 'Days between one time and the next, printing or not. With hours set too, it’s due at whichever comes first.',
+		doc: 'printers/#-maintenance'
 	},
 	'wear.since': {
 		text: 'When it went on the printer. Prints from then on count. Set it earlier if it has been on longer than Rollcall knows.',

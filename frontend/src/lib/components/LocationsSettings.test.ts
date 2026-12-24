@@ -23,7 +23,8 @@ function loc(
 		owner_username: null,
 		share_count: 0,
 		spools_here: 0,
-		spools_in_printers: 0
+		spools_in_printers: 0,
+		is_shelf: false
 	} as Location;
 }
 
@@ -57,6 +58,25 @@ describe('LocationsSettings', () => {
 			key: 'ArrowUp'
 		});
 		expect(asked.some((a) => a.path === '/locations/order')).toBe(false);
+	});
+
+	it("doesn't offer to delete the Shelf, or put it inside another", async () => {
+		fakeServer(() => []);
+		const shelf = { ...loc('a', 'Shelf', 1), is_shelf: true };
+		render(LocationsSettings, { locations: [shelf, ...start.slice(1)] });
+		const del = screen.getByRole('button', { name: 'Delete Shelf' }) as HTMLButtonElement;
+		expect(del.disabled).toBe(true);
+		expect(del.title).toMatch(/can't be deleted/);
+		expect(
+			(screen.getByRole('button', { name: 'Delete Garage' }) as HTMLButtonElement).disabled
+		).toBe(false);
+		await fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+		expect((screen.getByRole('combobox', { name: 'Inside' }) as HTMLSelectElement).disabled).toBe(
+			true
+		);
+		expect((screen.getByRole('combobox', { name: /Kind/ }) as HTMLSelectElement).disabled).toBe(
+			true
+		);
 	});
 
 	it('has no box for the order when adding one', async () => {

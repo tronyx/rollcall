@@ -254,10 +254,13 @@ async fn write(tx: &mut Tx, me: Uuid, id: Uuid, input: &NewOrder, created: bool)
         }
     }
     tx.run(
-        q("UPDATE orders SET address_id = $2, invoice_note = $3 WHERE id = $1")
-            .bind(id)
-            .bind(input.address_id)
-            .bind(invoice_note),
+        // A new order has the column's default, Ship, unless one is sent.
+        q("UPDATE orders SET address_id = $2, invoice_note = $3, \
+           delivery_method = coalesce($4, delivery_method) WHERE id = $1")
+        .bind(id)
+        .bind(input.address_id)
+        .bind(invoice_note)
+        .bind(input.delivery_method),
     )
     .await?;
 

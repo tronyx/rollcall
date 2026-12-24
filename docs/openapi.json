@@ -569,6 +569,14 @@
               "boolean",
               "null"
             ]
+          },
+          "stocktake_flag_months": {
+            "description": "After how many months a spool not checked in a stocktake or by\nweighing is flagged: 3, 6 (to start with) or 12, or null for never.\nLeft out of an update, it stays.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "required": [
@@ -1452,6 +1460,35 @@
         ],
         "type": "object"
       },
+      "CheckSpool": {
+        "description": "`POST /api/spools/{id}/checked`: the spool was seen. A weight is\noptional, as the weight endpoint takes it: the scale's reading with the\nspool on it, or the net grams left. Not both.",
+        "properties": {
+          "allow_empty": {
+            "description": "Whether the weight may use the spool up, as the weight endpoint takes\nit. `false` asks first: a scale reading at or under the empty spool's\nweight, or 0 g left, is refused with the code `would_empty` and\nchanges nothing, the check included. Left out, it's taken as given.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "gross_reading_g": {
+            "description": "The scale's reading, spool and all, in grams: logged as a weigh-in.\nThe spool needs its empty weight (`tare_weight_g`).",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "remaining_g": {
+            "description": "The grams of filament left (net), as \"Set what's left\" takes them:\nlogged as a correction when it differs.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "Component": {
         "description": "A piece of software and its version.",
         "properties": {
@@ -1686,6 +1723,42 @@
         ],
         "type": "object"
       },
+      "CurrencyPrices": {
+        "description": "The prices paid in one currency.",
+        "properties": {
+          "average": {
+            "description": "Everything paid over every kilo bought, so a big purchase counts for\nmore than a small one.",
+            "format": "double",
+            "type": "number"
+          },
+          "count": {
+            "description": "Purchases priced in it.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "latest": {
+            "description": "The newest purchase's price per kilo.",
+            "format": "double",
+            "type": "number"
+          },
+          "lowest": {
+            "description": "Lowest price per kilo.",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "average",
+          "count",
+          "currency",
+          "latest",
+          "lowest"
+        ],
+        "type": "object"
+      },
       "CustomField": {
         "description": "A field an account adds to its spools.",
         "properties": {
@@ -1823,6 +1896,15 @@
           "spent"
         ],
         "type": "object"
+      },
+      "DeliveryMethod": {
+        "description": "How an order reaches its customer.",
+        "enum": [
+          "ship",
+          "pickup",
+          "delivery"
+        ],
+        "type": "string"
       },
       "Dryer": {
         "description": "A dryer, with what is drying in it.",
@@ -2186,6 +2268,14 @@
             "description": "With a `printer_id`: on that printer now (true), or kept for it as a\nspare or an alternative (false). Always false without a printer.",
             "type": "boolean"
           },
+          "keep_at_least": {
+            "description": "How many to keep: fewer than this and it's running low. Null keeps\nno minimum.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "kind": {
             "type": [
               "string",
@@ -2263,6 +2353,10 @@
           "retired": {
             "type": "boolean"
           },
+          "running_low": {
+            "description": "Not retired, with a minimum, and fewer than it.",
+            "type": "boolean"
+          },
           "updated_at": {
             "format": "date-time",
             "type": "string"
@@ -2281,6 +2375,7 @@
           "discounted",
           "id",
           "installed",
+          "keep_at_least",
           "kind",
           "model",
           "name",
@@ -2294,6 +2389,7 @@
           "printer_name",
           "quantity",
           "retired",
+          "running_low",
           "updated_at"
         ],
         "type": "object"
@@ -2431,6 +2527,105 @@
           "added",
           "status",
           "updated"
+        ],
+        "type": "object"
+      },
+      "ExchangeRate": {
+        "description": "One currency's rate: what 1 EUR buys in it.",
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "date": {
+            "description": "The day the rate in use is for.",
+            "format": "date",
+            "type": "string"
+          },
+          "fetched": {
+            "description": "The bank's rate, when one was fetched. With the fetch off, the last\none fetched stays in use until a rate is typed.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "fetched_date": {
+            "description": "The day the bank's rate is for.",
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "manual": {
+            "description": "The rate an admin typed, when there is one.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "rate": {
+            "description": "The rate in use: the typed one when there is one, else the bank's.",
+            "format": "double",
+            "type": "number"
+          },
+          "source": {
+            "description": "`manual` when the typed rate is in use, else `ecb`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "currency",
+          "date",
+          "fetched",
+          "fetched_date",
+          "manual",
+          "rate",
+          "source"
+        ],
+        "type": "object"
+      },
+      "ExchangeRates": {
+        "description": "What Settings › Exchange rates shows.",
+        "properties": {
+          "fetch": {
+            "description": "Whether Rollcall fetches the European Central Bank's rates once a\nday. On unless an admin turns it off.",
+            "type": "boolean"
+          },
+          "fetched_at": {
+            "description": "When the bank's rates were last stored; null before the first time.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "home": {
+            "description": "Your own currency (Settings › Default currency): totals in several\ncurrencies are added up in it.",
+            "type": "string"
+          },
+          "in_use": {
+            "description": "The currencies spools, orders and accounts on this server use, A to\nZ. Admins only: empty for everyone else.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "rates": {
+            "description": "Every currency with a rate, A to Z. EUR needs none.",
+            "items": {
+              "$ref": "#/components/schemas/ExchangeRate"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "fetch",
+          "fetched_at",
+          "home",
+          "in_use",
+          "rates"
         ],
         "type": "object"
       },
@@ -2775,6 +2970,30 @@
         ],
         "description": "A filament product joined with its brand and material names."
       },
+      "FilamentPrices": {
+        "description": "`GET /api/filaments/{id}/prices`.",
+        "properties": {
+          "currencies": {
+            "description": "By currency code.",
+            "items": {
+              "$ref": "#/components/schemas/CurrencyPrices"
+            },
+            "type": "array"
+          },
+          "points": {
+            "description": "Newest first.",
+            "items": {
+              "$ref": "#/components/schemas/PricePoint"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "currencies",
+          "points"
+        ],
+        "type": "object"
+      },
       "FilamentRecord": {
         "description": "A filament, named like \"Prusament PLA Blend · Jet Black\", with what it\nprinted. The name is the filament's own, or as it was when the filament\nwas taken if it is gone.",
         "properties": {
@@ -2926,6 +3145,81 @@
         },
         "required": [
           "status"
+        ],
+        "type": "object"
+      },
+      "HomeCosts": {
+        "description": "Cost totals added up in one currency. Each is by currency: your default\none, and any currency with no exchange rate, which stays apart.",
+        "properties": {
+          "converted": {
+            "description": "The currencies converted into `currency`, A to Z.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "currency": {
+            "description": "Your default currency.",
+            "type": "string"
+          },
+          "failed": {
+            "additionalProperties": {
+              "format": "double",
+              "type": "number"
+            },
+            "description": "As `failed_costs`.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "filament": {
+            "additionalProperties": {
+              "format": "double",
+              "type": "number"
+            },
+            "description": "Filament: what prints took and other use, as `costs` and\n`other_costs` together.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "other": {
+            "additionalProperties": {
+              "format": "double",
+              "type": "number"
+            },
+            "description": "As `other_costs`.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "rates_date": {
+            "description": "The day of the oldest exchange rate used.",
+            "format": "date",
+            "type": "string"
+          },
+          "total": {
+            "additionalProperties": {
+              "format": "double",
+              "type": "number"
+            },
+            "description": "Filament and electricity together.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "converted",
+          "currency",
+          "failed",
+          "filament",
+          "other",
+          "rates_date",
+          "total"
         ],
         "type": "object"
       },
@@ -3161,12 +3455,25 @@
             "format": "int64",
             "type": "integer"
           },
+          "value_converted": {
+            "description": "How many spools priced in another currency were added into your\ndefault currency's amount.",
+            "format": "int64",
+            "type": "integer"
+          },
           "value_left": {
-            "description": "What the filament left on your own spools in stock is worth, from\nwhat you paid: one amount per currency, largest first. Spools\nwithout a price aren't in it.",
+            "description": "What the filament left on your own spools in stock is worth, from\nwhat you paid: one amount per currency, largest first. Spools\nwithout a price aren't in it. Where there are exchange rates, spools\npriced in other currencies are added into your default currency,\nwhich then comes first; a currency with no rate stays apart.",
             "items": {
               "$ref": "#/components/schemas/ValueLeft"
             },
             "type": "array"
+          },
+          "value_rates_date": {
+            "description": "The day of the oldest exchange rate used for them; null when none\nwere converted.",
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -3181,7 +3488,9 @@
           "spools_in_stock",
           "spools_sealed",
           "unpriced_spools",
-          "value_left"
+          "value_converted",
+          "value_left",
+          "value_rates_date"
         ],
         "type": "object"
       },
@@ -3725,6 +4034,10 @@
             "format": "uuid",
             "type": "string"
           },
+          "is_shelf": {
+            "description": "Whether this is your Shelf, where new spools and spools out of a\nprinter go. It can't be deleted or put inside another location.",
+            "type": "boolean"
+          },
           "kind": {
             "$ref": "#/components/schemas/LocationKind"
           },
@@ -3773,6 +4086,7 @@
           "capacity",
           "description",
           "id",
+          "is_shelf",
           "kind",
           "name",
           "owner_username",
@@ -3962,6 +4276,189 @@
           "level_until",
           "rotation",
           "rust_log"
+        ],
+        "type": "object"
+      },
+      "MaintenanceDone": {
+        "description": "`POST /api/maintenance/tasks/{id}/done`.",
+        "properties": {
+          "done_at": {
+            "description": "When it was done. Empty: now.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "MaintenanceEntry": {
+        "description": "One thing done on a printer.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "done_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "equipment_id": {
+            "description": "The part that was replaced, when its wear was reset.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "equipment_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "printer_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "task_id": {
+            "description": "The task it was, if any.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "task_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "created_at",
+          "done_at",
+          "equipment_id",
+          "equipment_name",
+          "id",
+          "note",
+          "printer_id",
+          "task_id",
+          "task_name"
+        ],
+        "type": "object"
+      },
+      "MaintenanceTask": {
+        "description": "A job that comes round on a printer, and how close it is.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "days_since": {
+            "description": "Whole days since then.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "due": {
+            "description": "An interval is reached.",
+            "type": "boolean"
+          },
+          "due_reason": {
+            "description": "Which, in words: \"212 of 200 h\".",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "due_soon": {
+            "description": "Not due yet, but 90% of an interval is gone.",
+            "type": "boolean"
+          },
+          "every_days": {
+            "description": "Every so many days.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "every_hours": {
+            "description": "Every so many print hours. At least one of the two is set.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "hours_since": {
+            "description": "The print hours the printer logged since then.",
+            "format": "double",
+            "type": "number"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "last_done_at": {
+            "description": "The newest log entry for it. None: never done, so it counts from\n`created_at`.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "\"Lubricate the Z rods\".",
+            "type": "string"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "printer_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "printer_name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "created_at",
+          "days_since",
+          "due",
+          "due_reason",
+          "due_soon",
+          "every_days",
+          "every_hours",
+          "hours_since",
+          "id",
+          "last_done_at",
+          "name",
+          "notes",
+          "printer_id",
+          "printer_name"
         ],
         "type": "object"
       },
@@ -4223,6 +4720,32 @@
         },
         "required": [
           "spool_ids"
+        ],
+        "type": "object"
+      },
+      "MixedLot": {
+        "description": "A filament a print uses from spools of different lots.",
+        "properties": {
+          "filament_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "lots": {
+            "description": "The lot numbers, trimmed, in slot order; one of each.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "description": "Like \"Bambu Lab PLA Basic · Black\".",
+            "type": "string"
+          }
+        },
+        "required": [
+          "filament_id",
+          "lots",
+          "name"
         ],
         "type": "object"
       },
@@ -4950,6 +5473,34 @@
         ],
         "description": "`POST /api/locations/batch`: `count` locations named \"{name} {n}\",\nnumbered from `start` (1 by default), each one alike otherwise."
       },
+      "NewMaintenanceEntry": {
+        "description": "`POST /api/printers/{id}/maintenance/log`: work done, in a note, or one\nof the printer's tasks.",
+        "properties": {
+          "done_at": {
+            "description": "When it was done. Empty: now.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "note": {
+            "description": "\"Replaced the belt\". Needed when there's no task.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "task_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "NewMaterial": {
         "description": "`POST /api/materials` (admins): a material by its code, like `PCTG`.\nWhat is left out is worked out from the code: its family, whether it is\nabrasive, and the defaults of the material its family is named after.",
         "properties": {
@@ -5065,6 +5616,17 @@
             "type": [
               "string",
               "null"
+            ]
+          },
+          "delivery_method": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DeliveryMethod",
+                "description": "Left out, a new order ships and one already saved keeps its own."
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "discount": {
@@ -5686,6 +6248,9 @@
               "null"
             ]
           },
+          "delivery_method": {
+            "$ref": "#/components/schemas/DeliveryMethod"
+          },
           "discount": {
             "format": "double",
             "type": "number"
@@ -5833,6 +6398,7 @@
           "currency",
           "customer_id",
           "customer_name",
+          "delivery_method",
           "discount",
           "due_date",
           "events",
@@ -6181,6 +6747,7 @@
           "assembling",
           "ready",
           "pickup",
+          "delivery",
           "shipped",
           "completed",
           "cancelled"
@@ -6747,6 +7314,93 @@
         ],
         "type": "object"
       },
+      "PricePoint": {
+        "description": "One purchase's price: a spool, or an entry of several bought together,\nwith any rolls since taken out of it into entries of their own.",
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "date": {
+            "description": "The purchase date, or the day the spool was added when it has none.",
+            "format": "date",
+            "type": "string"
+          },
+          "discount_note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "discounted": {
+            "type": "boolean"
+          },
+          "lowest": {
+            "description": "The lowest price per kilo paid in its currency (ties are all marked).",
+            "type": "boolean"
+          },
+          "price_paid": {
+            "description": "What the whole purchase cost, all its rolls together.",
+            "format": "double",
+            "type": "number"
+          },
+          "price_per_kg": {
+            "description": "What a kilo cost: what was paid over the kilos bought.",
+            "format": "double",
+            "type": "number"
+          },
+          "spool_count": {
+            "description": "Rolls in the purchase.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "spool_id": {
+            "description": "The entry added first, to link to.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "spool_ids": {
+            "description": "Every spool entry of the purchase, `spool_id` first.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "undated": {
+            "description": "No purchase date: `date` is the day the spool was added.",
+            "type": "boolean"
+          },
+          "vendor": {
+            "description": "Where it came from.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "weight_g": {
+            "description": "Net weight of the whole purchase, all its rolls together.",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "currency",
+          "date",
+          "discount_note",
+          "discounted",
+          "lowest",
+          "price_paid",
+          "price_per_kg",
+          "spool_count",
+          "spool_id",
+          "spool_ids",
+          "undated",
+          "vendor",
+          "weight_g"
+        ],
+        "type": "object"
+      },
       "Print": {
         "description": "A print logged from the slicer or a connected printer, with the filament slots it used.",
         "properties": {
@@ -6796,6 +7450,17 @@
           "id": {
             "format": "uuid",
             "type": "string"
+          },
+          "mixed_lot_filaments": {
+            "description": "Each filament that does, with its lots. Empty when `mixed_lots` is false.",
+            "items": {
+              "$ref": "#/components/schemas/MixedLot"
+            },
+            "type": "array"
+          },
+          "mixed_lots": {
+            "description": "Two or more of its slots use spools of one filament from different\nlots, so their color may differ. Only spools with a lot number count.",
+            "type": "boolean"
           },
           "model_id": {
             "description": "The model from the library it printed, if any.",
@@ -6951,6 +7616,8 @@
           "failure_reason",
           "finished_at",
           "id",
+          "mixed_lot_filaments",
+          "mixed_lots",
           "model_id",
           "model_name",
           "name",
@@ -7257,7 +7924,18 @@
           "currency": {
             "type": "string"
           },
+          "filament_id": {
+            "description": "The spool's filament now.",
+            "format": "uuid",
+            "type": "string"
+          },
           "label_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lot_number": {
             "type": [
               "string",
               "null"
@@ -7283,7 +7961,9 @@
           "color_name",
           "cost",
           "currency",
+          "filament_id",
           "label_code",
+          "lot_number",
           "material_code",
           "product_name",
           "remaining_weight_g"
@@ -8053,6 +8733,34 @@
         ],
         "type": "object"
       },
+      "RetentionSettings": {
+        "description": "What Settings › Data kept saves, for the whole server.",
+        "properties": {
+          "activity_keep_days": {
+            "description": "Days of activity to keep; null keeps all of it. Each spool keeps its\nnewest entry, and a drying spool the one that says when it began.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "humidity_full_days": {
+            "description": "Days of humidity readings to keep in full; null keeps all of them.\nOlder readings are thinned to the last of each day for each spool\nand each location.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "activity_keep_days",
+          "humidity_full_days"
+        ],
+        "type": "object"
+      },
       "ReusableSpool": {
         "description": "A reusable spool a refill goes on, and what it weighs empty.",
         "properties": {
@@ -8338,6 +9046,14 @@
             "description": "On the printer now, rather than a spare for it. Needs `printer_id`.",
             "type": "boolean"
           },
+          "keep_at_least": {
+            "description": "At least 1. Fewer than this and it's running low; leave out for no\nminimum.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "kind": {
             "type": [
               "string",
@@ -8531,6 +9247,38 @@
         "required": [
           "name",
           "design"
+        ],
+        "type": "object"
+      },
+      "SaveMaintenanceTask": {
+        "description": "`POST /api/printers/{id}/maintenance/tasks` and its `PUT`.",
+        "properties": {
+          "every_days": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "every_hours": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name"
         ],
         "type": "object"
       },
@@ -9087,6 +9835,140 @@
         ],
         "type": "object"
       },
+      "SlicerAccuracy": {
+        "description": "`GET /api/stats/slicer-accuracy`: how far the slicer's grams were from\nwhat the scale saw. Each pair is two weigh-ins of one of your spools\nwith only prints between them: the slicer said the prints' grams, the\nscale saw the drop between the two readings. A pair with a quick\ndeduct, a correction or a refill between, or a print undone since, is\nleft out, as is one the slicer put under 20 g. A weigh-in taken while\none of the spool's prints ran is passed over, and one right after\nanother replaces it.",
+        "properties": {
+          "rows": {
+            "description": "One per filament and printer, the largest difference first.",
+            "items": {
+              "$ref": "#/components/schemas/SlicerAccuracyRow"
+            },
+            "type": "array"
+          },
+          "skipped": {
+            "description": "Pairs left out as bad readings: the scale saw under half or over\ntwice what the slicer said, the empty spool's weight changed between\nthe two weigh-ins, or a reading was at or under the empty spool.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "total": {
+            "$ref": "#/components/schemas/SlicerAccuracyTotal",
+            "description": "Over every pair."
+          }
+        },
+        "required": [
+          "rows",
+          "skipped",
+          "total"
+        ],
+        "type": "object"
+      },
+      "SlicerAccuracyRow": {
+        "description": "The pairs of one filament on one printer.",
+        "properties": {
+          "color_hex": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "filament_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "description": "Like \"Bambu Lab PLA Basic · Black\".",
+            "type": "string"
+          },
+          "pairs": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "percent": {
+            "description": "How far the scale was from the slicer, weighted by grams: `+6` when\nthe scale saw 6% more than the slicer said.",
+            "format": "double",
+            "type": "number"
+          },
+          "printer_id": {
+            "description": "Null when a pair's prints came from more than one printer, or from\nnone (logged by hand).",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "printer_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scale_g": {
+            "description": "Grams the scale saw.",
+            "format": "double",
+            "type": "number"
+          },
+          "slicer_g": {
+            "description": "Grams the slicer said.",
+            "format": "double",
+            "type": "number"
+          },
+          "weigh_ins": {
+            "description": "The weigh-ins the pairs were made from. Pairs in a row share one.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "color_hex",
+          "filament_id",
+          "name",
+          "pairs",
+          "percent",
+          "printer_id",
+          "printer_name",
+          "scale_g",
+          "slicer_g",
+          "weigh_ins"
+        ],
+        "type": "object"
+      },
+      "SlicerAccuracyTotal": {
+        "description": "Every pair together.",
+        "properties": {
+          "pairs": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "percent": {
+            "description": "Null when there are no pairs.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "scale_g": {
+            "format": "double",
+            "type": "number"
+          },
+          "slicer_g": {
+            "format": "double",
+            "type": "number"
+          },
+          "weigh_ins": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pairs",
+          "percent",
+          "scale_g",
+          "slicer_g",
+          "weigh_ins"
+        ],
+        "type": "object"
+      },
       "SlicerProfile": {
         "description": "`PUT /api/slicer-profiles`: this slicer preset is this filament.",
         "properties": {
@@ -9385,6 +10267,14 @@
               "null"
             ]
           },
+          "last_checked_at": {
+            "description": "When it was last seen where Rollcall says it is: confirmed in a\nstocktake, or weighed. `None`: never.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "last_dried_at": {
             "format": "date-time",
             "type": [
@@ -9588,6 +10478,7 @@
           "is_low_stock",
           "is_refill",
           "label_code",
+          "last_checked_at",
           "last_dried_at",
           "location_id",
           "location_kind",
@@ -10189,6 +11080,33 @@
         },
         "type": "object"
       },
+      "UpdateExchangeRates": {
+        "description": "A change to Settings › Exchange rates.",
+        "properties": {
+          "fetch": {
+            "description": "Left out, it stays.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "manual": {
+            "additionalProperties": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "description": "Typed rates by currency, as what 1 EUR buys: a number sets one, and\nnull takes it away so the bank's rate is used again. Currencies left\nout stay as they are.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
       "UpdateLoggingSettings": {
         "description": "`PUT /api/admin/logging`: what to change; the rest stays.",
         "properties": {
@@ -10314,6 +11232,32 @@
         "required": [
           "copies"
         ],
+        "type": "object"
+      },
+      "UpdateRetentionSettings": {
+        "description": "A change to Settings › Data kept.",
+        "properties": {
+          "activity_keep_days": {
+            "description": "Left out, it stays; null keeps all activity.",
+            "format": "int32",
+            "maximum": 36500,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "humidity_full_days": {
+            "description": "Left out, it stays; null keeps every humidity reading.",
+            "format": "int32",
+            "maximum": 36500,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
         "type": "object"
       },
       "UpdateSpool": {
@@ -10927,6 +11871,17 @@
             "format": "double",
             "type": "number"
           },
+          "home": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/HomeCosts",
+                "description": "The cost totals added up in your default currency, where there are\nexchange rates. Null when nothing is in another currency, or no\nother currency has a rate."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "hours": {
             "description": "Hours printed, of the prints with a known time.",
             "format": "double",
@@ -10977,6 +11932,7 @@
           "failed_grams",
           "failed_prints",
           "grams",
+          "home",
           "hours",
           "other_costs",
           "other_grams",
@@ -11349,7 +12305,7 @@
       "name": "AGPL-3.0-or-later"
     },
     "title": "Rollcall API",
-    "version": "0.8.9"
+    "version": "0.9.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -12350,6 +13306,43 @@
         ]
       }
     },
+    "/api/admin/exchange-rates/fetch": {
+      "post": {
+        "description": "Fetches the bank's rates now, as the daily fetch does (admins only). 409 when the fetch is turned off, and 503 with the reason when the rates couldn't be fetched; the old rates stay.",
+        "operationId": "exchange_rates_fetch_now",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExchangeRates"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "admin"
+            ]
+          },
+          {
+            "token": [
+              "admin"
+            ]
+          }
+        ],
+        "summary": "Fetch the exchange rates now",
+        "tags": [
+          "Exchange rates"
+        ]
+      }
+    },
     "/api/admin/integrations": {
       "get": {
         "operationId": "notifications_integrations",
@@ -12652,6 +13645,88 @@
         "summary": "Restore a backup you upload",
         "tags": [
           "Backups"
+        ]
+      }
+    },
+    "/api/admin/retention": {
+      "get": {
+        "description": "How many days of activity are kept, and how many days of humidity readings are kept in full. Null keeps everything, which is the default.",
+        "operationId": "data_kept_settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionSettings"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "admin"
+            ]
+          },
+          {
+            "token": [
+              "admin"
+            ]
+          }
+        ],
+        "summary": "Data kept",
+        "tags": [
+          "Data kept"
+        ]
+      },
+      "put": {
+        "description": "Changes only what it names. Each is 1 to 36500 days, or null to keep everything. A clean-up applies them once a day: older activity is deleted, but each spool keeps its newest entry and a drying spool the one that says when it began drying. Older humidity readings are thinned to the last of each day (UTC) for each spool and each location.",
+        "operationId": "data_kept_update",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRetentionSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionSettings"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "admin"
+            ]
+          },
+          {
+            "token": [
+              "admin"
+            ]
+          }
+        ],
+        "summary": "Change the data kept",
+        "tags": [
+          "Data kept"
         ]
       }
     },
@@ -14205,6 +15280,54 @@
         ]
       }
     },
+    "/api/equipment/{id}/use": {
+      "post": {
+        "description": "For a swap: the quantity goes down by one, never below 0. Nothing else changes. `running_low` in the answer says whether it's now under its Keep at least.",
+        "operationId": "equipment_use_one",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Equipment"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Take one off an item's quantity",
+        "tags": [
+          "Equipment"
+        ]
+      }
+    },
     "/api/equipment/{id}/wear": {
       "put": {
         "operationId": "equipment_wear_save",
@@ -14342,6 +15465,88 @@
         "summary": "Live updates, as server-sent events",
         "tags": [
           "Live updates"
+        ]
+      }
+    },
+    "/api/exchange-rates": {
+      "get": {
+        "description": "What 1 EUR buys in each currency, and whether Rollcall fetches the European Central Bank's rates once a day. A rate an admin typed wins over the fetched one. Totals in several currencies are added up in your default currency through EUR; a currency with no rate stays apart.",
+        "operationId": "exchange_rates_list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExchangeRates"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Exchange rates",
+        "tags": [
+          "Exchange rates"
+        ]
+      },
+      "put": {
+        "description": "Turns the daily fetch on or off, and sets or takes away typed rates (admins only). Each rate is what 1 EUR buys, from 0.000001 to 1000000000, kept to six decimal places. Null takes a typed rate away, so the bank's is used again. Changes only what it names. Turning the fetch on fetches soon. With it off, the bank's rates fetched before stay in use.",
+        "operationId": "exchange_rates_update",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateExchangeRates"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExchangeRates"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "admin"
+            ]
+          },
+          {
+            "token": [
+              "admin"
+            ]
+          }
+        ],
+        "summary": "Change the exchange rates",
+        "tags": [
+          "Exchange rates"
         ]
       }
     },
@@ -14681,6 +15886,63 @@
         "summary": "The codes linked to a filament",
         "tags": [
           "Barcodes"
+        ]
+      }
+    },
+    "/api/filaments/{id}/prices": {
+      "get": {
+        "operationId": "filaments_price_history",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilamentPrices"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "No filament you can see has this id."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "What you paid for a filament before",
+        "tags": [
+          "Filaments"
         ]
       }
     },
@@ -15948,6 +17210,104 @@
         "summary": "Stop sharing a location with an account",
         "tags": [
           "Locations"
+        ]
+      }
+    },
+    "/api/maintenance/tasks": {
+      "get": {
+        "description": "Each task says the print hours and days since it was last done, and whether it is `due` or `due_soon` (90% of an interval).",
+        "operationId": "maintenance_all_tasks",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MaintenanceTask"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Your maintenance tasks on all your printers",
+        "tags": [
+          "Maintenance"
+        ]
+      }
+    },
+    "/api/maintenance/tasks/{id}/done": {
+      "post": {
+        "description": "Writes a log entry for the task, with an optional `note`, at `done_at` or now. Its hours and days count from the newest entry.",
+        "operationId": "maintenance_done",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MaintenanceDone"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenanceTask"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Mark a maintenance task done",
+        "tags": [
+          "Maintenance"
         ]
       }
     },
@@ -19846,6 +21206,382 @@
         ]
       }
     },
+    "/api/printers/{id}/maintenance/log": {
+      "get": {
+        "description": "Tasks done, parts replaced (a wear reset) and free-form entries. The newest 500.",
+        "operationId": "maintenance_log",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MaintenanceEntry"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "What was done on a printer, newest first",
+        "tags": [
+          "Maintenance"
+        ]
+      },
+      "post": {
+        "description": "A `note` like \"Replaced the belt\", one of the printer's tasks (`task_id`), or both.",
+        "operationId": "maintenance_add_entry",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewMaintenanceEntry"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenanceEntry"
+                }
+              }
+            },
+            "description": "Created."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Write down work done on a printer",
+        "tags": [
+          "Maintenance"
+        ]
+      }
+    },
+    "/api/printers/{id}/maintenance/log/{entry_id}": {
+      "delete": {
+        "operationId": "maintenance_delete_entry",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done; nothing to send back."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Delete a maintenance log entry",
+        "tags": [
+          "Maintenance"
+        ]
+      }
+    },
+    "/api/printers/{id}/maintenance/tasks": {
+      "get": {
+        "operationId": "maintenance_tasks",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MaintenanceTask"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "A printer's maintenance tasks",
+        "tags": [
+          "Maintenance"
+        ]
+      },
+      "post": {
+        "description": "Set `every_hours` (print hours), `every_days`, or both: the task is due at whichever comes first.",
+        "operationId": "maintenance_create_task",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveMaintenanceTask"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenanceTask"
+                }
+              }
+            },
+            "description": "Created."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Add a maintenance task to a printer",
+        "tags": [
+          "Maintenance"
+        ]
+      }
+    },
+    "/api/printers/{id}/maintenance/tasks/{task_id}": {
+      "delete": {
+        "description": "Its log entries stay, with the task's name in their note.",
+        "operationId": "maintenance_delete_task",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done; nothing to send back."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Delete a maintenance task",
+        "tags": [
+          "Maintenance"
+        ]
+      },
+      "put": {
+        "operationId": "maintenance_update_task",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveMaintenanceTask"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenanceTask"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Change a maintenance task",
+        "tags": [
+          "Maintenance"
+        ]
+      }
+    },
     "/api/printers/{id}/slots/{slot}": {
       "put": {
         "operationId": "printer_connections_set_slot",
@@ -21865,12 +23601,21 @@
             }
           },
           {
-            "description": "In these locations, or in a location inside one of them, and in no\nprinter slot; comma-separated ids. With `printer_id`, a spool in\neither place matches.",
+            "description": "In these locations, or in a location inside one of them, and in no\nprinter slot; comma-separated ids. With `printer_id` or\n`no_location`, a spool in any of the places matches.",
             "in": "query",
             "name": "location_id",
             "required": false,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "description": "In no location and no printer slot.",
+            "in": "query",
+            "name": "no_location",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -21921,6 +23666,24 @@
             "description": "Only starred spools.",
             "in": "query",
             "name": "favorite",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Only your own spools without a price, which the Value counts leave\nout: no purchase price, or no starting weight to share it over.",
+            "in": "query",
+            "name": "no_price",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Only spools not checked (in a stocktake or by weighing) within your\n`stocktake_flag_months`, counting one never checked from when it was\nadded. With that setting off, none.",
+            "in": "query",
+            "name": "not_checked",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -22562,12 +24325,21 @@
             }
           },
           {
-            "description": "In these locations, or in a location inside one of them, and in no\nprinter slot; comma-separated ids. With `printer_id`, a spool in\neither place matches.",
+            "description": "In these locations, or in a location inside one of them, and in no\nprinter slot; comma-separated ids. With `printer_id` or\n`no_location`, a spool in any of the places matches.",
             "in": "query",
             "name": "location_id",
             "required": false,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "description": "In no location and no printer slot.",
+            "in": "query",
+            "name": "no_location",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -22618,6 +24390,24 @@
             "description": "Only starred spools.",
             "in": "query",
             "name": "favorite",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Only your own spools without a price, which the Value counts leave\nout: no purchase price, or no starting weight to share it over.",
+            "in": "query",
+            "name": "no_price",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Only spools not checked (in a stocktake or by weighing) within your\n`stocktake_flag_months`, counting one never checked from when it was\nadded. With that setting off, none.",
+            "in": "query",
+            "name": "not_checked",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -22882,6 +24672,70 @@
           }
         ],
         "summary": "Change a spool",
+        "tags": [
+          "Spools"
+        ]
+      }
+    },
+    "/api/spools/{id}/checked": {
+      "post": {
+        "operationId": "spools_checked",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/CheckSpool"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          },
+          "description": "Optional: what it weighs."
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpoolView"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Mark a spool as seen, as in a stocktake",
         "tags": [
           "Spools"
         ]
@@ -23868,6 +25722,66 @@
         ]
       }
     },
+    "/api/stats/slicer-accuracy": {
+      "get": {
+        "description": "Pairs of weigh-ins of your own spools with only prints between them, by filament and printer. The slicer said the prints' grams; the scale saw the drop between the two readings. A pair with a quick deduct, a correction or a refill between, a print undone since, or under 20 g from the slicer is left out. Two weigh-ins in a row count as the later one, and one taken while a print of the spool ran is passed over. `skipped` counts pairs left out as bad readings. A pair counts in the months of its second weigh-in.",
+        "operationId": "statistics_slicer_accuracy",
+        "parameters": [
+          {
+            "description": "How many months back, this one included. Default 12, at most 120.",
+            "in": "query",
+            "name": "months",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The minutes your clock is ahead of UTC (behind is negative), so a\nmonth starts at your midnight: `-300` for UTC-5, `60` for UTC+1.\nA browser's is `-new Date().getTimezoneOffset()`. Default 0, UTC.",
+            "in": "query",
+            "name": "tz",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlicerAccuracy"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "How far the slicer's grams were from what the scale saw",
+        "tags": [
+          "Statistics"
+        ]
+      }
+    },
     "/api/stats/stores": {
       "get": {
         "description": "Each name you've typed in a spool's or an equipment item's From, once, most used first. Forms suggest these beside a built-in list of stores.",
@@ -24376,6 +26290,9 @@
       "name": "Custom fields"
     },
     {
+      "name": "Data kept"
+    },
+    {
       "name": "Dryers"
     },
     {
@@ -24383,6 +26300,9 @@
     },
     {
       "name": "Equipment"
+    },
+    {
+      "name": "Exchange rates"
     },
     {
       "name": "Filaments"
@@ -24407,6 +26327,9 @@
     },
     {
       "name": "MCP"
+    },
+    {
+      "name": "Maintenance"
     },
     {
       "name": "Models"

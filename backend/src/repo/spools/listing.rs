@@ -193,6 +193,27 @@ pub(in crate::repo) async fn spool_where(
         args.push(field.into());
         args.push(value.into());
     }
+    // As `unpriced_spools` counts them in the stats.
+    if f.no_price {
+        sql.push_str(
+            " AND s.owner_id = $10 AND (s.purchase_price IS NULL OR s.initial_weight_g <= 0)",
+        );
+    }
+    // Not seen in a stocktake or weighed within your months; one never
+    // checked counts from when it was added. With the setting off, none.
+    if f.not_checked {
+        match not_checked_since(pool, me).await? {
+            Some(since) => {
+                args.push(since.into());
+                sql.push_str(&format!(
+                    " AND s.status NOT IN ('empty', 'archived') \
+                     AND coalesce(s.last_checked_at, s.created_at) < ${}",
+                    args.len()
+                ));
+            }
+            None => sql.push_str(" AND 1 = 0"),
+        }
+    }
     if let Some(ids) = among {
         let marks = push_marks(&mut args, ids);
         sql.push_str(&if marks.is_empty() {
@@ -223,6 +244,9 @@ pub(in crate::repo) async fn spool_where(
     if !f.printer_id.is_empty() {
         let marks = push_marks(&mut args, &f.printer_id);
         places.push(in_printer_slot(&marks));
+    }
+    if f.no_location {
+        places.push(format!("(s.location_id IS NULL AND {})", at_its_location()));
     }
     if !places.is_empty() {
         sql.push_str(&format!(" AND ({})", places.join(" OR ")));
@@ -259,6 +283,18 @@ pub(in crate::repo) async fn spool_where(
     Ok((sql, args))
 }
 
+/// The time before which a spool last checked (or, never checked, added)
+/// is flagged, from your setting; None when nothing is flagged.
+async fn not_checked_since(pool: &Db, me: Uuid) -> AppResult<Option<DateTime<Utc>>> {
+    let Some(months) = crate::repo::settings::stocktake_months(pool, me).await? else {
+        return Ok(None);
+    };
+    // chrono clamps to the month's last day (31 December less 6 months is
+    // 30 June); the browser's hint rolls over to 1 July. A day apart at most.
+    let months = chrono::Months::new(u32::try_from(months).unwrap_or(6));
+    Ok(now().checked_sub_months(months))
+}
+
 /// `among`, when given, keeps only the spools with those ids.
 async fn query_spools_among(
     pool: &Db,
@@ -280,7 +316,8 @@ async fn query_spools_among(
             s.purchase_price, s.currency, s.purchase_date, s.vendor,
             s.acquisition, s.discounted, s.discount_note,
             s.lot_number, s.printer_tag,
-            s.opened_at, s.last_dried_at, s.emptied_at, s.notes, s.created_at, s.updated_at,
+            s.opened_at, s.last_dried_at, s.emptied_at, s.last_checked_at,
+            s.notes, s.created_at, s.updated_at,
             f.id AS filament_id, f.product_name, f.color_name, f.color_hex, f.color_hex_secondary,
             f.extra_color_hexes, f.multi_color, f.finish, f.td_value,
             f.diameter_mm, f.image_url,

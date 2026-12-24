@@ -42,6 +42,16 @@ The folder for the file must exist and be writable by the server. In Docker, put
 
 Another admin can reset your password in **Settings › Accounts**. If there's no one else, run `docker compose exec rollcall rollcall reset-password USERNAME`. It prints a new random password, signs the account out everywhere, and revokes its API tokens.
 
+## 🔢 The first account asks for a setup code
+
+While a new install has no account, Rollcall writes a one-time setup code to its log each time it starts, and creating the first account asks for it, so only someone who can read the log can become the admin. Find the line with "No account yet":
+
+- Docker: `docker compose logs rollcall`
+- Linux without Docker: `journalctl -u rollcall`
+- FreeBSD: `/var/log/rollcall.log`
+
+The code goes to the console even when `RUST_LOG` is set to hide warnings. A restart writes a new one, and the old one stops working. "That setup code isn't right" means the code doesn't match the one from the server's latest start. One address gets 10 tries an hour, wrong codes included; after that, wait, or restart Rollcall to clear the count (and read the new code). Once the first account exists, there is no code.
+
 ## 🚦 "Too many failed sign-ins"
 
 After 10 failed sign-ins from one address in 15 minutes, Rollcall stops checking passwords from that address until the 15 minutes are up. Wait, or restart Rollcall to clear the count.
@@ -138,6 +148,7 @@ Rollcall caps what it reads so that one large or broken file can't use up the se
 | A photo | 20 MB |
 | A model upload, all its files together | 4 GB |
 | A backup file restored from your computer | 4 GB. Put a larger one in `BACKUP_DIR` and restore it from the list or with `rollcall restore` |
+| One row of a backup's data, when it's restored | 64 MB. A backup's data has no total limit, since it's restored a row at a time. A backup made before 0.8.0 is read whole, up to 512 MB of data |
 | A print file Rollcall reads from a Klipper or Prusa printer | 4 GB, read in passing without keeping it |
 | A sliced 3MF Rollcall fetches from a Bambu Lab printer | 256 MB |
 | What a 3MF or ZIP may unpack to | 4 GB for a 3MF. 8 GB and 2,000 model files for a ZIP of models, and a ZIP of more than 100,000 entries isn't opened |

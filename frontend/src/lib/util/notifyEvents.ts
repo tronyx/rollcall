@@ -49,10 +49,17 @@ export const EVENT_CHOICES: EventChoice[] = [
 	},
 	{
 		key: 'maintenance_due',
-		label: 'Nozzle, plate or other item due for replacement',
-		short: 'items due for replacement',
+		label: 'Maintenance due: a printer task, or a part to replace',
+		short: 'maintenance due',
 		byDefault: true,
-		hint: 'When an item on a printer passes the “replace after” limit you gave it on the Equipment page.'
+		hint: 'When a printer’s maintenance task comes due, or an item on a printer passes the “replace after” limit you gave it on the Printers page.'
+	},
+	{
+		key: 'equipment_low',
+		label: 'Nozzles, plates or other spares running low',
+		short: 'equipment running low',
+		byDefault: false,
+		hint: 'When an item has fewer than its Keep at least. Told again only after it’s been restocked.'
 	},
 	{
 		key: 'backup_failed',

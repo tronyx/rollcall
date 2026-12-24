@@ -8,21 +8,23 @@ If you sell what you print, Rollcall can keep your orders and customers next to 
 
 ![The Orders page: open orders with what is printed, their status and total, among them a shipped order marked Unpaid](images/orders.png)
 
-**Orders**, the first page in the Shop, lists your orders, newest first. The tabs pick which ones: **Open** (confirmed, printing, assembling, ready or pending pickup, and any shipped or completed order still owed money, until it's paid: it shows **Unpaid**, or **Part paid** once some has been paid), **Quotes**, **Shipped and done**, **Cancelled** or **All**, each with how many it holds. The tiles above them count your open orders, the pieces still to print, the orders past their due date and your quotes. Search by customer, item, where it was sold, its order number there, notes or tracking number; `#12` finds order 12.
+**Orders**, the first page in the Shop, lists your orders, newest first. The tabs pick which ones: **Open** (confirmed, printing, assembling, ready, pending pickup or pending delivery, and any shipped or completed order still owed money, until it's paid: it shows **Unpaid**, or **Part paid** once some has been paid), **Quotes**, **Shipped and done**, **Cancelled** or **All**, each with how many it holds. The tiles above them count your open orders, the pieces still to print, the orders past their due date and your quotes. Search by customer, item, where it was sold, its order number there, notes or tracking number; `#12` finds order 12.
 
 ## 📝 An order
 
 **New order** opens an empty order. Fill in:
 
 - **Customer**: pick one. While making a new order, **New customer** adds one without leaving it.
-- **Ship to**: one of the customer's [addresses](#-customers), the first one to start with. While making a new order, **New address** adds one in a pop-up.
-- **Due**: the day it should go out. An open order past it shows its date in red.
+- **Ship to**: one of the customer's [addresses](#-customers), the first one to start with. It says **Deliver to** for an order you drop off, and **Address** for one that's picked up. While making a new order, **New address** adds one in a pop-up.
+- **Due**: the day it should go out, or for one you drop off, the day you drop it off. An open order past it shows its date in red.
 - **Sold on** and **Its order number there**: where the order came from, such as Etsy or a craft fair, and its number on that site.
 - **Items**: what you're making. Each has a description, how many and the price of each, and, if you like, the filament and the [model](models.md) it uses. While you type the description, items from your earlier orders are suggested, with their last price; picking one fills in that price if the item has none yet.
 - **Discount**, **Shipping charged** and **Tax**, in the order's **Currency** (yours from [Settings](settings.md) to start with). The discount can be as much as the whole order, shipping and tax included, which makes the order free.
-- **Carrier** and **Tracking number**, **Notes** (just for you), and a **Note on the invoice** in place of your usual one.
+- **Delivery**: how it reaches the customer. **Ship** sends it with a carrier, **Pickup** is for a customer who collects it, and **Delivery** is for one you drop off. New orders ship unless you pick another. Orders from before there was a choice ship, except ones waiting for pickup or with Pickup as their carrier, which are picked up.
+- **Carrier** and **Tracking number**, for an order that ships. They're hidden for one that's picked up or dropped off, and kept if you switch back. The invoice gives the tracking number only for an order that ships.
+- **Notes** (just for you), and a **Note on the invoice** in place of your usual one.
 
-![An order's page: the customer, items, prices, an item with 1 of 2 plates printed, totals with what was made, a deposit with the balance still due, the Assembling status and history, and the prints counted toward it with their share of the plate](images/order-page.png)
+![An order's page: the customer, items, prices, an item with 1 of 2 plates printed, totals with what was made, the delivery method, a deposit with the balance still due, the Assembling status and history, and the prints counted toward it with their share of the plate](images/order-page.png)
 
 Once an order is saved, each item has a **Printed** box: tick it when the item is done. Untick it to take that back.
 
@@ -40,11 +42,20 @@ An order goes through these steps:
 | Assembling | Printed in parts that you're putting together |
 | Ready | Everything is printed and packed |
 | Pending pickup | Waiting for the customer to collect it. It's never shown as late, whatever its due date |
+| Pending delivery | Waiting for you to drop it off. It's shown as late once its due date has passed |
 | Shipped | On its way. Rollcall notes the day |
 | Completed | Done |
 | Cancelled | Not going ahead |
 
-A new order starts as **A quote** unless you pick **A confirmed order** at the top of the form, for one that's already agreed. The button at the top moves an order to its next step (**Confirm order**, **Start printing**, **Mark ready**, **Mark shipped**, **Mark completed**). **Mark shipped** asks for the carrier and tracking number right there, and says if some pieces aren't marked printed yet; **Mark completed** asks first in that case too. Once every piece of a confirmed or printing order is printed, the page offers **Mark it ready** or **start assembling it**. A printing order also has **Start assembling**, for one printed in parts you still have to put together; then **Mark ready** moves it on. A ready order also has **Ready for pickup**, for a customer who collects it when it suits them; then **Mark picked up** completes it. The **Status** card moves it to any step, with an optional note. **History** lists each change, when it happened and its note.
+A new order starts as **A quote** unless you pick **A confirmed order** at the top of the form, for one that's already agreed. The button at the top moves an order to its next step (**Confirm Order**, **Start Printing**, **Mark Ready**, then the step its delivery takes, then **Mark Completed**). Once every piece of a confirmed or printing order is printed, the page offers **Mark It Ready** or **Start Assembling It**. A printing order also has **Start Assembling**, for one printed in parts you still have to put together; then **Mark Ready** moves it on.
+
+A ready order goes on the way it reaches the customer:
+
+- **Ship**: **Mark Shipped** asks for the carrier and tracking number right there, and says if some pieces aren't marked printed yet. Then **Mark Completed** completes it.
+- **Pickup**: **Ready for Pickup** makes it pending pickup, and **Mark Picked Up** completes it.
+- **Delivery**: **Ready for Delivery** makes it pending delivery, and **Mark Delivered** completes it.
+
+Each of the buttons that complete an order asks first if some pieces aren't marked printed yet. The **Status** card moves it to any step, with an optional note. **History** lists each change, when it happened and its note.
 
 ## 💵 Payments
 
@@ -74,7 +85,7 @@ With the [print queue](prints.md#-the-print-queue), **For your orders** on the q
 
 ## 🧾 Quotes and invoices
 
-**Quote** (for an order still at Quote) or **Invoice** opens a page made for printing: your customer's name and address, the items and the totals. On an invoice with payments, the total is followed by each payment and then the **Balance due**, even when that's nothing. While something is owed (and on every quote), **Ways to pay** lists your payment methods shown on invoices, recommended ones first, with what each one's surcharge adds to the balance. **Download PDF** saves it as a PDF file, and **Print** opens your browser's print window. The address is the order's **Ship to**. The order's notes stay off it.
+**Quote** (for an order still at Quote) or **Invoice** opens a page made for printing: your customer's name and address, the items and the totals. On an invoice with payments, the total is followed by each payment and then the **Balance due**, even when that's nothing. While something is owed (and on every quote), **Ways to pay** lists your payment methods shown on invoices, recommended ones first, with what each one's surcharge adds to the balance. **Download PDF** saves it as a PDF file, and **Print** opens your browser's print window. The address is the order's own (**Ship to**, **Deliver to** or **Address**). The order's notes stay off it.
 
 Your business goes at the top: its logo, name and the details under it, with the customer under **Bill to**. Your note, such as "We appreciate your business!", goes at the bottom, or the order's own **Note on the invoice** when it has one. Set them under **Settings › Shop**, **Invoices and quotes**: **Choose a logo** takes a picture (PNG keeps a see-through background) and makes it small enough to keep.
 
@@ -84,7 +95,7 @@ Your business goes at the top: its logo, name and the details under it, with the
 
 ### Emailing an invoice
 
-Changes to an order's details, items and charges are kept when you press **Save changes**. Until then, a bar at the bottom says **Unsaved changes**, and leaving the page asks first (see [unsaved changes](settings.md#-unsaved-changes)). **Email** and **Invoice** (or **Quote**) save your changes before they open, so they always show what's on screen. The **Printed** ticks, payments and the status buttons save at once.
+Changes to an order's details, items and charges are kept when you press **Save changes**. Until then, a bar at the bottom says **Unsaved changes**, and leaving the page asks first (see [unsaved changes](settings.md#-unsaved-changes)). **Email** and **Invoice** (or **Quote**) save your changes before they open, so they always show what's on screen. The **Printed** ticks, payments and the status buttons save at once. On a ready order, **Mark Shipped**, **Ready for Pickup** and **Ready for Delivery** save your changes first, since the delivery method on screen picks the button.
 
 **Email** on an order sends its invoice (or quote) to the customer, as a PDF file attached to a message. The pop-up fills in the customer's email address, a subject and a message, which you can change before pressing **Send**. **Download the PDF to check it** saves the same PDF the email carries, and you can leave the PDF off. The email is noted in the order's history, such as `Invoice emailed to pat@example.com`.
 
@@ -113,7 +124,7 @@ The PDF uses the fonts every PDF reader has, which cover Western European letter
 Your Etsy orders can come into Rollcall by themselves. Every 15 minutes, Rollcall reads your shop's orders:
 
 - A new **paid** order becomes a **Confirmed** order here, already paid, with **Sold on** Etsy and its Etsy order number. Its buyer becomes a [customer](#-customers) (their next order finds them again) with their address as **Ship to**. Each item keeps its title, its options (such as `Color: Blue`), how many and the price, with the SKU in its notes. Etsy's discount, shipping and tax, any gift wrap, the buyer's message (in **Notes**) and the day it should ship by (as **Due**) come too.
-- An order **shipped** on Etsy is marked shipped here, with its carrier and tracking number. One **cancelled** or fully refunded on Etsy is cancelled here.
+- New orders from Etsy ship. An order **shipped** on Etsy is marked shipped here, with its carrier and tracking number. One **cancelled** or fully refunded on Etsy is cancelled here.
 
 Nothing else on an order changes once it's in, so your own edits stay. The first read goes back 90 days. Rollcall only reads your shop: it never changes anything on Etsy.
 

@@ -32,6 +32,7 @@ pub const EVENTS: &[&str] = &[
     "spool_emptied",
     "drying_finished",
     "maintenance_due",
+    "equipment_low",
     "backup_failed",
     "backup_ok",
     "update_available",

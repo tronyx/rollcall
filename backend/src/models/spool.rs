@@ -57,6 +57,9 @@ pub struct SpoolView {
     pub opened_at: Option<DateTime<Utc>>,
     pub last_dried_at: Option<DateTime<Utc>>,
     pub emptied_at: Option<DateTime<Utc>>,
+    /// When it was last seen where Rollcall says it is: confirmed in a
+    /// stocktake, or weighed. `None`: never.
+    pub last_checked_at: Option<DateTime<Utc>>,
     pub notes: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -157,11 +160,14 @@ pub struct SpoolFilter {
     /// Only spools of this filament.
     pub filament_id: Option<Uuid>,
     /// In these locations, or in a location inside one of them, and in no
-    /// printer slot; comma-separated ids. With `printer_id`, a spool in
-    /// either place matches.
+    /// printer slot; comma-separated ids. With `printer_id` or
+    /// `no_location`, a spool in any of the places matches.
     #[serde(default, deserialize_with = "comma_list")]
     #[param(value_type = Option<String>)]
     pub location_id: Vec<Uuid>,
+    /// In no location and no printer slot.
+    #[serde(default)]
+    pub no_location: bool,
     /// Loaded in a slot of one of these printers; comma-separated ids.
     #[serde(default, deserialize_with = "comma_list")]
     #[param(value_type = Option<String>)]
@@ -181,6 +187,15 @@ pub struct SpoolFilter {
     /// Only starred spools.
     #[serde(default)]
     pub favorite: bool,
+    /// Only your own spools without a price, which the Value counts leave
+    /// out: no purchase price, or no starting weight to share it over.
+    #[serde(default)]
+    pub no_price: bool,
+    /// Only spools not checked (in a stocktake or by weighing) within your
+    /// `stocktake_flag_months`, counting one never checked from when it was
+    /// added. With that setting off, none.
+    #[serde(default)]
+    pub not_checked: bool,
     /// Only filaments with one of these finishes, e.g. `silk,matte`.
     #[serde(default, deserialize_with = "comma_list")]
     #[param(value_type = Option<String>)]

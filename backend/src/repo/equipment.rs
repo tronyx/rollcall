@@ -32,7 +32,7 @@ async fn query(
         r#"
         SELECT e.id, e.category, e.kind, e.name,
                e.brand_id, b.name AS brand_name, e.printer_id, p.name AS printer_name,
-               e.model, e.quantity, e.retired,
+               e.model, e.quantity, e.keep_at_least, e.retired,
                e.acquisition, e.acquired_on, e.acquired_from,
                e.price, e.currency, e.discounted, e.discount_note, e.notes,
                e.nozzle_diameter_mm, e.plate_surface, e.nozzle_hardened, e.installed,
@@ -76,6 +76,7 @@ async fn query(
         .into_iter()
         .map(|mut e| {
             e.photo_url = e.photo_id.map(|p| format!("/api/photos/{p}/file"));
+            e.running_low = e.is_running_low();
             e
         })
         .collect())
@@ -112,6 +113,11 @@ pub async fn save(
     if nozzle.is_some_and(|d| d <= Decimal::ZERO || d > Decimal::TEN) {
         return Err(AppError::BadRequest(
             "A nozzle's diameter is more than 0 mm and at most 10 mm.".into(),
+        ));
+    }
+    if input.keep_at_least.is_some_and(|k| k < 1) {
+        return Err(AppError::BadRequest(
+            "Keep at least is 1 or more. Leave it empty for no minimum.".into(),
         ));
     }
     let surface = trim_opt(input.plate_surface).map(|s| s.chars().take(80).collect::<String>());
@@ -160,7 +166,8 @@ pub async fn save(
             acquired_from = $12, price = $13,
             currency = coalesce($14, (SELECT default_currency FROM user_settings WHERE user_id = $18)),
             discounted = $15, discount_note = $16, notes = $17, updated_at = $19,
-            nozzle_diameter_mm = $20, plate_surface = $21, installed = $22, nozzle_hardened = $23
+            nozzle_diameter_mm = $20, plate_surface = $21, installed = $22, nozzle_hardened = $23,
+            keep_at_least = $24
         WHERE id = $1 AND owner_id = $18
         "#
     } else {
@@ -169,11 +176,11 @@ pub async fn save(
             id, category, kind, name, brand_id, printer_id, model, quantity, retired,
             acquisition, acquired_on, acquired_from, price, currency, discounted, discount_note,
             notes, owner_id, created_at, updated_at, nozzle_diameter_mm, plate_surface, installed,
-            nozzle_hardened
+            nozzle_hardened, keep_at_least
         ) VALUES (
             $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
             coalesce($14, (SELECT default_currency FROM user_settings WHERE user_id = $18)),
-            $15, $16, $17, $18, $19, $19, $20, $21, $22, $23
+            $15, $16, $17, $18, $19, $19, $20, $21, $22, $23, $24
         )
         "#
     };
@@ -202,7 +209,8 @@ pub async fn save(
             .bind(nozzle)
             .bind(surface)
             .bind(installed)
-            .bind(input.nozzle_hardened),
+            .bind(input.nozzle_hardened)
+            .bind(input.keep_at_least),
     )
     .await?;
     // An installed nozzle that says what it is sets the printer's own
@@ -231,16 +239,47 @@ pub async fn save(
     get(pool, me, saved).await
 }
 
-pub async fn delete(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
+/// "Used one": one fewer, never below 0. Nothing else changes.
+pub async fn use_one(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Equipment> {
     let n = pool
         .run(
-            q("DELETE FROM equipment WHERE id = $1 AND owner_id = $2")
-                .bind(id)
-                .bind(me),
+            q("UPDATE equipment SET \
+               quantity = CASE WHEN quantity > 0 THEN quantity - 1 ELSE 0 END, updated_at = $3 \
+               WHERE id = $1 AND owner_id = $2")
+            .bind(id)
+            .bind(me)
+            .bind(now()),
         )
         .await?;
     if n == 0 {
         return Err(AppError::NotFound("equipment"));
     }
+    get(pool, me, id).await
+}
+
+/// What's running low, for the notifications.
+pub async fn running_low(pool: &Db, me: Uuid) -> AppResult<Vec<Equipment>> {
+    Ok(list(pool, me, &EquipmentFilter::default())
+        .await?
+        .into_iter()
+        .filter(|e| e.running_low)
+        .collect())
+}
+
+pub async fn delete(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
+    let mut tx = pool.begin().await?;
+    let name: String = tx
+        .scalar_opt(
+            q("SELECT name FROM equipment WHERE id = $1 AND owner_id = $2")
+                .bind(id)
+                .bind(me),
+        )
+        .await?
+        .ok_or(AppError::NotFound("equipment"))?;
+    // Its replacements stay in the printers' maintenance logs, by name.
+    super::maintenance::keep_name(&mut tx, "equipment_id", id, &format!("Replaced {name}")).await?;
+    tx.run(q("DELETE FROM equipment WHERE id = $1").bind(id))
+        .await?;
+    tx.commit().await?;
     Ok(())
 }

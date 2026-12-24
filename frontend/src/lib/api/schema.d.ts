@@ -316,6 +316,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/exchange-rates/fetch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fetch the exchange rates now
+         * @description Fetches the bank's rates now, as the daily fetch does (admins only). 409 when the fetch is turned off, and 503 with the reason when the rates couldn't be fetched; the old rates stay.
+         */
+        post: operations["exchange_rates_fetch_now"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/integrations": {
         parameters: {
             query?: never;
@@ -409,6 +429,30 @@ export interface paths {
         put?: never;
         /** Restore a backup you upload */
         post: operations["backups_restore_upload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/retention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Data kept
+         * @description How many days of activity are kept, and how many days of humidity readings are kept in full. Null keeps everything, which is the default.
+         */
+        get: operations["data_kept_settings"];
+        /**
+         * Change the data kept
+         * @description Changes only what it names. Each is 1 to 36500 days, or null to keep everything. A clean-up applies them once a day: older activity is deleted, but each spool keeps its newest entry and a drying spool the one that says when it began drying. Older humidity readings are thinned to the last of each day (UTC) for each spool and each location.
+         */
+        put: operations["data_kept_update"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -772,6 +816,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/equipment/{id}/use": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take one off an item's quantity
+         * @description For a swap: the quantity goes down by one, never below 0. Nothing else changes. `running_low` in the answer says whether it's now under its Keep at least.
+         */
+        post: operations["equipment_use_one"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/equipment/{id}/wear": {
         parameters: {
             query?: never;
@@ -816,6 +880,30 @@ export interface paths {
         /** Live updates, as server-sent events */
         get: operations["live_updates_stream"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/exchange-rates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Exchange rates
+         * @description What 1 EUR buys in each currency, and whether Rollcall fetches the European Central Bank's rates once a day. A rate an admin typed wins over the fetched one. Totals in several currencies are added up in your default currency through EUR; a currency with no rate stays apart.
+         */
+        get: operations["exchange_rates_list"];
+        /**
+         * Change the exchange rates
+         * @description Turns the daily fetch on or off, and sets or takes away typed rates (admins only). Each rate is what 1 EUR buys, from 0.000001 to 1000000000, kept to six decimal places. Null takes a typed rate away, so the bank's is used again. Changes only what it names. Turning the fetch on fetches soon. With it off, the bank's rates fetched before stay in use.
+         */
+        put: operations["exchange_rates_update"];
         post?: never;
         delete?: never;
         options?: never;
@@ -918,6 +1006,23 @@ export interface paths {
         };
         /** The codes linked to a filament */
         get: operations["barcodes_of_filament"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/filaments/{id}/prices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What you paid for a filament before */
+        get: operations["filaments_price_history"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1271,6 +1376,46 @@ export interface paths {
         post?: never;
         /** Stop sharing a location with an account */
         delete: operations["locations_unshare"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/maintenance/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Your maintenance tasks on all your printers
+         * @description Each task says the print hours and days since it was last done, and whether it is `due` or `due_soon` (90% of an interval).
+         */
+        get: operations["maintenance_all_tasks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/maintenance/tasks/{id}/done": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark a maintenance task done
+         * @description Writes a log entry for the task, with an optional `note`, at `done_at` or now. Its hours and days count from the newest entry.
+         */
+        post: operations["maintenance_done"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2204,6 +2349,89 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/printers/{id}/maintenance/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What was done on a printer, newest first
+         * @description Tasks done, parts replaced (a wear reset) and free-form entries. The newest 500.
+         */
+        get: operations["maintenance_log"];
+        put?: never;
+        /**
+         * Write down work done on a printer
+         * @description A `note` like "Replaced the belt", one of the printer's tasks (`task_id`), or both.
+         */
+        post: operations["maintenance_add_entry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/printers/{id}/maintenance/log/{entry_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a maintenance log entry */
+        delete: operations["maintenance_delete_entry"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/printers/{id}/maintenance/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A printer's maintenance tasks */
+        get: operations["maintenance_tasks"];
+        put?: never;
+        /**
+         * Add a maintenance task to a printer
+         * @description Set `every_hours` (print hours), `every_days`, or both: the task is due at whichever comes first.
+         */
+        post: operations["maintenance_create_task"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/printers/{id}/maintenance/tasks/{task_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change a maintenance task */
+        put: operations["maintenance_update_task"];
+        post?: never;
+        /**
+         * Delete a maintenance task
+         * @description Its log entries stay, with the task's name in their note.
+         */
+        delete: operations["maintenance_delete_task"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/printers/{id}/slots/{slot}": {
         parameters: {
             query?: never;
@@ -2851,6 +3079,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/spools/{id}/checked": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark a spool as seen, as in a stocktake */
+        post: operations["spools_checked"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/spools/{id}/custom": {
         parameters: {
             query?: never;
@@ -3116,6 +3361,26 @@ export interface paths {
         };
         /** What you have: totals by material, brand and location */
         get: operations["statistics_inventory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stats/slicer-accuracy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How far the slicer's grams were from what the scale saw
+         * @description Pairs of weigh-ins of your own spools with only prints between them, by filament and printer. The slicer said the prints' grams; the scale saw the drop between the two readings. A pair with a quick deduct, a correction or a refill between, a print undone since, or under 20 g from the slicer is left out. Two weigh-ins in a row count as the later one, and one taken while a print of the spool ran is passed over. `skipped` counts pairs left out as bad readings. A pair counts in the months of its second weigh-in.
+         */
+        get: operations["statistics_slicer_accuracy"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3508,6 +3773,13 @@ export interface components {
              *     out of an update, it stays.
              */
             share_filaments?: boolean | null;
+            /**
+             * Format: int32
+             * @description After how many months a spool not checked in a stocktake or by
+             *     weighing is flagged: 3, 6 (to start with) or 12, or null for never.
+             *     Left out of an update, it stays.
+             */
+            stocktake_flag_months?: number | null;
         };
         /** @description `PUT /api/prints/{id}/slots/{slot}`: take it from a spool, or skip it. */
         AssignSlot: {
@@ -3806,6 +4078,32 @@ export interface components {
             current_password: string;
             new_password: string;
         };
+        /**
+         * @description `POST /api/spools/{id}/checked`: the spool was seen. A weight is
+         *     optional, as the weight endpoint takes it: the scale's reading with the
+         *     spool on it, or the net grams left. Not both.
+         */
+        CheckSpool: {
+            /**
+             * @description Whether the weight may use the spool up, as the weight endpoint takes
+             *     it. `false` asks first: a scale reading at or under the empty spool's
+             *     weight, or 0 g left, is refused with the code `would_empty` and
+             *     changes nothing, the check included. Left out, it's taken as given.
+             */
+            allow_empty?: boolean | null;
+            /**
+             * Format: double
+             * @description The scale's reading, spool and all, in grams: logged as a weigh-in.
+             *     The spool needs its empty weight (`tare_weight_g`).
+             */
+            gross_reading_g?: number | null;
+            /**
+             * Format: double
+             * @description The grams of filament left (net), as "Set what's left" takes them:
+             *     logged as a correction when it differs.
+             */
+            remaining_g?: number | null;
+        };
         /** @description A piece of software and its version. */
         Component: {
             name: string;
@@ -3892,6 +4190,28 @@ export interface components {
             password: string;
             username: string;
         };
+        /** @description The prices paid in one currency. */
+        CurrencyPrices: {
+            /**
+             * Format: double
+             * @description Everything paid over every kilo bought, so a big purchase counts for
+             *     more than a small one.
+             */
+            average: number;
+            /** @description Purchases priced in it. */
+            count: number;
+            currency: string;
+            /**
+             * Format: double
+             * @description The newest purchase's price per kilo.
+             */
+            latest: number;
+            /**
+             * Format: double
+             * @description Lowest price per kilo.
+             */
+            lowest: number;
+        };
         /** @description A field an account adds to its spools. */
         CustomField: {
             /** @description The choices, for kind `choice`. */
@@ -3937,6 +4257,11 @@ export interface components {
                 [key: string]: number;
             };
         };
+        /**
+         * @description How an order reaches its customer.
+         * @enum {string}
+         */
+        DeliveryMethod: "ship" | "pickup" | "delivery";
         /** @description A dryer, with what is drying in it. */
         Dryer: {
             /** @description The sessions running in it, by slot. */
@@ -4071,6 +4396,12 @@ export interface components {
              *     spare or an alternative (false). Always false without a printer.
              */
             installed: boolean;
+            /**
+             * Format: int32
+             * @description How many to keep: fewer than this and it's running low. Null keeps
+             *     no minimum.
+             */
+            keep_at_least: number | null;
             kind: string | null;
             model: string | null;
             name: string;
@@ -4098,6 +4429,8 @@ export interface components {
             /** Format: int32 */
             quantity: number;
             retired: boolean;
+            /** @description Not retired, with a minimum, and fewer than it. */
+            running_low: boolean;
             /** Format: date-time */
             updated_at: string;
         };
@@ -4156,6 +4489,63 @@ export interface components {
              * @description Orders that moved on (shipped or cancelled on Etsy).
              */
             updated: number;
+        };
+        /** @description One currency's rate: what 1 EUR buys in it. */
+        ExchangeRate: {
+            currency: string;
+            /**
+             * Format: date
+             * @description The day the rate in use is for.
+             */
+            date: string;
+            /**
+             * Format: double
+             * @description The bank's rate, when one was fetched. With the fetch off, the last
+             *     one fetched stays in use until a rate is typed.
+             */
+            fetched: number | null;
+            /**
+             * Format: date
+             * @description The day the bank's rate is for.
+             */
+            fetched_date: string | null;
+            /**
+             * Format: double
+             * @description The rate an admin typed, when there is one.
+             */
+            manual: number | null;
+            /**
+             * Format: double
+             * @description The rate in use: the typed one when there is one, else the bank's.
+             */
+            rate: number;
+            /** @description `manual` when the typed rate is in use, else `ecb`. */
+            source: string;
+        };
+        /** @description What Settings › Exchange rates shows. */
+        ExchangeRates: {
+            /**
+             * @description Whether Rollcall fetches the European Central Bank's rates once a
+             *     day. On unless an admin turns it off.
+             */
+            fetch: boolean;
+            /**
+             * Format: date-time
+             * @description When the bank's rates were last stored; null before the first time.
+             */
+            fetched_at: string | null;
+            /**
+             * @description Your own currency (Settings › Default currency): totals in several
+             *     currencies are added up in it.
+             */
+            home: string;
+            /**
+             * @description The currencies spools, orders and accounts on this server use, A to
+             *     Z. Admins only: empty for everyone else.
+             */
+            in_use: string[];
+            /** @description Every currency with a rate, A to Z. EUR needs none. */
+            rates: components["schemas"]["ExchangeRate"][];
         };
         FacetCount: {
             /** Format: int64 */
@@ -4250,6 +4640,13 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
+        /** @description `GET /api/filaments/{id}/prices`. */
+        FilamentPrices: {
+            /** @description By currency code. */
+            currencies: components["schemas"]["CurrencyPrices"][];
+            /** @description Newest first. */
+            points: components["schemas"]["PricePoint"][];
+        };
         /**
          * @description A filament, named like "Prusament PLA Blend · Jet Black", with what it
          *     printed. The name is the filament's own, or as it was when the filament
@@ -4320,6 +4717,40 @@ export interface components {
             error?: components["schemas"]["ApiErrorDetail"];
             /** @description `ok` or `unavailable`. */
             status: string;
+        };
+        /**
+         * @description Cost totals added up in one currency. Each is by currency: your default
+         *     one, and any currency with no exchange rate, which stays apart.
+         */
+        HomeCosts: {
+            /** @description The currencies converted into `currency`, A to Z. */
+            converted: string[];
+            /** @description Your default currency. */
+            currency: string;
+            /** @description As `failed_costs`. */
+            failed: {
+                [key: string]: number;
+            };
+            /**
+             * @description Filament: what prints took and other use, as `costs` and
+             *     `other_costs` together.
+             */
+            filament: {
+                [key: string]: number;
+            };
+            /** @description As `other_costs`. */
+            other: {
+                [key: string]: number;
+            };
+            /**
+             * Format: date
+             * @description The day of the oldest exchange rate used.
+             */
+            rates_date: string;
+            /** @description Filament and electricity together. */
+            total: {
+                [key: string]: number;
+            };
         };
         /**
          * @description One hygrometer reading: for a spool, or for a location (a dry box, an
@@ -4422,11 +4853,25 @@ export interface components {
              */
             unpriced_spools: number;
             /**
+             * Format: int64
+             * @description How many spools priced in another currency were added into your
+             *     default currency's amount.
+             */
+            value_converted: number;
+            /**
              * @description What the filament left on your own spools in stock is worth, from
              *     what you paid: one amount per currency, largest first. Spools
-             *     without a price aren't in it.
+             *     without a price aren't in it. Where there are exchange rates, spools
+             *     priced in other currencies are added into your default currency,
+             *     which then comes first; a currency with no rate stays apart.
              */
             value_left: components["schemas"]["ValueLeft"][];
+            /**
+             * Format: date
+             * @description The day of the oldest exchange rate used for them; null when none
+             *     were converted.
+             */
+            value_rates_date: string | null;
         };
         /**
          * @description `GET`, `PUT /api/orders/email`: how invoices and quotes are emailed to
@@ -4640,6 +5085,11 @@ export interface components {
             description: string | null;
             /** Format: uuid */
             id: string;
+            /**
+             * @description Whether this is your Shelf, where new spools and spools out of a
+             *     printer go. It can't be deleted or put inside another location.
+             */
+            is_shelf: boolean;
             kind: components["schemas"]["LocationKind"];
             name: string;
             /** @description The owner's username, for a location shared with you. */
@@ -4749,6 +5199,84 @@ export interface components {
              */
             rust_log: boolean;
         };
+        /** @description `POST /api/maintenance/tasks/{id}/done`. */
+        MaintenanceDone: {
+            /**
+             * Format: date-time
+             * @description When it was done. Empty: now.
+             */
+            done_at?: string | null;
+            note?: string | null;
+        };
+        /** @description One thing done on a printer. */
+        MaintenanceEntry: {
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            done_at: string;
+            /**
+             * Format: uuid
+             * @description The part that was replaced, when its wear was reset.
+             */
+            equipment_id: string | null;
+            equipment_name: string | null;
+            /** Format: uuid */
+            id: string;
+            note: string | null;
+            /** Format: uuid */
+            printer_id: string;
+            /**
+             * Format: uuid
+             * @description The task it was, if any.
+             */
+            task_id: string | null;
+            task_name: string | null;
+        };
+        /** @description A job that comes round on a printer, and how close it is. */
+        MaintenanceTask: {
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: int64
+             * @description Whole days since then.
+             */
+            days_since: number;
+            /** @description An interval is reached. */
+            due: boolean;
+            /** @description Which, in words: "212 of 200 h". */
+            due_reason: string | null;
+            /** @description Not due yet, but 90% of an interval is gone. */
+            due_soon: boolean;
+            /**
+             * Format: int32
+             * @description Every so many days.
+             */
+            every_days: number | null;
+            /**
+             * Format: int32
+             * @description Every so many print hours. At least one of the two is set.
+             */
+            every_hours: number | null;
+            /**
+             * Format: double
+             * @description The print hours the printer logged since then.
+             */
+            hours_since: number;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: date-time
+             * @description The newest log entry for it. None: never done, so it counts from
+             *     `created_at`.
+             */
+            last_done_at: string | null;
+            /** @description "Lubricate the Z rods". */
+            name: string;
+            notes: string | null;
+            /** Format: uuid */
+            printer_id: string;
+            printer_name: string;
+        };
         /** @description `PUT /api/orders/{id}/items/{item_id}/printed`. */
         MarkPrinted: {
             /**
@@ -4839,6 +5367,15 @@ export interface components {
         };
         MergeSpools: {
             spool_ids: string[];
+        };
+        /** @description A filament a print uses from spools of different lots. */
+        MixedLot: {
+            /** Format: uuid */
+            filament_id: string;
+            /** @description The lot numbers, trimmed, in slot order; one of each. */
+            lots: string[];
+            /** @description Like "Bambu Lab PLA Basic · Black". */
+            name: string;
         };
         /** @description `POST /api/models/batch`: one change to many models. */
         ModelBatch: {
@@ -5069,6 +5606,21 @@ export interface components {
             start?: number | null;
         };
         /**
+         * @description `POST /api/printers/{id}/maintenance/log`: work done, in a note, or one
+         *     of the printer's tasks.
+         */
+        NewMaintenanceEntry: {
+            /**
+             * Format: date-time
+             * @description When it was done. Empty: now.
+             */
+            done_at?: string | null;
+            /** @description "Replaced the belt". Needed when there's no task. */
+            note?: string | null;
+            /** Format: uuid */
+            task_id?: string | null;
+        };
+        /**
          * @description `POST /api/materials` (admins): a material by its code, like `PCTG`.
          *     What is left out is worked out from the code: its family, whether it is
          *     abrasive, and the defaults of the material its family is named after.
@@ -5110,6 +5662,7 @@ export interface components {
             currency?: string | null;
             /** Format: uuid */
             customer_id?: string | null;
+            delivery_method?: components["schemas"]["DeliveryMethod"] | null;
             /** Format: double */
             discount?: number;
             /** Format: date */
@@ -5353,6 +5906,7 @@ export interface components {
             /** Format: uuid */
             customer_id: string | null;
             customer_name: string | null;
+            delivery_method: components["schemas"]["DeliveryMethod"];
             /** Format: double */
             discount: number;
             /** Format: date */
@@ -5560,7 +6114,7 @@ export interface components {
          * @description Where an order is up to.
          * @enum {string}
          */
-        OrderStatus: "quote" | "confirmed" | "printing" | "assembling" | "ready" | "pickup" | "shipped" | "completed" | "cancelled";
+        OrderStatus: "quote" | "confirmed" | "printing" | "assembling" | "ready" | "pickup" | "delivery" | "shipped" | "completed" | "cancelled";
         OrderText: {
             text: string;
         };
@@ -5753,6 +6307,53 @@ export interface components {
              */
             used_g: number;
         };
+        /**
+         * @description One purchase's price: a spool, or an entry of several bought together,
+         *     with any rolls since taken out of it into entries of their own.
+         */
+        PricePoint: {
+            currency: string;
+            /**
+             * Format: date
+             * @description The purchase date, or the day the spool was added when it has none.
+             */
+            date: string;
+            discount_note: string | null;
+            discounted: boolean;
+            /** @description The lowest price per kilo paid in its currency (ties are all marked). */
+            lowest: boolean;
+            /**
+             * Format: double
+             * @description What the whole purchase cost, all its rolls together.
+             */
+            price_paid: number;
+            /**
+             * Format: double
+             * @description What a kilo cost: what was paid over the kilos bought.
+             */
+            price_per_kg: number;
+            /**
+             * Format: int32
+             * @description Rolls in the purchase.
+             */
+            spool_count: number;
+            /**
+             * Format: uuid
+             * @description The entry added first, to link to.
+             */
+            spool_id: string;
+            /** @description Every spool entry of the purchase, `spool_id` first. */
+            spool_ids: string[];
+            /** @description No purchase date: `date` is the day the spool was added. */
+            undated: boolean;
+            /** @description Where it came from. */
+            vendor: string | null;
+            /**
+             * Format: double
+             * @description Net weight of the whole purchase, all its rolls together.
+             */
+            weight_g: number;
+        };
         /** @description A print logged from the slicer or a connected printer, with the filament slots it used. */
         Print: {
             /**
@@ -5781,6 +6382,13 @@ export interface components {
             finished_at: string | null;
             /** Format: uuid */
             id: string;
+            /** @description Each filament that does, with its lots. Empty when `mixed_lots` is false. */
+            mixed_lot_filaments: components["schemas"]["MixedLot"][];
+            /**
+             * @description Two or more of its slots use spools of one filament from different
+             *     lots, so their color may differ. Only spools with a lot number count.
+             */
+            mixed_lots: boolean;
             /**
              * Format: uuid
              * @description The model from the library it printed, if any.
@@ -5978,7 +6586,13 @@ export interface components {
              */
             cost: number | null;
             currency: string;
+            /**
+             * Format: uuid
+             * @description The spool's filament now.
+             */
+            filament_id: string;
             label_code: string | null;
+            lot_number: string | null;
             material_code: string;
             product_name: string | null;
             /** Format: double */
@@ -6298,6 +6912,22 @@ export interface components {
             spools: number;
             users: number;
         };
+        /** @description What Settings › Data kept saves, for the whole server. */
+        RetentionSettings: {
+            /**
+             * Format: int32
+             * @description Days of activity to keep; null keeps all of it. Each spool keeps its
+             *     newest entry, and a drying spool the one that says when it began.
+             */
+            activity_keep_days: number | null;
+            /**
+             * Format: int32
+             * @description Days of humidity readings to keep in full; null keeps all of them.
+             *     Older readings are thinned to the last of each day for each spool
+             *     and each location.
+             */
+            humidity_full_days: number | null;
+        };
         /** @description A reusable spool a refill goes on, and what it weighs empty. */
         ReusableSpool: {
             /** Format: uuid */
@@ -6392,6 +7022,12 @@ export interface components {
             discounted?: boolean;
             /** @description On the printer now, rather than a spare for it. Needs `printer_id`. */
             installed?: boolean;
+            /**
+             * Format: int32
+             * @description At least 1. Fewer than this and it's running low; leave out for no
+             *     minimum.
+             */
+            keep_at_least?: number | null;
             kind?: string | null;
             model?: string | null;
             name: string;
@@ -6447,6 +7083,15 @@ export interface components {
         SaveLabelTemplate: {
             design: unknown;
             name: string;
+        };
+        /** @description `POST /api/printers/{id}/maintenance/tasks` and its `PUT`. */
+        SaveMaintenanceTask: {
+            /** Format: int32 */
+            every_days?: number | null;
+            /** Format: int32 */
+            every_hours?: number | null;
+            name: string;
+            notes?: string | null;
         };
         /** @description `PUT /api/models/{id}`: everything you can change about a model. */
         SaveModel: {
@@ -6672,6 +7317,83 @@ export interface components {
              */
             sliced: boolean;
         };
+        /**
+         * @description `GET /api/stats/slicer-accuracy`: how far the slicer's grams were from
+         *     what the scale saw. Each pair is two weigh-ins of one of your spools
+         *     with only prints between them: the slicer said the prints' grams, the
+         *     scale saw the drop between the two readings. A pair with a quick
+         *     deduct, a correction or a refill between, or a print undone since, is
+         *     left out, as is one the slicer put under 20 g. A weigh-in taken while
+         *     one of the spool's prints ran is passed over, and one right after
+         *     another replaces it.
+         */
+        SlicerAccuracy: {
+            /** @description One per filament and printer, the largest difference first. */
+            rows: components["schemas"]["SlicerAccuracyRow"][];
+            /**
+             * Format: int64
+             * @description Pairs left out as bad readings: the scale saw under half or over
+             *     twice what the slicer said, the empty spool's weight changed between
+             *     the two weigh-ins, or a reading was at or under the empty spool.
+             */
+            skipped: number;
+            /** @description Over every pair. */
+            total: components["schemas"]["SlicerAccuracyTotal"];
+        };
+        /** @description The pairs of one filament on one printer. */
+        SlicerAccuracyRow: {
+            color_hex: string | null;
+            /** Format: uuid */
+            filament_id: string;
+            /** @description Like "Bambu Lab PLA Basic · Black". */
+            name: string;
+            /** Format: int64 */
+            pairs: number;
+            /**
+             * Format: double
+             * @description How far the scale was from the slicer, weighted by grams: `+6` when
+             *     the scale saw 6% more than the slicer said.
+             */
+            percent: number;
+            /**
+             * Format: uuid
+             * @description Null when a pair's prints came from more than one printer, or from
+             *     none (logged by hand).
+             */
+            printer_id: string | null;
+            printer_name: string | null;
+            /**
+             * Format: double
+             * @description Grams the scale saw.
+             */
+            scale_g: number;
+            /**
+             * Format: double
+             * @description Grams the slicer said.
+             */
+            slicer_g: number;
+            /**
+             * Format: int64
+             * @description The weigh-ins the pairs were made from. Pairs in a row share one.
+             */
+            weigh_ins: number;
+        };
+        /** @description Every pair together. */
+        SlicerAccuracyTotal: {
+            /** Format: int64 */
+            pairs: number;
+            /**
+             * Format: double
+             * @description Null when there are no pairs.
+             */
+            percent: number | null;
+            /** Format: double */
+            scale_g: number;
+            /** Format: double */
+            slicer_g: number;
+            /** Format: int64 */
+            weigh_ins: number;
+        };
         /** @description `PUT /api/slicer-profiles`: this slicer preset is this filament. */
         SlicerProfile: {
             /**
@@ -6792,6 +7514,12 @@ export interface components {
             /** @description A refill: filament without a spool of its own. */
             is_refill: boolean;
             label_code: string | null;
+            /**
+             * Format: date-time
+             * @description When it was last seen where Rollcall says it is: confirmed in a
+             *     stocktake, or weighed. `None`: never.
+             */
+            last_checked_at: string | null;
             /** Format: date-time */
             last_dried_at: string | null;
             /** Format: uuid */
@@ -7091,6 +7819,19 @@ export interface components {
              */
             storage_quota_mb?: number | null;
         };
+        /** @description A change to Settings › Exchange rates. */
+        UpdateExchangeRates: {
+            /** @description Left out, it stays. */
+            fetch?: boolean | null;
+            /**
+             * @description Typed rates by currency, as what 1 EUR buys: a number sets one, and
+             *     null takes it away so the bank's rate is used again. Currencies left
+             *     out stay as they are.
+             */
+            manual?: {
+                [key: string]: number | null;
+            };
+        };
         /** @description `PUT /api/admin/logging`: what to change; the rest stays. */
         UpdateLoggingSettings: {
             /**
@@ -7135,6 +7876,19 @@ export interface components {
             plate?: number | null;
             /** Format: uuid */
             printer_id?: string | null;
+        };
+        /** @description A change to Settings › Data kept. */
+        UpdateRetentionSettings: {
+            /**
+             * Format: int32
+             * @description Left out, it stays; null keeps all activity.
+             */
+            activity_keep_days?: number | null;
+            /**
+             * Format: int32
+             * @description Left out, it stays; null keeps every humidity reading.
+             */
+            humidity_full_days?: number | null;
         };
         /**
          * @description `PUT /api/spools/:id`. Replaces the editable fields. Remaining weight is
@@ -7346,6 +8100,7 @@ export interface components {
             failed_prints: number;
             /** Format: double */
             grams: number;
+            home: components["schemas"]["HomeCosts"] | null;
             /**
              * Format: double
              * @description Hours printed, of the prints with a known time.
@@ -8063,6 +8818,27 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    exchange_rates_fetch_now: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExchangeRates"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     notifications_integrations: {
         parameters: {
             query?: never;
@@ -8225,6 +9001,52 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Restored"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    data_kept_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionSettings"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    data_kept_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateRetentionSettings"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionSettings"];
                 };
             };
             default: components["responses"]["Error"];
@@ -9049,6 +9871,29 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    equipment_use_one: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Equipment"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     equipment_wear_save: {
         parameters: {
             query?: never;
@@ -9115,6 +9960,52 @@ export interface operations {
                 };
                 content: {
                     "text/event-stream": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    exchange_rates_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExchangeRates"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    exchange_rates_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateExchangeRates"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExchangeRates"];
                 };
             };
             default: components["responses"]["Error"];
@@ -9298,6 +10189,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": string[];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    filaments_price_history: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilamentPrices"];
+                };
+            };
+            /** @description No filament you can see has this id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
             default: components["responses"]["Error"];
@@ -9947,6 +10870,54 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    maintenance_all_tasks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaintenanceTask"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    maintenance_done: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MaintenanceDone"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaintenanceTask"];
+                };
             };
             default: components["responses"]["Error"];
         };
@@ -11910,6 +12881,178 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    maintenance_log: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaintenanceEntry"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    maintenance_add_entry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewMaintenanceEntry"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaintenanceEntry"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    maintenance_delete_entry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                entry_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    maintenance_tasks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaintenanceTask"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    maintenance_create_task: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveMaintenanceTask"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaintenanceTask"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    maintenance_update_task: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveMaintenanceTask"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaintenanceTask"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    maintenance_delete_task: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     printer_connections_set_slot: {
         parameters: {
             query?: never;
@@ -12911,10 +14054,12 @@ export interface operations {
                 filament_id?: string;
                 /**
                  * @description In these locations, or in a location inside one of them, and in no
-                 *     printer slot; comma-separated ids. With `printer_id`, a spool in
-                 *     either place matches.
+                 *     printer slot; comma-separated ids. With `printer_id` or
+                 *     `no_location`, a spool in any of the places matches.
                  */
                 location_id?: string;
+                /** @description In no location and no printer slot. */
+                no_location?: boolean;
                 /** @description Loaded in a slot of one of these printers; comma-separated ids. */
                 printer_id?: string;
                 /**
@@ -12929,6 +14074,17 @@ export interface operations {
                 include_empty?: boolean;
                 /** @description Only starred spools. */
                 favorite?: boolean;
+                /**
+                 * @description Only your own spools without a price, which the Value counts leave
+                 *     out: no purchase price, or no starting weight to share it over.
+                 */
+                no_price?: boolean;
+                /**
+                 * @description Only spools not checked (in a stocktake or by weighing) within your
+                 *     `stocktake_flag_months`, counting one never checked from when it was
+                 *     added. With that setting off, none.
+                 */
+                not_checked?: boolean;
                 /** @description Only filaments with one of these finishes, e.g. `silk,matte`. */
                 finish?: string;
                 /**
@@ -13243,10 +14399,12 @@ export interface operations {
                 filament_id?: string;
                 /**
                  * @description In these locations, or in a location inside one of them, and in no
-                 *     printer slot; comma-separated ids. With `printer_id`, a spool in
-                 *     either place matches.
+                 *     printer slot; comma-separated ids. With `printer_id` or
+                 *     `no_location`, a spool in any of the places matches.
                  */
                 location_id?: string;
+                /** @description In no location and no printer slot. */
+                no_location?: boolean;
                 /** @description Loaded in a slot of one of these printers; comma-separated ids. */
                 printer_id?: string;
                 /**
@@ -13261,6 +14419,17 @@ export interface operations {
                 include_empty?: boolean;
                 /** @description Only starred spools. */
                 favorite?: boolean;
+                /**
+                 * @description Only your own spools without a price, which the Value counts leave
+                 *     out: no purchase price, or no starting weight to share it over.
+                 */
+                no_price?: boolean;
+                /**
+                 * @description Only spools not checked (in a stocktake or by weighing) within your
+                 *     `stocktake_flag_months`, counting one never checked from when it was
+                 *     added. With that setting off, none.
+                 */
+                not_checked?: boolean;
                 /** @description Only filaments with one of these finishes, e.g. `silk,matte`. */
                 finish?: string;
                 /**
@@ -13370,6 +14539,34 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    spools_checked: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Optional: what it weighs. */
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CheckSpool"] | null;
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpoolView"];
+                };
             };
             default: components["responses"]["Error"];
         };
@@ -13845,6 +15042,36 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InventoryStats"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    statistics_slicer_accuracy: {
+        parameters: {
+            query?: {
+                /** @description How many months back, this one included. Default 12, at most 120. */
+                months?: number;
+                /**
+                 * @description The minutes your clock is ahead of UTC (behind is negative), so a
+                 *     month starts at your midnight: `-300` for UTC-5, `60` for UTC+1.
+                 *     A browser's is `-new Date().getTimezoneOffset()`. Default 0, UTC.
+                 */
+                tz?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SlicerAccuracy"];
                 };
             };
             default: components["responses"]["Error"];

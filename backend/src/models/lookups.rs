@@ -134,6 +134,10 @@ pub struct Location {
     /// counted. `spools_here` leaves them out.
     #[sqlx(skip)]
     pub spools_in_printers: u32,
+    /// Whether this is your Shelf, where new spools and spools out of a
+    /// printer go. It can't be deleted or put inside another location.
+    #[sqlx(skip)]
+    pub is_shelf: bool,
 }
 
 /// An account a location is shared with.
@@ -302,4 +306,11 @@ pub struct AppSettings {
     /// out of an update, it stays.
     #[serde(default)]
     pub share_filaments: Option<bool>,
+    /// After how many months a spool not checked in a stocktake or by
+    /// weighing is flagged: 3, 6 (to start with) or 12, or null for never.
+    /// Left out of an update, it stays.
+    #[serde(default, deserialize_with = "super::print::present")]
+    #[sqlx(try_from = "Option<i32>")]
+    #[schema(value_type = Option<i32>)]
+    pub stocktake_flag_months: Option<Option<i32>>,
 }

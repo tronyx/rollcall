@@ -1,12 +1,22 @@
 <script lang="ts">
 	import type { InventoryStats } from '#lib/api/types.ts';
-	import { kg, money } from '#lib/util/format.ts';
+	import { dateOnly, kg, money } from '#lib/util/format.ts';
 
 	let {
 		stats,
 		lowStockActive,
-		onLowStock
-	}: { stats: InventoryStats | null; lowStockActive: boolean; onLowStock: () => void } = $props();
+		onLowStock,
+		noPriceActive = false,
+		onNoPrice = () => {}
+	}: {
+		stats: InventoryStats | null;
+		lowStockActive: boolean;
+		onLowStock: () => void;
+		/** The list shows only the spools without a price. */
+		noPriceActive?: boolean;
+		/** The spools-without-a-price line was pressed: show them, or all again. */
+		onNoPrice?: () => void;
+	} = $props();
 
 	// Spools other people share with you are counted beside yours, never
 	// into them: the big numbers are your own.
@@ -18,9 +28,14 @@
 			: null
 	);
 	// What your filament left is worth, in the currency most of it is in;
-	// any others are listed under it.
+	// any others are listed under it. With exchange rates, other currencies
+	// are added into yours, and only those with no rate are listed apart.
 	const values = $derived(stats?.value_left ?? []);
 	const unpriced = $derived(stats?.unpriced_spools ?? 0);
+	const converted = $derived(stats?.value_converted ?? 0);
+	const convertedNote = $derived(
+		`${converted} ${converted === 1 ? 'spool' : 'spools'} priced in other currencies, converted at the exchange rates of ${dateOnly(stats?.value_rates_date ?? null)}`
+	);
 </script>
 
 <div class="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
@@ -63,6 +78,11 @@
 		<div class="stat-value">
 			{values[0] ? money(values[0].amount, values[0].currency) : '–'}
 		</div>
+		{#if converted}
+			<div class="mt-0.5 text-xs text-slate-500 dark:text-slate-400" title={convertedNote}>
+				Includes {converted} converted
+			</div>
+		{/if}
 		{#if values.length > 1}
 			<div class="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
 				+ {values
@@ -71,11 +91,17 @@
 					.join(' + ')}
 			</div>
 		{:else if stats && unpriced}
-			<div class="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-				{unpriced}
-				{unpriced === 1 ? 'spool' : 'spools'} without a price
-			</div>
-		{:else if stats}
+			<button
+				type="button"
+				onclick={onNoPrice}
+				aria-pressed={noPriceActive}
+				class="link-action mt-0.5 text-left text-xs {noPriceActive ? 'font-semibold' : ''}"
+			>
+				{noPriceActive
+					? 'Show all spools'
+					: `${unpriced} ${unpriced === 1 ? 'spool' : 'spools'} without a price`}
+			</button>
+		{:else if stats && !converted}
 			<div class="mt-0.5 text-xs text-slate-500 dark:text-slate-400">of filament left</div>
 		{/if}
 	</div>

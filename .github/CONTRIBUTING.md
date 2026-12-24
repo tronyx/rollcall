@@ -11,7 +11,7 @@ Found a security vulnerability? Please don't open an issue: see the [security po
 - What you did and what happened, with a screenshot for anything in the web interface.
 - The product link, if a link was parsed wrongly.
 - How you run Rollcall (Docker image or built from source) and which version.
-- The server log around the problem (`docker compose logs app --tail 100`).
+- The server log around the problem: `docker compose logs rollcall --tail 100`, or **Download logs** under **Settings › Logging**. For more detail, pick **Debug** there first and try again.
 
 ## 💡 Suggesting a feature
 
@@ -63,11 +63,14 @@ Found a security vulnerability? Please don't open an issue: see the [security po
 
    A schema change needs a migration for each database, in `backend/migrations/postgres/`, `sqlite/` and `mysql/`.
 
-   GitHub also lints the workflows ([actionlint](https://github.com/rhysd/actionlint)), the `Dockerfile` ([hadolint](https://github.com/hadolint/hadolint), set up in `.hadolint.yaml`) and the Markdown files ([markdownlint](https://github.com/DavidAnson/markdownlint-cli2), set up in `.markdownlint.json`). If you change any of those, you can run the same checks locally:
+   GitHub also lints the workflows ([actionlint](https://github.com/rhysd/actionlint)), the shell scripts ([ShellCheck](https://www.shellcheck.net/)), the `Dockerfile` ([hadolint](https://github.com/hadolint/hadolint), set up in `.hadolint.yaml`), the entries in `changelog.d/`, and the Markdown files ([markdownlint](https://github.com/DavidAnson/markdownlint-cli2), set up in `.markdownlint.json`). If you change any of those, you can run the same checks locally:
 
    ```bash
    docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12
+   shellcheck -s sh docker/rollcall.sh packaging/install.sh packaging/rollcall-cli.sh packaging/rollcall.rc scripts/package-native.sh
+   shellcheck .github/scripts/test-native-install.sh
    docker run --rm -v "$PWD:/repo" -w /repo hadolint/hadolint hadolint --config .hadolint.yaml Dockerfile
+   python3 scripts/changelog.py check
    docker run --rm -v "$PWD:/workdir" davidanson/markdownlint-cli2 "**/*.md"
    ```
 

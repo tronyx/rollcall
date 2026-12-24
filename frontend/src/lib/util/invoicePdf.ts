@@ -359,7 +359,7 @@ export async function invoicePdf({
 		}
 	}
 
-	if (order.tracking) {
+	if (order.tracking && order.delivery_method === 'ship') {
 		y += 12;
 		room(16);
 		font(10);

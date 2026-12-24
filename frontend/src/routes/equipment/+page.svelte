@@ -3,9 +3,11 @@
 	import MenuIcon from '#lib/components/MenuIcon.svelte';
 	import EquipmentCard from '#lib/components/equipment/EquipmentCard.svelte';
 	import EquipmentFilters from '#lib/components/equipment/EquipmentFilters.svelte';
+	import EquipmentLowNotice from '#lib/components/equipment/EquipmentLowNotice.svelte';
 	import ListSkeleton from '#lib/components/ListSkeleton.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import { resolve } from '$app/paths';
+	import { replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type {
@@ -13,6 +15,7 @@
 		Equipment,
 		EquipmentCategory,
 		EquipmentFilter,
+		MaintenanceTask,
 		Photo,
 		Printer,
 		PrinterConnection as Connection,
@@ -25,12 +28,21 @@
 	import PhotosSection from '#lib/components/PhotosSection.svelte';
 	import Printers from '#lib/components/Printers.svelte';
 	import Dryers from '#lib/components/Dryers.svelte';
+	import MaintenanceSection from '#lib/components/MaintenanceSection.svelte';
 	import WearSection from '#lib/components/WearSection.svelte';
 	import { lookups } from '#lib/state/lookups.svelte.ts';
 	import { onLiveChange } from '#lib/state/live.ts';
 	import { activity } from '#lib/util/printerSlots.ts';
-	import { filterEquipment, fittedByPrinter, nozzleSetters, usedIds } from '#lib/util/equipment.ts';
-	import { onMount } from 'svelte';
+	import { dueByPrinter } from '#lib/util/maintenance.ts';
+	import {
+		filterEquipment,
+		fittedByPrinter,
+		lowCount,
+		nozzleSetters,
+		usedIds,
+		withLow
+	} from '#lib/util/equipment.ts';
+	import { onMount, untrack } from 'svelte';
 
 	let items = $state<Equipment[]>([]);
 	// The shared list: a new brand saved here shows up in it by itself.
@@ -52,18 +64,46 @@
 			// The page works without the counters.
 		}
 	}
+	// Every printer's maintenance tasks, for the due badges and the selected printer.
+	let maintenance = $state<MaintenanceTask[]>([]);
+
+	async function loadMaintenance() {
+		try {
+			maintenance = await api.maintenanceTasks();
+		} catch {
+			// The page works without them.
+		}
+	}
+	const maintenanceDue = $derived(dueByPrinter(maintenance));
+	// Goes up when an item's wear changes here: a reset writes in its printer's log.
+	let wearChanges = $state(0);
+
 	let loading = $state(true);
 	let error = $state<string | null>(null);
 
 	// The filters start from the address, so other pages can link here
-	// (?printer=<id> shows one printer's items).
+	// (?printer=<id> shows one printer's items, ?low=1 the ones running low).
 	const params = page.url.searchParams;
 	let filter = $state<EquipmentFilter>({
 		category: (params.get('category') as EquipmentCategory | null) ?? '',
 		brand_id: params.get('brand_id') ?? '',
 		printer: params.get('printer') ?? '',
 		q: '',
-		include_retired: false
+		include_retired: false,
+		low: params.get('low') === '1'
+	});
+
+	// Running low only stays in the address, so Back and a reload keep it.
+	$effect(() => {
+		const low = !!filter.low;
+		const t = setTimeout(() =>
+			// The address bar, not page.url: replaceState doesn't move page.url.
+			untrack(() => {
+				const query = withLow(location.search, low);
+				if (query !== location.search) replaceState(resolve('/equipment') + query, page.state);
+			})
+		);
+		return () => clearTimeout(t);
 	});
 
 	// null: no form; 'new': adding; otherwise the id being edited. The form
@@ -86,6 +126,7 @@
 			dryers = d;
 			currency = s.default_currency;
 			loadWear();
+			loadMaintenance();
 			await loadConnections();
 		} catch (e) {
 			error = e instanceof ApiError ? e.message : 'Could not load your equipment.';
@@ -138,6 +179,9 @@
 			}
 		})
 	);
+
+	// A print logged or a task done elsewhere moves the maintenance counters.
+	onMount(() => onLiveChange(['maintenance', 'prints', 'printers'], loadMaintenance));
 
 	// A spool went in or came out of a dryer here: its status changed.
 	async function dryingChanged() {
@@ -216,7 +260,10 @@
 	const selectedPrinter = $derived(printers.find((p) => p.id === filter.printer) ?? null);
 	const fitted = $derived(fittedByPrinter(items));
 	const nozzleFrom = $derived(nozzleSetters(items));
-	const filtered = $derived(!!(filter.brand_id || filter.printer || filter.q?.trim()));
+	const filtered = $derived(
+		!!(filter.brand_id || filter.printer || filter.q?.trim() || filter.low)
+	);
+	const low = $derived(lowCount(items));
 
 	async function reloadItems() {
 		try {
@@ -277,6 +324,7 @@
 			{nozzleFrom}
 			{linked}
 			{printing}
+			{maintenanceDue}
 			onchange={reloadItems}
 		/>
 	</section>
@@ -292,6 +340,20 @@
 				onchange={(c) => connectionChanged(selectedPrinter.id, c)}
 				onslots={printerSlotsChanged}
 			/>
+		</section>
+		<section class="card mb-6">
+			{#key selectedPrinter.id}
+				<MaintenanceSection
+					printer={selectedPrinter}
+					tasks={maintenance.filter((t) => t.printer_id === selectedPrinter.id)}
+					reload={wearChanges}
+					onchanged={(list) =>
+						(maintenance = [
+							...maintenance.filter((t) => t.printer_id !== selectedPrinter.id),
+							...list
+						])}
+				/>
+			{/key}
 		</section>
 	{/if}
 {/if}
@@ -314,6 +376,9 @@
 	</button>
 </div>
 
+{#if !loading && !error}
+	<EquipmentLowNotice count={low} bind:low={filter.low} />
+{/if}
 <EquipmentFilters bind:filter {counts} brands={brandOptions} {printers} />
 
 {#if error}
@@ -343,7 +408,12 @@
 		class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[repeat(auto-fill,minmax(19.5rem,1fr))]"
 	>
 		{#each shown as e (e.id)}
-			<EquipmentCard item={e} wear={wear[e.id]} onedit={(id) => (editing = id)} />
+			<EquipmentCard
+				item={e}
+				wear={wear[e.id]}
+				onedit={(id) => (editing = id)}
+				onchanged={(c) => (items = items.map((x) => (x.id === c.id ? c : x)))}
+			/>
 		{/each}
 	</ul>
 {/if}
@@ -368,7 +438,10 @@
 				<WearSection
 					item={editingItem}
 					wear={wear[editingItem.id]}
-					onchanged={(w) => (wear = { ...wear, [w.equipment_id]: w })}
+					onchanged={(w) => {
+						wear = { ...wear, [w.equipment_id]: w };
+						wearChanges++;
+					}}
 				/>
 			</div>
 			<div class="mt-4 border-t border-slate-200 pt-4 dark:border-line-soft">
