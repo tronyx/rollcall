@@ -970,6 +970,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/filaments/{id}/prices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What you paid for a filament before */
+        get: operations["filaments_price_history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/filaments/{id}/reorder": {
         parameters: {
             query?: never;
@@ -4059,6 +4076,28 @@ export interface components {
             password: string;
             username: string;
         };
+        /** @description The prices paid in one currency. */
+        CurrencyPrices: {
+            /**
+             * Format: double
+             * @description Everything paid over every kilo bought, so a big purchase counts for
+             *     more than a small one.
+             */
+            average: number;
+            /** @description Purchases priced in it. */
+            count: number;
+            currency: string;
+            /**
+             * Format: double
+             * @description The newest purchase's price per kilo.
+             */
+            latest: number;
+            /**
+             * Format: double
+             * @description Lowest price per kilo.
+             */
+            lowest: number;
+        };
         /** @description A field an account adds to its spools. */
         CustomField: {
             /** @description The choices, for kind `choice`. */
@@ -4429,6 +4468,13 @@ export interface components {
             typical_tare_g: number | null;
             /** Format: date-time */
             updated_at: string;
+        };
+        /** @description `GET /api/filaments/{id}/prices`. */
+        FilamentPrices: {
+            /** @description By currency code. */
+            currencies: components["schemas"]["CurrencyPrices"][];
+            /** @description Newest first. */
+            points: components["schemas"]["PricePoint"][];
         };
         /**
          * @description A filament, named like "Prusament PLA Blend · Jet Black", with what it
@@ -6041,6 +6087,53 @@ export interface components {
              * @description Taken from its spools by the project's prints so far.
              */
             used_g: number;
+        };
+        /**
+         * @description One purchase's price: a spool, or an entry of several bought together,
+         *     with any rolls since taken out of it into entries of their own.
+         */
+        PricePoint: {
+            currency: string;
+            /**
+             * Format: date
+             * @description The purchase date, or the day the spool was added when it has none.
+             */
+            date: string;
+            discount_note: string | null;
+            discounted: boolean;
+            /** @description The lowest price per kilo paid in its currency (ties are all marked). */
+            lowest: boolean;
+            /**
+             * Format: double
+             * @description What the whole purchase cost, all its rolls together.
+             */
+            price_paid: number;
+            /**
+             * Format: double
+             * @description What a kilo cost: what was paid over the kilos bought.
+             */
+            price_per_kg: number;
+            /**
+             * Format: int32
+             * @description Rolls in the purchase.
+             */
+            spool_count: number;
+            /**
+             * Format: uuid
+             * @description The entry added first, to link to.
+             */
+            spool_id: string;
+            /** @description Every spool entry of the purchase, `spool_id` first. */
+            spool_ids: string[];
+            /** @description No purchase date: `date` is the day the spool was added. */
+            undated: boolean;
+            /** @description Where it came from. */
+            vendor: string | null;
+            /**
+             * Format: double
+             * @description Net weight of the whole purchase, all its rolls together.
+             */
+            weight_g: number;
         };
         /** @description A print logged from the slicer or a connected printer, with the filament slots it used. */
         Print: {
@@ -9713,6 +9806,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": string[];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    filaments_price_history: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilamentPrices"];
+                };
+            };
+            /** @description No filament you can see has this id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
             default: components["responses"]["Error"];
