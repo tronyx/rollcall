@@ -2,13 +2,16 @@
 
 use super::{spool_tags, spool_visible, spools};
 use crate::{
-    db::{Db, q},
+    db::{Db, now, q},
     error::{AppError, AppResult},
     models::{SpoolView, WeightAdjustment, WeightEventKind},
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+
+/// How long an unchanged reading waits before it marks the spool checked again.
+const RECHECK_AFTER: chrono::TimeDelta = chrono::TimeDelta::hours(1);
 
 /// What the scale sends.
 #[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
@@ -122,9 +125,26 @@ pub async fn weigh(pool: &Db, me: Uuid, r: ScaleReading) -> AppResult<ScaleResul
         ));
     };
     // A scale sends the same reading again and again; a gram either way
-    // isn't worth a line in the history.
+    // isn't worth a line in the history. The spool was on the scale, though,
+    // so it counts as checked, as any weigh-in does. Only that is written,
+    // not `updated_at` (nothing about the spool changed), and at most once
+    // an hour, so a spool left on the scale isn't a write every few seconds.
     if spool.spool_count == 1 && (r.weight_g - tare - spool.remaining_weight_g).abs() < Decimal::ONE
     {
+        let mut spool = spool;
+        let at = now();
+        if spool
+            .last_checked_at
+            .is_none_or(|t| at - t >= RECHECK_AFTER)
+        {
+            pool.run(
+                q("UPDATE spools SET last_checked_at = $2 WHERE id = $1")
+                    .bind(id)
+                    .bind(at),
+            )
+            .await?;
+            spool.last_checked_at = Some(at);
+        }
         return Ok(ScaleResult {
             spool,
             changed: false,

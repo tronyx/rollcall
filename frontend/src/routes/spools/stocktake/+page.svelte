@@ -29,7 +29,7 @@
 		type StocktakeSession
 	} from '#lib/util/stocktake.ts';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 
 	const scanClass =
 		'flex items-center justify-center rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 ring-1 ring-line-strong hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800';
@@ -251,6 +251,11 @@
 	}
 
 	async function scanned(text: string) {
+		// Each scan's result is new: what the last one said goes first, so a
+		// screen reader reads out even the same words again.
+		note = null;
+		error = null;
+		await tick();
 		const id = await spoolOf(text);
 		if (id) await found(id);
 		else note = "That code isn't one of your spools.";
@@ -258,10 +263,22 @@
 
 	/** A spool scanned here: seen if expected, else offered to move here. */
 	async function found(id: string) {
-		// Seen, listed or being looked up already: a second reading of the same tag.
-		if (looking.has(id) || seen.has(id) || elsewhere.some((s) => s.id === id)) return;
+		// Being looked up already: a second reading of the same tag.
+		if (looking.has(id)) return;
+		// Seen or listed already: said so, so you know which spool was read.
+		const before = seen.has(id)
+			? expected.find((s) => s.id === id)
+			: elsewhere.find((s) => s.id === id);
+		if (before) {
+			error = null;
+			note = seen.has(id)
+				? `${label(before)}: seen already.`
+				: `${label(before)}: listed under Found here, kept elsewhere.`;
+			return;
+		}
 		looking.add(id);
 		note = null;
+		error = null;
 		try {
 			const mine = expected.find((s) => s.id === id);
 			if (mine) {
@@ -377,7 +394,12 @@
 	<PageTitle eyebrow="Spools" title={step === 'pick' ? 'Stocktake' : `Stocktake: ${here}`} />
 	{#if step === 'count'}
 		<div class="flex items-center gap-2" data-write>
-			<CameraScanButton class={scanClass} keepOpen />
+			<CameraScanButton
+				class={scanClass}
+				keepOpen
+				message={error ?? note}
+				messageIsError={!!error}
+			/>
 			<NfcScanButton
 				class={scanClass}
 				onSpool={(id) => void found(id)}

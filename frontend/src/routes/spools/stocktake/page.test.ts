@@ -5,10 +5,26 @@ import type { Location, Spool } from '#lib/api/types.ts';
 import { makeSpool } from '#lib/testing/fixtures.ts';
 import { fakeServer, refusal, type Asked } from '#lib/testing/server.ts';
 import { takeScan } from '#lib/state/scan.svelte.ts';
+import { resetLookups } from '#lib/state/lookups.svelte.ts';
 import Page from './+page.svelte';
 
 vi.mock('$app/paths', () => ({ resolve: (p: string) => p, asset: (p: string) => p }));
 vi.mock('$app/navigation', () => ({ replaceState: vi.fn(), goto: vi.fn() }));
+// A camera that opens and reads nothing: the tests hand the page its scans.
+vi.mock('#lib/util/camera.ts', () => ({
+	cameraAvailable: () => true,
+	cameraError: () => 'No camera.',
+	frameReader: async () => async () => null,
+	openRearCamera: () => new Promise(() => {}),
+	stopCamera: () => {}
+}));
+// jsdom has no modal dialogs: opening one just sets `open`.
+HTMLDialogElement.prototype.showModal = function () {
+	this.open = true;
+};
+HTMLDialogElement.prototype.close = function () {
+	this.open = false;
+};
 // The page's address, which a test can change before it renders the page.
 const address = vi.hoisted(() => ({ url: new URL('http://rollcall.test/spools/stocktake') }));
 vi.mock('$app/state', () => ({
@@ -74,13 +90,25 @@ const green = makeSpool({
 
 /** A server with the Shelf and a dry box, two spools expected in the box. */
 function server(
-	opts: { expected?: Spool[]; failCheck?: string; wouldEmpty?: boolean; loaded?: Spool } = {}
+	opts: {
+		expected?: Spool[];
+		failCheck?: string;
+		wouldEmpty?: boolean;
+		loaded?: Spool;
+		/** More locations, such as ones shared with you. */
+		places?: Location[];
+		/** More spools, by id. */
+		more?: Spool[];
+		/** NFC tag serial numbers, to the spool each is linked to. */
+		tags?: Record<string, string>;
+	} = {}
 ): Asked[] {
 	const spools: Record<string, Spool> = {
 		[red.id]: red,
 		[blue.id]: blue,
 		[FAR]: green,
-		[YELLOW]: opts.loaded ?? yellow
+		[YELLOW]: opts.loaded ?? yellow,
+		...Object.fromEntries((opts.more ?? []).map((s) => [s.id, s]))
 	};
 	return fakeServer(answer);
 	function answer({ method, path, body }: Asked): unknown {
@@ -88,8 +116,14 @@ function server(
 			return [
 				location(SHELF, 'The Shelf', { is_shelf: true }),
 				location(BOX, 'Dry box'),
-				location(INNER, 'Small box', { parent_id: BOX })
+				location(INNER, 'Small box', { parent_id: BOX }),
+				...(opts.places ?? [])
 			];
+		const tag = path.match(/^\/spools\/by-tag\/(\w+)$/);
+		if (tag) {
+			const id = opts.tags?.[tag[1]];
+			return id ? { status: 200, body: spools[id] } : refusal(404, 'not_found', 'No such tag.');
+		}
 		if (method === 'GET' && path.startsWith('/spools?')) return opts.expected ?? [red, blue];
 		if (path === '/spools/batch') return { changed: 1, failed: [] };
 		const one = path.match(/^\/spools\/([^/?]+)(\/\w+)?/);
@@ -97,7 +131,7 @@ function server(
 			const s = spools[one[1]];
 			if (one[2] === '/checked' && opts.failCheck === s.id)
 				return refusal(500, 'internal', 'Something broke.');
-			const weight = body as { remaining_g?: number; allow_empty?: boolean } | null;
+			const weight = body as { allow_empty?: boolean } | null;
 			if (one[2] === '/checked' && opts.wouldEmpty && weight?.allow_empty === false)
 				return refusal(409, 'would_empty', '0 g left would mark the spool used up.');
 			if (one[2] === '/shelf') {
@@ -139,6 +173,8 @@ describe('a stocktake', () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
 		sessionStorage.clear();
+		// Each test's server has its own locations.
+		resetLookups();
 		address.url = new URL('http://rollcall.test/spools/stocktake');
 	});
 
@@ -388,5 +424,270 @@ describe('a stocktake', () => {
 		expect(screen.queryByText(/Carrying on from earlier/)).toBeNull();
 		expect(asked.some((a) => a.path.startsWith('/spools?'))).toBe(false);
 		expect(sessionStorage.getItem('rollcall.stocktake')).toBeNull();
+	});
+	describe('with the camera kept open', () => {
+		// The scans are handed to the page with takeScan(), as the app's scan
+		// dialog does with what the camera reads: jsdom has no camera, so the
+		// camera's own read loop (and its 3 s repeat rule) isn't run here.
+		async function openCamera() {
+			await fireEvent.click(screen.getByRole('button', { name: 'Scan' }));
+			const camera = screen.getByRole('dialog', { name: 'Scan with the camera' });
+			expect((camera as HTMLDialogElement).open).toBe(true);
+			return camera;
+		}
+		/** The dialog's result lines: polite for results, assertive for errors. */
+		const lines = (camera: HTMLElement) => ({
+			said: camera.querySelector('[aria-live="polite"]') as HTMLElement,
+			error: camera.querySelector('[aria-live="assertive"]') as HTMLElement
+		});
+
+		it('shows what each scan found in the camera view, errors in red and read out at once', async () => {
+			server({ failCheck: blue.id });
+			render(Page);
+			await start();
+			const camera = await openCamera();
+			const { said, error } = lines(camera);
+
+			takeScan(FAR);
+			await waitFor(() => expect(said.textContent).toBe('Green: Rollcall has it at The Shelf.'));
+			takeScan(red.id);
+			await waitFor(() => expect(said.textContent).toBe('Red seen.'));
+			takeScan('nothing-of-mine');
+			await waitFor(() => expect(said.textContent).toBe("That code isn't one of your spools."));
+			takeScan(blue.id);
+			await waitFor(() => expect(error.textContent).toMatch(/Something went wrong/));
+			expect(error.className).toContain('text-red');
+			expect(said.textContent).toBe('');
+		});
+
+		it('shows a later result in place of an earlier error', async () => {
+			server({ failCheck: blue.id });
+			render(Page);
+			await start();
+			const { said, error } = lines(await openCamera());
+
+			takeScan(blue.id);
+			await waitFor(() => expect(error.textContent).toMatch(/Something went wrong/));
+			// A spool kept elsewhere, then an unknown code: neither clears the error by itself.
+			takeScan(FAR);
+			await waitFor(() => expect(said.textContent).toBe('Green: Rollcall has it at The Shelf.'));
+			expect(error.textContent).toBe('');
+			takeScan(blue.id);
+			await waitFor(() => expect(error.textContent).toMatch(/Something went wrong/));
+			takeScan('nothing-of-mine');
+			await waitFor(() => expect(said.textContent).toBe("That code isn't one of your spools."));
+			expect(error.textContent).toBe('');
+		});
+
+		it('says which spool a scan the page passes over was, and announces each result afresh', async () => {
+			server();
+			render(Page);
+			await start();
+			const { said } = lines(await openCamera());
+
+			takeScan(red.id);
+			await waitFor(() => expect(said.textContent).toBe('Red seen.'));
+			takeScan(blue.id);
+			await waitFor(() => expect(said.textContent).toBe('Blue seen.'));
+			takeScan(red.id);
+			await waitFor(() => expect(said.textContent).toBe('Red: seen already.'));
+			takeScan(FAR);
+			await waitFor(() => expect(said.textContent).toContain('Green: Rollcall has it'));
+			takeScan(FAR);
+			await waitFor(() =>
+				expect(said.textContent).toBe('Green: listed under Found here, kept elsewhere.')
+			);
+
+			// The same words twice: the line empties in between, so it's read out again.
+			const seenTexts: string[] = [];
+			new MutationObserver(() => seenTexts.push(said.textContent ?? '')).observe(said, {
+				childList: true,
+				characterData: true,
+				subtree: true
+			});
+			takeScan('nothing-of-mine');
+			await waitFor(() => expect(said.textContent).toBe("That code isn't one of your spools."));
+			takeScan('nothing-else');
+			await waitFor(() =>
+				expect(seenTexts.filter((t) => t === "That code isn't one of your spools.")).toHaveLength(2)
+			);
+			expect(seenTexts).toContain('');
+		});
+
+		it('opens without a note from before, keeping the line for the first result', async () => {
+			server();
+			render(Page);
+			await start();
+			takeScan('nothing-of-mine');
+			await screen.findByText("That code isn't one of your spools.");
+			const camera = await openCamera();
+			const { said } = lines(camera);
+			expect(said.textContent).toBe('');
+			// The line has its height before anything is said.
+			expect(said.parentElement?.className).toContain('min-h-5');
+
+			takeScan(red.id);
+			await waitFor(() => expect(said.textContent).toBe('Red seen.'));
+		});
+	});
+
+	describe('with locations shared by another account', () => {
+		const SHED = '0198c2d0-0000-7000-8000-00000000005e';
+		const LOFT = '0198c2d0-0000-7000-8000-00000000001f';
+		const shared = [
+			location(SHED, 'Shed', { access: 'edit', owner_username: 'bob' }),
+			location(LOFT, 'Loft', { access: 'view', owner_username: 'bob' })
+		];
+
+		it('offers the ones shared to edit, not the ones shared to view', async () => {
+			server({ places: shared });
+			render(Page);
+			const pick = await screen.findByLabelText('Location');
+			await waitFor(() =>
+				expect(within(pick).getByRole('option', { name: 'Shed (bob)' })).toBeTruthy()
+			);
+			expect(within(pick).queryByRole('option', { name: /Loft/ })).toBeNull();
+		});
+
+		it('does not start one for a view-only location named in the address', async () => {
+			address.url = new URL(`http://rollcall.test/spools/stocktake?location_id=${LOFT}`);
+			server({ places: shared });
+			render(Page);
+			const pick = await screen.findByLabelText('Location');
+			await waitFor(() =>
+				expect(within(pick).getByRole('option', { name: 'Shed (bob)' })).toBeTruthy()
+			);
+			await waitFor(() =>
+				expect((screen.getByRole('button', { name: 'Start' }) as HTMLButtonElement).disabled).toBe(
+					true
+				)
+			);
+		});
+
+		it('counts spools in a location shared to edit', async () => {
+			const lent = makeSpool({
+				id: '0198c2d0-0000-7000-8000-0000000000b1',
+				color_name: 'Lent',
+				location_id: SHED,
+				location_name: 'Shed',
+				access: 'edit',
+				owner_username: 'bob'
+			});
+			const asked = server({ places: shared, expected: [lent], more: [lent] });
+			render(Page);
+			const pick = await screen.findByLabelText('Location');
+			await waitFor(() =>
+				expect(within(pick).getByRole('option', { name: 'Shed (bob)' })).toBeTruthy()
+			);
+			await fireEvent.change(pick, { target: { value: SHED } });
+			await fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+			await fireEvent.click(await screen.findByRole('button', { name: 'Mark Lent seen' }));
+			await waitFor(() =>
+				expect(
+					asked.some((a) => a.method === 'POST' && a.path === `/spools/${lent.id}/checked`)
+				).toBe(true)
+			);
+		});
+
+		it("won't move here a spool found that is only shared to view", async () => {
+			const borrowed = makeSpool({
+				id: '0198c2d0-0000-7000-8000-0000000000b2',
+				color_name: 'Borrowed',
+				location_id: LOFT,
+				location_name: 'Loft',
+				access: 'view',
+				owner_username: 'bob'
+			});
+			server({ places: shared, more: [borrowed] });
+			render(Page);
+			await start();
+			takeScan(borrowed.id);
+			const found = await screen.findByRole('region', { name: 'Found here, kept elsewhere' });
+			expect(found.textContent).toContain('Rollcall has it at Loft');
+			const move = within(found).getByRole('button', { name: 'Move it here' }) as HTMLButtonElement;
+			expect(move.disabled).toBe(true);
+		});
+	});
+
+	it('sends a scale reading, spool and all, for a spool whose empty weight is known', async () => {
+		const weighed = { ...red, tare_weight_g: 250 };
+		const asked = server({ expected: [weighed, blue], more: [weighed] });
+		render(Page);
+		await start();
+		const row = screen.getByText('Red').closest('li') as HTMLElement;
+		await fireEvent.click(within(row).getByRole('button', { name: 'Mark Red seen' }));
+		await fireEvent.click(await within(row).findByRole('button', { name: 'Add weight' }));
+		await fireEvent.input(within(row).getByLabelText('Scale reading (g)'), {
+			target: { value: '950' }
+		});
+		await fireEvent.click(within(row).getByRole('button', { name: 'Save' }));
+		await waitFor(() =>
+			expect(
+				asked.filter((a) => a.path === `/spools/${red.id}/checked` && a.body).map((a) => a.body)
+			).toContainEqual({ gross_reading_g: 950, allow_empty: false })
+		);
+		// Saved, the form closes.
+		await waitFor(() => expect(within(row).queryByLabelText('Scale reading (g)')).toBeNull());
+	});
+
+	describe('with an NFC reader', () => {
+		/** Web NFC with one reader a test can tap tags on. */
+		function nfc() {
+			const on: Record<string, ((e: unknown) => void)[]> = {};
+			vi.stubGlobal(
+				'NDEFReader',
+				class {
+					addEventListener(type: string, fn: (e: unknown) => void) {
+						(on[type] ??= []).push(fn);
+					}
+					async scan() {}
+				}
+			);
+			return {
+				tap: (serialNumber: string, records: unknown[] = []) =>
+					on.reading?.forEach((fn) => fn({ serialNumber, message: { records } }))
+			};
+		}
+		const url = (text: string) => ({
+			recordType: 'url',
+			data: new DataView(new TextEncoder().encode(text).buffer)
+		});
+
+		it('marks a spool seen from its tag, and goes on reading for the next one', async () => {
+			const reader = nfc();
+			const asked = server({ tags: { '04A23B': blue.id } });
+			render(Page);
+			await start();
+			await fireEvent.click(screen.getByRole('button', { name: /scan tag/i }));
+
+			// A tag that holds the spool's page, and one linked by its serial number.
+			reader.tap('', [url(`${window.location.origin}/spools/${red.id}`)]);
+			await waitFor(() => expect(counted()).toContain('1 of 2 seen'));
+			reader.tap('04:a2:3b');
+			await waitFor(() => expect(counted()).toContain('2 of 2 seen'));
+			expect(asked.some((a) => a.path === '/spools/by-tag/04A23B')).toBe(true);
+			expect(
+				asked.some((a) => a.method === 'POST' && a.path === `/spools/${blue.id}/checked`)
+			).toBe(true);
+			// It stays on the page, ready for the next tag.
+			expect(screen.getByText(/Hold the next tag to your phone/)).toBeTruthy();
+		});
+
+		it("offers to move a spool whose tag is read here, and says a location's tag isn't one", async () => {
+			const reader = nfc();
+			server();
+			render(Page);
+			await start();
+			await fireEvent.click(screen.getByRole('button', { name: /scan tag/i }));
+
+			reader.tap('', [url(`${window.location.origin}/?location_id=${SHELF}`)]);
+			await waitFor(() =>
+				expect(screen.getAllByText("That's a location's tag. Scan the spools' tags.")).toBeTruthy()
+			);
+
+			reader.tap('', [url(`${window.location.origin}/spools/${FAR}`)]);
+			const found = await screen.findByRole('region', { name: 'Found here, kept elsewhere' });
+			expect(within(found).getByText('Green')).toBeTruthy();
+		});
 	});
 });

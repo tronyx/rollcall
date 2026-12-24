@@ -197,6 +197,167 @@ async fn an_ordinary_weigh_in_checks_the_spool_too() {
 }
 
 #[tokio::test]
+async fn a_reading_from_the_scale_checks_the_spool() {
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+    // 800 g left on a 250 g spool.
+    let id = add_spool(&app, "Red").await;
+    let before = rollcall::db::now();
+    let (status, r) = call(
+        &app,
+        Method::POST,
+        "/spools/scale",
+        Some(json!({ "spool": id, "weight_g": 950 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    assert_eq!(r["changed"], true, "{r}");
+    assert_eq!(r["spool"]["remaining_weight_g"], 700.0, "{r}");
+    assert!(time(&r["spool"]["last_checked_at"]) >= before, "{r}");
+}
+
+#[tokio::test]
+async fn the_same_reading_again_checks_the_spool_at_most_hourly_and_changes_nothing_else() {
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+    let id = add_spool(&app, "Blue").await;
+    aged(&pool, &id, Duration::days(30), None).await;
+    let (_, s) = call(&app, Method::GET, &format!("/spools/{id}"), None).await;
+    let updated = s["updated_at"].clone();
+    // 800 g left on a 250 g spool: the scale reads what Rollcall has.
+    let same = || {
+        call(
+            &app,
+            Method::POST,
+            "/spools/scale",
+            Some(json!({ "spool": id, "weight_g": 1050 })),
+        )
+    };
+    let checked = || async {
+        let (_, s) = call(&app, Method::GET, &format!("/spools/{id}"), None).await;
+        assert_eq!(s["updated_at"], updated, "nothing about it changed: {s}");
+        time(&s["last_checked_at"])
+    };
+
+    // Never checked: the spool was on the scale, so now it is.
+    let before = rollcall::db::now();
+    let (status, r) = same().await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    assert_eq!(r["changed"], false, "{r}");
+    assert!(time(&r["spool"]["last_checked_at"]) >= before, "{r}");
+    assert!(checked().await >= before);
+
+    // Checked 10 minutes ago: left alone, so a spool resting on the scale
+    // isn't a write every few seconds.
+    aged(&pool, &id, Duration::days(30), Some(Duration::minutes(10))).await;
+    let then = checked().await;
+    let (_, r) = same().await;
+    assert_eq!(time(&r["spool"]["last_checked_at"]), then, "{r}");
+    assert_eq!(checked().await, then);
+
+    // Checked 2 hours ago: checked again.
+    aged(&pool, &id, Duration::days(30), Some(Duration::hours(2))).await;
+    let before = rollcall::db::now();
+    let (_, r) = same().await;
+    assert!(time(&r["spool"]["last_checked_at"]) >= before, "{r}");
+    assert!(checked().await >= before);
+
+    let (_, events) = call(
+        &app,
+        Method::GET,
+        &format!("/spools/{id}/weight-events"),
+        None,
+    )
+    .await;
+    assert_eq!(
+        events.as_array().unwrap().len(),
+        1,
+        "only the first weight: {events}"
+    );
+}
+
+#[tokio::test]
+async fn a_spool_in_a_shared_location_is_checked_by_who_may_edit_it() {
+    let pool = test_db().await;
+    let st = state(pool.clone());
+    let (alice, _) = as_user_in(st.clone(), "alice").await;
+    let (bob, _) = as_user_in(st.clone(), "bob").await;
+    let mut places = Vec::new();
+    for name in ["Shed", "Loft"] {
+        let (_, l) = call(
+            &alice,
+            Method::POST,
+            "/locations",
+            Some(json!({ "name": name, "kind": "shelf" })),
+        )
+        .await;
+        places.push(l["id"].as_str().unwrap().to_string());
+    }
+    let mut spools = Vec::new();
+    for (color, place) in [("Red", &places[0]), ("Blue", &places[1])] {
+        let mut body = new_spool(color, "#336699", 800.0);
+        body["location_id"] = json!(place);
+        let (_, s) = call(&alice, Method::POST, "/spools", Some(body)).await;
+        spools.push(s["id"].as_str().unwrap().to_string());
+    }
+    for (place, access) in [(&places[0], "edit"), (&places[1], "view")] {
+        let (status, body) = call(
+            &alice,
+            Method::PUT,
+            &format!("/locations/{place}/shares"),
+            Some(json!({ "username": "bob", "access": access })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+
+    // Bob lists both locations' spools, as the stocktake page does.
+    for (place, spool) in places.iter().zip(&spools) {
+        let (status, list) = call(
+            &bob,
+            Method::GET,
+            &format!("/spools?location_id={place}"),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{list}");
+        assert_eq!(list[0]["id"], spool.as_str(), "{list}");
+    }
+
+    // Shared to edit: he checks it, with a weight too.
+    let (status, s) = call(
+        &bob,
+        Method::POST,
+        &format!("/spools/{}/checked", spools[0]),
+        Some(json!({ "gross_reading_g": 950 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{s}");
+    assert!(!s["last_checked_at"].is_null(), "{s}");
+    assert_eq!(s["remaining_weight_g"], 700.0, "{s}");
+
+    // Shared to view: he sees it, but can't mark it checked, by hand or on the scale.
+    let (status, body) = call(
+        &bob,
+        Method::POST,
+        &format!("/spools/{}/checked", spools[1]),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    let (status, body) = call(
+        &bob,
+        Method::POST,
+        "/spools/scale",
+        Some(json!({ "spool": spools[1], "weight_g": 1050 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    let (_, s) = call(&alice, Method::GET, &format!("/spools/{}", spools[1]), None).await;
+    assert!(s["last_checked_at"].is_null(), "{s}");
+}
+
+#[tokio::test]
 async fn the_not_checked_filter_follows_the_setting() {
     let pool = test_db().await;
     let app = app(pool.clone()).await;
