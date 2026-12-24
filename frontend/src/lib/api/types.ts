@@ -140,6 +140,7 @@ export type OrderLine = S['OrderLine'];
 export type OrderPrint = S['OrderPrint'];
 export type OrderEvent = S['OrderEvent'];
 export type OrderStatus = S['OrderStatus'];
+export type DeliveryMethod = S['DeliveryMethod'];
 export type NewOrder = S['NewOrder'];
 export type NewOrderLine = S['NewOrderLine'];
 export type OrderFilter = Query<'orders_list'>;

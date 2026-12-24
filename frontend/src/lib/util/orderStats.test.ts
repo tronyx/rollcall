@@ -45,6 +45,7 @@ function order(o: Partial<Order> & { items: OrderLine[] }): Order {
 		currency: 'USD',
 		tax: 0,
 		due_date: null,
+		delivery_method: 'ship',
 		paid_at: '2026-12-01T00:00:00Z',
 		shipped_at: null,
 		carrier: null,
@@ -147,6 +148,12 @@ describe('orderStats', () => {
 			today
 		);
 		expect(s.orders).toBe(1);
+		expect(s.sold).toBe(12);
+		expect(s.open).toBe(1);
+	});
+
+	it('counts an order waiting to be dropped off as sold and open', () => {
+		const s = orderStats([order({ status: 'delivery', items: [line('Dragon', 1, 12)] })], 3, today);
 		expect(s.sold).toBe(12);
 		expect(s.open).toBe(1);
 	});

@@ -374,6 +374,83 @@ async fn orders_are_checked() {
     assert_eq!(o["total"], 0.0);
 }
 
+/// How an order reaches its customer: shipped unless chosen, kept when an
+/// update leaves it out, and dropped off through Pending delivery.
+#[tokio::test]
+async fn orders_ship_pick_up_or_are_delivered() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let item = json!([{ "description": "Vase", "quantity": 1, "unit_price": 20 }]);
+
+    let (status, shipped) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(json!({ "items": item })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{shipped}");
+    assert_eq!(shipped["delivery_method"], "ship");
+
+    let (status, order) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(json!({ "status": "confirmed", "delivery_method": "delivery", "items": item })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{order}");
+    assert_eq!(order["delivery_method"], "delivery");
+    let id = order["id"].as_str().unwrap().to_string();
+
+    // Saved without one, as an older client would: it keeps its own.
+    let (status, kept) = call(
+        &app,
+        Method::PUT,
+        &format!("/orders/{id}"),
+        Some(json!({ "due_date": "2026-12-30", "items": item })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{kept}");
+    assert_eq!(kept["delivery_method"], "delivery");
+    assert_eq!(kept["due_date"], "2026-12-30");
+
+    let (status, r) = call(
+        &app,
+        Method::PUT,
+        &format!("/orders/{id}"),
+        Some(json!({ "delivery_method": "drone", "items": item })),
+    )
+    .await;
+    assert!(status.is_client_error(), "{status}: {r}");
+
+    // Waiting to be dropped off: a status of its own, in the history.
+    let (status, waiting) = call(
+        &app,
+        Method::POST,
+        &format!("/orders/{id}/status"),
+        Some(json!({ "status": "delivery" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{waiting}");
+    assert_eq!(waiting["status"], "delivery");
+    assert!(waiting["shipped_at"].is_null());
+    assert_eq!(waiting["events"].as_array().unwrap().len(), 2);
+    let (_, l) = call(&app, Method::GET, "/orders?status=delivery", None).await;
+    assert_eq!(l.as_array().unwrap().len(), 1);
+
+    let (status, picked) = call(
+        &app,
+        Method::PUT,
+        &format!("/orders/{id}"),
+        Some(json!({ "delivery_method": "pickup", "items": item })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{picked}");
+    assert_eq!(picked["delivery_method"], "pickup");
+    assert_eq!(picked["status"], "delivery");
+}
+
 #[tokio::test]
 async fn each_account_sees_only_its_own_orders() {
     let pool = test_db().await;

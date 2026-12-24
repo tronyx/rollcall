@@ -13,7 +13,9 @@ use crate::{
     db::{Db, now, q},
     error::{AppError, AppResult},
     events::{Change, Events},
-    models::{EtsyStatus, NewAddress, NewCustomer, NewOrder, NewOrderLine, OrderStatus},
+    models::{
+        DeliveryMethod, EtsyStatus, NewAddress, NewCustomer, NewOrder, NewOrderLine, OrderStatus,
+    },
     repo::{etsy as repo, orders},
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -666,10 +668,18 @@ async fn moved_on(
     } else if r.is_shipped {
         if !matches!(
             status,
-            Quote | Confirmed | Printing | Assembling | Ready | Pickup
+            Quote | Confirmed | Printing | Assembling | Ready | Pickup | Delivery
         ) {
             return Ok(Applied::Nothing);
         }
+        // Shipped on Etsy, so it ships, whatever it was set to here: its
+        // carrier and tracking number then show.
+        pool.run(
+            q("UPDATE orders SET delivery_method = 'ship' WHERE id = $1 AND owner_id = $2")
+                .bind(id)
+                .bind(me),
+        )
+        .await?;
         if let Some(s) = r.shipment() {
             pool.run(
                 q("UPDATE orders SET carrier = coalesce(carrier, $3), \
@@ -852,6 +862,7 @@ async fn add(pool: &Db, me: Uuid, r: &Receipt) -> AppResult<()> {
             shipping: dec(&r.total_shipping_cost),
             tax: dec(&r.total_tax_cost) + dec(&r.total_vat_cost),
             due_date,
+            delivery_method: Some(DeliveryMethod::Ship),
             // Etsy took the payment.
             paid: true,
             paid_on: at(r.created_timestamp).map(|d| d.date_naive()),

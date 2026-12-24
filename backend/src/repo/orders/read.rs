@@ -22,6 +22,7 @@ struct OrderRow {
     #[sqlx(try_from = "Dec")]
     tax: Decimal,
     due_date: Option<NaiveDate>,
+    delivery_method: DeliveryMethod,
     paid_at: Option<DateTime<Utc>>,
     shipped_at: Option<DateTime<Utc>>,
     carrier: Option<String>,
@@ -160,9 +161,9 @@ pub(super) async fn load(
             q(r#"
         SELECT o.id, o.number, o.customer_id, c.name AS customer_name, o.address_id, o.status,
                o.source,
-               o.external_ref, o.currency, o.discount, o.shipping, o.tax, o.due_date, o.paid_at,
-               o.shipped_at, o.carrier, o.tracking, o.notes, o.invoice_note, o.created_at,
-               o.updated_at
+               o.external_ref, o.currency, o.discount, o.shipping, o.tax, o.due_date,
+               o.delivery_method, o.paid_at, o.shipped_at, o.carrier, o.tracking, o.notes,
+               o.invoice_note, o.created_at, o.updated_at
         FROM orders o
         LEFT JOIN customers c ON c.id = o.customer_id
         WHERE o.owner_id = $1 AND ($2 IS NULL OR o.id = $2)
@@ -441,6 +442,7 @@ pub(super) async fn load(
             shipping: r.shipping,
             tax: r.tax,
             due_date: r.due_date,
+            delivery_method: r.delivery_method,
             paid_at: r.paid_at,
             shipped_at: r.shipped_at,
             carrier: r.carrier,
