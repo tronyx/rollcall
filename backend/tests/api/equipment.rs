@@ -336,7 +336,11 @@ async fn an_installed_nozzle_sets_the_printers_nozzle() {
 }
 
 /// A token for a new account with `role`, and the API signed in with it.
-async fn token_for(st: AppState, username: &str, role: rollcall::models::Role) -> Router {
+pub(crate) async fn token_for(
+    st: AppState,
+    username: &str,
+    role: rollcall::models::Role,
+) -> Router {
     let pool = st.pool.clone();
     let hash = rollcall::auth::hash_password("test password")
         .await

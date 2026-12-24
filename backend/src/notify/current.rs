@@ -6,7 +6,8 @@ use crate::{
     error::AppResult,
     models::{LinkState, PrintFilter, PrintOutcome, SpoolFilter, SpoolStatus, SpoolView},
     repo::{
-        connections, drying, equipment, humidity, notifications, prints, reorder, spools, wear,
+        connections, drying, equipment, humidity, maintenance, notifications, prints, reorder,
+        spools, wear,
     },
 };
 use chrono::{DateTime, Utc};
@@ -156,6 +157,21 @@ impl Notifier {
                 format!("wear:{}", w.equipment_id),
                 Event::MaintenanceDue,
                 item("equipment", w.equipment_id, w.name, w.due_reason),
+            );
+        }
+        // A printer's maintenance task at its interval, until it's done:
+        // done and due again is news again.
+        for t in maintenance::due(&self.pool, owner).await? {
+            let since = t.last_done_at.unwrap_or(t.created_at);
+            now.put(
+                format!("maint:{}:{}", t.id, since.timestamp()),
+                Event::MaintenanceDue,
+                item(
+                    "maintenance_task",
+                    t.id,
+                    format!("{}: {}", t.printer_name, t.name),
+                    t.due_reason,
+                ),
             );
         }
         // Fewer than it keeps: told once, and again only after it has been

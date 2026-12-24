@@ -55,9 +55,23 @@ For an item that is **on the printer now**, Rollcall counts what it has been thr
 
 **Edit** an item to see **Wear** under the form:
 
-- **Replace after**: up to three limits, in hours, in grams, and in grams of abrasive filament. Leave one empty for no limit. A bar on the card shows how close the item is, and at a limit it gets a **Due for replacement** badge. With **Nozzle, plate or other item due for replacement** ticked on a [notification](notifications.md#-notifications) channel you're told once.
+- **Replace after**: up to three limits, in hours, in grams, and in grams of abrasive filament. Leave one empty for no limit. A bar on the card shows how close the item is, and at a limit it gets a **Due for replacement** badge. With **Maintenance due** ticked on a [notification](notifications.md#-notifications) channel you're told once.
 - **On the printer since**: when it went on. For items you already had on a printer this starts as the day you added them, so set it back if the nozzle has been in longer and its earlier prints should count.
-- **Replaced it: reset counters** starts the count from zero, for when you fit a new one and keep the same entry.
+- **Replaced it: reset counters** starts the count from zero, for when you fit a new one and keep the same entry. It also writes "Replaced Brass 0.4" in the [maintenance](#-maintenance) log of the printer the item is on, or is for, so you can see when it was last replaced.
+
+### 🪛 Maintenance
+
+Select a printer to see its **Maintenance** section under the printer's connection. It holds jobs that come round, like "Lubricate the Z rods every 200 h", and a log of what was done.
+
+- **+ Add task**: give it a name, and **Every (print hours)**, **Every (days)**, or both. With both it's due at whichever comes first. Print hours are the hours of every print logged for the printer, the same ones [wear](#-wear-and-when-to-replace) counts.
+- Each task reads like "every 200 h or 90 days · 143 h / 40 days since". It counts from the last time it was done, or from when you added it. At 90% of an interval it's **Due soon**, and at the interval it's **Due**. The printer's card then shows "1 task due".
+- **Done** writes the task in the log with today's date, and the task counts from zero again.
+- **+ Add entry** writes anything else in the log, like "Replaced the belt". Leave **When** empty for now, or set the date it was done.
+- The log lists everything newest first: tasks done, parts replaced and your own entries. **Delete** takes back an entry written by mistake. A task then counts from the entry before it.
+
+Deleting a task keeps its entries in the log, with the task's name. Deleting an item keeps its "Replaced" entries too. Deleting the printer deletes its tasks and its log.
+
+With **Maintenance due** ticked on a [notification](notifications.md#-notifications) channel, you're told once when a task comes due. You're told again after you mark it done and it comes due again. A view-only account sees the tasks and the log but can't change them.
 
 ### 📉 Running low
 

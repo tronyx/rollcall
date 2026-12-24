@@ -113,7 +113,7 @@ impl Event {
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct Item {
     /// What `id` is the id of: `spool`, `filament`, `print`, `printer`,
-    /// `location`, `equipment`, `backup` or `update`.
+    /// `location`, `equipment`, `maintenance_task`, `backup` or `update`.
     pub kind: &'static str,
     /// None for a backup or an update.
     pub id: Option<Uuid>,
@@ -271,14 +271,22 @@ pub fn message(event: Event, items: Vec<Item>) -> Message {
             },
             "/",
         ),
-        Event::MaintenanceDue => (
-            if one {
-                "An item is due for replacement".to_string()
-            } else {
-                format!("{n} items are due for replacement")
-            },
-            "/equipment",
-        ),
+        Event::MaintenanceDue => {
+            let tasks = items
+                .iter()
+                .filter(|i| i.kind == "maintenance_task")
+                .count();
+            (
+                match (one, tasks) {
+                    (true, 0) => "An item is due for replacement".to_string(),
+                    (false, 0) => format!("{n} items are due for replacement"),
+                    (true, _) => "A maintenance task is due".to_string(),
+                    (false, t) if t == n => format!("{n} maintenance tasks are due"),
+                    (false, _) => format!("{n} things are due for maintenance"),
+                },
+                "/equipment",
+            )
+        }
         Event::EquipmentLow => (
             if one {
                 "Equipment is running low".to_string()

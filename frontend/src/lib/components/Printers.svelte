@@ -20,6 +20,7 @@
 		nozzleFrom = {},
 		linked = {},
 		printing = {},
+		maintenanceDue = {},
 		onchange
 	}: {
 		printers: Printer[];
@@ -35,6 +36,8 @@
 		linked?: Record<string, string>;
 		/** Connected printers that are printing now, with the percent done if known, by printer id. */
 		printing?: Record<string, number | null>;
+		/** How many maintenance tasks are due, by printer id. */
+		maintenanceDue?: Record<string, number>;
 		/** After a printer is renamed or deleted, so items can show the change. */
 		onchange?: () => void;
 	} = $props();
@@ -446,6 +449,15 @@
 										class="inline-block rounded-full bg-sky-100 px-2 py-0.5 text-xs font-medium whitespace-nowrap text-sky-800 dark:bg-sky-900/60 dark:text-sky-200"
 									>
 										printing{printing[p.id] != null ? ` ${printing[p.id]}%` : ''}
+									</span>
+								{/if}
+								{#if maintenanceDue[p.id]}
+									<span
+										class="inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold whitespace-nowrap text-amber-900 dark:bg-amber-950 dark:text-amber-100"
+									>
+										{maintenanceDue[p.id] === 1
+											? '1 task due'
+											: `${maintenanceDue[p.id]} tasks due`}
 									</span>
 								{/if}
 								{#if p.is_default}

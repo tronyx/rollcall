@@ -31,6 +31,7 @@ mod jobs;
 mod library;
 mod locations;
 mod logging;
+mod maintenance;
 mod misc;
 mod notifications;
 mod openapi;
