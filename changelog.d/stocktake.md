@@ -1,4 +1,0 @@
-### Added
-
-- **Spools**: **Stocktake** checks that your spools are where Rollcall says. Pick a location, then scan each spool's NFC tag or QR label, or tap it, to mark it seen; a weight is optional. A spool you scan that Rollcall keeps elsewhere offers **Move it here**. At the end, the spools you didn't see are listed with **Move**, **Mark empty** and **Archive**, and nothing changes until you tap one. Start it from the Spools page or from a location under **Settings › Locations**.
-- **Spools**: a spool not checked for 6 months shows **Not checked since** on its page, and **Not checked in 6 months** above the list finds them. Weighing a spool counts as a check. Set 3, 6 or 12 months, or never, under **Settings › General**. The API has `POST /api/spools/{id}/checked`, the `not_checked` filter, `last_checked_at` on spools and `stocktake_flag_months` in the settings.
