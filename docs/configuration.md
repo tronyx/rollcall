@@ -28,6 +28,7 @@ Any variable can instead be read from a file: set `NAME_FILE` to the file's path
 | `SECRET_KEY_OLD` | unset | The `SECRET_KEY` you had before, while changing it or turning encryption off |
 | `SECRET_KEY_AUTO` | `/app/data/secret.key` in the image, `secret.key` in the data folder for a new native install (`/var/lib/rollcall` on Linux, `/var/db/rollcall` on FreeBSD), else unset | Without `SECRET_KEY`, the file of the key Rollcall makes itself to encrypt those passwords and tokens. Empty turns that off. See [saved passwords and tokens](#-saved-passwords-and-tokens) |
 | `METRICS_TOKEN` | unset | Turns on the Prometheus endpoint at `/metrics`, for requests that send this token. See [metrics](metrics-and-webhooks.md#-metrics) |
+| `EXCHANGE_RATES_URL` | `https://api.frankfurter.dev/v1/latest` | Where Rollcall fetches the daily [exchange rates](settings.md#-exchange-rates) from: an `http://` or `https://` address that answers like Frankfurter's v1 does. Anything else stops Rollcall at start-up. Turn the fetch off under **Settings › Exchange rates** |
 | `UPDATE_CHECK` | `true` | Once a day, ask GitHub whether a newer build of the image or download is out, and tell admins at the top of each page. **Settings › About Rollcall** shows the result and checks again on request. It sends no data about your install, only the build's commit. `false` turns it off. Builds you make yourself never check |
 | `PUID`, `PGID` | `10001` | The user and group IDs the image runs Rollcall as. See [Docker](docker.md#-the-container) |
 | `RUST_LOG` | unset | Log levels in [`tracing`'s own form](https://docs.rs/tracing-subscriber/latest/tracing_subscriber/filter/struct.EnvFilter.html), such as `rollcall=debug,sqlx=info`. Set, it decides the level instead of `LOG_LEVEL`, and **Settings › Logging** can't change it |
@@ -94,7 +95,13 @@ How it works, for the curious: the encryption key is derived from `SECRET_KEY` w
 
 ## 🌍 Outgoing connections and proxies
 
-Where Rollcall has to be sure which address it connects to, it connects directly and ignores `HTTP_PROXY` and `HTTPS_PROXY`, because a proxy would look the name up itself. That is the link parser (unless `SCRAPER_ALLOW_PRIVATE_HOSTS=true`), and the notification channels and printer connections of accounts that aren't admins. Admins' notification channels, the filament catalog, the update check and the AI step still use a proxy from the environment.
+Where Rollcall has to be sure which address it connects to, it connects directly and ignores `HTTP_PROXY` and `HTTPS_PROXY`, because a proxy would look the name up itself. That is the link parser (unless `SCRAPER_ALLOW_PRIVATE_HOSTS=true`), and the notification channels and printer connections of accounts that aren't admins. Admins' notification channels, the filament catalog, the update check, the exchange rates and the AI step still use a proxy from the environment.
+
+### Exchange rates
+
+Once a day, starting a few minutes after it starts, Rollcall fetches the European Central Bank's exchange rates from Frankfurter, at `api.frankfurter.dev` (`EXCHANGE_RATES_URL`). It is a plain GET with no account and no key. It sends nothing about you, your install or your spools: the only thing it says is `Rollcall/<version>` as its user agent. If the fetch fails, the old rates stay, the log has a warning, and Rollcall tries again an hour later. An admin can also fetch at once with **Fetch now**. Turning the fetch on, or restoring a backup that leaves no bank rates, fetches within a minute or so.
+
+To stop it, turn off **Fetch rates once a day** under [Settings › Exchange rates](settings.md#-exchange-rates). The bank rates fetched so far then stay in use, with their date, so you can see how old they are. A rate an admin types wins over them. An install that never had internet uses only typed rates.
 
 ## 💾 The database
 

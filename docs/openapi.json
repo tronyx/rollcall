@@ -2530,6 +2530,105 @@
         ],
         "type": "object"
       },
+      "ExchangeRate": {
+        "description": "One currency's rate: what 1 EUR buys in it.",
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "date": {
+            "description": "The day the rate in use is for.",
+            "format": "date",
+            "type": "string"
+          },
+          "fetched": {
+            "description": "The bank's rate, when one was fetched. With the fetch off, the last\none fetched stays in use until a rate is typed.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "fetched_date": {
+            "description": "The day the bank's rate is for.",
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "manual": {
+            "description": "The rate an admin typed, when there is one.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "rate": {
+            "description": "The rate in use: the typed one when there is one, else the bank's.",
+            "format": "double",
+            "type": "number"
+          },
+          "source": {
+            "description": "`manual` when the typed rate is in use, else `ecb`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "currency",
+          "date",
+          "fetched",
+          "fetched_date",
+          "manual",
+          "rate",
+          "source"
+        ],
+        "type": "object"
+      },
+      "ExchangeRates": {
+        "description": "What Settings › Exchange rates shows.",
+        "properties": {
+          "fetch": {
+            "description": "Whether Rollcall fetches the European Central Bank's rates once a\nday. On unless an admin turns it off.",
+            "type": "boolean"
+          },
+          "fetched_at": {
+            "description": "When the bank's rates were last stored; null before the first time.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "home": {
+            "description": "Your own currency (Settings › Default currency): totals in several\ncurrencies are added up in it.",
+            "type": "string"
+          },
+          "in_use": {
+            "description": "The currencies spools, orders and accounts on this server use, A to\nZ. Admins only: empty for everyone else.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "rates": {
+            "description": "Every currency with a rate, A to Z. EUR needs none.",
+            "items": {
+              "$ref": "#/components/schemas/ExchangeRate"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "fetch",
+          "fetched_at",
+          "home",
+          "in_use",
+          "rates"
+        ],
+        "type": "object"
+      },
       "FacetCount": {
         "properties": {
           "count": {
@@ -3049,6 +3148,81 @@
         ],
         "type": "object"
       },
+      "HomeCosts": {
+        "description": "Cost totals added up in one currency. Each is by currency: your default\none, and any currency with no exchange rate, which stays apart.",
+        "properties": {
+          "converted": {
+            "description": "The currencies converted into `currency`, A to Z.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "currency": {
+            "description": "Your default currency.",
+            "type": "string"
+          },
+          "failed": {
+            "additionalProperties": {
+              "format": "double",
+              "type": "number"
+            },
+            "description": "As `failed_costs`.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "filament": {
+            "additionalProperties": {
+              "format": "double",
+              "type": "number"
+            },
+            "description": "Filament: what prints took and other use, as `costs` and\n`other_costs` together.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "other": {
+            "additionalProperties": {
+              "format": "double",
+              "type": "number"
+            },
+            "description": "As `other_costs`.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "rates_date": {
+            "description": "The day of the oldest exchange rate used.",
+            "format": "date",
+            "type": "string"
+          },
+          "total": {
+            "additionalProperties": {
+              "format": "double",
+              "type": "number"
+            },
+            "description": "Filament and electricity together.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "converted",
+          "currency",
+          "failed",
+          "filament",
+          "other",
+          "rates_date",
+          "total"
+        ],
+        "type": "object"
+      },
       "HumidityReading": {
         "description": "One hygrometer reading: for a spool, or for a location (a dry box, an\nAMS, a shelf) and so for the spools kept there. One of `spool_id` and\n`location_id` is set.",
         "properties": {
@@ -3281,12 +3455,25 @@
             "format": "int64",
             "type": "integer"
           },
+          "value_converted": {
+            "description": "How many spools priced in another currency were added into your\ndefault currency's amount.",
+            "format": "int64",
+            "type": "integer"
+          },
           "value_left": {
-            "description": "What the filament left on your own spools in stock is worth, from\nwhat you paid: one amount per currency, largest first. Spools\nwithout a price aren't in it.",
+            "description": "What the filament left on your own spools in stock is worth, from\nwhat you paid: one amount per currency, largest first. Spools\nwithout a price aren't in it. Where there are exchange rates, spools\npriced in other currencies are added into your default currency,\nwhich then comes first; a currency with no rate stays apart.",
             "items": {
               "$ref": "#/components/schemas/ValueLeft"
             },
             "type": "array"
+          },
+          "value_rates_date": {
+            "description": "The day of the oldest exchange rate used for them; null when none\nwere converted.",
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -3301,7 +3488,9 @@
           "spools_in_stock",
           "spools_sealed",
           "unpriced_spools",
-          "value_left"
+          "value_converted",
+          "value_left",
+          "value_rates_date"
         ],
         "type": "object"
       },
@@ -10891,6 +11080,33 @@
         },
         "type": "object"
       },
+      "UpdateExchangeRates": {
+        "description": "A change to Settings › Exchange rates.",
+        "properties": {
+          "fetch": {
+            "description": "Left out, it stays.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "manual": {
+            "additionalProperties": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "description": "Typed rates by currency, as what 1 EUR buys: a number sets one, and\nnull takes it away so the bank's rate is used again. Currencies left\nout stay as they are.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
       "UpdateLoggingSettings": {
         "description": "`PUT /api/admin/logging`: what to change; the rest stays.",
         "properties": {
@@ -11655,6 +11871,17 @@
             "format": "double",
             "type": "number"
           },
+          "home": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/HomeCosts",
+                "description": "The cost totals added up in your default currency, where there are\nexchange rates. Null when nothing is in another currency, or no\nother currency has a rate."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "hours": {
             "description": "Hours printed, of the prints with a known time.",
             "format": "double",
@@ -11705,6 +11932,7 @@
           "failed_grams",
           "failed_prints",
           "grams",
+          "home",
           "hours",
           "other_costs",
           "other_grams",
@@ -13075,6 +13303,43 @@
         "summary": "Restore a backup from the list",
         "tags": [
           "Backups"
+        ]
+      }
+    },
+    "/api/admin/exchange-rates/fetch": {
+      "post": {
+        "description": "Fetches the bank's rates now, as the daily fetch does (admins only). 409 when the fetch is turned off, and 503 with the reason when the rates couldn't be fetched; the old rates stay.",
+        "operationId": "exchange_rates_fetch_now",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExchangeRates"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "admin"
+            ]
+          },
+          {
+            "token": [
+              "admin"
+            ]
+          }
+        ],
+        "summary": "Fetch the exchange rates now",
+        "tags": [
+          "Exchange rates"
         ]
       }
     },
@@ -15200,6 +15465,88 @@
         "summary": "Live updates, as server-sent events",
         "tags": [
           "Live updates"
+        ]
+      }
+    },
+    "/api/exchange-rates": {
+      "get": {
+        "description": "What 1 EUR buys in each currency, and whether Rollcall fetches the European Central Bank's rates once a day. A rate an admin typed wins over the fetched one. Totals in several currencies are added up in your default currency through EUR; a currency with no rate stays apart.",
+        "operationId": "exchange_rates_list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExchangeRates"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Exchange rates",
+        "tags": [
+          "Exchange rates"
+        ]
+      },
+      "put": {
+        "description": "Turns the daily fetch on or off, and sets or takes away typed rates (admins only). Each rate is what 1 EUR buys, from 0.000001 to 1000000000, kept to six decimal places. Null takes a typed rate away, so the bank's is used again. Changes only what it names. Turning the fetch on fetches soon. With it off, the bank's rates fetched before stay in use.",
+        "operationId": "exchange_rates_update",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateExchangeRates"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExchangeRates"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "admin"
+            ]
+          },
+          {
+            "token": [
+              "admin"
+            ]
+          }
+        ],
+        "summary": "Change the exchange rates",
+        "tags": [
+          "Exchange rates"
         ]
       }
     },
@@ -25953,6 +26300,9 @@
     },
     {
       "name": "Equipment"
+    },
+    {
+      "name": "Exchange rates"
     },
     {
       "name": "Filaments"

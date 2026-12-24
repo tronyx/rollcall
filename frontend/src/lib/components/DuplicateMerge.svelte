@@ -45,6 +45,13 @@
 	}
 
 	const many = $derived(candidates.length > 1);
+	// Prices in several currencies are converted to the kept entry's.
+	const keptCurrency = $derived(fresh ? candidates[0]?.currency : spool.currency);
+	// Only the entries that are merged count: a new spool goes into the first one.
+	const merging = $derived(fresh ? [spool, candidates[0]] : [spool, ...candidates]);
+	const mixed = $derived(
+		new Set(merging.filter((s) => s?.purchase_price != null).map((s) => s.currency)).size > 1
+	);
 </script>
 
 <section class="space-y-3 rounded-2xl p-4 {NOTICE_TINT}" aria-labelledby="dup-title">
@@ -78,7 +85,8 @@
 			: many
 				? 'these'
 				: 'this one'}
-		becomes one line in the history.
+		becomes one line in the history.{#if mixed}
+			Prices in other currencies are converted to {keptCurrency} at the latest exchange rates.{/if}
 	</p>
 	{#if error}<p class="text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>{/if}
 	<div class="flex flex-wrap gap-2">

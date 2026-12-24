@@ -193,6 +193,8 @@ pub const TABLES: &[Table] = &[
             // Settings › Data kept.
             ("activity_keep_days", Kind::I32),
             ("humidity_full_days", Kind::I32),
+            // Settings › Exchange rates: whether the daily fetch runs.
+            ("exchange_rates_fetch", Kind::Bool),
         ],
     },
     Table {
@@ -497,6 +499,19 @@ pub const TABLES: &[Table] = &[
             ("printer_id", Kind::Uuid),
             ("installed_at", Kind::Time),
             ("removed_at", Kind::Time),
+        ],
+    },
+    // Exchange rates, typed and fetched, so typed ones survive a restore.
+    // Older backups have none: a restore leaves the table empty, and the
+    // daily fetch fills it again.
+    Table {
+        name: "exchange_rates",
+        columns: &[
+            ("currency", Kind::Text),
+            ("source", Kind::Text),
+            ("rate", Kind::Dec),
+            ("rate_date", Kind::Date),
+            ("updated_at", Kind::Time),
         ],
     },
     // Older backups have neither: a restore leaves them empty.

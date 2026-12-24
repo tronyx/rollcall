@@ -64,6 +64,19 @@ describe('BatchBar merge', () => {
 		expect(await screen.findByText('Merged 3 entries into one of 3 spools.')).toBeTruthy();
 	});
 
+	it('says prices in other currencies are converted to the oldest entry’s', async () => {
+		show([
+			spool('a', { currency: 'EUR' }),
+			spool('b', { created_at: '2026-12-01T00:00:00Z' }),
+			spool('c', { purchase_price: null })
+		]);
+		await fireEvent.click(screen.getByRole('button', { name: 'Merge…' }));
+		const ask = screen.getByText(/into one of 3 spools/).textContent ?? '';
+		expect(ask).toMatch(/Prices in EUR are converted to USD at the latest exchange rates/);
+		// No average to show across two currencies.
+		expect(ask).toMatch(/so it counts at\s+the average of the others/);
+	});
+
 	it('takes back the question when a picked spool changes under it', async () => {
 		const merge = vi.spyOn(api, 'mergeSpools');
 		// The list reloads under it; the picks stay as they were.

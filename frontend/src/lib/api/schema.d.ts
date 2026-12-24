@@ -316,6 +316,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/exchange-rates/fetch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fetch the exchange rates now
+         * @description Fetches the bank's rates now, as the daily fetch does (admins only). 409 when the fetch is turned off, and 503 with the reason when the rates couldn't be fetched; the old rates stay.
+         */
+        post: operations["exchange_rates_fetch_now"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/integrations": {
         parameters: {
             query?: never;
@@ -860,6 +880,30 @@ export interface paths {
         /** Live updates, as server-sent events */
         get: operations["live_updates_stream"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/exchange-rates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Exchange rates
+         * @description What 1 EUR buys in each currency, and whether Rollcall fetches the European Central Bank's rates once a day. A rate an admin typed wins over the fetched one. Totals in several currencies are added up in your default currency through EUR; a currency with no rate stays apart.
+         */
+        get: operations["exchange_rates_list"];
+        /**
+         * Change the exchange rates
+         * @description Turns the daily fetch on or off, and sets or takes away typed rates (admins only). Each rate is what 1 EUR buys, from 0.000001 to 1000000000, kept to six decimal places. Null takes a typed rate away, so the bank's is used again. Changes only what it names. Turning the fetch on fetches soon. With it off, the bank's rates fetched before stay in use.
+         */
+        put: operations["exchange_rates_update"];
         post?: never;
         delete?: never;
         options?: never;
@@ -4446,6 +4490,63 @@ export interface components {
              */
             updated: number;
         };
+        /** @description One currency's rate: what 1 EUR buys in it. */
+        ExchangeRate: {
+            currency: string;
+            /**
+             * Format: date
+             * @description The day the rate in use is for.
+             */
+            date: string;
+            /**
+             * Format: double
+             * @description The bank's rate, when one was fetched. With the fetch off, the last
+             *     one fetched stays in use until a rate is typed.
+             */
+            fetched: number | null;
+            /**
+             * Format: date
+             * @description The day the bank's rate is for.
+             */
+            fetched_date: string | null;
+            /**
+             * Format: double
+             * @description The rate an admin typed, when there is one.
+             */
+            manual: number | null;
+            /**
+             * Format: double
+             * @description The rate in use: the typed one when there is one, else the bank's.
+             */
+            rate: number;
+            /** @description `manual` when the typed rate is in use, else `ecb`. */
+            source: string;
+        };
+        /** @description What Settings › Exchange rates shows. */
+        ExchangeRates: {
+            /**
+             * @description Whether Rollcall fetches the European Central Bank's rates once a
+             *     day. On unless an admin turns it off.
+             */
+            fetch: boolean;
+            /**
+             * Format: date-time
+             * @description When the bank's rates were last stored; null before the first time.
+             */
+            fetched_at: string | null;
+            /**
+             * @description Your own currency (Settings › Default currency): totals in several
+             *     currencies are added up in it.
+             */
+            home: string;
+            /**
+             * @description The currencies spools, orders and accounts on this server use, A to
+             *     Z. Admins only: empty for everyone else.
+             */
+            in_use: string[];
+            /** @description Every currency with a rate, A to Z. EUR needs none. */
+            rates: components["schemas"]["ExchangeRate"][];
+        };
         FacetCount: {
             /** Format: int64 */
             count: number;
@@ -4618,6 +4719,40 @@ export interface components {
             status: string;
         };
         /**
+         * @description Cost totals added up in one currency. Each is by currency: your default
+         *     one, and any currency with no exchange rate, which stays apart.
+         */
+        HomeCosts: {
+            /** @description The currencies converted into `currency`, A to Z. */
+            converted: string[];
+            /** @description Your default currency. */
+            currency: string;
+            /** @description As `failed_costs`. */
+            failed: {
+                [key: string]: number;
+            };
+            /**
+             * @description Filament: what prints took and other use, as `costs` and
+             *     `other_costs` together.
+             */
+            filament: {
+                [key: string]: number;
+            };
+            /** @description As `other_costs`. */
+            other: {
+                [key: string]: number;
+            };
+            /**
+             * Format: date
+             * @description The day of the oldest exchange rate used.
+             */
+            rates_date: string;
+            /** @description Filament and electricity together. */
+            total: {
+                [key: string]: number;
+            };
+        };
+        /**
          * @description One hygrometer reading: for a spool, or for a location (a dry box, an
          *     AMS, a shelf) and so for the spools kept there. One of `spool_id` and
          *     `location_id` is set.
@@ -4718,11 +4853,25 @@ export interface components {
              */
             unpriced_spools: number;
             /**
+             * Format: int64
+             * @description How many spools priced in another currency were added into your
+             *     default currency's amount.
+             */
+            value_converted: number;
+            /**
              * @description What the filament left on your own spools in stock is worth, from
              *     what you paid: one amount per currency, largest first. Spools
-             *     without a price aren't in it.
+             *     without a price aren't in it. Where there are exchange rates, spools
+             *     priced in other currencies are added into your default currency,
+             *     which then comes first; a currency with no rate stays apart.
              */
             value_left: components["schemas"]["ValueLeft"][];
+            /**
+             * Format: date
+             * @description The day of the oldest exchange rate used for them; null when none
+             *     were converted.
+             */
+            value_rates_date: string | null;
         };
         /**
          * @description `GET`, `PUT /api/orders/email`: how invoices and quotes are emailed to
@@ -7670,6 +7819,19 @@ export interface components {
              */
             storage_quota_mb?: number | null;
         };
+        /** @description A change to Settings › Exchange rates. */
+        UpdateExchangeRates: {
+            /** @description Left out, it stays. */
+            fetch?: boolean | null;
+            /**
+             * @description Typed rates by currency, as what 1 EUR buys: a number sets one, and
+             *     null takes it away so the bank's rate is used again. Currencies left
+             *     out stay as they are.
+             */
+            manual?: {
+                [key: string]: number | null;
+            };
+        };
         /** @description `PUT /api/admin/logging`: what to change; the rest stays. */
         UpdateLoggingSettings: {
             /**
@@ -7938,6 +8100,7 @@ export interface components {
             failed_prints: number;
             /** Format: double */
             grams: number;
+            home: components["schemas"]["HomeCosts"] | null;
             /**
              * Format: double
              * @description Hours printed, of the prints with a known time.
@@ -8650,6 +8813,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Restored"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    exchange_rates_fetch_now: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExchangeRates"];
                 };
             };
             default: components["responses"]["Error"];
@@ -9776,6 +9960,52 @@ export interface operations {
                 };
                 content: {
                     "text/event-stream": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    exchange_rates_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExchangeRates"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    exchange_rates_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateExchangeRates"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExchangeRates"];
                 };
             };
             default: components["responses"]["Error"];

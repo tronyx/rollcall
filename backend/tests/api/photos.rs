@@ -18,6 +18,7 @@ async fn photos() {
         notify: rollcall::notify::Notifier::new(pool.clone(), Some("http://rollcall.test".into())),
         logging: rollcall::logging::Logging::detached(Default::default()),
         setup_code: None,
+        rates: rollcall::repo::rates::Fetcher::new("http://127.0.0.1:9/no-rates-in-tests"),
     })
     .await;
     let files = || std::fs::read_dir(&dir).unwrap().count();

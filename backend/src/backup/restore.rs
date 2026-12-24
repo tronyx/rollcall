@@ -354,7 +354,14 @@ pub(super) async fn write_plan(
     match plan {
         Plan::Whole(_, rows) => write_tables(tx, rows).await,
         Plan::Stream(scan) => {
-            empty_tables(tx).await?;
+            // A backup with no exchange rates (one made before Rollcall had
+            // them) leaves the rates here as they are.
+            let keep: &[&str] = if scan.count("exchange_rates") == 0 {
+                &["exchange_rates"]
+            } else {
+                &[]
+            };
+            empty_tables(tx, keep).await?;
             super::stream::insert(tx, path, unlocked, scan).await?;
             let has_roles = scan
                 .columns
@@ -699,7 +706,11 @@ pub(super) fn check(data: &Data) -> Result<Rows> {
 }
 
 pub(super) async fn write_tables(tx: &mut Tx, rows: &Rows) -> Result<()> {
-    empty_tables(tx).await?;
+    let no_rates = rows
+        .iter()
+        .any(|(t, _, values)| t.name == "exchange_rates" && values.is_empty());
+    let keep: &[&str] = if no_rates { &["exchange_rates"] } else { &[] };
+    empty_tables(tx, keep).await?;
     for (t, cols, values) in rows {
         insert_rows(tx, t, cols, values, 1).await?;
     }
@@ -723,12 +734,12 @@ async fn older_delivery(tx: &mut Tx) -> Result<()> {
     Ok(())
 }
 
-/// Empties every table but the settings, the ones pointing at others
-/// first, and signs everyone out.
-async fn empty_tables(tx: &mut Tx) -> Result<()> {
+/// Empties every table but the settings and `keep`, the ones pointing at
+/// others first, and signs everyone out.
+async fn empty_tables(tx: &mut Tx, keep: &[&str]) -> Result<()> {
     tx.run(q("DELETE FROM sessions")).await?;
     for t in TABLES.iter().rev() {
-        if t.name != "app_settings" {
+        if t.name != "app_settings" && !keep.contains(&t.name) {
             tx.run(q(format!("DELETE FROM {}", t.name)))
                 .await
                 .with_context(|| format!("emptying {}", t.name))?;

@@ -29,6 +29,7 @@ async fn serves_frontend_with_spa_fallback() {
             base_path: base.to_string(),
             public_url: None,
             update_check: false,
+            exchange_rates_url: rollcall::repo::rates::DEFAULT_URL.into(),
             frame_ancestors: rollcall::config::DEFAULT_FRAME_ANCESTORS.into(),
             scraper: ScraperConfig::default(),
             llm: None,
@@ -55,6 +56,7 @@ async fn serves_frontend_with_spa_fallback() {
             notify: rollcall::notify::Notifier::new(pool.clone(), None),
             logging: rollcall::logging::Logging::detached(Default::default()),
             setup_code: None,
+            rates: rollcall::repo::rates::Fetcher::new("http://127.0.0.1:9/no-rates-in-tests"),
         };
         let web = rollcall::web::WebApp::load(&dir, base).unwrap();
         let app = routes::router(state, &config, Some(web));

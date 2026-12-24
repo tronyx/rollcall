@@ -18,6 +18,8 @@ import type {
 	UpdateLoggingSettings,
 	RetentionSettings,
 	UpdateRetentionSettings,
+	ExchangeRates,
+	UpdateExchangeRates,
 	UpdateStatus,
 	About,
 	BackupCheck,
@@ -598,6 +600,13 @@ export const api = {
 	retentionSettings: () => request<RetentionSettings>('GET', '/admin/retention'),
 	saveRetentionSettings: (body: UpdateRetentionSettings) =>
 		request<RetentionSettings>('PUT', '/admin/retention', body),
+	/** What 1 EUR buys in each currency, so totals in several currencies add up. */
+	exchangeRates: () => request<ExchangeRates>('GET', '/exchange-rates'),
+	/** Admins only: the daily fetch on or off, and typed rates (null takes one away). */
+	saveExchangeRates: (body: UpdateExchangeRates) =>
+		request<ExchangeRates>('PUT', '/exchange-rates', body),
+	/** Admins only: fetches the bank's rates now (409 when the fetch is off). */
+	fetchExchangeRates: () => request<ExchangeRates>('POST', '/admin/exchange-rates/fetch'),
 	/** Asks the chosen model to read a short sample. */
 	testAi: () => request<{ draft: ParseDraft }>('POST', '/admin/ai/test', undefined, AI),
 	updateBackupSettings: (body: BackupSettings) =>

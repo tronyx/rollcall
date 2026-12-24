@@ -65,8 +65,29 @@ describe('mergePlan', () => {
 		expect(why([spool(), spool({ filament_id: 'f2' })])).toMatch(/same filament/);
 		expect(why([spool(), spool({ is_refill: true })])).toMatch(/refill/);
 		expect(why([spool(), spool({ spool_weight_g: 750 })])).toMatch(/size/);
-		expect(why([spool(), spool({ currency: 'EUR' })])).toMatch(/currencies/);
 		// A currency without a price doesn't count.
 		expect(why([spool(), spool({ currency: 'EUR', purchase_price: null })])).toBeNull();
+	});
+
+	it('converts prices in other currencies to the oldest entry’s', () => {
+		const usd = spool({ created_at: '2026-12-01T00:00:00Z' });
+		const eur = spool({ currency: 'EUR', created_at: '2026-12-02T00:00:00Z' });
+		const gbp = spool({ currency: 'GBP', created_at: '2026-12-03T00:00:00Z' });
+		const plan = mergePlan([gbp, eur, usd]);
+		expect(plan.ok).toBe(true);
+		if (!plan.ok) return;
+		expect(plan.converted).toEqual({ from: ['EUR', 'GBP'], to: 'USD' });
+		// One currency: nothing to convert.
+		const same = mergePlan([spool(), spool()]);
+		expect(same.ok && same.converted).toBeNull();
+	});
+
+	it('leaves out the average when it would mix currencies', () => {
+		const plan = mergePlan([
+			spool({ created_at: '2026-12-01T00:00:00Z' }),
+			spool({ currency: 'EUR' }),
+			spool({ purchase_price: null })
+		]);
+		expect(plan.ok && plan.filled).toEqual({ spools: 1, each: null, currency: 'USD' });
 	});
 });

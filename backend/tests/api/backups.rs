@@ -2437,3 +2437,59 @@ async fn restoring_an_older_backup_makes_the_shelves() {
     assert_eq!(all.len(), 1, "{all:?}");
     assert_eq!(all[0]["is_shelf"], true);
 }
+
+/// Typed exchange rates come back from a backup. One made before Rollcall
+/// had exchange rates leaves the rates here as they are.
+#[tokio::test]
+async fn exchange_rates_are_backed_up_and_older_backups_keep_them() {
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    let backups = test_upload_dir();
+    st.backups = Arc::new(backups.clone());
+    st.uploads = Arc::new(test_upload_dir());
+    let app = signed_in(st).await;
+    let set = async |body: Value| {
+        let (status, r) = call(&app, Method::PUT, "/exchange-rates", Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{r}");
+        r
+    };
+    set(json!({ "manual": { "USD": 1.25 } })).await;
+    let (status, file) = call(&app, Method::POST, "/admin/backups", None).await;
+    assert_eq!(status, StatusCode::CREATED, "{file}");
+    let zip = std::fs::read(backups.join(file["name"].as_str().unwrap())).unwrap();
+
+    // Changed, then back from the backup.
+    set(json!({ "manual": { "USD": 2, "GBP": 0.8 } })).await;
+    let (status, body) = restore_upload(&app, &unzip(&zip)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (_, r) = call(&app, Method::GET, "/exchange-rates", None).await;
+    assert_eq!(r["rates"].as_array().unwrap().len(), 1, "{r}");
+    assert_eq!(r["rates"][0]["manual"], 1.25, "{r}");
+
+    // Made the way an older version made it: no exchange rates.
+    set(json!({ "manual": { "GBP": 0.8 } })).await;
+    let older: Vec<_> = unzip(&zip)
+        .into_iter()
+        .filter(|(n, _)| n != "manifest.json")
+        .map(|(n, d)| {
+            if n != "rollcall.json" {
+                return (n, d);
+            }
+            let mut data: Value = serde_json::from_slice(&d).unwrap();
+            let tables = data["tables"].as_object_mut().unwrap();
+            assert!(tables.remove("exchange_rates").is_some());
+            (n, data.to_string().into_bytes())
+        })
+        .collect();
+    let (status, body) = restore_upload(&app, &older).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (_, r) = call(&app, Method::GET, "/exchange-rates", None).await;
+    let kept: Vec<&str> = r["rates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x["currency"].as_str().unwrap())
+        .collect();
+    assert_eq!(kept, ["GBP", "USD"], "{r}");
+    std::fs::remove_dir_all(backups).ok();
+}

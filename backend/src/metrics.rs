@@ -92,7 +92,7 @@ pub fn notification(kind: &str, ok: bool) {
 
 /// A background job finished a round: `notifications` (the regular check),
 /// `backup` (an automatic backup), `update_check`, `mqtt` (a connection to
-/// the broker ended).
+/// the broker ended), `exchange_rates` (the daily fetch).
 pub fn task(name: &'static str, ok: bool) {
     if let Ok(mut r) = registry().lock() {
         let t = r.tasks.entry(name).or_default();

@@ -3,9 +3,9 @@ use crate::{
     db::{Db, Dec, OptDec, q},
     error::{AppError, AppResult},
     models::{
-        FailureReasonCount, FilamentRecord, InventoryStats, ModelRecord, PrintFailureReason,
-        PrintOutcome, PrintRecord, UsageGroup, UsageMonth, UsageRecords, UsageStats, UsageTotals,
-        ValueLeft,
+        FailureReasonCount, FilamentRecord, HomeCosts, InventoryStats, ModelRecord,
+        PrintFailureReason, PrintOutcome, PrintRecord, UsageGroup, UsageMonth, UsageRecords,
+        UsageStats, UsageTotals, ValueLeft,
     },
 };
 use chrono::{DateTime, Datelike, FixedOffset, TimeZone, Utc};
@@ -78,7 +78,8 @@ pub async fn inventory_stats(pool: &Db, me: Uuid) -> AppResult<InventoryStats> {
     let priced: Vec<Priced> = pool
         .all(
             q(
-                "SELECT s.purchase_price, s.initial_weight_g, s.remaining_weight_g, s.currency \
+                "SELECT s.purchase_price, s.initial_weight_g, s.remaining_weight_g, s.currency, \
+                        s.spool_count \
                FROM spools s \
                WHERE s.owner_id = $1 AND s.status NOT IN ('empty', 'archived')",
             )
@@ -86,23 +87,43 @@ pub async fn inventory_stats(pool: &Db, me: Uuid) -> AppResult<InventoryStats> {
         )
         .await?;
     let mut worth: BTreeMap<String, Decimal> = BTreeMap::new();
+    let mut spools_in: BTreeMap<String, i64> = BTreeMap::new();
     for p in priced {
         match p.purchase_price {
             Some(price) if p.initial_weight_g > Decimal::ZERO => {
                 let left = p.remaining_weight_g.max(Decimal::ZERO);
-                *worth.entry(p.currency).or_default() += price * left / p.initial_weight_g;
+                let currency = p.currency.trim().to_string();
+                // Each roll of an entry counts.
+                *spools_in.entry(currency.clone()).or_default() += i64::from(p.spool_count);
+                *worth.entry(currency).or_default() += price * left / p.initial_weight_g;
             }
             _ => stats.unpriced_spools += 1,
         }
     }
-    let mut value_left: Vec<ValueLeft> = worth
+    // Other currencies are added into yours where there's a rate.
+    let home = super::power::currency(pool, me).await?;
+    let folded = super::rates::load(pool).await?.fold(&worth, &home);
+    stats.value_converted = folded
+        .converted
+        .iter()
+        .map(|c| spools_in.get(c).copied().unwrap_or(0))
+        .sum();
+    stats.value_rates_date = folded.date;
+    let mut value_left: Vec<ValueLeft> = folded
+        .amounts
         .into_iter()
         .map(|(currency, amount)| ValueLeft {
             currency,
             amount: amount.round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero),
         })
         .collect();
-    value_left.sort_by_key(|v| std::cmp::Reverse(v.amount));
+    let converted = stats.value_converted > 0;
+    value_left.sort_by_key(|v| {
+        (
+            !(converted && v.currency == home),
+            std::cmp::Reverse(v.amount),
+        )
+    });
     stats.value_left = value_left;
 
     stats.remaining_kg = (stats.remaining_kg / Decimal::ONE_THOUSAND)
@@ -150,6 +171,7 @@ struct Priced {
     #[sqlx(try_from = "Dec")]
     remaining_weight_g: Decimal,
     currency: String,
+    spool_count: i32,
 }
 
 #[derive(sqlx::FromRow)]
@@ -349,7 +371,50 @@ pub async fn usage(pool: &Db, me: Uuid, months: u32, tz: FixedOffset) -> AppResu
         }
     }
     stats.records = records(pool, me, since).await?;
+    let rates = super::rates::load(pool).await?;
+    stats.totals.home = home_costs(&stats.totals, &power.costs, &rates, &currency);
     Ok(stats)
+}
+
+/// The cost totals added up in `home`, or None when nothing was converted.
+fn home_costs(
+    t: &UsageTotals,
+    power: &BTreeMap<String, Decimal>,
+    rates: &super::rates::Rates,
+    home: &str,
+) -> Option<HomeCosts> {
+    let add = |a: &BTreeMap<String, Decimal>, b: &BTreeMap<String, Decimal>| {
+        let mut out = a.clone();
+        for (c, v) in b {
+            *out.entry(c.clone()).or_default() += *v;
+        }
+        out
+    };
+    let filament = add(&t.costs, &t.other_costs);
+    let total = add(&filament, power);
+    let parts = [
+        rates.fold(&filament, home),
+        rates.fold(&t.failed_costs, home),
+        rates.fold(&t.other_costs, home),
+        rates.fold(&total, home),
+    ];
+    let converted: std::collections::BTreeSet<String> =
+        parts.iter().flat_map(|f| f.converted.clone()).collect();
+    let rates_date = parts.iter().filter_map(|f| f.date).min()?;
+    let [filament, failed, other, total] = parts.map(|f| {
+        let mut amounts = f.amounts;
+        round_costs(&mut amounts);
+        amounts
+    });
+    Some(HomeCosts {
+        currency: home.to_string(),
+        filament,
+        failed,
+        other,
+        total,
+        converted: converted.into_iter().collect(),
+        rates_date,
+    })
 }
 
 /// One successful print in range, with what it took.
