@@ -6,7 +6,7 @@
 
 Select **Settings** in the bar at the top (on a phone or tablet, under **More**). The menu down the side holds your own settings, then the server's (admins only), then **About Rollcall**. A view-only account sees Appearance, Locations, Your account, AI assistants, Apps and printers (to delete its addresses) and About Rollcall.
 
-![The settings page](images/settings.png)
+![The settings page: the menu of your settings and the server's, and General with Flag spools not checked](images/settings.png)
 
 A **?** beside a field that needs explaining, here and on other pages, opens a short explanation, with **More in the docs** for the section that says more. Point at it to read it, or click or tap it to keep it open. Escape or a click elsewhere closes it.
 
@@ -14,7 +14,7 @@ A **?** beside a field that needs explaining, here and on other pages, opens a s
 
 - **General**: the weight under which a spool counts as low stock (200 g by default; it goes by all you have left of that filament, so a spool taken out of a group, or with other spools of the same filament, isn't low while they make up the weight), the currency for new spools that don't name one, the humidity over which you're told about a spool or a location, the two **Quick deduct buttons** on each spool (10 g and 50 g to start with; each account has its own), your electricity rate per kWh (for [power costs](prints.md#-power-costs)), how many days ahead you're [warned that a filament runs out](spools.md#-time-to-reorder), the Amazon store **Find it** searches (kept in this browser), whether a filament's page offers to [share it with the Rollcall Filament Database](spools.md#-sharing-a-filament) (on to start with; each account has its own), and **Flag spools not checked**: after 3, 6 (to start with) or 12 months, or never, a spool not seen in a [stocktake](spools.md#-stocktake) or weighed shows **Not checked since** (each account has its own).
 - **Appearance**: the color [theme](#-themes), light or dark, [workshop mode](#-workshop-mode), the [page width](#-page-width), and how to [install Rollcall as an app](#-install-as-an-app). These are kept in the browser, not in your account.
-- **Locations**: add, rename, reorder, and delete the places where your spools live, put one **Inside** another, and say how many spools it **Holds**. A spool loaded in a printer takes no room: a location's count leaves it out and says **+1 in printers** beside it. Each shows its newest [humidity reading](filament-care.md#-humidity). To change the order they appear in, drag one by its handle (the dots on its left) up or down among the ones beside it, and what's inside it comes along; on a keyboard, focus the handle and press the up and down arrow keys. A new location goes at the end of the ones beside it. When you delete a location, its spools keep everything else and just lose the location, and the locations inside it move up a level.
+- **Locations**: add, rename, reorder, and delete the places where your spools live, put one **Inside** another, and say how many spools it **Holds**. A spool loaded in a printer takes no room: a location's count leaves it out and says **+1 in printers** beside it. Each shows its newest [humidity reading](filament-care.md#-humidity). To change the order they appear in, drag one by its handle (the dots on its left) up or down among the ones beside it, and what's inside it comes along; on a keyboard, focus the handle and press the up and down arrow keys. A new location goes at the end of the ones beside it. When you delete a location, its spools keep everything else and just lose the location, and the locations inside it move up a level. **Stocktake** beside a location starts a [stocktake](spools.md#-stocktake) of it. A renamed Shelf is tagged **the Shelf**, and can't be deleted (see [the Shelf](spools.md#-the-shelf-and-the-printers)).
 - **Shop**: **Track orders and customers** turns on the [Shop](orders.md): orders, customers, the sales report and the price calculator. Below it, what your invoices and quotes carry (a logo, your business name and details, a note at the bottom), the [payment methods](orders.md#payment-methods) they list, and the connection to your [Etsy](orders.md#-etsy) shop.
 - **Your account**: change your password, sign out, and manage [API tokens](accounts.md#-api-tokens). It also shows the room your photos and uploaded model files take, and how much of the admin's limit that is when there is one.
 - **Notifications**: where to hear about low stock, prints, printers, humidity and more, and the [sensors read over MQTT](notifications.md#-sensors-over-mqtt). See [notifications](notifications.md#-notifications).
@@ -90,6 +90,8 @@ Both file settings take effect at once and are kept in [backups](docker.md#-back
 
 The activity feed and [humidity readings](filament-care.md#-humidity) grow for as long as Rollcall runs. An AMS alone adds a reading for each slot every hour. **Settings › Data kept** (admins only) sets how long they are kept, for every account. Both keep everything until you pick a limit: 3, 6, 12 or 24 months, or 5 years.
 
+![Settings › Data kept: Activity set to 24 months and Humidity readings in full to 12 months, each saying what it deletes or thins](images/data-kept.png)
+
 - **Activity**: entries older than the limit are deleted. Each spool keeps its newest entry, so its history is never empty. A spool that is drying keeps the entry that says when it began drying.
 - **Humidity readings in full**: readings older than the limit are thinned, not deleted. Each spool and each location keeps its last reading of each day (by UTC), so long-term charts keep their shape. These are real readings, not averages. The newest reading of each spool and location always stays.
 
@@ -104,9 +106,11 @@ Some totals add up prices in more than one currency: the **Value** tile on the S
 Once a day, Rollcall fetches the European Central Bank's rates from Frankfurter (`api.frankfurter.dev`). It sends nothing about you or your spools (see [configuration](configuration.md#exchange-rates)). **Settings › Exchange rates** (admins only) shows:
 
 - **Fetch rates once a day**: on to start with. Turn it off for an install without internet, or if you don't want Rollcall to contact the service. With it off, the bank rates fetched so far stay in use.
-- **Bank rates from** the day of the newest bank rate. When that is more than a week ago, it says how many days, in amber, so old rates are easy to spot. Below it is when the rates were last fetched.
+- **Bank rates from** the day of the newest bank rate. When that is more than a week ago, it says how many days, in amber, so old rates are easy to spot. **Last fetched** beside it says when Rollcall last fetched them.
 - **Fetch now**: fetches the bank's rates at once and says whether it worked. It is greyed out while the fetch is off.
 - A table of the currencies in use, with what 1 EUR buys in each: the bank's rate with its date, and **Your rate**. A rate you type wins over the bank's. It can be as small as 0.000001 and keeps six decimal places. Leave it empty to use the bank's again.
+
+![Settings › Exchange rates: Fetch rates once a day on, the date of the bank rates, Fetch now, and GBP and USD with the bank's rate and a rate typed for GBP](images/exchange-rates.png)
 
 Every rate is against the euro, so Rollcall converts from one currency to another through EUR. A total shows the date of the rates it used: point at **Includes 2 converted** under the Value tile to see it. A currency with no rate is listed apart, as before. The rates are the same for every account, and are kept in [backups](docker.md#-backups). Restoring a backup that has no rates, such as one made before Rollcall had them, keeps the rates here as they are.
 

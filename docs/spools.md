@@ -18,7 +18,7 @@ A request that gets no answer doesn't leave a button spinning for good. After a 
 
 Press `?` on any page for the list. `/` searches, `g` then `s`, `e`, `p`, `m`, `u`, `a`, `w`, `l` or `t` goes to spools, printers and equipment, prints, models, stats, activity, the wall view, labels or settings, `n` adds a spool and `v` switches between cards and list on the dashboard, and `w`, `p` and `r` weigh, log a print and set remaining on a spool's page. They don't fire while you type in a field.
 
-![The dashboard](images/dashboard.png)
+![The dashboard: the Scan, Stocktake and Add spool buttons, the tiles with the Value and Includes 2 converted, the filters with Not checked in 6 months, and spool cards](images/dashboard.png)
 
 On a phone, the cards stack in one column:
 
@@ -222,7 +222,7 @@ Every spool records how you got it. You fill this in when you add the spool, or 
 
 Select a spool's color name to open its page. It has:
 
-![A spool's page](images/spool-page.png)
+![A spool's page: its weight and buttons, Status and Goes back to for a spool in a printer, and This spool with Last checked](images/spool-page.png)
 
 - The same weight buttons, plus **Weigh** and **Set remaining**:
   - **Weigh**: enter what the scale shows for the whole spool. Rollcall subtracts the empty-spool weight and shows what's left before you save. It also says what it expects the scale to show (the filament it thinks is left plus the empty spool), so a wrong reading stands out. A reading under the empty spool's weight, or one that leaves nothing, gets a warning and has to be confirmed before the spool is marked `empty`. A reading of more than a full spool of that size weighs isn't saved; check it, or correct the net weight under **This spool** first. If the spool has no empty-spool weight yet, Weigh asks for it once and keeps it. For an entry with several spools, weigh the one in use; the others count as full.
@@ -241,6 +241,8 @@ Select a spool's color name to open its page. It has:
 - **Reorder**: the fewest spools of this filament you like to keep. When fewer are left (empty and archived spools don't count), the dashboard lists it under [**Time to reorder**](#-time-to-reorder), and a low stock notification says so. Under it is how long what you have lasts at the pace you use it.
 - **Prices paid**: what you paid for this filament before, from your own spools of it with a price, used up and archived ones too. Spools priced 0 and gifts (**How you got it**) are left out, since nothing was paid for them. Each purchase gives a price per kg: what you paid over the kilos you got. An entry of several spools is one purchase, and stays one when you open its spools one by one. The table lists the date (the purchase date, or the day you added the spool if it has none), the price per kg, what you paid and whether it was discounted, newest first, with the lowest marked and the purchase of the spool you're on marked **This spool**. It shows the newest 10; **Show all** lists the rest. Above it, each currency has a small chart and its lowest, average and latest price per kg. The chart has a dot for each purchase, the lowest in green. Point at a dot or tap it to see its date and price per kg under the chart. With a keyboard, Tab to the chart and use the arrow keys (Home and End for the first and last). The average is by weight: all you paid over all the kilos you bought, so a big purchase counts for more than a small one. Currencies are never converted. With no priced spools it says **No prices yet**. Spools someone shares with you don't count, and the section isn't on their page.
 - **Delete spool…** (**Delete entry…** for several spools): removes it and its history, after asking. To keep the history, set the status to `archived` instead.
+
+![Prices paid on a spool's page: the lowest, average and latest price per kg, a chart with a dot for each purchase and one picked, and the table with the lowest marked and This spool](images/prices-paid.png)
 
 The page has its own address, `/spools/<id>`, so you can bookmark it.
 
@@ -311,9 +313,11 @@ A stocktake finds the spools whose records no longer match the shelf. Select **S
 3. A spool you scan that Rollcall keeps somewhere else shows under **Found here, kept elsewhere**, with where Rollcall has it. Select **Move it here** to move its record here and mark it seen. For a spool Rollcall has loaded in a printer, **Back to shelf here** takes it out of the printer: it goes back to its own location when that is here (or in a box here), else it comes here.
 4. Select **Finish**. The summary lists the spools you saw and the ones you didn't, and any found here that you haven't moved. Each one you didn't see has **Move** (pick a place first), **Mark empty** and **Archive**. Nothing changes until you select one. A spool's name opens its page in a new tab, so the summary stays where it is.
 
+![A stocktake of the Shelf: 4 of 11 seen, the others with Seen to tap, and a TPU spool Rollcall keeps in Dry Box 2 under Found here, kept elsewhere, with Move it here](images/stocktake.png)
+
 The stocktake is kept while the browser tab is open, for up to 12 hours. Leave the page and come back, and it carries on where it was: the spools checked since it started count as seen. Opening a stocktake of another location while one isn't finished asks whether to carry on with the unfinished one or start the new one, which drops the unfinished one. **Start over** ends it, and **Done** ends it and goes back to the Spools page.
 
-Each spool you mark seen gets the date it was last checked. A spool not checked for 6 months shows **Not checked since** on its page, with the date it was last checked (or added, if it never was). Set 3, 6 or 12 months, or never, under **Settings › General**, **Flag spools not checked**. A view-only account can't do a stocktake.
+Each spool you mark seen gets the date it was last checked. Its page shows it as **Last checked** under **This spool**, or **Never** for a spool not checked yet. A spool not checked for 6 months shows **Not checked since** there instead, in amber, with the date it was last checked (or added, if it never was). Set 3, 6 or 12 months, or never, under **Settings › General**, **Flag spools not checked**. A view-only account can't do a stocktake.
 
 ### ⭐ Stars and changing several spools at once
 
