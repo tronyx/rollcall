@@ -1287,12 +1287,12 @@ async fn a_print_keeps_one_filament_when_removals_race() {
 }
 
 /// Two spools of one filament from different lots in one print are flagged,
-/// with the lots; the same lot, a missing lot, other filaments or one slot
-/// are not.
+/// with the lots; the same lot, a missing lot, other filaments, one slot, a
+/// skipped slot or a deleted spool are not.
 #[tokio::test]
 async fn a_print_from_two_lots_of_one_filament_is_flagged() {
     let pool = test_db().await;
-    let app = app(pool).await;
+    let app = app(pool.clone()).await;
     let spool = |color: &str, lot: Option<&str>| {
         let app = app.clone();
         let mut body = new_spool(color, "#111111", 800.0);
@@ -1372,6 +1372,50 @@ async fn a_print_from_two_lots_of_one_filament_is_flagged() {
 
     // One slot: not flagged.
     let p = print(vec![b]).await;
+    assert_eq!(p["mixed_lots"], false, "{p}");
+    assert_eq!(p["mixed_lot_filaments"], json!([]));
+
+    // A skipped slot keeps its spool but took nothing from it: not flagged.
+    let (c, _) = spool("Black", Some("C789")).await;
+    let p = print(vec![a.clone(), c.clone()]).await;
+    assert_eq!(p["mixed_lots"], true, "{p}");
+    let id = p["id"].as_str().unwrap().to_string();
+    pool.run(
+        rollcall::db::q(
+            "UPDATE print_slots SET status = 'skipped' WHERE print_id = $1 AND slot = 2",
+        )
+        .bind(id.parse::<uuid::Uuid>().unwrap()),
+    )
+    .await
+    .unwrap();
+    let (_, p) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
+    assert_eq!(p["slots"][1]["status"], "skipped", "{p}");
+    assert_eq!(p["slots"][1]["spool"]["lot_number"], "C789", "{p}");
+    assert_eq!(p["mixed_lots"], false, "{p}");
+    assert_eq!(p["mixed_lot_filaments"], json!([]));
+
+    // A deleted spool's lot is no longer known: only the lots left count.
+    let (d, _) = spool("Black", Some("D000")).await;
+    let (e, _) = spool("Black", Some("E111")).await;
+    let p = print(vec![a.clone(), d.clone(), e]).await;
+    assert_eq!(
+        p["mixed_lot_filaments"][0]["lots"],
+        json!(["A123", "D000", "E111"]),
+        "{p}"
+    );
+    let id = p["id"].as_str().unwrap().to_string();
+    let (status, _) = call(&app, Method::DELETE, &format!("/spools/{d}"), None).await;
+    assert!(status.is_success(), "{status}");
+    let (_, p) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
+    assert!(p["slots"][1]["spool"].is_null(), "{p}");
+    assert_eq!(
+        p["mixed_lot_filaments"][0]["lots"],
+        json!(["A123", "E111"]),
+        "{p}"
+    );
+    let (status, _) = call(&app, Method::DELETE, &format!("/spools/{a}"), None).await;
+    assert!(status.is_success(), "{status}");
+    let (_, p) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
     assert_eq!(p["mixed_lots"], false, "{p}");
     assert_eq!(p["mixed_lot_filaments"], json!([]));
 }

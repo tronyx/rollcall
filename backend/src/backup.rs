@@ -54,6 +54,14 @@ use uuid::Uuid;
 /// One backup or restore at a time.
 static BUSY: Mutex<()> = Mutex::const_new(());
 
+/// Waits for a backup or restore that is running to finish, and holds the
+/// next one off until the guard is dropped: for work that mustn't run
+/// alongside one, such as the daily clean-up deleting rows a restore is
+/// putting back.
+pub async fn exclusive() -> tokio::sync::MutexGuard<'static, ()> {
+    BUSY.lock().await
+}
+
 const FORMAT: &str = "rollcall-backup";
 const VERSION: u32 = 1;
 const DATA_FILE: &str = "rollcall.json";

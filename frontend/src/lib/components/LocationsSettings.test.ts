@@ -79,6 +79,24 @@ describe('LocationsSettings', () => {
 		);
 	});
 
+	it('marks the Shelf once it has another name, in the list and as a place to put one in', async () => {
+		fakeServer(() => []);
+		const rack = { ...loc('a', 'Garage rack', 1), is_shelf: true };
+		render(LocationsSettings, { locations: [rack, ...start.slice(1)] });
+		expect(screen.getByText('the Shelf')).toBeTruthy();
+		await fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[1]);
+		const inside = screen.getByRole('combobox', { name: 'Inside' });
+		expect([...(inside as HTMLSelectElement).options].map((o) => o.textContent?.trim())).toContain(
+			'Garage rack (the Shelf)'
+		);
+	});
+
+	it('has no mark for a Shelf still called that', () => {
+		fakeServer(() => []);
+		render(LocationsSettings, { locations: [{ ...loc('a', 'Shelf', 1), is_shelf: true }] });
+		expect(screen.queryByText('the Shelf')).toBeNull();
+	});
+
 	it('has no box for the order when adding one', async () => {
 		fakeServer(() => []);
 		render(LocationsSettings, { locations: start });

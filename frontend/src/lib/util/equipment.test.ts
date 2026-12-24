@@ -13,7 +13,8 @@ import {
 	printerLine,
 	specLine,
 	usedIds,
-	withLow
+	withLow,
+	addressFilter
 } from './equipment';
 
 describe('equipment', () => {
@@ -199,5 +200,40 @@ describe('running low', () => {
 		expect(withLow('?printer=p1&low=1', false)).toBe('?printer=p1');
 		expect(withLow('?low=1', false)).toBe('');
 		expect(withLow('?low=1', true)).toBe('?low=1');
+	});
+
+	it('counts only what the tab and filters would show', () => {
+		const nozzle = item({ id: 'n', printer_id: 'p1', keep_at_least: 2, running_low: true });
+		const plate = item({
+			id: 'pl',
+			category: 'accessory',
+			printer_id: 'p2',
+			keep_at_least: 2,
+			running_low: true
+		});
+		const gone = item({ id: 'g', retired: true, keep_at_least: 2, running_low: true });
+		const all = [nozzle, plate, gone];
+		expect(lowCount(all, {})).toBe(2);
+		expect(lowCount(all, { category: 'equipment' })).toBe(1);
+		expect(lowCount(all, { category: 'accessory', printer: 'p1' })).toBe(0);
+		expect(lowCount(all, { printer: 'p2' })).toBe(1);
+		expect(lowCount(all, { include_retired: true })).toBe(3);
+		// The low-only view itself doesn't change the count.
+		expect(lowCount(all, { low: true, category: 'equipment' })).toBe(1);
+	});
+
+	it('reads the filters the address can set', () => {
+		expect(addressFilter(new URLSearchParams('printer=p1&low=1'))).toEqual({
+			category: '',
+			brand_id: '',
+			printer: 'p1',
+			low: true
+		});
+		expect(addressFilter(new URLSearchParams('category=accessory&brand_id=b1'))).toEqual({
+			category: 'accessory',
+			brand_id: 'b1',
+			printer: '',
+			low: false
+		});
 	});
 });

@@ -5,7 +5,13 @@
 	// a word first, and then it goes there if you say so.
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Location, MovedSpools, MoveSpool, Spool } from '#lib/api/types.ts';
-	import { inTreeOrder, locationLabel, placeable, roomNote } from '#lib/util/locations.ts';
+	import {
+		inTreeOrder,
+		locationLabel,
+		locationPath,
+		placeable,
+		roomNote
+	} from '#lib/util/locations.ts';
 	import { grams } from '#lib/util/format.ts';
 	import ColorSwatch from './ColorSwatch.svelte';
 	import Modal from './Modal.svelte';
@@ -53,7 +59,7 @@
 
 	const single = $derived(to?.capacity === 1 && (there?.length ?? 0) > 0);
 	const from = $derived(locations.find((l) => l.id === spool?.location_id) ?? null);
-	const fromName = $derived(from ? locationLabel(from, locations) : null);
+	const fromName = $derived(from ? locationPath(from, locations) : null);
 	// Where the one in the way can go: its owner's places, but not this one.
 	const elsewhere = $derived(
 		there?.length
@@ -90,12 +96,12 @@
 		{:else}
 			<p class="text-sm">
 				{#if single}
-					<strong class="font-semibold">{locationLabel(to, locations)}</strong> holds one spool, and {there.length ===
+					<strong class="font-semibold">{locationPath(to, locations)}</strong> holds one spool, and {there.length ===
 					1
 						? 'this one is'
 						: 'these are'} in it:
 				{:else}
-					<strong class="font-semibold">{locationLabel(to, locations)}</strong> holds
+					<strong class="font-semibold">{locationPath(to, locations)}</strong> holds
 					{to.capacity}
 					{to.capacity === 1 ? 'spool' : 'spools'} and has {to.spools_here}.
 				{/if}

@@ -19,7 +19,7 @@
 	import { viewOnly } from '#lib/state/session.svelte.ts';
 	import { scanTaker } from '#lib/state/scan.svelte.ts';
 	import { classify } from '#lib/util/scan.ts';
-	import { inTreeOrder, withInsides } from '#lib/util/locations.ts';
+	import { inTreeOrder, shelfNote, withInsides } from '#lib/util/locations.ts';
 	import { dateTime, grams } from '#lib/util/format.ts';
 	import {
 		clearSession,
@@ -444,7 +444,9 @@
 				<option value="" disabled>Pick one</option>
 				{#each places as { location: l, depth } (l.id)}
 					<option value={l.id}>
-						{'  '.repeat(depth)}{l.owner_username ? `${l.name} (${l.owner_username})` : l.name}
+						{'  '.repeat(depth)}{l.owner_username
+							? `${l.name} (${l.owner_username})`
+							: l.name + shelfNote(l)}
 					</option>
 				{/each}
 			</select>
@@ -633,7 +635,7 @@
 										<option value="" disabled>Move to…</option>
 										<option value="none">No location</option>
 										{#each places as { location: l, depth } (l.id)}
-											<option value={l.id}>{'  '.repeat(depth)}{l.name}</option>
+											<option value={l.id}>{'  '.repeat(depth)}{l.name}{shelfNote(l)}</option>
 										{/each}
 									</select>
 									<button

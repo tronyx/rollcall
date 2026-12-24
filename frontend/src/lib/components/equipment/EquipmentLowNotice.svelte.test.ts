@@ -33,7 +33,7 @@ describe('the running-low notice', () => {
 		props.low = true;
 		props.count = 0;
 		await Promise.resolve();
-		const off = await screen.findByRole('button', { name: /Nothing is running low/ });
+		const off = await screen.findByRole('button', { name: /Nothing here is running low/ });
 		await fireEvent.click(off);
 		expect(props.low).toBe(false);
 	});

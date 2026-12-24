@@ -24,11 +24,15 @@
 	import { orderName, statusOf } from '#lib/util/orders.ts';
 	import { FAILURE_REASONS, failureLabel } from '#lib/util/failure.ts';
 	import Help from '#lib/components/Help.svelte';
+	import { tick } from 'svelte';
 	const uid = $props.id();
 
 	let { view, print: p }: { view: PrintsView; print: Print } = $props();
 
 	let confirmDelete = $state(false);
+	// The name, which opens and folds the card: focus goes back to it when
+	// the Mixed lots badge that was selected goes away with the fold.
+	let nameButton = $state<HTMLButtonElement>();
 	// Its photos, shown on asking. The count follows uploads and deletes
 	// until the print is read again.
 	let showPhotos = $state(false);
@@ -43,12 +47,15 @@
 	// Spools of one filament from different lots: as saved for the folded
 	// card, and with the spools picked for its waiting slots when open.
 	const savedLots = $derived(lotWarning(p.mixed_lot_filaments));
+	// A slice not printed yet picks no spools here: it says what was saved.
 	const pickedLots = $derived(
-		open && !p.awaiting_print
-			? lotWarning(
-					printLotMix(p, (s) => view.choicesFor(p, s).find((x) => x.id === view.spoolFor(p, s)))
-				)
-			: null
+		!open
+			? null
+			: p.awaiting_print
+				? savedLots
+				: lotWarning(
+						printLotMix(p, (s) => view.choicesFor(p, s).find((x) => x.id === view.spoolFor(p, s)))
+					)
 	);
 	// An order that's shipped or done isn't among the open ones: it's shown
 	// on its own, so the menu still says which order the print counted toward.
@@ -123,6 +130,7 @@
 					class="group -m-1 inline-flex max-w-full items-start gap-1.5 rounded-lg p-1 text-left hover:text-accent-700 dark:hover:text-accent-400"
 					aria-expanded={open}
 					aria-controls={details}
+					bind:this={nameButton}
 					onclick={() => view.toggle(p)}
 				>
 					<svg
@@ -185,12 +193,24 @@
 						</span>
 					{/if}
 					{#if p.mixed_lots && savedLots}
-						<span
-							class="rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-200"
+						<!-- Which lots: read out with the badge, and written out in the
+						     opened card, which the badge opens, for a touch screen. -->
+						<button
+							type="button"
+							class="rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-800 hover:bg-amber-200 pointer-coarse:min-h-8 dark:bg-amber-950 dark:text-amber-200 dark:hover:bg-amber-900"
 							title={savedLots}
+							aria-expanded={false}
+							aria-controls={details}
+							aria-describedby="{uid}-lots"
+							onclick={async () => {
+								view.toggle(p);
+								await tick();
+								nameButton?.focus();
+							}}
 						>
 							Mixed lots
-						</span>
+						</button>
+						<span id="{uid}-lots" class="sr-only">{savedLots}</span>
 					{/if}
 				</p>
 			{:else}

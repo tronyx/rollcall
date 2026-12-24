@@ -1004,15 +1004,13 @@ pub async fn share_all(
         return Err(AppError::BadRequest("That's your own account.".into()));
     }
     let access = input.access.unwrap_or(crate::models::ShareAccess::View);
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_write().await?;
+    // Never none: every account has its Shelf, which can't be deleted. One
+    // whose Shelf couldn't be made at start-up gets it now.
+    shelf_in(&mut tx, me).await?;
     let mine: Vec<Uuid> = tx
         .column(q("SELECT id FROM locations WHERE owner_id = $1").bind(me))
         .await?;
-    if mine.is_empty() {
-        return Err(AppError::BadRequest(
-            "You have no locations to share yet. Add one, and put your spools in it.".into(),
-        ));
-    }
     let sql = upsert(
         tx.backend(),
         "INSERT INTO location_shares (location_id, user_id, access, created_at) \

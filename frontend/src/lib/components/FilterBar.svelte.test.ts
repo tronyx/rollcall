@@ -49,6 +49,19 @@ describe('FilterBar', () => {
 		expect(places).toEqual(['None', 'P3C-1 (printer)', 'Attic', 'Yoopai Dry Box 46']);
 	});
 
+	it('marks the Shelf among the places once it has another name', async () => {
+		fakeServer(({ path }) => (path.startsWith('/printer') ? [] : {}));
+		render(FilterBar, {
+			filter: {},
+			brands: [],
+			materials: [],
+			locations: [{ ...loc('Garage rack'), is_shelf: true }, loc('Attic')]
+		});
+		await fireEvent.click(screen.getByRole('button', { name: 'Location: All locations' }));
+		expect(screen.getByRole('checkbox', { name: 'Garage rack (the Shelf)' })).toBeTruthy();
+		expect(screen.getByRole('checkbox', { name: 'Attic' })).toBeTruthy();
+	});
+
 	it('finds the spools not checked for a while, unless that is turned off', async () => {
 		fakeServer(() => []);
 		const filter: SpoolFilter = {};

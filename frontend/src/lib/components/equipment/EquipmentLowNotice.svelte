@@ -7,7 +7,7 @@
 		count,
 		low = $bindable(false)
 	}: {
-		/** How many items are running low. */
+		/** How many of the items the tab and filters show are running low. */
 		count: number;
 		/** Show only the items running low. */
 		low?: boolean;
@@ -19,7 +19,7 @@
 {#if count > 0 || low}
 	<Notice kind="warning" class="mb-4" pressed={low} onclick={() => (low = !low)}>
 		{#if count === 0}
-			Nothing is running low. <span class="link-action">Show all</span>
+			Nothing here is running low. <span class="link-action">Show all</span>
 		{:else if low}
 			Showing the {items} running low. <span class="link-action">Show all</span>
 		{:else}

@@ -728,3 +728,29 @@ async fn a_spool_in_someone_elses_printer_stays_at_its_location() {
     );
     assert_eq!(listed(&bob, &format!("printer_id={bobs}")).await, [""; 0]);
 }
+
+/// Sharing all your locations always shares your Shelf: an account whose
+/// Shelf couldn't be made at start-up gets it then.
+#[tokio::test]
+async fn sharing_all_locations_makes_a_missing_shelf() {
+    let pool = test_db().await;
+    let (app, alice) = as_user(&pool, "alice").await;
+    let _bob = as_user(&pool, "bob").await;
+    pool.run(
+        rollcall::db::q("DELETE FROM locations WHERE owner_id = $1")
+            .bind(alice.parse::<uuid::Uuid>().unwrap()),
+    )
+    .await
+    .unwrap();
+    let (status, shared) = call(
+        &app,
+        Method::PUT,
+        "/locations/shares",
+        Some(json!({ "username": "bob" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{shared}");
+    assert_eq!(shared["locations"], 1);
+    let (_, all) = call(&app, Method::GET, "/locations", None).await;
+    assert_eq!(all[0]["is_shelf"], true, "{all}");
+}
