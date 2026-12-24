@@ -1233,3 +1233,511 @@ async fn drying_runs_carry_the_spools_colours() {
     assert!(run.get("multi_color").is_some(), "{run}");
     assert!(run.get("finish").is_some(), "{run}");
 }
+
+/// An MCP tool call, and its result.
+async fn mcp(app: &Router, name: &str, arguments: Value) -> Value {
+    let (status, body) = call(
+        app,
+        Method::POST,
+        "/mcp",
+        Some(json!({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": { "name": name, "arguments": arguments }
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body["result"].clone()
+}
+
+/// The text of a tool's error.
+fn refusal(result: &Value) -> String {
+    assert_eq!(result["isError"], true, "{result}");
+    result["content"][0]["text"].as_str().unwrap().to_string()
+}
+
+async fn mcp_tools(app: &Router) -> Vec<String> {
+    let (_, list) = call(
+        app,
+        Method::POST,
+        "/mcp",
+        Some(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {} })),
+    )
+    .await;
+    list["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// An assistant lists the dryers, with what is in each slot, and with
+/// changes allowed starts and ends drying the way the Dry dialog does.
+#[tokio::test]
+async fn dryers_over_mcp() {
+    let app = app(test_db().await).await;
+    let dryer = add_dryer(&app, 3).await;
+    let (_, other) = call(
+        &app,
+        Method::POST,
+        "/dryers",
+        Some(json!({ "name": "Eibos Polyphemus", "model": "Polyphemus", "slots": 1 })),
+    )
+    .await;
+    let other = other["id"].as_str().unwrap().to_string();
+    let mut labelled = new_spool("Red", "#ff0000", 640.0);
+    labelled["label_code"] = json!("R-1");
+    let (_, red) = call(&app, Method::POST, "/spools", Some(labelled)).await;
+    let red = red["id"].as_str().unwrap().to_string();
+    let green = add_spool(&app, "Green").await;
+
+    // Looking only: the read tool is there, the write tools aren't.
+    let names = mcp_tools(&app).await;
+    assert!(names.contains(&"list_dryers".to_string()), "{names:?}");
+    assert!(!names.contains(&"start_drying".to_string()), "{names:?}");
+    assert!(!names.contains(&"finish_drying".to_string()), "{names:?}");
+    let listed = mcp(&app, "list_dryers", json!({})).await;
+    assert_eq!(listed["isError"], false, "{listed}");
+    let dryers = listed["structuredContent"]["dryers"].as_array().unwrap();
+    assert_eq!(dryers.len(), 2, "{listed}");
+    // Sorted by name, whatever the case.
+    assert_eq!(dryers[0]["name"], "Eibos Polyphemus");
+    assert_eq!(dryers[1]["name"], "Sunlu S4");
+    assert_eq!(dryers[1]["drying"], false);
+    assert_eq!(dryers[1]["slots"].as_array().unwrap().len(), 3);
+    assert_eq!(dryers[1]["slots"][0]["spool"], Value::Null);
+    let refused = mcp(
+        &app,
+        "start_drying",
+        json!({ "spools": [red], "dryer": "Sunlu S4" }),
+    )
+    .await;
+    assert!(refusal(&refused).contains("Changes are off"), "{refused}");
+
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        "/mcp/settings",
+        Some(json!({ "write": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let names = mcp_tools(&app).await;
+    assert!(names.contains(&"start_drying".to_string()), "{names:?}");
+    assert!(names.contains(&"finish_drying".to_string()), "{names:?}");
+
+    // By label code and id, in a dryer named any case, red in slot 2.
+    let started = mcp(
+        &app,
+        "start_drying",
+        json!({
+            "spools": ["R-1", green], "dryer": "sunlu s4", "slots": [2],
+            "temperature_c": 65, "hours": 4.5, "note": "Before the big print"
+        }),
+    )
+    .await;
+    assert_eq!(started["isError"], false, "{started}");
+    let sessions = started["structuredContent"]["sessions"].as_array().unwrap();
+    assert_eq!(sessions.len(), 2, "{started}");
+    assert_eq!(sessions[0]["spool_id"], red.as_str());
+    assert_eq!(sessions[0]["slot"], 2);
+    assert_eq!(sessions[1]["slot"], 1);
+    assert_eq!(sessions[0]["temperature_c"], 65);
+    assert_eq!(sessions[0]["planned_min"], 270);
+    let (_, s) = call(&app, Method::GET, &format!("/spools/{red}"), None).await;
+    assert_eq!(s["status"], "drying", "{s}");
+    let (_, d) = call(&app, Method::GET, &format!("/spools/{red}/drying"), None).await;
+    assert_eq!(d["sessions"][0]["note"], "Before the big print", "{d}");
+    assert_eq!(d["sessions"][0]["dryer_id"], dryer.as_str(), "{d}");
+
+    // Ending is a change too: refused while changes are off.
+    let allow = |on: bool| {
+        let app = app.clone();
+        async move {
+            let (status, _) = call(
+                &app,
+                Method::PUT,
+                "/mcp/settings",
+                Some(json!({ "write": on })),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK);
+        }
+    };
+    allow(false).await;
+    let refused = mcp(&app, "finish_drying", json!({ "spool": red })).await;
+    assert!(refusal(&refused).contains("Changes are off"), "{refused}");
+    let (_, s) = call(&app, Method::GET, &format!("/spools/{red}"), None).await;
+    assert_eq!(s["status"], "drying", "{s}");
+    allow(true).await;
+
+    // One dryer, by id: what is in each slot.
+    let one = mcp(&app, "list_dryers", json!({ "dryer": dryer })).await;
+    let dryers = one["structuredContent"]["dryers"].as_array().unwrap();
+    assert_eq!(dryers.len(), 1, "{one}");
+    let d = &dryers[0];
+    assert_eq!(d["drying"], true, "{d}");
+    assert_eq!(d["free_slots"], 1, "{d}");
+    let slot2 = &d["slots"][1];
+    assert_eq!(slot2["slot"], 2, "{d}");
+    assert_eq!(slot2["spool"]["id"], red.as_str(), "{d}");
+    assert_eq!(slot2["spool"]["label_code"], "R-1", "{d}");
+    assert_eq!(slot2["spool"]["remaining_g"], 640.0, "{d}");
+    assert!(
+        slot2["spool"]["name"].as_str().unwrap().contains("Red"),
+        "{d}"
+    );
+    assert_eq!(slot2["temperature_c"], 65, "{d}");
+    assert!(slot2["started_at"].is_string(), "{d}");
+    assert!(slot2["ends_at"].is_string(), "{d}");
+    let left = slot2["minutes_left"].as_i64().unwrap();
+    assert!((268..=270).contains(&left), "{d}");
+    assert_eq!(slot2["done"], false, "{d}");
+    assert_eq!(d["slots"][2]["spool"], Value::Null, "{d}");
+    let unknown = mcp(&app, "list_dryers", json!({ "dryer": "Nope" })).await;
+    let text = refusal(&unknown);
+    assert!(text.contains("No dryer named Nope"), "{text}");
+    assert!(text.contains("Sunlu S4"), "{text}");
+
+    // Clear refusals, nothing changed.
+    let blue = add_spool(&app, "Blue").await;
+    let yellow = add_spool(&app, "Yellow").await;
+    for (args, says) in [
+        (
+            json!({ "spools": [blue, yellow], "dryer": dryer }),
+            "Sunlu S4 has 1 free slot for 2 spools.",
+        ),
+        (
+            json!({ "spools": [red], "dryer": other }),
+            "is drying already. End that session first.",
+        ),
+        (
+            json!({ "spools": ["Z-9"], "dryer": other }),
+            "No spool with the id or label code Z-9.",
+        ),
+        (
+            json!({ "spools": [blue], "dryer": other, "planned_min": 60, "hours": 1 }),
+            "planned_min or hours",
+        ),
+        (json!({ "spools": [] }), "Say which spools to dry."),
+        (
+            json!({ "spools": [blue], "dryer": other, "temperature_c": 300 }),
+            "The drying temperature is between 20 and 150°C.",
+        ),
+    ] {
+        let got = mcp(&app, "start_drying", args.clone()).await;
+        let text = refusal(&got);
+        assert!(text.contains(says), "{args}: {text}");
+    }
+    let (_, s) = call(&app, Method::GET, &format!("/spools/{blue}"), None).await;
+    assert_ne!(s["status"], "drying", "{s}");
+
+    // Without a dryer: in none, as the Dry dialog can.
+    let loose = mcp(&app, "start_drying", json!({ "spools": [blue] })).await;
+    assert_eq!(loose["isError"], false, "{loose}");
+    assert_eq!(
+        loose["structuredContent"]["sessions"][0]["dryer"],
+        Value::Null
+    );
+
+    // Ending: one spool, then a whole dryer.
+    let ended = mcp(&app, "finish_drying", json!({ "spool": "R-1" })).await;
+    assert_eq!(ended["isError"], false, "{ended}");
+    assert_eq!(
+        ended["structuredContent"]["ended"][0]["spool_id"],
+        red.as_str()
+    );
+    let (_, s) = call(&app, Method::GET, &format!("/spools/{red}"), None).await;
+    assert_eq!(s["status"], "active", "{s}");
+    assert!(s["last_dried_at"].is_string(), "{s}");
+    let again = mcp(&app, "finish_drying", json!({ "spool": red })).await;
+    assert!(refusal(&again).contains("isn't drying"), "{again}");
+    let ended = mcp(&app, "finish_drying", json!({ "dryer": "Sunlu S4" })).await;
+    assert_eq!(ended["isError"], false, "{ended}");
+    assert_eq!(
+        ended["structuredContent"]["ended"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1,
+        "{ended}"
+    );
+    let (_, s) = call(&app, Method::GET, &format!("/spools/{green}"), None).await;
+    assert_eq!(s["status"], "active", "{s}");
+    let idle = mcp(&app, "finish_drying", json!({ "dryer": dryer })).await;
+    assert!(
+        refusal(&idle).contains("Nothing is drying in Sunlu S4"),
+        "{idle}"
+    );
+    let both = mcp(
+        &app,
+        "finish_drying",
+        json!({ "dryer": dryer, "spool": blue }),
+    )
+    .await;
+    assert!(refusal(&both).contains("a spool or a dryer"), "{both}");
+    let listed = mcp(&app, "list_dryers", json!({ "dryer": dryer })).await;
+    assert_eq!(listed["structuredContent"]["dryers"][0]["drying"], false);
+}
+
+/// A planned time that is up, before the timer has ended it, shows as done
+/// with no time left.
+#[tokio::test]
+async fn mcp_shows_a_dry_whose_time_is_up() {
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+    let dryer = add_dryer(&app, 1).await;
+    let spool = add_spool(&app, "Green").await;
+    let (_, got) = dry(
+        &app,
+        json!({ "spool_ids": [spool], "dryer_id": dryer, "planned_min": 60 }),
+    )
+    .await;
+    let session: Uuid = got[0]["id"].as_str().unwrap().parse().unwrap();
+    pool.run(
+        q("UPDATE drying_sessions SET started_at = $1 WHERE id = $2")
+            .bind(now() - chrono::Duration::hours(2))
+            .bind(session),
+    )
+    .await
+    .unwrap();
+    let listed = mcp(&app, "list_dryers", json!({})).await;
+    let slot = &listed["structuredContent"]["dryers"][0]["slots"][0];
+    assert_eq!(slot["done"], true, "{slot}");
+    assert_eq!(slot["minutes_left"], 0, "{slot}");
+
+    // Until stopped: no end, no time left.
+    pool.run(q("UPDATE drying_sessions SET planned_min = NULL WHERE id = $1").bind(session))
+        .await
+        .unwrap();
+    let listed = mcp(&app, "list_dryers", json!({ "dryer": "Sunlu S4" })).await;
+    let slot = &listed["structuredContent"]["dryers"][0]["slots"][0];
+    assert_eq!(slot["ends_at"], Value::Null, "{slot}");
+    assert_eq!(slot["minutes_left"], Value::Null, "{slot}");
+    assert_eq!(slot["done"], false, "{slot}");
+}
+
+/// What the drying tools take, and what they leave behind: arguments of the
+/// wrong kind are refused, not dropped; a run is in the activity feed and
+/// tells open pages; one with no slot, or in no dryer, is still listed.
+#[tokio::test]
+async fn mcp_drying_arguments_and_what_they_leave() {
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+    let dryer = add_dryer(&app, 3).await;
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        "/mcp/settings",
+        Some(json!({ "write": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (a, b) = (add_spool(&app, "Red").await, add_spool(&app, "Blue").await);
+    // Another account's spool, by its id, is as unknown as no spool.
+    let (bob, _) = as_user(&pool, "bob").await;
+    let theirs = add_spool(&bob, "Black").await;
+
+    for (name, args, says) in [
+        (
+            "start_drying",
+            json!({ "spools": [a], "dryer": dryer, "slots": [4] }),
+            "Sunlu S4 has slots 1 to 3.".to_string(),
+        ),
+        (
+            "start_drying",
+            json!({ "spools": [a], "dryer": dryer, "slots": [1, 2] }),
+            "slots has more entries than spools.".to_string(),
+        ),
+        (
+            "start_drying",
+            json!({ "spools": [a], "dryer": "Nope" }),
+            "No dryer named Nope. The dryers are: Sunlu S4.".to_string(),
+        ),
+        (
+            "start_drying",
+            json!({ "spools": [a], "dryer": 7 }),
+            "dryer is the dryer's id or name".to_string(),
+        ),
+        (
+            "start_drying",
+            json!({ "spools": [theirs] }),
+            format!("No spool with the id or label code {theirs}."),
+        ),
+        (
+            "finish_drying",
+            json!({}),
+            "Say which to end: a spool or a dryer, not both.".to_string(),
+        ),
+        (
+            "finish_drying",
+            json!({ "dryer": 7 }),
+            "dryer is the dryer's id or name".to_string(),
+        ),
+        (
+            "finish_drying",
+            json!({ "spool": 7 }),
+            "spool is the spool's id or label code".to_string(),
+        ),
+    ] {
+        let got = mcp(&app, name, args.clone()).await;
+        let text = refusal(&got);
+        assert!(text.contains(&says), "{name} {args}: {text}");
+    }
+    let (_, s) = call(&app, Method::GET, &format!("/spools/{a}"), None).await;
+    assert_ne!(s["status"], "drying", "{s}");
+
+    // One spool as a string, for minutes, with a long note kept whole.
+    let mut events = open_events(&app).await;
+    let note = "n".repeat(600);
+    let started = mcp(
+        &app,
+        "start_drying",
+        json!({ "spools": a, "dryer": dryer, "planned_min": 90, "note": note }),
+    )
+    .await;
+    assert_eq!(started["isError"], false, "{started}");
+    let session = &started["structuredContent"]["sessions"][0];
+    assert_eq!(session["planned_min"], 90, "{started}");
+    assert_eq!(session["slot"], 1, "{started}");
+    let (_, d) = call(&app, Method::GET, &format!("/spools/{a}/drying"), None).await;
+    assert_eq!(d["sessions"][0]["note"], note.as_str(), "{d}");
+    let change = next_change(&mut events)
+        .await
+        .expect("a change after starting");
+    assert_eq!(change["topic"], "spools", "{change}");
+    let feed = |app: Router, id: String| async move {
+        let (_, feed) = call(&app, Method::GET, "/activity", None).await;
+        feed.as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["spool_id"] == id.as_str())
+            .filter_map(|e| e["detail"].as_str().map(String::from))
+            .collect::<Vec<_>>()
+    };
+    let entries = feed(app.clone(), a.clone()).await;
+    assert!(entries.iter().any(|d| d.ends_with("drying")), "{entries:?}");
+
+    // A run with no slot is still listed, after the slots.
+    let id: Uuid = session["session_id"].as_str().unwrap().parse().unwrap();
+    pool.run(q("UPDATE drying_sessions SET slot = NULL WHERE id = $1").bind(id))
+        .await
+        .unwrap();
+    // And one in no dryer is listed apart.
+    let loose = mcp(&app, "start_drying", json!({ "spools": [b], "hours": 2 })).await;
+    assert_eq!(loose["isError"], false, "{loose}");
+    let listed = mcp(&app, "list_dryers", json!({})).await;
+    let content = &listed["structuredContent"];
+    let slots = content["dryers"][0]["slots"].as_array().unwrap();
+    assert_eq!(slots.len(), 4, "{listed}");
+    assert_eq!(slots[3]["slot"], Value::Null, "{listed}");
+    assert_eq!(slots[3]["spool"]["id"], a.as_str(), "{listed}");
+    let apart = content["no_dryer"].as_array().unwrap();
+    assert_eq!(apart.len(), 1, "{listed}");
+    assert_eq!(apart[0]["spool"]["id"], b.as_str(), "{listed}");
+    assert_eq!(apart[0]["planned_min"], 120, "{listed}");
+    assert!(apart[0]["minutes_left"].as_i64().unwrap() > 110, "{listed}");
+    // Asking for one dryer leaves the others out, and the loose runs too.
+    let one = mcp(&app, "list_dryers", json!({ "dryer": "Sunlu S4" })).await;
+    assert!(one["structuredContent"].get("no_dryer").is_none(), "{one}");
+
+    // Ending tells open pages and the feed too.
+    while next_change(&mut events).await.is_some() {}
+    let ended = mcp(&app, "finish_drying", json!({ "spool": a })).await;
+    assert_eq!(ended["isError"], false, "{ended}");
+    let change = next_change(&mut events)
+        .await
+        .expect("a change after ending");
+    assert_eq!(change["topic"], "spools", "{change}");
+    let entries = feed(app.clone(), a.clone()).await;
+    assert!(entries.iter().any(|d| d.ends_with("active")), "{entries:?}");
+}
+
+/// A spool in my dryer that I may only view, or can't see any more, stops a
+/// whole-dryer finish before anything ends, and the refusal names it and
+/// says what still works.
+#[tokio::test]
+async fn mcp_finish_dryer_names_a_view_only_spool() {
+    let st = state(test_db().await);
+    let (alice, _) = as_user_in(st.clone(), "alice").await;
+    let (bob, bob_id) = as_user_in(st, "bob").await;
+    let (_, shelf) = call(&alice, Method::POST, "/locations/shelf", None).await;
+    let shelf = shelf["id"].as_str().unwrap().to_string();
+    let mut body = new_spool("Green", "000", 800.0);
+    body["location_id"] = json!(shelf);
+    let (_, spool) = call(&alice, Method::POST, "/spools", Some(body)).await;
+    let theirs = spool["id"].as_str().unwrap().to_string();
+    let share = |access: &'static str| {
+        let (alice, shelf) = (alice.clone(), shelf.clone());
+        async move {
+            let (status, got) = call(
+                &alice,
+                Method::PUT,
+                &format!("/locations/{shelf}/shares"),
+                Some(json!({ "username": "bob", "access": access })),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{got}");
+        }
+    };
+    share("edit").await;
+    let (status, _) = call(
+        &bob,
+        Method::PUT,
+        "/mcp/settings",
+        Some(json!({ "write": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let dryer = add_dryer(&bob, 2).await;
+    let mine = add_spool(&bob, "Red").await;
+    let started = mcp(
+        &bob,
+        "start_drying",
+        json!({ "spools": [mine, theirs], "dryer": dryer }),
+    )
+    .await;
+    assert_eq!(started["isError"], false, "{started}");
+    // Mine is in slot 1, so it would end first without the check.
+    assert_eq!(started["structuredContent"]["sessions"][0]["slot"], 1);
+    share("view").await;
+
+    let refused = mcp(&bob, "finish_drying", json!({ "dryer": dryer })).await;
+    let text = refusal(&refused);
+    // Nothing ended, mine in slot 1 included.
+    let (_, s) = call(&bob, Method::GET, &format!("/spools/{mine}"), None).await;
+    assert_eq!(s["status"], "drying", "{s}");
+    assert!(text.contains("Green"), "{text}");
+    assert!(text.contains("view only"), "{text}");
+    assert!(text.contains("one at a time"), "{text}");
+
+    // Not shared at all any more: the refusal says so, and who can end it.
+    let (status, _) = call(
+        &alice,
+        Method::DELETE,
+        &format!("/locations/{shelf}/shares/{bob_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let refused = mcp(&bob, "finish_drying", json!({ "dryer": dryer })).await;
+    let text = refusal(&refused);
+    assert!(text.contains("Green"), "{text}");
+    assert!(text.contains("isn't shared with you any more"), "{text}");
+    assert!(text.contains("one at a time"), "{text}");
+    let (_, s) = call(&bob, Method::GET, &format!("/spools/{mine}"), None).await;
+    assert_eq!(s["status"], "drying", "{s}");
+
+    let ended = mcp(&bob, "finish_drying", json!({ "spool": mine })).await;
+    assert_eq!(ended["isError"], false, "{ended}");
+    let (_, s) = call(&bob, Method::GET, &format!("/spools/{mine}"), None).await;
+    assert_eq!(s["status"], "active", "{s}");
+
+    // Theirs alone is left: named too, not a bare "spool not found".
+    let refused = mcp(&bob, "finish_drying", json!({ "dryer": dryer })).await;
+    let text = refusal(&refused);
+    assert!(text.contains("Green"), "{text}");
+    assert!(text.contains("only its owner can end it"), "{text}");
+    assert!(!text.contains("one at a time"), "{text}");
+}

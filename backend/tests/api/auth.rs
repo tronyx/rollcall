@@ -943,6 +943,47 @@ async fn roles_decide_who_can_change_things() {
             .contains("view only"),
         "{logged}"
     );
+    assert!(!names.contains(&"start_drying"), "{names:?}");
+    assert!(!names.contains(&"finish_drying"), "{names:?}");
+    assert!(names.contains(&"list_dryers"), "{names:?}");
+    let (_, _, ended) = send(
+        &app,
+        Method::POST,
+        "/mcp",
+        Some(rpc(
+            "tools/call",
+            json!({ "name": "finish_drying", "arguments": { "spool": ada_spool } }),
+        )),
+        Some(vic.clone()),
+    )
+    .await;
+    assert_eq!(ended["result"]["isError"], true, "{ended}");
+    assert!(
+        ended["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("view only"),
+        "{ended}"
+    );
+    let (_, _, dried) = send(
+        &app,
+        Method::POST,
+        "/mcp",
+        Some(rpc(
+            "tools/call",
+            json!({ "name": "start_drying", "arguments": { "spools": [ada_spool] } }),
+        )),
+        Some(vic.clone()),
+    )
+    .await;
+    assert_eq!(dried["result"]["isError"], true, "{dried}");
+    assert!(
+        dried["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("view only"),
+        "{dried}"
+    );
     let (_, _, after) = send(
         &app,
         Method::GET,
@@ -1549,7 +1590,14 @@ async fn api_token_scopes() {
     assert_eq!(status, StatusCode::OK, "{listed}");
     let listed = listed["result"]["tools"].to_string();
     assert!(listed.contains("search_spools") && !listed.contains("log_print"));
-    let (_, _, refused) = send(&app, Method::POST, "/mcp", Some(log.clone()), Some(read)).await;
+    let (_, _, refused) = send(
+        &app,
+        Method::POST,
+        "/mcp",
+        Some(log.clone()),
+        Some(read.clone()),
+    )
+    .await;
     assert_eq!(refused["result"]["isError"], true, "{refused}");
     assert!(
         refused["result"]["content"][0]["text"]
@@ -1558,6 +1606,26 @@ async fn api_token_scopes() {
             .contains("read-only"),
         "{refused}"
     );
+    for (name, arguments) in [
+        ("start_drying", json!({ "spools": [spool_id] })),
+        ("finish_drying", json!({ "spool": spool_id })),
+    ] {
+        assert!(!listed.contains(name), "{listed}");
+        let call = rpc(
+            "tools/call",
+            json!({ "name": name, "arguments": arguments }),
+        );
+        let (_, _, refused) =
+            send(&app, Method::POST, "/mcp", Some(call), Some(read.clone())).await;
+        assert_eq!(refused["result"]["isError"], true, "{name}: {refused}");
+        assert!(
+            refused["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("read-only"),
+            "{name}: {refused}"
+        );
+    }
     let (_, _, listed) = send(
         &app,
         Method::POST,

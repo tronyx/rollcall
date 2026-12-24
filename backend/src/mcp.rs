@@ -1,7 +1,8 @@
 //! An MCP server (Model Context Protocol, Streamable HTTP) at `/api/mcp`, so
-//! an AI assistant can look at your inventory: spools, prints, usage and
-//! printers. Changing anything (logging a print, setting what's left,
-//! picking a print's spool) needs **Allow changes** in Settings, which is
+//! an AI assistant can look at your inventory: spools, prints, usage,
+//! printers and dryers. Changing anything (logging a print, setting what's
+//! left, picking a print's spool, starting or ending a dry) needs **Allow
+//! changes** in Settings, which is
 //! off until you turn it on. It signs in like the API, with a token, and
 //! does no more than the token may: a `read` token's assistant, or a
 //! view-only account's, is never offered the tools that change things and
@@ -17,7 +18,7 @@ use crate::{
         AssignSlot, PrintFilter, SpoolFilter, SpoolStatus, SpoolView, WeightAdjustment,
         WeightEventKind,
     },
-    repo::{lookups, prints, scale, settings, spools, stats},
+    repo::{activity, dryers, drying, lookups, prints, scale, settings, spools, stats},
 };
 use axum::{
     Json,
@@ -290,6 +291,16 @@ fn tools(write: bool) -> Vec<Value> {
             true,
         ),
         tool(
+            "list_dryers",
+            "List dryers",
+            "Filament dryers, each with every slot and the spool drying in it (id, label code, name, grams left), the temperature, when it started, when it ends and the minutes left. A slot with no spool is empty; a dryer with nothing in it is idle. A dry with no end runs until someone stops it; done means its time is up but it hasn't been ended yet. Asked for every dryer, no_dryer lists the account's own spools drying in no dryer, as GET /api/spools/drying does (a shared spool drying in none is left out).",
+            json!({
+                "dryer": { "type": "string", "description": "Only this dryer, by id or name" }
+            }),
+            &[],
+            true,
+        ),
+        tool(
             "reorder_list",
             "What to reorder",
             "The shopping list: filaments with fewer spools left than the person keeps, and filaments that run out soon at the pace they are used (grams a day from the last 30 and 90 days), each with the reason. Also how many days every filament and material in use will last.",
@@ -335,6 +346,33 @@ fn tools(write: bool) -> Vec<Value> {
             &["print_id", "slot", "spool"],
             false,
         ));
+        out.push(tool(
+            "start_drying",
+            "Start drying",
+            "Puts spools to dry, as the Dry dialog does: each goes to the Drying status, in a slot of the dryer when one is given (the lowest free slots unless slots says). Temperature and time left out come from each spool's filament (or its material); with no time it dries until someone ends it.",
+            json!({
+                "spools": { "type": "array", "items": spool, "minItems": 1, "maxItems": 50 },
+                "dryer": { "type": "string", "description": "The dryer's id or name. Left out, the spools dry in no dryer" },
+                "slots": { "type": "array", "items": { "type": "integer", "minimum": 1 }, "description": "The dryer slot for each spool, in the order of spools; spools past the end get the lowest free slots" },
+                "temperature_c": { "type": "integer", "minimum": 20, "maximum": 150 },
+                "planned_min": { "type": "integer", "minimum": 1, "maximum": 10080, "description": "How long to dry, in minutes. Give this or hours, not both" },
+                "hours": { "type": "number", "exclusiveMinimum": 0, "maximum": 168, "description": "How long to dry, in hours" },
+                "note": { "type": "string" }
+            }),
+            &["spools"],
+            false,
+        ));
+        out.push(tool(
+            "finish_drying",
+            "Finish drying",
+            "Takes a spool out of the dryer now, or every spool in a dryer: each goes back to Active, with now as when it was last dried.",
+            json!({
+                "spool": spool,
+                "dryer": { "type": "string", "description": "The dryer's id or name, to end everything drying in it" }
+            }),
+            &[],
+            false,
+        ));
     }
     out
 }
@@ -371,6 +409,15 @@ fn text_arg<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
         .filter(|s| !s.is_empty())
 }
 
+/// A text argument that may be left out, but isn't anything else.
+fn opt_text<'a>(args: &'a Value, key: &str, says: &str) -> Result<Option<&'a str>, Problem> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(_)) => Ok(text_arg(args, key)),
+        Some(_) => Err(Problem::Tool(format!("{says}, as text."))),
+    }
+}
+
 fn grams_arg(args: &Value, key: &str) -> Result<Decimal, Problem> {
     args.get(key)
         .and_then(|v| v.as_f64())
@@ -382,6 +429,146 @@ fn grams_arg(args: &Value, key: &str) -> Result<Decimal, Problem> {
 async fn spool_arg(s: &AppState, me: Uuid, args: &Value) -> Result<Uuid, Problem> {
     let raw = text_arg(args, "spool").ok_or_else(|| Problem::Tool("say which spool".into()))?;
     Ok(scale::resolve(&s.pool, me, raw).await?)
+}
+
+/// A spool by id or label code that the account can see.
+async fn named_spool(s: &AppState, me: Uuid, raw: &str) -> Result<Uuid, Problem> {
+    let missing = || Problem::Tool(format!("No spool with the id or label code {raw}."));
+    let id = match scale::resolve(&s.pool, me, raw).await {
+        Err(AppError::NotFound(_)) => return Err(missing()),
+        other => other?,
+    };
+    match spools::access(&s.pool, me, id).await {
+        Err(AppError::NotFound(_)) => Err(missing()),
+        other => other.map(|_| id).map_err(Into::into),
+    }
+}
+
+/// One of the account's dryers, by id or name (any case).
+async fn named_dryer(s: &AppState, me: Uuid, raw: &str) -> Result<dryers::Dryer, Problem> {
+    pick_dryer(dryers::list(&s.pool, me).await?, raw)
+}
+
+/// The dryer `raw` names, by id or name (any case), of the account's `all`.
+fn pick_dryer(all: Vec<dryers::Dryer>, raw: &str) -> Result<dryers::Dryer, Problem> {
+    let by_id = raw.parse::<Uuid>().ok();
+    let mut found: Vec<dryers::Dryer> = all
+        .iter()
+        .filter(|d| Some(d.id) == by_id || d.name.to_lowercase() == raw.to_lowercase())
+        .cloned()
+        .collect();
+    match found.len() {
+        1 => Ok(found.remove(0)),
+        0 if all.is_empty() => Err(Problem::Tool(format!(
+            "No dryer named {raw}: the account has no dryers."
+        ))),
+        0 => Err(Problem::Tool(format!(
+            "No dryer named {raw}. The dryers are: {}.",
+            all.iter()
+                .map(|d| d.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ))),
+        _ => Err(Problem::Tool(format!(
+            "More than one dryer is named {raw}; give its id."
+        ))),
+    }
+}
+
+/// A slot of a dryer and the run in it, if any. `slot` is None for a run
+/// with no slot, in a dryer or in none.
+fn run_view(
+    slot: Option<i32>,
+    r: Option<&drying::DryingSession>,
+    held: &std::collections::HashMap<Uuid, SpoolView>,
+    at: chrono::DateTime<chrono::Utc>,
+) -> Value {
+    let Some(r) = r else {
+        return json!({ "slot": slot, "spool": null });
+    };
+    let spool = held.get(&r.spool_id);
+    json!({
+        "slot": slot,
+        "spool": {
+            "id": r.spool_id,
+            "label_code": spool.and_then(|s| s.label_code.clone()),
+            "name": r.spool_name,
+            "remaining_g": spool.map(|s| s.remaining_weight_g),
+        },
+        "session_id": r.id,
+        "temperature_c": r.temperature_c,
+        "planned_min": r.planned_min,
+        "started_at": r.started_at,
+        "ends_at": r.ends_at,
+        // Whole minutes, rounded up, so it says 0 only when it's up.
+        "minutes_left": r.ends_at.map(|e| {
+            let secs = (e - at).num_seconds().max(0);
+            (secs + 59) / 60
+        }),
+        "done": r.ends_at.is_some_and(|e| e <= at),
+        "note": r.note,
+    })
+}
+
+/// A dryer, with each slot and what is drying in it.
+fn dryer_view(
+    d: &dryers::Dryer,
+    held: &std::collections::HashMap<Uuid, SpoolView>,
+    at: chrono::DateTime<chrono::Utc>,
+) -> Value {
+    let run = |slot: Option<i32>, r: Option<&drying::DryingSession>| run_view(slot, r, held, at);
+    let mut slots: Vec<Value> = (1..=d.slots)
+        .map(|n| run(Some(n), d.drying.iter().find(|r| r.slot == Some(n))))
+        .collect();
+    // A run kept from before dryers had slots.
+    slots.extend(
+        d.drying
+            .iter()
+            .filter(|r| r.slot.is_none_or(|n| !(1..=d.slots).contains(&n)))
+            .map(|r| run(r.slot, Some(r))),
+    );
+    let used = d
+        .drying
+        .iter()
+        .filter_map(|r| r.slot)
+        .filter(|n| (1..=d.slots).contains(n))
+        .collect::<std::collections::HashSet<_>>()
+        .len();
+    json!({
+        "id": d.id,
+        "name": d.name,
+        "model": d.model,
+        "slot_count": d.slots,
+        "drying": !d.drying.is_empty(),
+        "free_slots": d.slots as usize - used,
+        "slots": slots,
+    })
+}
+
+/// A drying session in a few fields.
+fn session_brief(r: &drying::DryingSession) -> Value {
+    json!({
+        "session_id": r.id,
+        "spool_id": r.spool_id,
+        "spool": r.spool_name,
+        "dryer": r.dryer_name,
+        "slot": r.slot,
+        "temperature_c": r.temperature_c,
+        "planned_min": r.planned_min,
+        "started_at": r.started_at,
+        "ends_at": r.ends_at,
+        "ended_at": r.ended_at,
+    })
+}
+
+/// Notes each spool's change of status in the activity feed, as the
+/// drying routes do.
+async fn record(s: &AppState, me: Uuid, changed: &[(SpoolView, SpoolView)]) {
+    for (before, after) in changed {
+        if let Some((action, detail)) = activity::changes(before, after) {
+            activity::spool(&s.pool, Some(me), after, action, Some(detail)).await;
+        }
+    }
 }
 
 /// Tells open pages about a change made here.
@@ -402,7 +589,13 @@ async fn call(
     name: &str,
     args: &Value,
 ) -> Result<Value, Problem> {
-    let writes = ["log_print", "set_remaining", "pick_print_spool"];
+    let writes = [
+        "log_print",
+        "set_remaining",
+        "pick_print_spool",
+        "start_drying",
+        "finish_drying",
+    ];
     // Every MCP call is a POST, so the check on reading and writing that
     // other requests get by their method is made here, by the tool.
     if writes.contains(&name) && !rights.can_write() {
@@ -578,6 +771,222 @@ async fn call(
                 "filaments_in_use": outlook.filaments,
                 "materials_in_use": outlook.materials,
             })
+        }
+        "list_dryers" => {
+            let mut list = dryers::list(pool, me).await?;
+            let one = opt_text(args, "dryer", "dryer is the dryer's id or name")?;
+            if let Some(raw) = one {
+                list = vec![pick_dryer(list, raw)?];
+            }
+            // Runs in no dryer, when all the dryers are asked for.
+            let loose: Vec<drying::DryingSession> = match one {
+                Some(_) => Vec::new(),
+                None => drying::running(pool, me)
+                    .await?
+                    .into_iter()
+                    .filter(|r| r.dryer_id.is_none())
+                    .collect(),
+            };
+            let ids: Vec<Uuid> = list
+                .iter()
+                .flat_map(|d| d.drying.iter().map(|r| r.spool_id))
+                .chain(loose.iter().map(|r| r.spool_id))
+                .collect();
+            let held: std::collections::HashMap<Uuid, SpoolView> =
+                spools::get_spools(pool, me, &ids)
+                    .await?
+                    .into_iter()
+                    .map(|sp| (sp.id, sp))
+                    .collect();
+            let at = chrono::Utc::now();
+            let out: Vec<Value> = list.iter().map(|d| dryer_view(d, &held, at)).collect();
+            if one.is_some() {
+                json!({ "dryers": out })
+            } else {
+                let loose: Vec<Value> = loose
+                    .iter()
+                    .map(|r| run_view(None, Some(r), &held, at))
+                    .collect();
+                json!({ "dryers": out, "no_dryer": loose })
+            }
+        }
+        "start_drying" => {
+            let raw: Vec<&str> = match args.get("spools") {
+                Some(Value::String(one)) => vec![one.as_str()],
+                Some(Value::Array(many)) => many
+                    .iter()
+                    .map(|v| {
+                        v.as_str()
+                            .ok_or_else(|| Problem::Tool("spools are ids or label codes".into()))
+                    })
+                    .collect::<Result<_, _>>()?,
+                _ => Vec::new(),
+            };
+            let raw: Vec<&str> = raw
+                .into_iter()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .collect();
+            if raw.is_empty() {
+                return Err(Problem::Tool("Say which spools to dry.".into()));
+            }
+            let mut spool_ids = Vec::with_capacity(raw.len());
+            for r in raw {
+                spool_ids.push(named_spool(s, me, r).await?);
+            }
+            let dryer = match opt_text(args, "dryer", "dryer is the dryer's id or name")? {
+                Some(raw) => Some(named_dryer(s, me, raw).await?.id),
+                None => None,
+            };
+            let slots: Vec<drying::SpoolSlot> = match args.get("slots") {
+                None | Some(Value::Null) => Vec::new(),
+                Some(Value::Array(list)) => {
+                    if list.len() > spool_ids.len() {
+                        return Err(Problem::Tool("slots has more entries than spools.".into()));
+                    }
+                    list.iter()
+                        .zip(&spool_ids)
+                        .filter(|(v, _)| !v.is_null())
+                        .map(|(v, id)| {
+                            v.as_i64()
+                                .and_then(|n| i32::try_from(n).ok())
+                                .map(|slot| drying::SpoolSlot {
+                                    spool_id: *id,
+                                    slot,
+                                })
+                                .ok_or_else(|| Problem::Tool("slots are slot numbers".into()))
+                        })
+                        .collect::<Result<_, _>>()?
+                }
+                Some(_) => {
+                    return Err(Problem::Tool(
+                        "slots is a list of slot numbers, one for each spool".into(),
+                    ));
+                }
+            };
+            let temperature_c = match args.get("temperature_c") {
+                None | Some(Value::Null) => None,
+                Some(v) => Some(
+                    v.as_f64()
+                        .map(f64::round)
+                        .filter(|t| (-32768.0..=32767.0).contains(t))
+                        .map(|t| t as i16)
+                        .ok_or_else(|| Problem::Tool("temperature_c is degrees Celsius".into()))?,
+                ),
+            };
+            let minutes = |key: &str, scale: f64| -> Result<Option<i32>, Problem> {
+                match args.get(key) {
+                    None | Some(Value::Null) => Ok(None),
+                    Some(v) => v
+                        .as_f64()
+                        .map(|n| (n * scale).round())
+                        .filter(|n| (-2e9..=2e9).contains(n))
+                        .map(|n| Some(n as i32))
+                        .ok_or_else(|| Problem::Tool(format!("{key} must be a number"))),
+                }
+            };
+            let planned_min = match (minutes("planned_min", 1.0)?, minutes("hours", 60.0)?) {
+                (Some(_), Some(_)) => {
+                    return Err(Problem::Tool("Give planned_min or hours, not both.".into()));
+                }
+                (m, h) => m.or(h),
+            };
+            let (sessions, changed) = drying::start(
+                pool,
+                me,
+                drying::StartDrying {
+                    spool_ids,
+                    temperature_c,
+                    planned_min,
+                    dryer_id: dryer,
+                    slots,
+                    note: text_arg(args, "note").map(Into::into),
+                },
+            )
+            .await?;
+            record(s, me, &changed).await;
+            announce(s, me, "spools").await;
+            json!({ "sessions": sessions.iter().map(session_brief).collect::<Vec<_>>() })
+        }
+        "finish_drying" => {
+            let by_dryer = args.get("dryer").is_some_and(|v| !v.is_null());
+            let running: Vec<drying::DryingSession> = match (
+                opt_text(args, "spool", "spool is the spool's id or label code")?,
+                opt_text(args, "dryer", "dryer is the dryer's id or name")?,
+            ) {
+                (Some(raw), None) => {
+                    let id = named_spool(s, me, raw).await?;
+                    let history = drying::for_spool(pool, me, id).await?;
+                    let open: Vec<_> = history
+                        .sessions
+                        .into_iter()
+                        .filter(|r| r.ended_at.is_none())
+                        .collect();
+                    if open.is_empty() {
+                        return Err(Problem::Tool(format!("{raw} isn't drying.")));
+                    }
+                    open
+                }
+                (None, Some(raw)) => {
+                    let dryer = named_dryer(s, me, raw).await?;
+                    if dryer.drying.is_empty() {
+                        return Err(Problem::Tool(format!(
+                            "Nothing is drying in {}.",
+                            dryer.name
+                        )));
+                    }
+                    dryer.drying
+                }
+                _ => {
+                    return Err(Problem::Tool(
+                        "Say which to end: a spool or a dryer, not both.".into(),
+                    ));
+                }
+            };
+            // Checked first, so a spool the account may only view, or can't
+            // see any more, stops the lot before any of them ends. For a
+            // dryer the refusal names the spool, and with several says the
+            // others can still be ended one by one.
+            let several = running.len() > 1;
+            for r in &running {
+                match spools::require_edit(pool, me, r.spool_id).await {
+                    Ok(_) => {}
+                    Err(e) if by_dryer => {
+                        let why = match e {
+                            AppError::NotFound(_) => {
+                                "it isn't shared with you any more, so only its owner can end it."
+                                    .into()
+                            }
+                            e => e.to_string(),
+                        };
+                        let rest = if several {
+                            " Nothing was ended; end the other spools one at a time with spool."
+                        } else {
+                            ""
+                        };
+                        return Err(Problem::Tool(format!("{}: {why}{rest}", r.spool_name)));
+                    }
+                    Err(e) => return Err(e.into()),
+                }
+            }
+            let mut ended = Vec::with_capacity(running.len());
+            for r in running {
+                match drying::end(pool, me, r.id).await {
+                    Ok((session, changed)) => {
+                        record(s, me, changed.as_slice()).await;
+                        ended.push(session_brief(&session));
+                    }
+                    Err(e) => {
+                        // Those already ended still tell open pages.
+                        if !ended.is_empty() {
+                            announce(s, me, "spools").await;
+                        }
+                        return Err(e.into());
+                    }
+                }
+            }
+            announce(s, me, "spools").await;
+            json!({ "ended": ended })
         }
         "log_print" => {
             let id = spool_arg(s, me, args).await?;

@@ -75,14 +75,14 @@ The list shows when each topic was last heard, and what Rollcall made of the mes
 
 ## 🤖 AI assistants
 
-Rollcall is an [MCP](https://modelcontextprotocol.io/) server, so an AI assistant such as Claude can answer questions about your inventory: what's low, which PETG you have, what last month's prints cost, what's loaded in the AMS. **Settings › AI assistants** has the address, `https://<your Rollcall>/api/mcp`, and the line to add it to Claude Code:
+Rollcall is an [MCP](https://modelcontextprotocol.io/) server, so an AI assistant such as Claude can answer questions about your inventory: what's low, which PETG you have, what last month's prints cost, what's loaded in the AMS, what's drying. **Settings › AI assistants** has the address, `https://<your Rollcall>/api/mcp`, and the line to add it to Claude Code:
 
 ```sh
 claude mcp add --transport http rollcall https://rollcall.example.com/api/mcp --header "Authorization: Bearer YOUR_TOKEN"
 ```
 
-It signs in with an [API token](accounts.md#-api-tokens), so it sees what that account sees. The assistant can search spools (by material, color, finish and more), read one in full, and look at the inventory summary, usage stats, prints, printers and locations (with each location's newest humidity reading). It can also read your [reorder list](spools.md#-time-to-reorder) and how long each filament and material lasts.
+It signs in with an [API token](accounts.md#-api-tokens), so it sees what that account sees. The assistant can search spools (by material, color, finish and more), read one in full, and look at the inventory summary, usage stats, prints, printers and locations (with each location's newest humidity reading). It can list your dryers, one or all, with the spool in each slot (its label code and grams left), the temperature, when it started and how long is left, and your own spools drying in no dryer (as `GET /api/spools/drying` lists them; a spool shared with you isn't among them). It can also read your [reorder list](spools.md#-time-to-reorder) and how long each filament and material lasts.
 
-Changing things is off until you tick **Allow changes** there. Then it can also log a print against a spool, set what's left on a spool, and pick the spool for a print that's waiting. Those changes show in the spool's history like any other.
+Changing things is off until you tick **Allow changes** there. Then it can also log a print against a spool, set what's left on a spool, pick the spool for a print that's waiting, start drying spools (in a dryer and its slots, at a temperature and for a time, as the **Dry** dialog does) and take a spool, or everything in a dryer, out again. Those changes show in the spool's history like any other.
 
 The token decides too. An assistant with a **Read only** token only looks, whatever **Allow changes** says, and so does one signed in to a [view-only account](accounts.md#-view-only-accounts): the tools that change things aren't offered to it, and a call to one is refused. Give an assistant a **Read only** token unless you want it to change things.
