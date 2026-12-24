@@ -28,6 +28,7 @@ pub mod orders;
 pub mod page;
 pub mod photos;
 pub mod power;
+pub mod prices;
 pub mod prints;
 pub mod projects;
 pub mod queue;

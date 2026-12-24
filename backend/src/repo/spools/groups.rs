@@ -58,7 +58,7 @@ pub async fn duplicates(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Vec<SpoolVie
         SELECT id FROM spools
         WHERE owner_id = $1 AND filament_id = $2 AND id <> $3
           AND is_refill = $4 AND status = 'sealed'
-        ORDER BY created_at
+        ORDER BY created_at, id
         "#)
             .bind(me)
             .bind(this.filament_id)
@@ -379,8 +379,9 @@ pub fn split_weights(
 /// or weighed by itself. The entry's weights, spool count and price go down
 /// by that spool's share, and both weight histories say so. Its label code,
 /// notes, tags, photos and printer slots stay with the entry; custom values
-/// are copied. Returns the new entry, or None when fewer than two spools of
-/// the entry still hold filament.
+/// are copied. It keeps the entry's purchase date and the day the entry
+/// was added, since it was bought with the rest. Returns the new entry,
+/// or None when fewer than two spools of the entry still hold filament.
 pub(crate) async fn split_off(
     tx: &mut Tx,
     id: Uuid,
@@ -448,7 +449,7 @@ pub(crate) async fn split_off(
                currency, purchase_date, vendor, lot_number, acquisition, discounted,
                discount_note,
                CASE WHEN $3 IN ('active', 'drying') THEN coalesce(opened_at, $7) END,
-               last_dried_at, $7, $7, is_refill, 1
+               last_dried_at, created_at, $7, is_refill, 1
         FROM spools WHERE id = $1
         "#)
         .bind(id)

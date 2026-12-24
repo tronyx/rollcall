@@ -1686,6 +1686,42 @@
         ],
         "type": "object"
       },
+      "CurrencyPrices": {
+        "description": "The prices paid in one currency.",
+        "properties": {
+          "average": {
+            "description": "Everything paid over every kilo bought, so a big purchase counts for\nmore than a small one.",
+            "format": "double",
+            "type": "number"
+          },
+          "count": {
+            "description": "Purchases priced in it.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "latest": {
+            "description": "The newest purchase's price per kilo.",
+            "format": "double",
+            "type": "number"
+          },
+          "lowest": {
+            "description": "Lowest price per kilo.",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "average",
+          "count",
+          "currency",
+          "latest",
+          "lowest"
+        ],
+        "type": "object"
+      },
       "CustomField": {
         "description": "A field an account adds to its spools.",
         "properties": {
@@ -2797,6 +2833,30 @@
           }
         ],
         "description": "A filament product joined with its brand and material names."
+      },
+      "FilamentPrices": {
+        "description": "`GET /api/filaments/{id}/prices`.",
+        "properties": {
+          "currencies": {
+            "description": "By currency code.",
+            "items": {
+              "$ref": "#/components/schemas/CurrencyPrices"
+            },
+            "type": "array"
+          },
+          "points": {
+            "description": "Newest first.",
+            "items": {
+              "$ref": "#/components/schemas/PricePoint"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "currencies",
+          "points"
+        ],
+        "type": "object"
       },
       "FilamentRecord": {
         "description": "A filament, named like \"Prusament PLA Blend · Jet Black\", with what it\nprinted. The name is the filament's own, or as it was when the filament\nwas taken if it is gone.",
@@ -7025,6 +7085,93 @@
           "product_name",
           "short_g",
           "used_g"
+        ],
+        "type": "object"
+      },
+      "PricePoint": {
+        "description": "One purchase's price: a spool, or an entry of several bought together,\nwith any rolls since taken out of it into entries of their own.",
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "date": {
+            "description": "The purchase date, or the day the spool was added when it has none.",
+            "format": "date",
+            "type": "string"
+          },
+          "discount_note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "discounted": {
+            "type": "boolean"
+          },
+          "lowest": {
+            "description": "The lowest price per kilo paid in its currency (ties are all marked).",
+            "type": "boolean"
+          },
+          "price_paid": {
+            "description": "What the whole purchase cost, all its rolls together.",
+            "format": "double",
+            "type": "number"
+          },
+          "price_per_kg": {
+            "description": "What a kilo cost: what was paid over the kilos bought.",
+            "format": "double",
+            "type": "number"
+          },
+          "spool_count": {
+            "description": "Rolls in the purchase.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "spool_id": {
+            "description": "The entry added first, to link to.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "spool_ids": {
+            "description": "Every spool entry of the purchase, `spool_id` first.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "undated": {
+            "description": "No purchase date: `date` is the day the spool was added.",
+            "type": "boolean"
+          },
+          "vendor": {
+            "description": "Where it came from.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "weight_g": {
+            "description": "Net weight of the whole purchase, all its rolls together.",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "currency",
+          "date",
+          "discount_note",
+          "discounted",
+          "lowest",
+          "price_paid",
+          "price_per_kg",
+          "spool_count",
+          "spool_id",
+          "spool_ids",
+          "undated",
+          "vendor",
+          "weight_g"
         ],
         "type": "object"
       },
@@ -15212,6 +15359,63 @@
         "summary": "The codes linked to a filament",
         "tags": [
           "Barcodes"
+        ]
+      }
+    },
+    "/api/filaments/{id}/prices": {
+      "get": {
+        "operationId": "filaments_price_history",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilamentPrices"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "No filament you can see has this id."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "What you paid for a filament before",
+        "tags": [
+          "Filaments"
         ]
       }
     },

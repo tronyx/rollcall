@@ -118,6 +118,7 @@ import type {
 	SpoolmanClient,
 	SpoolmanToken,
 	TunedSettings,
+	FilamentPrices,
 	UpdateFilament,
 	UpdateSpool,
 	WeightAdjustment,
@@ -1078,6 +1079,9 @@ export const api = {
 		request<SlicerProfile[]>('GET', `/slicer-profiles${toQuery({ filament_id: filamentId })}`),
 	saveSlicerProfile: (body: SlicerProfile) =>
 		request<SlicerProfile>('PUT', '/slicer-profiles', body),
+	/** What you paid for a filament before, from your own spools of it. */
+	filamentPrices: (filamentId: string) =>
+		request<FilamentPrices>('GET', `/filaments/${filamentId}/prices`),
 	tuned: (filamentId: string) => request<TunedSettings[]>('GET', `/filaments/${filamentId}/tuned`),
 	saveTuned: (filamentId: string, body: SaveTunedSettings) =>
 		request<TunedSettings>('PUT', `/filaments/${filamentId}/tuned`, body),

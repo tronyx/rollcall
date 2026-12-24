@@ -99,6 +99,8 @@ export type TunedValues = Pick<
 	| 'drying_time_min'
 >;
 export type TunedSettings = S['TunedSettings'];
+export type FilamentPrices = S['FilamentPrices'];
+export type PricePoint = S['PricePoint'];
 export type SaveTunedSettings = S['SaveTunedSettings'];
 export type AppSettings = S['AppSettings'];
 export type FieldSource = S['FieldSource'];

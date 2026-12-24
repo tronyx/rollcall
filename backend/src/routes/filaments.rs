@@ -4,7 +4,7 @@ use crate::{
     auth::CurrentUser,
     error::{AppError, AppResult},
     models::{Filament, NewFilament},
-    repo::{filaments, hueforge, lookups, reorder},
+    repo::{filaments, hueforge, lookups, prices, reorder},
     scraper::{ParseResult, label, order},
 };
 use axum::{
@@ -30,6 +30,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
             .routes(routes!(parse_url))
             .routes(routes!(read_label).layer(DefaultBodyLimit::max(label::MAX_BODY_BYTES)))
             .routes(routes!(set_reorder))
+            .routes(routes!(price_history))
             .routes(routes!(reorder_list))
             .routes(routes!(parse_order)),
     )
@@ -167,6 +168,31 @@ async fn read_label(
             .read_label(body.photos, &materials, &brands)
             .await?,
     ))
+}
+
+/// `GET /api/filaments/{id}/prices`: what you paid for a filament before,
+/// from your own spools of it priced over 0, empty and archived ones too,
+/// leaving out gifts. Each purchase (an entry, with any spools taken out of
+/// it since) gives a kilo's price: what was paid over the kilos bought.
+/// Newest first, dated by the purchase date or, without one, the day the
+/// spool was added. Per currency, never
+/// converted: the lowest, the average (all paid over all kilos) and the
+/// latest. Spools shared with you from other accounts never count.
+#[utoipa::path(
+    get,
+    path = "/filaments/{id}/prices",
+    summary = "What you paid for a filament before",
+    responses(
+        (status = 200, body = prices::FilamentPrices),
+        (status = 404, description = "No filament you can see has this id.", body = crate::openapi::ApiError),
+    ),
+)]
+async fn price_history(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<prices::FilamentPrices>> {
+    Ok(Json(prices::for_filament(&s.pool, me.id, id).await?))
 }
 
 #[derive(Deserialize, utoipa::ToSchema)]
