@@ -186,10 +186,10 @@
 			</span>
 		</span>
 	</label>
-	<label class="block w-56">
+	<label class="block w-full">
 		<span class="field-label">Flag spools not checked</span>
 		<select
-			class="field mt-1 w-full"
+			class="field mt-1 w-56"
 			value={String(settings.stocktake_flag_months ?? 'never')}
 			onchange={(e) => {
 				const v = e.currentTarget.value;
