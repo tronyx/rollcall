@@ -36,7 +36,7 @@ Every event has the same shape:
 | `title` | One line for a person, like the title of the push notification |
 | `message` | The items as text, one per line |
 | `items` | What the event is about. Several things of one kind that came up together arrive as one event with several items |
-| `items[].kind` | What `id` is the id of: `spool`, `filament`, `print`, `printer`, `location`, `equipment`, `backup` or `update` |
+| `items[].kind` | What `id` is the id of: `spool`, `filament`, `print`, `printer`, `location`, `equipment`, `maintenance_task`, `backup` or `update` |
 | `items[].id` | The id to use with the [API](api.md#-api), or `null` for a backup or an update |
 | `items[].name`, `items[].detail` | Its name, and what there is to say about it (`null` when nothing) |
 | `url` | The page to open, or `null` while `PUBLIC_URL` isn't set |
@@ -61,7 +61,7 @@ More fields may be added later, so ignore the ones you don't know.
 | `humidity_high` | A spool's or a location's humidity reading is over your limit | `spool`, or `location` for a reading that belongs to a place | `eSUN PLA+ · Fire Engine Red (R-0003)`, `52% in Dry Box 1`; `Dry Box 1`, `52%, with 3 spools` |
 | `spool_emptied` | A spool is used up | `spool` | `SUNLU TPU · Black`, `null` |
 | `drying_finished` | A drying run reached its planned time (a spool set to **Drying** without the Dry dialog gets a run of its filament's drying time) | `spool` | `Prusament ASA · Prusa Orange`, `4 h at 80°C are up` |
-| `maintenance_due` | An item on a printer reached a replace-after limit | `equipment` | `Hardened steel nozzle`, `262 of 250 h` |
+| `maintenance_due` | A printer's maintenance task is due, or an item on a printer reached a replace-after limit | `equipment` | `Hardened steel nozzle`, `262 of 250 h` |
 | `equipment_low` | An item has fewer than its Keep at least | `equipment` | `Brass nozzle 0.4`, `1 left, keep 2` |
 | `backup_failed` | A backup couldn't be made, didn't pass its check, or couldn't be copied to the remote storage (admins) | `backup` | `Automatic backup`, the error |
 | `backup_ok` | A backup was made, and passed its check and was copied where those are on (admins) | `backup` | `Backup`, `2026-12-05 03:00 UTC` |

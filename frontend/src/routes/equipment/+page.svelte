@@ -15,6 +15,7 @@
 		Equipment,
 		EquipmentCategory,
 		EquipmentFilter,
+		MaintenanceTask,
 		Photo,
 		Printer,
 		PrinterConnection as Connection,
@@ -27,10 +28,12 @@
 	import PhotosSection from '#lib/components/PhotosSection.svelte';
 	import Printers from '#lib/components/Printers.svelte';
 	import Dryers from '#lib/components/Dryers.svelte';
+	import MaintenanceSection from '#lib/components/MaintenanceSection.svelte';
 	import WearSection from '#lib/components/WearSection.svelte';
 	import { lookups } from '#lib/state/lookups.svelte.ts';
 	import { onLiveChange } from '#lib/state/live.ts';
 	import { activity } from '#lib/util/printerSlots.ts';
+	import { dueByPrinter } from '#lib/util/maintenance.ts';
 	import {
 		filterEquipment,
 		fittedByPrinter,
@@ -61,6 +64,20 @@
 			// The page works without the counters.
 		}
 	}
+	// Every printer's maintenance tasks, for the due badges and the selected printer.
+	let maintenance = $state<MaintenanceTask[]>([]);
+
+	async function loadMaintenance() {
+		try {
+			maintenance = await api.maintenanceTasks();
+		} catch {
+			// The page works without them.
+		}
+	}
+	const maintenanceDue = $derived(dueByPrinter(maintenance));
+	// Goes up when an item's wear changes here: a reset writes in its printer's log.
+	let wearChanges = $state(0);
+
 	let loading = $state(true);
 	let error = $state<string | null>(null);
 
@@ -109,6 +126,7 @@
 			dryers = d;
 			currency = s.default_currency;
 			loadWear();
+			loadMaintenance();
 			await loadConnections();
 		} catch (e) {
 			error = e instanceof ApiError ? e.message : 'Could not load your equipment.';
@@ -161,6 +179,9 @@
 			}
 		})
 	);
+
+	// A print logged or a task done elsewhere moves the maintenance counters.
+	onMount(() => onLiveChange(['maintenance', 'prints', 'printers'], loadMaintenance));
 
 	// A spool went in or came out of a dryer here: its status changed.
 	async function dryingChanged() {
@@ -303,6 +324,7 @@
 			{nozzleFrom}
 			{linked}
 			{printing}
+			{maintenanceDue}
 			onchange={reloadItems}
 		/>
 	</section>
@@ -318,6 +340,20 @@
 				onchange={(c) => connectionChanged(selectedPrinter.id, c)}
 				onslots={printerSlotsChanged}
 			/>
+		</section>
+		<section class="card mb-6">
+			{#key selectedPrinter.id}
+				<MaintenanceSection
+					printer={selectedPrinter}
+					tasks={maintenance.filter((t) => t.printer_id === selectedPrinter.id)}
+					reload={wearChanges}
+					onchanged={(list) =>
+						(maintenance = [
+							...maintenance.filter((t) => t.printer_id !== selectedPrinter.id),
+							...list
+						])}
+				/>
+			{/key}
 		</section>
 	{/if}
 {/if}
@@ -402,7 +438,10 @@
 				<WearSection
 					item={editingItem}
 					wear={wear[editingItem.id]}
-					onchanged={(w) => (wear = { ...wear, [w.equipment_id]: w })}
+					onchanged={(w) => {
+						wear = { ...wear, [w.equipment_id]: w };
+						wearChanges++;
+					}}
 				/>
 			</div>
 			<div class="mt-4 border-t border-slate-200 pt-4 dark:border-line-soft">

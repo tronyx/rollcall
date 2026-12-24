@@ -137,7 +137,12 @@ import type {
 	Dryer,
 	DryingSession,
 	LocationHumidity,
+	MaintenanceDone,
+	MaintenanceEntry,
+	MaintenanceTask,
 	NewDryer,
+	NewMaintenanceEntry,
+	SaveMaintenanceTask,
 	ReorderOutlook,
 	SaveWear,
 	SpoolDrying,
@@ -828,6 +833,24 @@ export const api = {
 	wear: () => request<Wear[]>('GET', '/equipment/wear'),
 	saveWear: (id: string, body: SaveWear) => request<Wear>('PUT', `/equipment/${id}/wear`, body),
 	resetWear: (id: string) => request<Wear>('POST', `/equipment/${id}/wear/reset`),
+	/** Every maintenance task on every printer, with how close each is. */
+	maintenanceTasks: () => request<MaintenanceTask[]>('GET', '/maintenance/tasks'),
+	createMaintenanceTask: (printerId: string, body: SaveMaintenanceTask) =>
+		request<MaintenanceTask>('POST', `/printers/${printerId}/maintenance/tasks`, body),
+	updateMaintenanceTask: (printerId: string, id: string, body: SaveMaintenanceTask) =>
+		request<MaintenanceTask>('PUT', `/printers/${printerId}/maintenance/tasks/${id}`, body),
+	deleteMaintenanceTask: (printerId: string, id: string) =>
+		request<void>('DELETE', `/printers/${printerId}/maintenance/tasks/${id}`),
+	/** A task was done: it's logged and counts again from then. */
+	maintenanceDone: (id: string, body: MaintenanceDone = {}) =>
+		request<MaintenanceTask>('POST', `/maintenance/tasks/${id}/done`, body),
+	/** What was done on a printer, newest first. */
+	maintenanceLog: (printerId: string) =>
+		request<MaintenanceEntry[]>('GET', `/printers/${printerId}/maintenance/log`),
+	addMaintenanceEntry: (printerId: string, body: NewMaintenanceEntry) =>
+		request<MaintenanceEntry>('POST', `/printers/${printerId}/maintenance/log`, body),
+	deleteMaintenanceEntry: (printerId: string, id: string) =>
+		request<void>('DELETE', `/printers/${printerId}/maintenance/log/${id}`),
 	/** Your spools that are drying now. */
 	drying: () => request<DryingSession[]>('GET', '/spools/drying'),
 	spoolDrying: (spoolId: string) => request<SpoolDrying>('GET', `/spools/${spoolId}/drying`),

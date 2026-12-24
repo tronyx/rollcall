@@ -405,10 +405,12 @@ pub async fn save(pool: &Db, me: Uuid, id: Uuid, input: SaveWear) -> AppResult<W
     get(pool, me, id).await
 }
 
-/// The item was replaced: its counters start again from now.
+/// The item was replaced: its counters start again from now, and the
+/// printer it's on (or for) logs the replacement.
 pub async fn reset(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Wear> {
     let at = now();
-    let n = pool
+    let mut tx = pool.begin().await?;
+    let n = tx
         .run(
             q("UPDATE equipment SET wear_reset_at = $3, updated_at = $3 \
                WHERE id = $1 AND owner_id = $2")
@@ -420,6 +422,28 @@ pub async fn reset(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Wear> {
     if n == 0 {
         return Err(AppError::NotFound("equipment"));
     }
+    let on: Option<Uuid> = tx
+        .scalar_opt(
+            q("SELECT printer_id FROM equipment_installs \
+               WHERE equipment_id = $1 AND removed_at IS NULL")
+            .bind(id),
+        )
+        .await?;
+    let printer = match on {
+        Some(p) => Some(p),
+        // A spare for a printer is logged on that printer.
+        None => {
+            tx.scalar_opt(
+                q("SELECT printer_id FROM equipment WHERE id = $1 AND printer_id IS NOT NULL")
+                    .bind(id),
+            )
+            .await?
+        }
+    };
+    if let Some(printer) = printer {
+        super::maintenance::log_replaced(&mut tx, me, printer, id, at).await?;
+    }
+    tx.commit().await?;
     get(pool, me, id).await
 }
 

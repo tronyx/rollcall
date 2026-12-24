@@ -3988,6 +3988,189 @@
         ],
         "type": "object"
       },
+      "MaintenanceDone": {
+        "description": "`POST /api/maintenance/tasks/{id}/done`.",
+        "properties": {
+          "done_at": {
+            "description": "When it was done. Empty: now.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "MaintenanceEntry": {
+        "description": "One thing done on a printer.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "done_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "equipment_id": {
+            "description": "The part that was replaced, when its wear was reset.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "equipment_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "printer_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "task_id": {
+            "description": "The task it was, if any.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "task_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "created_at",
+          "done_at",
+          "equipment_id",
+          "equipment_name",
+          "id",
+          "note",
+          "printer_id",
+          "task_id",
+          "task_name"
+        ],
+        "type": "object"
+      },
+      "MaintenanceTask": {
+        "description": "A job that comes round on a printer, and how close it is.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "days_since": {
+            "description": "Whole days since then.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "due": {
+            "description": "An interval is reached.",
+            "type": "boolean"
+          },
+          "due_reason": {
+            "description": "Which, in words: \"212 of 200 h\".",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "due_soon": {
+            "description": "Not due yet, but 90% of an interval is gone.",
+            "type": "boolean"
+          },
+          "every_days": {
+            "description": "Every so many days.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "every_hours": {
+            "description": "Every so many print hours. At least one of the two is set.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "hours_since": {
+            "description": "The print hours the printer logged since then.",
+            "format": "double",
+            "type": "number"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "last_done_at": {
+            "description": "The newest log entry for it. None: never done, so it counts from\n`created_at`.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "\"Lubricate the Z rods\".",
+            "type": "string"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "printer_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "printer_name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "created_at",
+          "days_since",
+          "due",
+          "due_reason",
+          "due_soon",
+          "every_days",
+          "every_hours",
+          "hours_since",
+          "id",
+          "last_done_at",
+          "name",
+          "notes",
+          "printer_id",
+          "printer_name"
+        ],
+        "type": "object"
+      },
       "MarkPrinted": {
         "description": "`PUT /api/orders/{id}/items/{item_id}/printed`.",
         "properties": {
@@ -4972,6 +5155,34 @@
           }
         ],
         "description": "`POST /api/locations/batch`: `count` locations named \"{name} {n}\",\nnumbered from `start` (1 by default), each one alike otherwise."
+      },
+      "NewMaintenanceEntry": {
+        "description": "`POST /api/printers/{id}/maintenance/log`: work done, in a note, or one\nof the printer's tasks.",
+        "properties": {
+          "done_at": {
+            "description": "When it was done. Empty: now.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "note": {
+            "description": "\"Replaced the belt\". Needed when there's no task.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "task_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
       },
       "NewMaterial": {
         "description": "`POST /api/materials` (admins): a material by its code, like `PCTG`.\nWhat is left out is worked out from the code: its family, whether it is\nabrasive, and the defaults of the material its family is named after.",
@@ -8606,6 +8817,38 @@
         "required": [
           "name",
           "design"
+        ],
+        "type": "object"
+      },
+      "SaveMaintenanceTask": {
+        "description": "`POST /api/printers/{id}/maintenance/tasks` and its `PUT`.",
+        "properties": {
+          "every_days": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "every_hours": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name"
         ],
         "type": "object"
       },
@@ -16182,6 +16425,104 @@
         ]
       }
     },
+    "/api/maintenance/tasks": {
+      "get": {
+        "description": "Each task says the print hours and days since it was last done, and whether it is `due` or `due_soon` (90% of an interval).",
+        "operationId": "maintenance_all_tasks",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MaintenanceTask"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Your maintenance tasks on all your printers",
+        "tags": [
+          "Maintenance"
+        ]
+      }
+    },
+    "/api/maintenance/tasks/{id}/done": {
+      "post": {
+        "description": "Writes a log entry for the task, with an optional `note`, at `done_at` or now. Its hours and days count from the newest entry.",
+        "operationId": "maintenance_done",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MaintenanceDone"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenanceTask"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Mark a maintenance task done",
+        "tags": [
+          "Maintenance"
+        ]
+      }
+    },
     "/api/materials": {
       "get": {
         "operationId": "brands_and_materials_materials",
@@ -20074,6 +20415,382 @@
         "summary": "Set up or change a printer's connection",
         "tags": [
           "Printer connections"
+        ]
+      }
+    },
+    "/api/printers/{id}/maintenance/log": {
+      "get": {
+        "description": "Tasks done, parts replaced (a wear reset) and free-form entries. The newest 500.",
+        "operationId": "maintenance_log",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MaintenanceEntry"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "What was done on a printer, newest first",
+        "tags": [
+          "Maintenance"
+        ]
+      },
+      "post": {
+        "description": "A `note` like \"Replaced the belt\", one of the printer's tasks (`task_id`), or both.",
+        "operationId": "maintenance_add_entry",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewMaintenanceEntry"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenanceEntry"
+                }
+              }
+            },
+            "description": "Created."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Write down work done on a printer",
+        "tags": [
+          "Maintenance"
+        ]
+      }
+    },
+    "/api/printers/{id}/maintenance/log/{entry_id}": {
+      "delete": {
+        "operationId": "maintenance_delete_entry",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done; nothing to send back."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Delete a maintenance log entry",
+        "tags": [
+          "Maintenance"
+        ]
+      }
+    },
+    "/api/printers/{id}/maintenance/tasks": {
+      "get": {
+        "operationId": "maintenance_tasks",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MaintenanceTask"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "A printer's maintenance tasks",
+        "tags": [
+          "Maintenance"
+        ]
+      },
+      "post": {
+        "description": "Set `every_hours` (print hours), `every_days`, or both: the task is due at whichever comes first.",
+        "operationId": "maintenance_create_task",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveMaintenanceTask"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenanceTask"
+                }
+              }
+            },
+            "description": "Created."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Add a maintenance task to a printer",
+        "tags": [
+          "Maintenance"
+        ]
+      }
+    },
+    "/api/printers/{id}/maintenance/tasks/{task_id}": {
+      "delete": {
+        "description": "Its log entries stay, with the task's name in their note.",
+        "operationId": "maintenance_delete_task",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done; nothing to send back."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Delete a maintenance task",
+        "tags": [
+          "Maintenance"
+        ]
+      },
+      "put": {
+        "operationId": "maintenance_update_task",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveMaintenanceTask"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenanceTask"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Change a maintenance task",
+        "tags": [
+          "Maintenance"
         ]
       }
     },
@@ -24677,6 +25394,9 @@
     },
     {
       "name": "MCP"
+    },
+    {
+      "name": "Maintenance"
     },
     {
       "name": "Models"
