@@ -4697,6 +4697,11 @@ export interface components {
             description: string | null;
             /** Format: uuid */
             id: string;
+            /**
+             * @description Whether this is your Shelf, where new spools and spools out of a
+             *     printer go. It can't be deleted or put inside another location.
+             */
+            is_shelf: boolean;
             kind: components["schemas"]["LocationKind"];
             name: string;
             /** @description The owner's username, for a location shared with you. */

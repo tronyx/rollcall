@@ -134,6 +134,10 @@ pub struct Location {
     /// counted. `spools_here` leaves them out.
     #[sqlx(skip)]
     pub spools_in_printers: u32,
+    /// Whether this is your Shelf, where new spools and spools out of a
+    /// printer go. It can't be deleted or put inside another location.
+    #[sqlx(skip)]
+    pub is_shelf: bool,
 }
 
 /// An account a location is shared with.

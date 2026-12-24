@@ -754,12 +754,12 @@ async fn roles_decide_who_can_change_things() {
     let (status, _, shelf) = send(
         &app,
         Method::POST,
-        "/locations",
-        Some(json!({ "name": "Shelf", "kind": "shelf" })),
+        "/locations/shelf",
+        None,
         Some(ada.clone()),
     )
     .await;
-    assert_eq!(status, StatusCode::CREATED, "{shelf}");
+    assert_eq!(status, StatusCode::OK, "{shelf}");
     let shelf_id = shelf["id"].as_str().unwrap();
     let ada_spool = &ids[0];
     let (status, _, moved) = send(
@@ -1080,11 +1080,9 @@ async fn roles_decide_who_can_change_things() {
         Some(mel.clone()),
     )
     .await;
-    assert_eq!(
-        status,
-        StatusCode::BAD_REQUEST,
-        "no locations to share: {body}"
-    );
+    // Every account has its shelf to share.
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["locations"], 1);
     st.events.close();
 }
 

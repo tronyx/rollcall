@@ -413,8 +413,10 @@ pub async fn list_locations(pool: &Db, me: Uuid) -> AppResult<Vec<Location>> {
         at.0 += left.saturating_sub(loaded);
         at.1 += loaded;
     }
+    let shelf: Option<Uuid> = pool.scalar_opt(q(FIND_SHELF).bind(me)).await?;
     for l in &mut locations {
         (l.spools_here, l.spools_in_printers) = here.get(&l.id).copied().unwrap_or_default();
+        l.is_shelf = shelf == Some(l.id);
     }
     Ok(locations)
 }
@@ -510,7 +512,9 @@ pub async fn create_location(pool: &Db, me: Uuid, input: NewLocation) -> AppResu
         check_parent(pool, me, None, parent).await?;
     }
     let id = new_id();
-    pool.run(
+    let mut tx = pool.begin_write().await?;
+    let shelf = find_shelf(&mut tx, me).await?;
+    tx.run(
         insert_location(id, me, name, input.kind)
             .bind(input.description)
             .bind(input.sort_order)
@@ -518,6 +522,8 @@ pub async fn create_location(pool: &Db, me: Uuid, input: NewLocation) -> AppResu
             .bind(input.capacity),
     )
     .await?;
+    keep_shelf(&mut tx, me, shelf, "Adding it").await?;
+    tx.commit().await?;
     get_location(pool, me, id).await
 }
 
@@ -537,22 +543,20 @@ fn insert_location(id: Uuid, me: Uuid, name: &str, kind: LocationKind) -> crate:
     .bind(now())
 }
 
+/// Picks your shelf (see `shelf_in`): bind the owner.
+const FIND_SHELF: &str = "SELECT id FROM locations WHERE owner_id = $1 \
+     AND ((kind = 'shelf' AND parent_id IS NULL) OR lower(name) = 'shelf') \
+     ORDER BY CASE WHEN kind = 'shelf' AND parent_id IS NULL THEN 0 ELSE 1 END, \
+              created_at, id LIMIT 1";
+
 /// The shelf: where a new spool goes when it's given no location, and where
 /// one taken out of a printer goes back to. It's your oldest top-level
 /// location of the shelf kind, else the one named "Shelf", else a new
 /// "Shelf". Everything that isn't in a printer slot is "on the shelf",
-/// dry boxes included, wherever it is.
+/// dry boxes included, wherever it is. Every account gets one when it's
+/// made, and it can't be deleted.
 pub(crate) async fn shelf_in(tx: &mut Tx, me: Uuid) -> AppResult<Uuid> {
-    let found: Option<Uuid> = tx
-        .scalar_opt(
-            q("SELECT id FROM locations WHERE owner_id = $1 \
-               AND ((kind = 'shelf' AND parent_id IS NULL) OR lower(name) = 'shelf') \
-               ORDER BY CASE WHEN kind = 'shelf' AND parent_id IS NULL THEN 0 ELSE 1 END, \
-                        created_at, id LIMIT 1")
-            .bind(me),
-        )
-        .await?;
-    if let Some(id) = found {
+    if let Some(id) = find_shelf(tx, me).await? {
         return Ok(id);
     }
     let id = new_id();
@@ -567,6 +571,72 @@ pub(crate) async fn shelf_in(tx: &mut Tx, me: Uuid) -> AppResult<Uuid> {
     )
     .await?;
     Ok(id)
+}
+
+/// Your shelf as `shelf_in` picks it, without making one.
+async fn find_shelf(tx: &mut Tx, me: Uuid) -> AppResult<Option<Uuid>> {
+    Ok(tx.scalar_opt(q(FIND_SHELF).bind(me)).await?)
+}
+
+/// Refuses a change, made in `tx` but not committed, that would make
+/// another location your Shelf in place of `before`, the one picked before
+/// it. `what` names the change, such as "Deleting it".
+async fn keep_shelf(tx: &mut Tx, me: Uuid, before: Option<Uuid>, what: &str) -> AppResult<()> {
+    let Some(before) = before else {
+        return Ok(());
+    };
+    if find_shelf(tx, me).await? == Some(before) {
+        return Ok(());
+    }
+    let name: Option<String> = tx
+        .scalar_opt(q("SELECT name FROM locations WHERE id = $1").bind(before))
+        .await?;
+    let name = name.unwrap_or_else(|| SHELF.to_string());
+    Err(AppError::BadRequest(format!(
+        "{what} would put a location of the shelf kind at the top, older than {name}, \
+         and make it the Shelf in place of {name}. Keep it inside another location, \
+         or give it another kind."
+    )))
+}
+
+/// Gives every account without a shelf its own, by `shelf_in`'s rule, so
+/// one that has a renamed shelf or a location named "Shelf" keeps it.
+/// Safe to run at every start; answers how many it made. An account that
+/// fails is logged and skipped, and the next start tries it again.
+pub async fn make_shelves(pool: &Db) -> AppResult<u64> {
+    let users: Vec<Uuid> = pool.column(q("SELECT id FROM users ORDER BY id")).await?;
+    let mut made = 0;
+    for me in users {
+        let one = async {
+            let mut tx = pool.begin_write().await?;
+            let new = find_shelf(&mut tx, me).await?.is_none();
+            if new {
+                shelf_in(&mut tx, me).await?;
+            }
+            tx.commit().await?;
+            AppResult::Ok(new)
+        };
+        match one.await {
+            Ok(true) => made += 1,
+            Ok(false) => {}
+            Err(e) => tracing::warn!("could not make a shelf for account {me}: {e}"),
+        }
+    }
+    Ok(made)
+}
+
+/// `make_shelves` inside the caller's transaction, such as a restore:
+/// any failure fails it.
+pub(crate) async fn make_shelves_in(tx: &mut Tx) -> AppResult<u64> {
+    let users: Vec<Uuid> = tx.column(q("SELECT id FROM users ORDER BY id")).await?;
+    let mut made = 0;
+    for me in users {
+        if find_shelf(tx, me).await?.is_none() {
+            shelf_in(tx, me).await?;
+            made += 1;
+        }
+    }
+    Ok(made)
 }
 
 /// The name of the shelf Rollcall makes when you have none.
@@ -640,7 +710,8 @@ pub async fn create_locations(
         .filter(|d| !d.is_empty());
     let mut ids = Vec::new();
     let at = now();
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_write().await?;
+    let shelf = find_shelf(&mut tx, me).await?;
     for (i, n) in batch_names(name, start, input.count)
         .into_iter()
         .enumerate()
@@ -674,6 +745,7 @@ pub async fn create_locations(
             "You already have locations with all of those names.".into(),
         ));
     }
+    keep_shelf(&mut tx, me, shelf, "Adding them").await?;
     tx.commit().await?;
     // One read for all of them, in the order they were added.
     let mut made: std::collections::HashMap<Uuid, Location> = list_locations(pool, me)
@@ -721,7 +793,15 @@ pub async fn order_locations(pool: &Db, me: Uuid, ids: &[Uuid]) -> AppResult<Vec
 
 pub async fn delete_location(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
     own_location(pool, me, id).await?;
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_write().await?;
+    let shelf = find_shelf(&mut tx, me).await?;
+    if shelf == Some(id) {
+        return Err(AppError::BadRequest(
+            "The Shelf can't be deleted: it's where new spools and spools out of a printer go. \
+             Rename it if you like."
+                .into(),
+        ));
+    }
     // What was inside moves up to where the location was.
     let parent: Option<Uuid> = tx
         .scalar(q("SELECT parent_id FROM locations WHERE id = $1").bind(id))
@@ -739,6 +819,8 @@ pub async fn delete_location(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
             .bind(me),
     )
     .await?;
+    // A location lifted to the top mustn't take the Shelf's place.
+    keep_shelf(&mut tx, me, shelf, "Deleting it").await?;
     tx.commit().await?;
     Ok(())
 }
@@ -757,7 +839,30 @@ pub async fn update_location(
     if let Some(parent) = input.parent_id {
         check_parent(pool, me, Some(id), parent).await?;
     }
-    let n = pool
+    let mut tx = pool.begin_write().await?;
+    let shelf = find_shelf(&mut tx, me).await?;
+    if shelf == Some(id) {
+        let (kind, parent): (LocationKind, Option<Uuid>) = tx
+            .one(q("SELECT kind, parent_id FROM locations WHERE id = $1").bind(id))
+            .await?;
+        // At the top it stays there; one known by its name that is already
+        // inside a location may move to another.
+        if parent.is_none() && input.parent_id.is_some() {
+            return Err(AppError::BadRequest(
+                "The Shelf can't go inside another location: it stays at the top.".into(),
+            ));
+        }
+        // A shelf known by its kind keeps it; one known by its name may
+        // take it.
+        if kind == LocationKind::Shelf && input.kind != LocationKind::Shelf {
+            return Err(AppError::BadRequest(
+                "The Shelf stays of the shelf kind: it's where new spools and spools \
+                 out of a printer go."
+                    .into(),
+            ));
+        }
+    }
+    let n = tx
         .run(
             q(r#"
         UPDATE locations SET name = $3, kind = $4, description = $5, sort_order = $6,
@@ -778,6 +883,20 @@ pub async fn update_location(
     if n == 0 {
         return Err(AppError::NotFound("location"));
     }
+    // The shelf can be renamed, but not changed so it stops being the
+    // shelf, and no other location can take its place.
+    if shelf == Some(id) {
+        if find_shelf(&mut tx, me).await? != Some(id) {
+            return Err(AppError::BadRequest(
+                "That would stop it being the Shelf. Keep it at the top and of the shelf \
+                 kind, or keep the name Shelf."
+                    .into(),
+            ));
+        }
+    } else {
+        keep_shelf(&mut tx, me, shelf, "That change").await?;
+    }
+    tx.commit().await?;
     get_location(pool, me, id).await
 }
 
