@@ -4,6 +4,14 @@ The notable changes to Rollcall, newest first.
 
 Rollcall uses [semantic versioning](https://semver.org). Each release is a merge of `develop` into `main`, with its own [GitHub release](https://github.com/tronyx/rollcall/releases) and Docker image tag (such as `:0.1.0`). Versions before 1.0 are betas: things can still change between them. Changes waiting on `develop` are in [changelog.d/](changelog.d/), one file each, until the next release lists them here.
 
+## 0.9.2 (beta), 2026-12-24
+
+### Added
+
+- **Wall view**: your dryers show after the printers, each slot with its spool's color, name and grams left. A dryer shows the temperature, how long it has been drying and the time left, with a progress bar, or **Until stopped** for a dry with no planned time. A dry whose time is up says **Done** until it ends.
+- **Home Assistant**: each dryer gets sensors on the account's device: whether it's drying, the spools in it, the temperature, when the dry started and ends, and the minutes left. The same values are on `rollcall/<account id>/dryer/<dryer id>` as JSON.
+- **AI assistants**: an assistant can list your dryers, with the spool in each slot, the temperature and the time left. With **Allow changes** on, it can also start drying spools in a dryer and take a spool, or a whole dryer, out again.
+
 ## 0.9.1 (beta), 2026-12-24
 
 ### Changed
