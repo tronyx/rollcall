@@ -65,8 +65,8 @@
 
 <h2 class="mb-1 font-semibold">AI assistants</h2>
 <p class="mb-3 text-sm text-slate-600 dark:text-slate-300">
-	Let an AI assistant such as Claude look at your spools, prints, usage and printers, over MCP (the
-	Model Context Protocol). It signs in with an API token from
+	Let an AI assistant such as Claude look at your spools, prints, usage, printers and dryers, over
+	MCP (the Model Context Protocol). It signs in with an API token from
 	<a href="#account" class="font-semibold text-accent-700 dark:text-accent-400">Your account</a>, so
 	it sees what you see.
 </p>
@@ -91,9 +91,9 @@
 		onchange={(e) => toggle(e.currentTarget.checked)}
 	/>
 	<span>
-		<strong>Allow changes</strong>: log prints, set what's left on a spool, and pick the spool for a
-		waiting print. Off, assistants can only look. An assistant with a read-only token only looks
-		either way.
+		<strong>Allow changes</strong>: log prints, set what's left on a spool, pick the spool for a
+		waiting print, and start and end drying. Off, assistants can only look. An assistant with a
+		read-only token only looks either way.
 	</span>
 </label>
 
