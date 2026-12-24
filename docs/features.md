@@ -57,7 +57,7 @@ Everything Rollcall does, in one list. The [README](../README.md) has the highli
 - **Stats**: prints, filament used, cost and failed-print waste by month, material, brand, printer and project, each printer's electricity, your records (most printed model, favorite filament, longest print and more), how far the slicer's grams are from what your scale sees, and a share image of your stock.
 - **Activity**: a live console of who added, changed, moved, weighed or printed with what, and the grams each print took.
 - **Notifications**: low stock, prints that finished, failed or wait for a spool, printers that go offline or report an error, damp filament, drying, failed backups and more, picked per channel, through ntfy, Home Assistant, email, Slack, Discord, Telegram, Pushover, Gotify or a signed webhook.
-- **Home Assistant and AI assistants**: sensors over MQTT with discovery (TLS too), humidity sensors and scales read from MQTT topics, a scale endpoint, Prometheus metrics, and an MCP server so an assistant such as Claude can answer questions about your inventory.
+- **Home Assistant and AI assistants**: sensors for your stock, each open spool and each dryer, over MQTT with discovery (TLS too), humidity sensors and scales read from MQTT topics, a scale endpoint, Prometheus metrics, and an MCP server so an assistant such as Claude can answer questions about your inventory.
 - **Live updates**: open pages update themselves when something changes in another tab, on your phone, or in a shared location.
 
 ## Running it
