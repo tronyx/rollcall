@@ -29,11 +29,15 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 - **Orders**: the buttons that move an order on use Title Case, such as **Confirm Order** and **Start Printing**.
 - **Locations**: every account has its **Shelf**, made with the account, and accounts from before get theirs when Rollcall starts. An account that already had a top-level location of the shelf kind, or one named "Shelf", keeps it. Every move picker offers the Shelf, and a loaded spool with no location shows it under **Goes back to**. You can rename the Shelf, but not delete it, put it inside another location or change its kind, and no other location can take its place. Locations in the API have `is_shelf`.
 - **Spools**: a spool taken out of an entry of several, such as when you open one, keeps the day the entry was added, instead of the day it was taken out.
+- **Prices paid**: each currency's chart has a dot for every purchase, the lowest in green. Point at a dot or tap it to see its date and price per kg; with a keyboard, Tab to the chart and use the arrow keys.
 
 ### Fixed
 
 - **Prints**: a print's order menu, and **For your orders** on the queue, list every open order, including ones being assembled or waiting for pickup or delivery. The Sales report's **Open now** says the same.
 - **Spools**: turning off the last filter clears it from the address too, so reloading or sharing the page no longer brings it back.
+- **Spool pickers**: rolls of one pack, added the same day, show the end of their ids (`id a1b2`), in the list and in the field once picked, so you can tell them apart.
+- **Stocktake**: with the camera kept open, what the last scan found (seen, seen already, kept elsewhere, or an error in red) shows under the camera's view instead of behind it.
+- **Scale**: a reading the same as the last one still marks the spool checked.
 
 ## 0.8.9 (beta), 2026-12-23
 
