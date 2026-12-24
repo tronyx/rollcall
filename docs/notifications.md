@@ -50,7 +50,17 @@ An admin can have Rollcall publish sensors to an MQTT broker, under **Settings â
 
 Each account becomes a device, **Rollcall** and the account's name, with sensors for its spools, kilograms left, low spools, prints needing a spool, and spools due for drying. Each open spool gets a sensor with its grams left, and its brand, material, color, location and drying state as attributes. A spool's sensor goes away when it's no longer open. They update a few seconds after a change, and every five minutes.
 
-The values are also on plain MQTT topics: `rollcall/<account id>/state` and `rollcall/<account id>/spool/<spool id>`, as JSON.
+Each [dryer](printers.md#-dryers) gets sensors on the account's device too, named after it:
+
+- **Sunlu S4 drying**: on while any spool dries in it.
+- **Sunlu S4 spools**: how many spools are in it, with each one's slot and name as attributes.
+- **Sunlu S4 temperature**: the temperature the dry was started at, in Â°C. With spools started at different temperatures, the highest.
+- **Sunlu S4 started** and **Sunlu S4 ends**: when the dry started and when its planned time is up. With spools that went in at different times, the first start and the last end.
+- **Sunlu S4 time left**: minutes until then. It updates every minute while a dry has a planned time.
+
+An idle dryer is off with no spools, and its temperature, times and time left are unknown, as is the end of a dry that runs until stopped. Renaming a dryer renames its sensors, which keep their entity IDs. Deleting it removes them. As with spool sensors, a dryer deleted while Rollcall isn't connected to the broker keeps its sensors, because their discovery messages stay on the broker. To remove them, clear those retained messages: send an empty retained message to each of the dryer's `config` topics under your discovery prefix, with MQTT Explorer or `mosquitto_pub -r -n -t <topic>`.
+
+The values are also on plain MQTT topics: `rollcall/<account id>/state`, `rollcall/<account id>/spool/<spool id>` and `rollcall/<account id>/dryer/<dryer id>`, as JSON.
 
 Rollcall says whether it's there on `rollcall/status`: `online` while connected, and `offline` when it stops or drops off the network (the broker says so for it). The sensors in Home Assistant turn unavailable while it's away, and are announced again each time it connects, so they come back after Home Assistant or the broker restarts.
 
