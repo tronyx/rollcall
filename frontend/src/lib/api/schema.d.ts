@@ -12938,6 +12938,11 @@ export interface operations {
                 include_empty?: boolean;
                 /** @description Only starred spools. */
                 favorite?: boolean;
+                /**
+                 * @description Only your own spools without a price, which the Value counts leave
+                 *     out: no purchase price, or no starting weight to share it over.
+                 */
+                no_price?: boolean;
                 /** @description Only filaments with one of these finishes, e.g. `silk,matte`. */
                 finish?: string;
                 /**
@@ -13272,6 +13277,11 @@ export interface operations {
                 include_empty?: boolean;
                 /** @description Only starred spools. */
                 favorite?: boolean;
+                /**
+                 * @description Only your own spools without a price, which the Value counts leave
+                 *     out: no purchase price, or no starting weight to share it over.
+                 */
+                no_price?: boolean;
                 /** @description Only filaments with one of these finishes, e.g. `silk,matte`. */
                 finish?: string;
                 /**

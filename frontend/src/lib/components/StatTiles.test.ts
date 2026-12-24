@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { render, screen } from '@testing-library/svelte';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/svelte';
+import { describe, expect, it, vi } from 'vitest';
 import type { InventoryStats } from '#lib/api/types.ts';
 import StatTiles from './StatTiles.svelte';
 
@@ -46,6 +46,23 @@ describe('the value panel', () => {
 			onLowStock: () => {}
 		});
 		expect(screen.getByText(/2\s+spools without a price/)).toBeTruthy();
+	});
+
+	it('shows the spools without a price when their line is pressed', async () => {
+		const onNoPrice = vi.fn();
+		const { rerender } = render(StatTiles, {
+			stats: stats({ value_left: [{ currency: 'USD', amount: 10 }], unpriced_spools: 1 }),
+			lowStockActive: false,
+			onLowStock: () => {},
+			onNoPrice
+		});
+		const line = screen.getByRole('button', { name: '1 spool without a price' });
+		expect(line.getAttribute('aria-pressed')).toBe('false');
+		await fireEvent.click(line);
+		expect(onNoPrice).toHaveBeenCalledOnce();
+		await rerender({ noPriceActive: true });
+		const on = screen.getByRole('button', { name: 'Show all spools' });
+		expect(on.getAttribute('aria-pressed')).toBe('true');
 	});
 });
 

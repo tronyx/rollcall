@@ -193,6 +193,12 @@ pub(in crate::repo) async fn spool_where(
         args.push(field.into());
         args.push(value.into());
     }
+    // As `unpriced_spools` counts them in the stats.
+    if f.no_price {
+        sql.push_str(
+            " AND s.owner_id = $10 AND (s.purchase_price IS NULL OR s.initial_weight_g <= 0)",
+        );
+    }
     if let Some(ids) = among {
         let marks = push_marks(&mut args, ids);
         sql.push_str(&if marks.is_empty() {

@@ -1587,3 +1587,35 @@ async fn printer_electricity_mixes_currencies_and_keeps_to_the_range() {
     assert_eq!(x["power_currency"], "EUR", "{x}");
     assert_eq!(x["power_cost"], 5.0, "{x}");
 }
+
+/// `no_price` lists the spools the Value tile counts as without a price:
+/// yours in stock with no purchase price.
+#[tokio::test]
+async fn spools_without_a_price_are_listed() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    for (color, price, status) in [
+        ("Priced", Some(20.0), "sealed"),
+        ("Unpriced", None, "sealed"),
+        ("Unpriced open", None, "active"),
+        ("Used up", None, "empty"),
+    ] {
+        let mut body = new_spool(color, "#336699", 1000.0);
+        body["purchase_price"] = json!(price);
+        body["status"] = json!(status);
+        let (code, s) = call(&app, Method::POST, "/spools", Some(body)).await;
+        assert_eq!(code, StatusCode::CREATED, "{s}");
+    }
+    let (_, stats) = call(&app, Method::GET, "/stats", None).await;
+    assert_eq!(stats["unpriced_spools"], 2, "{stats}");
+    let (code, list) = call(&app, Method::GET, "/spools?no_price=true", None).await;
+    assert_eq!(code, StatusCode::OK, "{list}");
+    let mut colors: Vec<&str> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["color_name"].as_str().unwrap())
+        .collect();
+    colors.sort();
+    assert_eq!(colors, ["Unpriced", "Unpriced open"]);
+}
