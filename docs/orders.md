@@ -24,7 +24,7 @@ If you sell what you print, Rollcall can keep your orders and customers next to 
 - **Carrier** and **Tracking number**, for an order that ships. They're hidden for one that's picked up or dropped off, and kept if you switch back. The invoice gives the tracking number only for an order that ships.
 - **Notes** (just for you), and a **Note on the invoice** in place of your usual one.
 
-![An order's page: the customer, items, prices, an item with 1 of 2 plates printed, totals with what was made, a deposit with the balance still due, the Assembling status and history, and the prints counted toward it with their share of the plate](images/order-page.png)
+![An order's page: the customer, items, prices, an item with 1 of 2 plates printed, totals with what was made, the delivery method, a deposit with the balance still due, the Assembling status and history, and the prints counted toward it with their share of the plate](images/order-page.png)
 
 Once an order is saved, each item has a **Printed** box: tick it when the item is done. Untick it to take that back.
 

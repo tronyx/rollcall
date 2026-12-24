@@ -77,12 +77,22 @@ export const DELIVERY_METHODS: { value: DeliveryMethod; label: string }[] = [
 	{ value: 'delivery', label: 'Delivery' }
 ];
 
+/** Orders still being made or waiting to reach the customer: the Open tab. */
+export const OPEN_STATUSES: OrderStatus[] = [
+	'confirmed',
+	'printing',
+	'assembling',
+	'ready',
+	'pickup',
+	'delivery'
+];
+
 /** The tabs of the Orders page, each a set of statuses. */
 export const VIEWS: { id: string; label: string; statuses: OrderStatus[] }[] = [
 	{
 		id: 'open',
 		label: 'Open',
-		statuses: ['confirmed', 'printing', 'assembling', 'ready', 'pickup', 'delivery']
+		statuses: OPEN_STATUSES
 	},
 	{ id: 'quotes', label: 'Quotes', statuses: ['quote'] },
 	{ id: 'done', label: 'Shipped and done', statuses: ['shipped', 'completed'] },

@@ -143,7 +143,7 @@
 			<a href="{resolve('/shop/orders')}?view=open" class="stat-tile hover:shadow-md">
 				<div class="stat-label">Open now</div>
 				<div class="stat-value">{s.open}</div>
-				<div class="mt-0.5 {muted}">confirmed, printing or ready</div>
+				<div class="mt-0.5 {muted}">being made or waiting to go out</div>
 			</a>
 			<a href="{resolve('/shop/orders')}?view=quotes" class="stat-tile hover:shadow-md">
 				<div class="stat-label">Quotes waiting</div>

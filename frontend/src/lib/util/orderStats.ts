@@ -1,6 +1,6 @@
 // What your orders came to: worked out in the browser from the orders list.
 import type { Order } from '#lib/api/types.ts';
-import { itemKey } from '#lib/util/orders.ts';
+import { itemKey, OPEN_STATUSES } from '#lib/util/orders.ts';
 
 /** One row of a ranking: an item, a customer or where it sold. */
 export interface Sale {
@@ -47,7 +47,7 @@ export interface OrderStats {
 	bySource: Sale[];
 }
 
-const OPEN = new Set(['confirmed', 'printing', 'assembling', 'ready', 'pickup', 'delivery']);
+const OPEN = new Set<string>(OPEN_STATUSES);
 const SOLD = new Set([...OPEN, 'shipped', 'completed']);
 
 function monthOf(d: Date): string {
