@@ -3,7 +3,10 @@ import type { Print, PrintSlot, Spool } from '../api/types';
 import {
 	colorDistance,
 	gcodeSummary,
+	lotWarning,
+	mixedLots,
 	printCost,
+	printLotMix,
 	printTotal,
 	skippedText,
 	sortByName,
@@ -328,5 +331,83 @@ describe('skippedText', () => {
 	it('tells no grams when none were saved', () => {
 		expect(at(1, 80, 0)).toBe('1 object skipped at 80%');
 		expect(at(1, null, 0)).toBe('1 object skipped');
+	});
+});
+
+describe('mixedLots', () => {
+	const spool = (filament_id: string, lot_number: string | null) =>
+		({
+			filament_id,
+			lot_number,
+			brand_name: 'Bambu Lab',
+			material_code: 'PLA',
+			product_name: 'PLA Basic',
+			color_name: 'Black'
+		}) as Spool;
+
+	it('names a filament taken from two lots, with both lots', () => {
+		expect(mixedLots([spool('f1', 'A123'), spool('f1', ' B456 ')])).toEqual([
+			{ name: 'Bambu Lab PLA Basic · Black', lots: ['A123', 'B456'] }
+		]);
+	});
+
+	it('takes the same lot written another way as one lot', () => {
+		expect(mixedLots([spool('f1', 'A123'), spool('f1', ' a123 ')])).toEqual([]);
+	});
+
+	it('never counts a spool without a lot', () => {
+		expect(mixedLots([spool('f1', 'A123'), spool('f1', null), spool('f1', ' ')])).toEqual([]);
+	});
+
+	it('leaves different filaments, one spool, and gaps alone', () => {
+		expect(mixedLots([spool('f1', 'A123'), spool('f2', 'B456')])).toEqual([]);
+		expect(mixedLots([spool('f1', 'A123')])).toEqual([]);
+		expect(mixedLots([null, undefined, spool('f1', 'A123')])).toEqual([]);
+	});
+});
+
+describe('lotWarning', () => {
+	it('says which filament and lots, and that the color may differ', () => {
+		expect(lotWarning([{ name: 'Bambu Lab PLA Basic · Black', lots: ['A123', 'B456'] }])).toBe(
+			'Spools from different lots: Bambu Lab PLA Basic · Black (lots A123, B456). Color may differ.'
+		);
+		expect(lotWarning([])).toBeNull();
+	});
+
+	it('lists each filament', () => {
+		expect(
+			lotWarning([
+				{ name: 'A', lots: ['1', '2'] },
+				{ name: 'B', lots: ['3', '4'] }
+			])
+		).toBe('Spools from different lots: A (lots 1, 2); B (lots 3, 4). Color may differ.');
+	});
+});
+
+describe('printLotMix', () => {
+	const spool = (id: string, lot_number: string | null) =>
+		({
+			id,
+			filament_id: 'f1',
+			lot_number,
+			brand_name: 'Bambu Lab',
+			material_code: 'PLA',
+			product_name: null,
+			color_name: 'Black'
+		}) as Spool;
+
+	it('takes logged slots from their spool and waiting ones from the pick', () => {
+		const p = {
+			slots: [
+				{ slot: 1, status: 'logged', spool: spool('a', 'A123') },
+				{ slot: 2, status: 'pending', spool: null },
+				{ slot: 3, status: 'skipped', spool: spool('c', 'C789') }
+			]
+		} as unknown as Print;
+		expect(printLotMix(p, () => spool('b', 'B456'))).toEqual([
+			{ name: 'Bambu Lab PLA · Black', lots: ['A123', 'B456'] }
+		]);
+		expect(printLotMix(p, () => spool('b', 'a123'))).toEqual([]);
+		expect(printLotMix(p, () => undefined)).toEqual([]);
 	});
 });

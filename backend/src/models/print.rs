@@ -66,9 +66,24 @@ pub struct Print {
     /// (Bambu Lab). `skipped_grams` is then an estimate from it.
     pub skipped_at: Option<i32>,
     pub slots: Vec<PrintSlot>,
+    /// Two or more of its slots use spools of one filament from different
+    /// lots, so their color may differ. Only spools with a lot number count.
+    pub mixed_lots: bool,
+    /// Each filament that does, with its lots. Empty when `mixed_lots` is false.
+    pub mixed_lot_filaments: Vec<MixedLot>,
     /// The order items it counts toward, whatever the order's status. Only
     /// your own orders are listed.
     pub orders: Vec<PrintOrder>,
+}
+
+/// A filament a print uses from spools of different lots.
+#[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
+pub struct MixedLot {
+    pub filament_id: Uuid,
+    /// Like "Bambu Lab PLA Basic · Black".
+    pub name: String,
+    /// The lot numbers, trimmed, in slot order; one of each.
+    pub lots: Vec<String>,
 }
 
 /// An order item a print counts toward.
@@ -195,6 +210,9 @@ pub struct UsedFilament {
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct PrintSpool {
     pub label_code: Option<String>,
+    /// The spool's filament now.
+    pub filament_id: Uuid,
+    pub lot_number: Option<String>,
     pub brand_name: String,
     pub material_code: String,
     pub product_name: Option<String>,

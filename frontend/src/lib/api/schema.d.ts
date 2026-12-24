@@ -5103,6 +5103,15 @@ export interface components {
         MergeSpools: {
             spool_ids: string[];
         };
+        /** @description A filament a print uses from spools of different lots. */
+        MixedLot: {
+            /** Format: uuid */
+            filament_id: string;
+            /** @description The lot numbers, trimmed, in slot order; one of each. */
+            lots: string[];
+            /** @description Like "Bambu Lab PLA Basic · Black". */
+            name: string;
+        };
         /** @description `POST /api/models/batch`: one change to many models. */
         ModelBatch: {
             add_tags?: string[];
@@ -6061,6 +6070,13 @@ export interface components {
             finished_at: string | null;
             /** Format: uuid */
             id: string;
+            /** @description Each filament that does, with its lots. Empty when `mixed_lots` is false. */
+            mixed_lot_filaments: components["schemas"]["MixedLot"][];
+            /**
+             * @description Two or more of its slots use spools of one filament from different
+             *     lots, so their color may differ. Only spools with a lot number count.
+             */
+            mixed_lots: boolean;
             /**
              * Format: uuid
              * @description The model from the library it printed, if any.
@@ -6258,7 +6274,13 @@ export interface components {
              */
             cost: number | null;
             currency: string;
+            /**
+             * Format: uuid
+             * @description The spool's filament now.
+             */
+            filament_id: string;
             label_code: string | null;
+            lot_number: string | null;
             material_code: string;
             product_name: string | null;
             /** Format: double */

@@ -12,7 +12,15 @@
 	import type { PrintsView } from '#lib/state/printsView.svelte.ts';
 	import { prefs } from '#lib/state/prefs.svelte.ts';
 	import { dateTime, duration, grams, money, printedAt } from '#lib/util/format.ts';
-	import { printCost, printTotal, skippedText, tempName } from '#lib/util/prints.ts';
+	import Notice from '#lib/components/Notice.svelte';
+	import {
+		lotWarning,
+		printCost,
+		printLotMix,
+		printTotal,
+		skippedText,
+		tempName
+	} from '#lib/util/prints.ts';
 	import { orderName, statusOf } from '#lib/util/orders.ts';
 	import { FAILURE_REASONS, failureLabel } from '#lib/util/failure.ts';
 	import Help from '#lib/components/Help.svelte';
@@ -32,6 +40,16 @@
 		p.slots.reduce((g, s) => g + (s.status === 'logged' ? Number(s.grams ?? 0) : 0), 0)
 	);
 	const counted = $derived(view.orderOf(p));
+	// Spools of one filament from different lots: as saved for the folded
+	// card, and with the spools picked for its waiting slots when open.
+	const savedLots = $derived(lotWarning(p.mixed_lot_filaments));
+	const pickedLots = $derived(
+		open && !p.awaiting_print
+			? lotWarning(
+					printLotMix(p, (s) => view.choicesFor(p, s).find((x) => x.id === view.spoolFor(p, s)))
+				)
+			: null
+	);
 	// An order that's shipped or done isn't among the open ones: it's shown
 	// on its own, so the menu still says which order the print counted toward.
 	const countedElsewhere = $derived(
@@ -166,6 +184,14 @@
 							For {orderName(counted)}
 						</span>
 					{/if}
+					{#if p.mixed_lots && savedLots}
+						<span
+							class="rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-200"
+							title={savedLots}
+						>
+							Mixed lots
+						</span>
+					{/if}
 				</p>
 			{:else}
 				<p class="text-xs text-slate-500 dark:text-slate-400">
@@ -264,6 +290,11 @@
 						a connected printer reports within a day is taken as this one, under that print's name.
 					</p>
 				{/if}
+			{/if}
+			{#if pickedLots}
+				<div class="mt-3" role="status">
+					<Notice kind="warning">{pickedLots}</Notice>
+				</div>
 			{/if}
 			<ul class="mt-3 divide-y divide-slate-200 dark:divide-line-soft">
 				{#each p.slots as s (s.slot)}

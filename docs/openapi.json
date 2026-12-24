@@ -4437,6 +4437,32 @@
         ],
         "type": "object"
       },
+      "MixedLot": {
+        "description": "A filament a print uses from spools of different lots.",
+        "properties": {
+          "filament_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "lots": {
+            "description": "The lot numbers, trimmed, in slot order; one of each.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "description": "Like \"Bambu Lab PLA Basic · Black\".",
+            "type": "string"
+          }
+        },
+        "required": [
+          "filament_id",
+          "lots",
+          "name"
+        ],
+        "type": "object"
+      },
       "ModelBatch": {
         "description": "`POST /api/models/batch`: one change to many models.",
         "properties": {
@@ -7052,6 +7078,17 @@
             "format": "uuid",
             "type": "string"
           },
+          "mixed_lot_filaments": {
+            "description": "Each filament that does, with its lots. Empty when `mixed_lots` is false.",
+            "items": {
+              "$ref": "#/components/schemas/MixedLot"
+            },
+            "type": "array"
+          },
+          "mixed_lots": {
+            "description": "Two or more of its slots use spools of one filament from different\nlots, so their color may differ. Only spools with a lot number count.",
+            "type": "boolean"
+          },
           "model_id": {
             "description": "The model from the library it printed, if any.",
             "format": "uuid",
@@ -7206,6 +7243,8 @@
           "failure_reason",
           "finished_at",
           "id",
+          "mixed_lot_filaments",
+          "mixed_lots",
           "model_id",
           "model_name",
           "name",
@@ -7512,7 +7551,18 @@
           "currency": {
             "type": "string"
           },
+          "filament_id": {
+            "description": "The spool's filament now.",
+            "format": "uuid",
+            "type": "string"
+          },
           "label_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lot_number": {
             "type": [
               "string",
               "null"
@@ -7538,7 +7588,9 @@
           "color_name",
           "cost",
           "currency",
+          "filament_id",
           "label_code",
+          "lot_number",
           "material_code",
           "product_name",
           "remaining_weight_g"

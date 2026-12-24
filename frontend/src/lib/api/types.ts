@@ -164,6 +164,7 @@ export type PrintRecord = S['PrintRecord'];
 export type ModelRecord = S['ModelRecord'];
 export type FilamentRecord = S['FilamentRecord'];
 export type PrintSlot = S['PrintSlot'];
+export type MixedLot = S['MixedLot'];
 export type AssignSlot = S['AssignSlot'];
 export type SlicerProfile = S['SlicerProfile'];
 export type Role = S['Role'];
