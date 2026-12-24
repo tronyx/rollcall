@@ -4,6 +4,25 @@ The notable changes to Rollcall, newest first.
 
 Rollcall uses [semantic versioning](https://semver.org). Each release is a merge of `develop` into `main`, with its own [GitHub release](https://github.com/tronyx/rollcall/releases) and Docker image tag (such as `:0.1.0`). Versions before 1.0 are betas: things can still change between them. Changes waiting on `develop` are in [changelog.d/](changelog.d/), one file each, until the next release lists them here.
 
+## 0.9.1 (beta), 2026-12-24
+
+### Changed
+
+- **Stats**: the Slicer accuracy card reads each spool's weight history only from shortly before the months shown, not all of it, so it loads faster when you have years of history. It shows the same pairs as before.
+- **Data kept**: after the first clean-up, the daily thinning of humidity readings only reads the days with new readings, instead of every old reading each day. It keeps the same readings as before.
+- **Stats**: the Slicer accuracy card no longer reads the weight logs of spools not weighed in the months shown, so it loads faster for accounts that log prints but rarely weigh.
+
+### Fixed
+
+- **Stats**: cost totals added up in your default currency are converted from the exact amounts and rounded once at the end. Before, each currency was rounded to the cent before it was converted, so a converted total could be slightly off.
+- **Printers**: the "items running low" notice above the equipment list counts only what the tab, printer and other filters would show, so **Show only these** shows that many. A link to the page without the low-only filter, such as **Printers** in the menu, now shows everything again instead of keeping it on.
+- **Prints**: the **Mixed lots** badge on a folded print opens the print, which says which filament and lots, so it works on a touch screen. Screen readers read the lots with the badge.
+- **Prints**: a sliced print waiting for its printer says which lots are mixed when you open it.
+- **Locations**: a renamed Shelf is marked "(the Shelf)" in location pickers and filters, and tagged in **Settings › Locations**, so you can still tell which location can't be deleted.
+- **Data kept**: the daily clean-up waits while a backup or restore is running, so it can't delete readings a restore is putting back.
+- **Data kept**: merging spools while the daily clean-up is running no longer loses the merge's note to go through all humidity readings again, so the merged spool's readings are still thinned the next day.
+- **Settings**: under **General**, the hint for **Flag spools not checked** takes the whole width, and **Save** sits below it instead of beside it.
+
 ## 0.9.0 (beta), 2026-12-24
 
 ### Added
