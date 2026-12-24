@@ -123,6 +123,126 @@ describe('the Prices paid section', () => {
 		);
 	});
 
+	it('puts a dot at every purchase, the lowest marked, each named by its date and price', async () => {
+		fakeServer(() => prices);
+		render(PricesPaid, { filamentId: 'f1', card: 'card' });
+		await screen.findByRole('table');
+		const dots = screen.getAllByRole('button', { name: /per kg/ });
+		// Oldest first, as the line goes.
+		expect(dots.map((d) => d.getAttribute('aria-label'))).toEqual([
+			`Mar 1, 2026: ${money(25, 'USD')} per kg`,
+			`May 1, 2026: ${money(30, 'USD')} per kg`,
+			`Jun 1, 2026: ${money(20, 'USD')} per kg (lowest)`
+		]);
+		expect(dots.filter((d) => d.dataset.lowest !== undefined)).toEqual([dots[2]]);
+		// Where the line bends: the oldest at the left, the dearest at the top.
+		expect(dots[0].style.left).toBe('0%');
+		expect(parseFloat(dots[1].style.top)).toBeCloseTo((2 / 30) * 100, 3);
+		expect(dots[2].style.left).toBe('100%');
+	});
+
+	/** The line under a chart: a dot's date and price, or the hint. */
+	const readout = () =>
+		screen.getByText(/Point at or tap a dot|per kg/, { selector: 'p, p *' }).closest('p')!;
+	const HINT = /Point at or tap a dot for its date and price/;
+
+	it("says a dot's date and price under the chart when it is pointed at or focused", async () => {
+		fakeServer(() => prices);
+		render(PricesPaid, { filamentId: 'f1', card: 'card' });
+		await screen.findByRole('table');
+		expect(readout().textContent).toMatch(HINT);
+		const [first, second] = screen.getAllByRole('button', { name: /per kg/ });
+
+		await fireEvent.pointerEnter(second);
+		expect(readout().textContent?.trim()).toBe(`May 1, 2026: ${money(30, 'USD')} per kg`);
+		await fireEvent.pointerLeave(second);
+		expect(readout().textContent).toMatch(HINT);
+
+		// Without a mouse: focus a dot.
+		first.focus();
+		await waitFor(() =>
+			expect(readout().textContent?.trim()).toBe(`Mar 1, 2026: ${money(25, 'USD')} per kg`)
+		);
+		// The pointer passing over and away leaves the focused dot's price.
+		await fireEvent.pointerEnter(second);
+		await fireEvent.pointerLeave(second);
+		expect(readout().textContent?.trim()).toBe(`Mar 1, 2026: ${money(25, 'USD')} per kg`);
+		first.blur();
+		await waitFor(() => expect(readout().textContent).toMatch(HINT));
+	});
+
+	it('is one Tab stop, the newest dot, and the arrow keys go from dot to dot', async () => {
+		fakeServer(() => prices);
+		render(PricesPaid, { filamentId: 'f1', card: 'card' });
+		await screen.findByRole('table');
+		const chart = screen.getByRole('group', { name: 'Purchases in USD, oldest first' });
+		const dots = within(chart).getAllByRole('button');
+		expect(dots.map((d) => d.tabIndex)).toEqual([-1, -1, 0]);
+
+		dots[2].focus();
+		await fireEvent.keyDown(dots[2], { key: 'ArrowLeft' });
+		expect(document.activeElement).toBe(dots[1]);
+		expect(readout().textContent?.trim()).toBe(`May 1, 2026: ${money(30, 'USD')} per kg`);
+		expect(dots.map((d) => d.tabIndex)).toEqual([-1, 0, -1]);
+		await fireEvent.keyDown(dots[1], { key: 'Home' });
+		expect(document.activeElement).toBe(dots[0]);
+		// At the start it stays there.
+		await fireEvent.keyDown(dots[0], { key: 'ArrowLeft' });
+		expect(document.activeElement).toBe(dots[0]);
+		await fireEvent.keyDown(dots[0], { key: 'End' });
+		expect(document.activeElement).toBe(dots[2]);
+		await fireEvent.keyDown(dots[2], { key: 'ArrowRight' });
+		expect(document.activeElement).toBe(dots[2]);
+		expect(readout().textContent?.trim()).toBe(`Jun 1, 2026: ${money(20, 'USD')} per kg (lowest)`);
+	});
+
+	it('gives each dot a tap target bigger than the dot', async () => {
+		fakeServer(() => prices);
+		render(PricesPaid, { filamentId: 'f1', card: 'card' });
+		await screen.findByRole('table');
+		const dot = screen.getAllByRole('button', { name: /per kg/ })[0];
+		// jsdom has no layout: the classes say it. 24 px around a 12 px dot.
+		expect(dot.classList).toContain('size-6');
+		expect(dot.firstElementChild?.classList).toContain('size-3');
+	});
+
+	it('shows the price as it is now after the prices are read again', async () => {
+		let paid = 30;
+		fakeServer(() => ({
+			...prices,
+			points: prices.points.map((p) => (p.spool_id === 's2' ? { ...p, price_per_kg: paid } : p))
+		}));
+		const { rerender } = render(PricesPaid, { filamentId: 'f1', card: 'card', stamp: 'a' });
+		await screen.findByRole('table');
+		screen.getByRole('button', { name: `May 1, 2026: ${money(30, 'USD')} per kg` }).focus();
+		await waitFor(() => expect(readout().textContent).toContain(money(30, 'USD')));
+		paid = 28;
+		await rerender({ filamentId: 'f1', card: 'card', stamp: 'b' });
+		await waitFor(() =>
+			expect(readout().textContent?.trim()).toBe(`May 1, 2026: ${money(28, 'USD')} per kg`)
+		);
+	});
+
+	it("shows a dot's price only under its own currency's chart", async () => {
+		fakeServer(() => ({
+			points: [
+				point({ spool_id: 'e1', currency: 'EUR', price_per_kg: 18, lowest: true }),
+				point({ spool_id: 'e2', currency: 'EUR', date: '2026-01-01', price_per_kg: 19 }),
+				...prices.points
+			],
+			currencies: [
+				{ currency: 'EUR', lowest: 18, average: 18.5, latest: 18, count: 2 },
+				...prices.currencies
+			]
+		}));
+		render(PricesPaid, { filamentId: 'f1', card: 'card' });
+		await screen.findByRole('table');
+		const euro = screen.getByRole('button', { name: new RegExp(`${money(19, 'EUR')} per kg`) });
+		await fireEvent.click(euro);
+		expect(screen.getAllByText(new RegExp(`${money(19, 'EUR')} per kg`))).toHaveLength(1);
+		expect(screen.getAllByText(HINT)).toHaveLength(1);
+	});
+
 	it('marks this spool, and says when a spool had no purchase date', async () => {
 		fakeServer(() => ({
 			points: [
