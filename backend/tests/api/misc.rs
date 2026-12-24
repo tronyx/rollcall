@@ -9,7 +9,7 @@ use super::*;
 #[tokio::test]
 async fn serves_frontend_with_spa_fallback() {
     let pool = test_db().await;
-    let dir = std::env::temp_dir().join(format!("rollcall-static-{}", uuid::Uuid::new_v4()));
+    let dir = crate::run_dir().join(format!("static-{}", uuid::Uuid::new_v4().simple()));
     std::fs::create_dir_all(dir.join("_app")).unwrap();
     std::fs::write(
         dir.join("index.html"),
