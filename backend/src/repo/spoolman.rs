@@ -160,10 +160,10 @@ const NUMBERED: [(&str, &str, &str); 3] = [
 
 /// How many ids go in one `IN (...)`, well under every database's limit on
 /// bound values.
-const CHUNK: usize = 500;
+pub(crate) const CHUNK: usize = 500;
 
 /// `$first, $first+1, ...` for `n` values.
-fn marks(first: usize, n: usize) -> String {
+pub(crate) fn marks(first: usize, n: usize) -> String {
     (first..first + n)
         .map(|i| format!("${i}"))
         .collect::<Vec<_>>()

@@ -427,3 +427,248 @@ async fn totals_convert_between_any_two_currencies() {
     );
     assert_eq!(stats["value_converted"], 2);
 }
+
+/// An admin's API tokens change the rates only with full access, and a
+/// viewer never does. Anyone reads them, but only full admin access sees
+/// which currencies are in use.
+#[tokio::test]
+async fn tokens_and_viewers_against_the_rates() {
+    use super::auth::{a3_three_roles, a3_token};
+    let (url, hits) = stub(StatusCode::OK, ANSWER).await;
+    let pool = test_db().await;
+    let st = AppState {
+        rates: rates::Fetcher::new(&url),
+        ..state(pool.clone())
+    };
+    let app = routes::api(st);
+    let (ada, _, vic) = a3_three_roles(&app).await;
+    let read = a3_token(&app, &ada, json!({ "name": "dashboard", "scope": "read" })).await;
+    let write = a3_token(&app, &ada, json!({ "name": "slicer", "scope": "write" })).await;
+    let full = a3_token(&app, &ada, json!({ "name": "backups", "scope": "full" })).await;
+    let set = json!({ "manual": { "USD": 1.2 } });
+    let fetch = "/admin/exchange-rates/fetch";
+
+    // Everyone reads them; the currencies in use only with full access.
+    for (who, in_use) in [
+        (&read, json!([])),
+        (&write, json!([])),
+        (&vic, json!([])),
+        (&full, json!(["USD"])),
+    ] {
+        let (status, _, r) = send(
+            &app,
+            Method::GET,
+            "/exchange-rates",
+            None,
+            Some(who.clone()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{r}");
+        assert_eq!(r["in_use"], in_use, "{r}");
+    }
+
+    // A read or write token is refused, though its account is an admin's.
+    for who in [&read, &write] {
+        let (status, _, body) = send(
+            &app,
+            Method::PUT,
+            "/exchange-rates",
+            Some(set.clone()),
+            Some(who.clone()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+        assert_eq!(body["error"]["code"], "token_scope", "{body}");
+        let (status, _, body) = send(&app, Method::POST, fetch, None, Some(who.clone())).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+        assert_eq!(body["error"]["code"], "token_scope", "{body}");
+    }
+    // A viewer is refused too.
+    let (status, _, body) = send(
+        &app,
+        Method::PUT,
+        "/exchange-rates",
+        Some(set.clone()),
+        Some(vic.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    let (status, _, body) = send(&app, Method::POST, fetch, None, Some(vic.clone())).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(hits.load(Ordering::SeqCst), 0, "nothing was fetched");
+    let (_, _, r) = send(
+        &app,
+        Method::GET,
+        "/exchange-rates",
+        None,
+        Some(ada.clone()),
+    )
+    .await;
+    assert_eq!(r["rates"], json!([]), "nothing was changed: {r}");
+
+    // A full token does what its admin does.
+    let (status, _, r) = send(
+        &app,
+        Method::PUT,
+        "/exchange-rates",
+        Some(set),
+        Some(full.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    let (status, _, r) = send(&app, Method::POST, fetch, None, Some(full.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+    let usd = r["rates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["currency"] == "USD")
+        .cloned()
+        .unwrap();
+    assert_eq!(usd["rate"], 1.2, "{usd}");
+    assert_eq!(usd["fetched"], 1.04, "{usd}");
+}
+
+/// A spool with no price, in another currency, needs no exchange rate to
+/// be merged: only priced spools are converted, and the unpriced one costs
+/// what the priced ones do, gram for gram. Prices all in one currency keep
+/// it; prices in several are converted to the kept entry's currency, also
+/// when the kept entry has no price.
+#[tokio::test]
+async fn merging_an_unpriced_entry_in_another_currency() {
+    let (_, admin, _) = admin_and_member().await;
+    let unpriced = |color: &str, currency: &str| {
+        let mut body = new_spool(color, "#000000", 1000.0);
+        body["initial_weight_g"] = json!(1000);
+        body["currency"] = json!(currency);
+        body["purchase_price"] = Value::Null;
+        body
+    };
+    let merge = |kept: String, other: String| {
+        let admin = admin.clone();
+        async move {
+            call(
+                &admin,
+                Method::POST,
+                &format!("/spools/{kept}/merge"),
+                Some(json!({ "spool_ids": [other] })),
+            )
+            .await
+        }
+    };
+
+    // Kept: 20 USD. Merged in: an EUR spool with no price. No rates at all.
+    let usd = priced(&admin, "Red", 1000.0, 20.0, "USD").await;
+    let (status, eur) = call(
+        &admin,
+        Method::POST,
+        "/spools",
+        Some(unpriced("Red", "EUR")),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{eur}");
+    let (status, m) = merge(usd, eur["id"].as_str().unwrap().to_string()).await;
+    assert_eq!(status, StatusCode::OK, "{m}");
+    assert_eq!(m["currency"], "USD", "{m}");
+    assert_eq!(m["purchase_price"], 40.0, "{m}");
+
+    // Kept: the unpriced EUR spool. Merged in: 16 GBP. The price is in GBP.
+    let (status, kept) = call(
+        &admin,
+        Method::POST,
+        "/spools",
+        Some(unpriced("Blue", "EUR")),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{kept}");
+    let gbp = priced(&admin, "Blue", 1000.0, 16.0, "GBP").await;
+    let (status, m) = merge(kept["id"].as_str().unwrap().to_string(), gbp).await;
+    assert_eq!(status, StatusCode::OK, "{m}");
+    assert_eq!(m["currency"], "GBP", "{m}");
+    assert_eq!(m["purchase_price"], 32.0, "{m}");
+
+    // Kept: an unpriced EUR spool. Merged in: 16 GBP and 25 USD. Two
+    // currencies are converted to the kept entry's, though it had no price,
+    // and without the rates that is refused.
+    let (status, kept) = call(
+        &admin,
+        Method::POST,
+        "/spools",
+        Some(unpriced("Green", "EUR")),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{kept}");
+    let kept = kept["id"].as_str().unwrap().to_string();
+    let gbp = priced(&admin, "Green", 1000.0, 16.0, "GBP").await;
+    let usd = priced(&admin, "Green", 1000.0, 25.0, "USD").await;
+    let both = |kept: String| {
+        let admin = admin.clone();
+        let (gbp, usd) = (gbp.clone(), usd.clone());
+        async move {
+            call(
+                &admin,
+                Method::POST,
+                &format!("/spools/{kept}/merge"),
+                Some(json!({ "spool_ids": [gbp, usd] })),
+            )
+            .await
+        }
+    };
+    let (status, err) = both(kept.clone()).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{err}");
+    assert!(err.to_string().contains("exchange rate"), "{err}");
+    // 16 GBP and 25 USD are 20 EUR each: 40 EUR for two kilos, 60 for three.
+    set_rates(&admin, json!({ "manual": { "USD": 1.25, "GBP": 0.8 } })).await;
+    let (status, m) = both(kept).await;
+    assert_eq!(status, StatusCode::OK, "{m}");
+    assert_eq!(m["currency"], "EUR", "{m}");
+    assert_eq!(m["purchase_price"], 60.0, "{m}");
+}
+
+/// The Stats page's totals are converted from what was kept, past the
+/// cent, and rounded once at the end. 5 g of a 25 EUR kilo is 0.125 EUR:
+/// at 1.25 that is 0.15625 USD, so 0.16, where 0.12 EUR converted is 0.15.
+/// A failed 5 g print and a 5 g quick deduct cover each total.
+#[tokio::test]
+async fn usage_totals_convert_before_rounding() {
+    let (_, admin, _) = admin_and_member().await;
+    let eur = priced(&admin, "Red", 1000.0, 25.0, "EUR").await;
+    let (status, print) = call(
+        &admin,
+        Method::POST,
+        "/prints/by-hand",
+        Some(json!({ "filaments": [{ "spool_id": eur, "grams": 5 }] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{print}");
+    let (status, p) = call(
+        &admin,
+        Method::PUT,
+        &format!("/prints/{}", print["id"].as_str().unwrap()),
+        Some(json!({ "project_id": null, "outcome": "failed" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{p}");
+    let (status, r) = call(
+        &admin,
+        Method::POST,
+        &format!("/spools/{eur}/weight"),
+        Some(json!({ "kind": "quick_adjust", "delta_g": -5 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    set_rates(&admin, json!({ "manual": { "USD": 1.25 } })).await;
+    let (_, usage) = call(&admin, Method::GET, "/stats/usage", None).await;
+    let totals = &usage["totals"];
+    // As kept, each rounded on its own: 0.12 EUR.
+    assert_eq!(totals["costs"], json!({ "EUR": 0.12 }), "{totals}");
+    assert_eq!(totals["failed_costs"], json!({ "EUR": 0.12 }), "{totals}");
+    assert_eq!(totals["other_costs"], json!({ "EUR": 0.12 }), "{totals}");
+    let home = &totals["home"];
+    assert_eq!(home["failed"], json!({ "USD": 0.16 }), "{home}");
+    assert_eq!(home["other"], json!({ "USD": 0.16 }), "{home}");
+    // 0.25 EUR is 0.3125 USD, where 0.24 EUR converted is 0.30.
+    assert_eq!(home["filament"], json!({ "USD": 0.31 }), "{home}");
+    assert_eq!(home["total"], json!({ "USD": 0.31 }), "{home}");
+}
