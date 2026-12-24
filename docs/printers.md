@@ -87,7 +87,7 @@ With **Nozzles, plates or other spares running low** ticked on a [notification](
 
 ### 💻 Wall view
 
-**Wall view** on the Printers page (or `g` then `w`) is a dark, full-screen page for a tablet or screen by your printers. Each connected printer shows whether it's connected and what it's printing, with a progress bar, and each of its filament slots shows the spool in it: its color, name, grams left, and **low**, **needs drying** and **abrasive · no hardened nozzle** tags. It refreshes by itself every 15 seconds and right after a change, keeps the screen awake where the browser allows it, and **Full screen** hides the browser's bars. Select a spool to open it.
+**Wall view** on the Printers page (or `g` then `w`) is a dark, full-screen page for a tablet or screen by your printers. Each connected printer shows whether it's connected and what it's printing, with a progress bar, and each of its filament slots shows the spool in it: its color, name, grams left, and **low**, **needs drying** and **abrasive · no hardened nozzle** tags. If you have dryers, they show after the printers: each slot's spool, with its color, name and grams left, or **Empty**. A dryer shows the temperature, how long it has been drying and the time left, with a progress bar when the dry has a planned time, or **Until stopped** when it hasn't. Spools that went in at different times or with different settings each show their own. A dry whose time is up turns green and says **Done** until it ends, which Rollcall does by itself within a minute. It refreshes by itself every 15 seconds and right after a change, keeps the screen awake where the browser allows it, and **Full screen** hides the browser's bars. Select a spool to open it.
 
 ## 🔌 Spoolman API
 

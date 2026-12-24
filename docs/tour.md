@@ -81,7 +81,7 @@ Your printers, and for each one its nozzles, AMS units, build plates, tools and 
 
 Klipper printers, the Snapmaker U1, SpoolPainter and SpoolSense can also use Rollcall as their Spoolman server, with an address you make under **Settings › Apps and printers**.
 
-The **wall view** shows your connected printers and the spool in each slot, full screen, for a tablet on the workshop wall.
+The **wall view** shows your connected printers and your dryers, with the spool in each slot and how long each dry has left, full screen, for a tablet on the workshop wall.
 
 More: [printers and equipment](printers.md#-printers-and-equipment), [connecting a Bambu Lab printer](prints.md#-straight-from-a-bambu-lab-printer), [a Klipper printer or Snapmaker U1](prints.md#-straight-from-a-klipper-printer), [wear](printers.md#-wear-and-when-to-replace), [wall view](printers.md#-wall-view), [dryers](printers.md#-dryers), [Spoolman API](printers.md#-spoolman-api).
 

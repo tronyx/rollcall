@@ -1,6 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import type { Dryer } from '../api/types.ts';
-import { endedText, freeSlots, inUseLine, prefillSlots, timeLeft } from './dryers.ts';
+import {
+	dryingFor,
+	dryingPct,
+	dryingRuns,
+	endedText,
+	freeSlots,
+	inUseLine,
+	isDone,
+	prefillSlots,
+	slotRows,
+	timeLeft,
+	wallLeft
+} from './dryers.ts';
 
 // A dryer with `slots` slots and a running session in each of `taken`.
 const dryer = (slots: number, taken: number[]): Pick<Dryer, 'slots' | 'drying'> => ({
@@ -89,5 +101,82 @@ describe('endedText', () => {
 		expect(
 			endedText({ ended_by: 'timer', started_at, ended_at: after(240), planned_min: 240 })
 		).toBeNull();
+	});
+});
+
+describe('on the wall', () => {
+	const now = new Date('2026-12-17T12:00:00Z');
+	const at = (min: number) => new Date(now.getTime() + min * 60_000).toISOString();
+	type Run = Dryer['drying'][number];
+	const run = (over: Partial<Run>): Run =>
+		({
+			id: 's',
+			batch_id: 'b',
+			slot: 1,
+			started_at: at(-30),
+			planned_min: 120,
+			ends_at: at(90),
+			temperature_c: 55,
+			...over
+		}) as Run;
+
+	it('says how long it has been drying', () => {
+		expect(dryingFor(at(-80), now)).toBe('drying for 1 h 20 min');
+		expect(dryingFor(at(-0.5), now)).toBe('just started');
+		// A clock a little behind the server's doesn't make it negative.
+		expect(dryingFor(at(2), now)).toBe('just started');
+	});
+
+	it('says the time left, Until stopped, or Done', () => {
+		expect(wallLeft(at(40), now)).toBe('40 min left');
+		expect(wallLeft(at(0.5), now)).toBe('less than a minute left');
+		expect(wallLeft(null, now)).toBe('Until stopped');
+		expect(wallLeft(at(0), now)).toBe('Done');
+		expect(wallLeft(at(-5), now)).toBe('Done');
+	});
+
+	it('is done once a planned time is up, never without one', () => {
+		expect(isDone(run({ ends_at: at(-1) }), now)).toBe(true);
+		expect(isDone(run({ ends_at: at(1) }), now)).toBe(false);
+		expect(isDone(run({ ends_at: null, planned_min: null }), now)).toBe(false);
+	});
+
+	it('gives how far along a planned dry is, kept between 0 and 100', () => {
+		expect(dryingPct(run({ started_at: at(-30), planned_min: 120 }), now)).toBe(25);
+		expect(dryingPct(run({ started_at: at(-200), planned_min: 120 }), now)).toBe(100);
+		expect(dryingPct(run({ started_at: at(5), planned_min: 120 }), now)).toBe(0);
+		expect(dryingPct(run({ planned_min: null, ends_at: null }), now)).toBeNull();
+	});
+
+	it('lists every slot with what is in it, then any run without a slot', () => {
+		const a = run({ id: 'a', slot: 2 });
+		const b = run({ id: 'b', slot: null });
+		expect(slotRows({ slots: 3, drying: [b, a] })).toEqual([
+			{ slot: 1, session: null },
+			{ slot: 2, session: a },
+			{ slot: 3, session: null },
+			{ slot: null, session: b }
+		]);
+	});
+
+	it('groups the runs with the same start, plan and temperature', () => {
+		const a = run({ id: 'a', batch_id: 'x', slot: 1 });
+		const b = run({ id: 'b', batch_id: 'x', slot: 2 });
+		const c = run({ id: 'c', batch_id: 'y', slot: 3, started_at: at(-10) });
+		expect(dryingRuns([a, b])).toEqual([a]);
+		expect(dryingRuns([a, c, b])).toEqual([a, c]);
+		expect(dryingRuns([])).toEqual([]);
+	});
+
+	// Spools that go in together each get their own filament's settings
+	// when the Dry dialog's are left empty.
+	it('keeps apart the runs of one batch with different plans or temperatures', () => {
+		const pla = run({ id: 'pla', batch_id: 'x', slot: 1, temperature_c: 45, planned_min: 240 });
+		const pa = run({ id: 'pa', batch_id: 'x', slot: 2, temperature_c: 80, planned_min: 720 });
+		const hot = run({ id: 'hot', batch_id: 'x', slot: 3, temperature_c: 50, planned_min: 240 });
+		const open = run({ id: 'open', batch_id: 'x', slot: 4, planned_min: null, ends_at: null });
+		expect(dryingRuns([pla, pa])).toEqual([pla, pa]);
+		expect(dryingRuns([pla, hot])).toEqual([pla, hot]);
+		expect(dryingRuns([pla, open])).toEqual([pla, open]);
 	});
 });
