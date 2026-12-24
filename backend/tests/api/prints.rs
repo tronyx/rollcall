@@ -1285,3 +1285,93 @@ async fn a_print_keeps_one_filament_when_removals_race() {
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
 }
+
+/// Two spools of one filament from different lots in one print are flagged,
+/// with the lots; the same lot, a missing lot, other filaments or one slot
+/// are not.
+#[tokio::test]
+async fn a_print_from_two_lots_of_one_filament_is_flagged() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let spool = |color: &str, lot: Option<&str>| {
+        let app = app.clone();
+        let mut body = new_spool(color, "#111111", 800.0);
+        body["lot_number"] = json!(lot);
+        async move {
+            let (status, s) = call(&app, Method::POST, "/spools", Some(body)).await;
+            assert_eq!(status, StatusCode::CREATED, "{s}");
+            (
+                s["id"].as_str().unwrap().to_string(),
+                s["filament_id"].as_str().unwrap().to_string(),
+            )
+        }
+    };
+    let print = |spools: Vec<String>| {
+        let app = app.clone();
+        let filaments: Vec<Value> = spools
+            .iter()
+            .map(|id| json!({ "spool_id": id, "grams": 10 }))
+            .collect();
+        async move {
+            let (status, p) = call(
+                &app,
+                Method::POST,
+                "/prints/by-hand",
+                Some(json!({ "filaments": filaments })),
+            )
+            .await;
+            assert_eq!(status, StatusCode::CREATED, "{p}");
+            let id = p["id"].as_str().unwrap().to_string();
+            // The list and the print itself say the same.
+            let (_, one) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
+            let (_, list) = call(&app, Method::GET, "/prints", None).await;
+            let listed = list
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|x| x["id"] == id.as_str())
+                .unwrap()
+                .clone();
+            assert_eq!(one["mixed_lots"], listed["mixed_lots"]);
+            assert_eq!(one["mixed_lot_filaments"], listed["mixed_lot_filaments"]);
+            one
+        }
+    };
+
+    let (a, black) = spool("Black", Some("A123")).await;
+    let (b, black_too) = spool("Black", Some(" B456 ")).await;
+    assert_eq!(black, black_too, "the same filament");
+    let (same_lot, _) = spool("Black", Some(" a123")).await;
+    let (no_lot, _) = spool("Black", None).await;
+    let (red, red_filament) = spool("Red", Some("Z999")).await;
+    assert_ne!(red_filament, black);
+
+    // Different lots of one filament: flagged, with both lots.
+    let p = print(vec![a.clone(), b.clone()]).await;
+    assert_eq!(p["mixed_lots"], true, "{p}");
+    let mixed = p["mixed_lot_filaments"].as_array().unwrap();
+    assert_eq!(mixed.len(), 1);
+    assert_eq!(mixed[0]["filament_id"], black.as_str());
+    assert_eq!(mixed[0]["name"], "Bambu Lab PETG HF · Black");
+    assert_eq!(mixed[0]["lots"], json!(["A123", "B456"]));
+    assert_eq!(p["slots"][0]["spool"]["lot_number"], "A123");
+    assert_eq!(p["slots"][0]["spool"]["filament_id"], black.as_str());
+
+    // The same lot, written another way: not flagged.
+    let p = print(vec![a.clone(), same_lot]).await;
+    assert_eq!(p["mixed_lots"], false, "{p}");
+    assert_eq!(p["mixed_lot_filaments"], json!([]));
+
+    // A spool without a lot never flags.
+    let p = print(vec![a.clone(), no_lot]).await;
+    assert_eq!(p["mixed_lots"], false, "{p}");
+
+    // Different filaments, whatever their lots: not flagged.
+    let p = print(vec![a.clone(), red]).await;
+    assert_eq!(p["mixed_lots"], false, "{p}");
+
+    // One slot: not flagged.
+    let p = print(vec![b]).await;
+    assert_eq!(p["mixed_lots"], false, "{p}");
+    assert_eq!(p["mixed_lot_filaments"], json!([]));
+}

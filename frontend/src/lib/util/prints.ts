@@ -121,6 +121,60 @@ export function spoolLabel(s: {
 		.join(' · ');
 }
 
+/** What tells a spool's filament and lot, for [`mixedLots`]. */
+type LotSpool = {
+	filament_id: string;
+	lot_number: string | null;
+	brand_name: string;
+	material_code: string;
+	product_name: string | null;
+	color_name: string;
+};
+
+/** A filament taken from spools of more than one lot. */
+export type LotMix = { name: string; lots: string[] };
+
+/**
+ * The filaments these spools give from more than one lot, as the server's
+ * `mixed_lot_filaments` works them out: spools of one filament whose lot
+ * numbers are both set and differ once trimmed and compared without case.
+ * A spool without a lot never counts. Gaps (no spool) are passed over.
+ */
+export function mixedLots(spools: (LotSpool | null | undefined)[]): LotMix[] {
+	const found = new Map<string, LotMix>();
+	for (const s of spools) {
+		const lot = s?.lot_number?.trim();
+		if (!s || !lot) continue;
+		let mix = found.get(s.filament_id);
+		if (!mix) {
+			mix = { name: spoolLabel({ ...s, label_code: null }), lots: [] };
+			found.set(s.filament_id, mix);
+		}
+		if (!mix.lots.some((l) => l.toLowerCase() === lot.toLowerCase())) mix.lots.push(lot);
+	}
+	return [...found.values()].filter((m) => m.lots.length > 1);
+}
+
+/**
+ * The lots a print takes from: a logged slot's spool, the spool `pick`
+ * gives for a waiting slot, and nothing for a skipped one.
+ */
+export function printLotMix(
+	p: Pick<Print, 'slots'>,
+	pick: (s: PrintSlot) => LotSpool | null | undefined
+): LotMix[] {
+	return mixedLots(
+		p.slots.map((s) => (s.status === 'logged' ? s.spool : s.status === 'pending' ? pick(s) : null))
+	);
+}
+
+/** "Spools from different lots: … (lots A123, B456). Color may differ.", or null for none. */
+export function lotWarning(mix: LotMix[]): string | null {
+	if (!mix.length) return null;
+	const each = mix.map((m) => `${m.name} (lots ${m.lots.join(', ')})`).join('; ');
+	return `Spools from different lots: ${each}. Color may differ.`;
+}
+
 /** Whether a product name says its material, as a word of its own: "PETG HF" says PETG. */
 function namesMaterial(product: string, code: string): boolean {
 	const escaped = code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

@@ -5,8 +5,8 @@ use crate::{
     db::{Db, OptDec, q},
     error::{AppError, AppResult},
     models::{
-        OrderStatus, Print, PrintFailureReason, PrintFilter, PrintOrder, PrintOutcome, PrintSlot,
-        PrintSlotStatus, PrintSpool, UsedFilament,
+        MixedLot, OrderStatus, Print, PrintFailureReason, PrintFilter, PrintOrder, PrintOutcome,
+        PrintSlot, PrintSlotStatus, PrintSpool, UsedFilament,
     },
     repo::page::Page,
 };
@@ -150,6 +150,8 @@ struct SlotJoin {
     estimated_grams: Option<Decimal>,
     profile_filament_id: Option<Uuid>,
     label_code: Option<String>,
+    spool_filament_id: Option<Uuid>,
+    lot_number: Option<String>,
     brand_name: Option<String>,
     material_code: Option<String>,
     product_name: Option<String>,
@@ -235,7 +237,8 @@ async fn load(pool: &Db, me: Uuid, which: &Which, limit: i64) -> AppResult<Vec<P
                ps.status, ps.spool_id, ps.weight_event_id,
                ps.printer_slot, ps.printer_slot_label, ps.estimated_grams,
                COALESCE(spc.filament_id, spa.filament_id) AS profile_filament_id,
-               s.label_code, b.name AS brand_name, m.code AS material_code,
+               s.label_code, s.filament_id AS spool_filament_id, s.lot_number,
+               b.name AS brand_name, m.code AS material_code,
                f.product_name, f.color_name, f.color_hex AS spool_color_hex,
                s.remaining_weight_g, s.currency AS spool_currency,
                ps.filament_id AS used_filament_id, ps.brand_name AS used_brand,
@@ -292,27 +295,34 @@ async fn load(pool: &Db, me: Uuid, which: &Which, limit: i64) -> AppResult<Vec<P
         let cost = r.cost.map(|c| c.round_dp(2));
         let currency = r.currency.map(|c| c.trim().to_string());
         let spool = match (
+            r.spool_filament_id,
             r.brand_name,
             r.material_code,
             r.color_name,
             r.remaining_weight_g,
         ) {
-            (Some(brand_name), Some(material_code), Some(color_name), Some(remaining)) => {
-                Some(PrintSpool {
-                    label_code: r.label_code,
-                    brand_name,
-                    material_code,
-                    product_name: r.product_name,
-                    color_name,
-                    color_hex: r.spool_color_hex,
-                    remaining_weight_g: remaining,
-                    cost,
-                    currency: currency
-                        .clone()
-                        .or(r.spool_currency.map(|c| c.trim().to_string()))
-                        .unwrap_or_else(|| "USD".into()),
-                })
-            }
+            (
+                Some(filament_id),
+                Some(brand_name),
+                Some(material_code),
+                Some(color_name),
+                Some(remaining),
+            ) => Some(PrintSpool {
+                label_code: r.label_code,
+                filament_id,
+                lot_number: r.lot_number,
+                brand_name,
+                material_code,
+                product_name: r.product_name,
+                color_name,
+                color_hex: r.spool_color_hex,
+                remaining_weight_g: remaining,
+                cost,
+                currency: currency
+                    .clone()
+                    .or(r.spool_currency.map(|c| c.trim().to_string()))
+                    .unwrap_or_else(|| "USD".into()),
+            }),
             _ => None,
         };
         let used = match (r.used_brand, r.used_material, r.used_color) {
@@ -347,39 +357,113 @@ async fn load(pool: &Db, me: Uuid, which: &Which, limit: i64) -> AppResult<Vec<P
     }
     Ok(prints
         .into_iter()
-        .map(|p| Print {
-            slots: slots.remove(&p.id).unwrap_or_default(),
-            orders: orders.remove(&p.id).unwrap_or_default(),
-            id: p.id,
-            name: p.name,
-            slicer: p.slicer,
-            printer_preset: p.printer_preset,
-            created_at: p.created_at,
-            started_at: p.started_at,
-            finished_at: p.finished_at,
-            awaiting_print: p.awaiting_print,
-            printer_id: p.printer_id,
-            printer_name: p.printer_name,
-            project_id: p.project_id,
-            project_name: p.project_name,
-            model_id: p.model_id,
-            model_name: p.model_name,
-            outcome: p.outcome,
-            failure_reason: p.failure_reason,
-            failure_note: p.failure_note,
-            duration_s: p.duration_s,
-            power_cost: p.power_cost.map(|c| c.round_dp(2)),
-            power_currency: p
-                .power_cost
-                .and(p.power_currency)
-                .map(|c| c.trim().to_string()),
-            power_wh: p.power_wh.map(|w| w.round_dp(1)),
-            photo_count: p.photo_count,
-            pieces: p.pieces,
-            objects: p.objects,
-            objects_skipped: p.objects_skipped,
-            skipped_grams: p.skipped_grams.map(|g| g.round_dp(2)),
-            skipped_at: p.skipped_at,
+        .map(|p| {
+            let slots = slots.remove(&p.id).unwrap_or_default();
+            let mixed_lot_filaments = mixed_lots(&slots);
+            Print {
+                mixed_lots: !mixed_lot_filaments.is_empty(),
+                mixed_lot_filaments,
+                slots,
+                orders: orders.remove(&p.id).unwrap_or_default(),
+                id: p.id,
+                name: p.name,
+                slicer: p.slicer,
+                printer_preset: p.printer_preset,
+                created_at: p.created_at,
+                started_at: p.started_at,
+                finished_at: p.finished_at,
+                awaiting_print: p.awaiting_print,
+                printer_id: p.printer_id,
+                printer_name: p.printer_name,
+                project_id: p.project_id,
+                project_name: p.project_name,
+                model_id: p.model_id,
+                model_name: p.model_name,
+                outcome: p.outcome,
+                failure_reason: p.failure_reason,
+                failure_note: p.failure_note,
+                duration_s: p.duration_s,
+                power_cost: p.power_cost.map(|c| c.round_dp(2)),
+                power_currency: p
+                    .power_cost
+                    .and(p.power_currency)
+                    .map(|c| c.trim().to_string()),
+                power_wh: p.power_wh.map(|w| w.round_dp(1)),
+                photo_count: p.photo_count,
+                pieces: p.pieces,
+                objects: p.objects,
+                objects_skipped: p.objects_skipped,
+                skipped_grams: p.skipped_grams.map(|g| g.round_dp(2)),
+                skipped_at: p.skipped_at,
+            }
         })
         .collect())
+}
+
+/// The filaments a print takes from spools of more than one lot: two of its
+/// slots that aren't skipped, on spools of one filament whose lot numbers
+/// are both set and differ once trimmed and compared without case.
+fn mixed_lots(slots: &[PrintSlot]) -> Vec<MixedLot> {
+    let mut found: Vec<MixedLot> = Vec::new();
+    for s in slots {
+        if s.status == PrintSlotStatus::Skipped {
+            continue;
+        }
+        let Some(spool) = &s.spool else { continue };
+        let Some(lot) = spool
+            .lot_number
+            .as_deref()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+        else {
+            continue;
+        };
+        let i = match found
+            .iter()
+            .position(|m| m.filament_id == spool.filament_id)
+        {
+            Some(i) => i,
+            None => {
+                found.push(MixedLot {
+                    filament_id: spool.filament_id,
+                    name: filament_name(spool),
+                    lots: Vec::new(),
+                });
+                found.len() - 1
+            }
+        };
+        let lots = &mut found[i].lots;
+        if !lots.iter().any(|l| l.to_lowercase() == lot.to_lowercase()) {
+            lots.push(lot.to_string());
+        }
+    }
+    found.retain(|m| m.lots.len() > 1);
+    found
+}
+
+/// "Bambu Lab PLA Basic · Black": the brand, then the product if it names
+/// the material, else the material and the product, then the color. The
+/// same as the web app's spool label, without the label code.
+fn filament_name(s: &PrintSpool) -> String {
+    let product = s.product_name.as_deref().map(str::trim).unwrap_or("");
+    let what = if product.is_empty() {
+        s.material_code.clone()
+    } else if names_material(product, &s.material_code) {
+        product.to_string()
+    } else {
+        format!("{} {product}", s.material_code)
+    };
+    format!("{} {what} · {}", s.brand_name, s.color_name)
+}
+
+/// Whether a product name has the material as a word of its own: "PETG HF" has PETG.
+fn names_material(product: &str, code: &str) -> bool {
+    let (product, code) = (product.to_lowercase(), code.to_lowercase());
+    if code.is_empty() {
+        return false;
+    }
+    let edge = |c: Option<char>| c.is_none_or(|c| !c.is_ascii_alphanumeric());
+    product.match_indices(&code).any(|(i, _)| {
+        edge(product[..i].chars().next_back()) && edge(product[i + code.len()..].chars().next())
+    })
 }
