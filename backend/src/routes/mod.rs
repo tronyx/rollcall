@@ -47,6 +47,7 @@ mod prints;
 mod projects;
 mod queue;
 mod reorder;
+mod retention;
 mod settings;
 mod spools;
 mod stats;
@@ -120,6 +121,7 @@ pub(crate) fn described() -> (OpenApiRouter<AppState>, OpenApiRouter<AppState>) 
         .merge(ai::routes())
         .merge(backups::routes())
         .merge(logging::routes())
+        .merge(retention::routes())
         .merge(spools::routes())
         .merge(custom::routes())
         .merge(filaments::routes())

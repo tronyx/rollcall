@@ -415,6 +415,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/retention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Data kept
+         * @description How many days of activity are kept, and how many days of humidity readings are kept in full. Null keeps everything, which is the default.
+         */
+        get: operations["data_kept_settings"];
+        /**
+         * Change the data kept
+         * @description Changes only what it names. Each is 1 to 36500 days, or null to keep everything. A clean-up applies them once a day: older activity is deleted, but each spool keeps its newest entry and a drying spool the one that says when it began drying. Older humidity readings are thinned to the last of each day (UTC) for each spool and each location.
+         */
+        put: operations["data_kept_update"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/settings": {
         parameters: {
             query?: never;
@@ -6305,6 +6329,22 @@ export interface components {
             spools: number;
             users: number;
         };
+        /** @description What Settings › Data kept saves, for the whole server. */
+        RetentionSettings: {
+            /**
+             * Format: int32
+             * @description Days of activity to keep; null keeps all of it. Each spool keeps its
+             *     newest entry, and a drying spool the one that says when it began.
+             */
+            activity_keep_days: number | null;
+            /**
+             * Format: int32
+             * @description Days of humidity readings to keep in full; null keeps all of them.
+             *     Older readings are thinned to the last of each day for each spool
+             *     and each location.
+             */
+            humidity_full_days: number | null;
+        };
         /** @description A reusable spool a refill goes on, and what it weighs empty. */
         ReusableSpool: {
             /** Format: uuid */
@@ -7142,6 +7182,19 @@ export interface components {
             plate?: number | null;
             /** Format: uuid */
             printer_id?: string | null;
+        };
+        /** @description A change to Settings › Data kept. */
+        UpdateRetentionSettings: {
+            /**
+             * Format: int32
+             * @description Left out, it stays; null keeps all activity.
+             */
+            activity_keep_days?: number | null;
+            /**
+             * Format: int32
+             * @description Left out, it stays; null keeps every humidity reading.
+             */
+            humidity_full_days?: number | null;
         };
         /**
          * @description `PUT /api/spools/:id`. Replaces the editable fields. Remaining weight is
@@ -8232,6 +8285,52 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Restored"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    data_kept_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionSettings"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    data_kept_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateRetentionSettings"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionSettings"];
                 };
             };
             default: components["responses"]["Error"];

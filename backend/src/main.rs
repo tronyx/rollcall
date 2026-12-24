@@ -190,6 +190,7 @@ async fn run() -> anyhow::Result<()> {
     rollcall::about::started();
     rollcall::update::spawn(config.update_check, &state.events);
     rollcall::repo::drying::spawn(state.pool.clone(), &state.events);
+    rollcall::repo::retention::spawn(state.pool.clone(), &state.events);
     // 3MFs added before Rollcall read what they're set up to print on.
     {
         let (pool, uploads, library) = (
