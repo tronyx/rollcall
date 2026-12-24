@@ -16,6 +16,8 @@ import type {
 	SaveAiSettings,
 	LoggingSettings,
 	UpdateLoggingSettings,
+	RetentionSettings,
+	UpdateRetentionSettings,
 	UpdateStatus,
 	About,
 	BackupCheck,
@@ -585,6 +587,9 @@ export const api = {
 		request<LoggingSettings>('PUT', '/admin/logging', body),
 	/** Where the browser downloads the log files from, in one ZIP. */
 	logsUrl: () => serverUrl('/api/admin/logs.zip'),
+	retentionSettings: () => request<RetentionSettings>('GET', '/admin/retention'),
+	saveRetentionSettings: (body: UpdateRetentionSettings) =>
+		request<RetentionSettings>('PUT', '/admin/retention', body),
 	/** Asks the chosen model to read a short sample. */
 	testAi: () => request<{ draft: ParseDraft }>('POST', '/admin/ai/test', undefined, AI),
 	updateBackupSettings: (body: BackupSettings) =>

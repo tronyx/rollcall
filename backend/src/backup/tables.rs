@@ -190,6 +190,9 @@ pub const TABLES: &[Table] = &[
             // Settings › Logging's files (the level isn't saved).
             ("log_rotation", Kind::Text),
             ("log_keep", Kind::I32),
+            // Settings › Data kept.
+            ("activity_keep_days", Kind::I32),
+            ("humidity_full_days", Kind::I32),
         ],
     },
     Table {

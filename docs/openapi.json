@@ -8078,6 +8078,34 @@
         ],
         "type": "object"
       },
+      "RetentionSettings": {
+        "description": "What Settings › Data kept saves, for the whole server.",
+        "properties": {
+          "activity_keep_days": {
+            "description": "Days of activity to keep; null keeps all of it. Each spool keeps its\nnewest entry, and a drying spool the one that says when it began.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "humidity_full_days": {
+            "description": "Days of humidity readings to keep in full; null keeps all of them.\nOlder readings are thinned to the last of each day for each spool\nand each location.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "activity_keep_days",
+          "humidity_full_days"
+        ],
+        "type": "object"
+      },
       "ReusableSpool": {
         "description": "A reusable spool a refill goes on, and what it weighs empty.",
         "properties": {
@@ -10339,6 +10367,32 @@
         "required": [
           "copies"
         ],
+        "type": "object"
+      },
+      "UpdateRetentionSettings": {
+        "description": "A change to Settings › Data kept.",
+        "properties": {
+          "activity_keep_days": {
+            "description": "Left out, it stays; null keeps all activity.",
+            "format": "int32",
+            "maximum": 36500,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "humidity_full_days": {
+            "description": "Left out, it stays; null keeps every humidity reading.",
+            "format": "int32",
+            "maximum": 36500,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
         "type": "object"
       },
       "UpdateSpool": {
@@ -12677,6 +12731,88 @@
         "summary": "Restore a backup you upload",
         "tags": [
           "Backups"
+        ]
+      }
+    },
+    "/api/admin/retention": {
+      "get": {
+        "description": "How many days of activity are kept, and how many days of humidity readings are kept in full. Null keeps everything, which is the default.",
+        "operationId": "data_kept_settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionSettings"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "admin"
+            ]
+          },
+          {
+            "token": [
+              "admin"
+            ]
+          }
+        ],
+        "summary": "Data kept",
+        "tags": [
+          "Data kept"
+        ]
+      },
+      "put": {
+        "description": "Changes only what it names. Each is 1 to 36500 days, or null to keep everything. A clean-up applies them once a day: older activity is deleted, but each spool keeps its newest entry and a drying spool the one that says when it began drying. Older humidity readings are thinned to the last of each day (UTC) for each spool and each location.",
+        "operationId": "data_kept_update",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRetentionSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionSettings"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "admin"
+            ]
+          },
+          {
+            "token": [
+              "admin"
+            ]
+          }
+        ],
+        "summary": "Change the data kept",
+        "tags": [
+          "Data kept"
         ]
       }
     },
@@ -24435,6 +24571,9 @@
     },
     {
       "name": "Custom fields"
+    },
+    {
+      "name": "Data kept"
     },
     {
       "name": "Dryers"

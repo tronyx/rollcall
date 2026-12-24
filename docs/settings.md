@@ -33,6 +33,7 @@ A **?** beside a field that needs explaining, here and on other pages, opens a s
 
 - **Home Assistant** (admins only): the MQTT broker for [Home Assistant sensors](notifications.md#-home-assistant-sensors).
 - **Logging** (admins only): how much goes in the log, how often a new log file starts, how many are kept, and **Download logs**. See [logging](#-logging).
+- **Data kept** (admins only): how long the activity feed and humidity readings are kept. See [data kept](#-data-kept).
 - **About Rollcall**: the version and build you're running, its channel and Docker tags, links to Rollcall's website ([rollcallapp.dev](https://rollcallapp.dev)), the repository and the documentation, a **Changelog** button that lists every change to Rollcall in a window (newest first), and ways to support Rollcall on GitHub Sponsors or Ko-fi. After an update, Rollcall opens a **What's new** window with the changes you haven't seen yet in this browser; **Got it** puts it away until the next update. Admins also see the newest release and when updates were last checked. Opening About checks for updates, and **Check for updates** checks again. Admins also see how this Rollcall runs: Docker or not, the platform, the database and its version, how long it has been up, and the versions of the software it's built with. One image carries several tags (`:latest` and `:0.2.1` are the same build), so the page lists the tags of its channel, not the one you pulled.
 
   ![Settings › About Rollcall](images/about.png)
@@ -83,6 +84,17 @@ Rollcall writes what it does to its log: to its console (`docker logs` with Dock
 Debug adds, for printer connections: connecting, losing the connection and when it's tried again, each print starting and ending, where its grams came from, and which spool a slot's tag was matched to. It also adds each Spoolman API request with its answer and the reason for a refusal, what the link parser found on a page and where each field came from, which notification channels an event went to and how sending went, and the steps of each backup and restore. Verbose also adds what printers, the MQTT broker, shop pages (the details read from them, not the whole page) and backup storage sent, what apps sent to the Spoolman API, and what Rollcall sent to notification channels, each cut short after 4 KB. In both, passwords, tokens, access codes, API keys and the secret part of a webhook's address show as `***`; spool, printer and channel names, file names and network addresses don't.
 
 Both file settings take effect at once and are kept in [backups](docker.md#-backups). Without `LOG_DIR`, there are no files to keep or download, and only the level shows. The same settings can come from the environment: see [configuration](configuration.md).
+
+## 🧹 Data kept
+
+The activity feed and [humidity readings](filament-care.md#-humidity) grow for as long as Rollcall runs. An AMS alone adds a reading for each slot every hour. **Settings › Data kept** (admins only) sets how long they are kept, for every account. Both keep everything until you pick a limit: 3, 6, 12 or 24 months, or 5 years.
+
+- **Activity**: entries older than the limit are deleted. Each spool keeps its newest entry, so its history is never empty. A spool that is drying keeps the entry that says when it began drying.
+- **Humidity readings in full**: readings older than the limit are thinned, not deleted. Each spool and each location keeps its last reading of each day (by UTC), so long-term charts keep their shape. These are real readings, not averages. The newest reading of each spool and location always stays.
+
+A clean-up applies the limits a few minutes after Rollcall starts, then once a day. It deletes in small batches, and the log says how much it removed. What it deletes can't be brought back, so Rollcall asks before saving a shorter limit. The settings are kept in [backups](docker.md#-backups). Restoring a backup made before Rollcall had these settings keeps the limits set here, so the next clean-up applies them to the restored history too.
+
+On SQLite the database file doesn't get smaller after a clean-up: SQLite reuses the freed space for new data instead of giving it back.
 
 ## 🧩 Custom fields
 

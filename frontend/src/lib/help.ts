@@ -92,6 +92,16 @@ export const HELP = {
 		doc: 'settings/#-logging'
 	},
 
+	// Settings › Data kept
+	'retention.activity': {
+		text: 'How long entries in the activity feed are kept. Older ones are deleted once a day, but each spool keeps its newest entry, and a drying spool the one that says when it began drying.',
+		doc: 'settings/#-data-kept'
+	},
+	'retention.humidity': {
+		text: 'How long every humidity reading is kept. Older readings are thinned to the last one of each day (by UTC), for each spool and each location, so charts keep their shape.',
+		doc: 'settings/#-data-kept'
+	},
+
 	// Settings › Backups
 	'backups.keep': {
 		text: 'How many backups to keep. Older ones are deleted after each new one, here and in the copy somewhere else. 7 to start with.',

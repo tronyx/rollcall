@@ -41,6 +41,7 @@ mod printers;
 mod printers_bambu;
 mod prints;
 mod queue;
+mod retention;
 mod security;
 mod sharing;
 mod shelf;

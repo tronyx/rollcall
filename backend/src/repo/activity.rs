@@ -227,17 +227,20 @@ pub(crate) async fn status_since(
             .bind(Action::Changed.as_str()),
         )
         .await?;
-    let to = format!("{STATUS_ARROW}{}", status.as_str());
     Ok(rows
         .into_iter()
-        .find(|(detail, _)| {
-            // The part of the detail that `changes` writes for a status.
-            detail.as_deref().unwrap_or("").split(", ").any(|part| {
-                part.strip_suffix(&to)
-                    .is_some_and(|from| from.parse::<SpoolStatus>().is_ok())
-            })
-        })
+        .find(|(detail, _)| says_status(detail.as_deref(), status))
         .map(|(_, at)| at))
+}
+
+/// True when a change's detail says the status went to `status`: the part
+/// of it that `changes` writes for a status.
+pub(crate) fn says_status(detail: Option<&str>, status: SpoolStatus) -> bool {
+    let to = format!("{STATUS_ARROW}{}", status.as_str());
+    detail.unwrap_or("").split(", ").any(|part| {
+        part.strip_suffix(&to)
+            .is_some_and(|from| from.parse::<SpoolStatus>().is_ok())
+    })
 }
 
 /// What an edit changed: a move on its own is a move, anything else a change.
