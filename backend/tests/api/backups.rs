@@ -2448,10 +2448,11 @@ async fn a_restore_forgets_how_far_humidity_was_thinned() {
     st.uploads = Arc::new(test_upload_dir());
     st.backups = Arc::new(test_upload_dir());
     let app = signed_in(st).await;
+    let marked = rollcall::db::now() - chrono::Duration::days(1);
     let set = rollcall::db::q(
         "UPDATE app_settings SET humidity_thinned_before = $1, humidity_thinned_at = $1",
     )
-    .bind(rollcall::db::now());
+    .bind(marked);
     pool.run(set).await.unwrap();
     let (status, file) = call(&app, Method::POST, "/admin/backups", None).await;
     assert_eq!(status, StatusCode::CREATED, "{file}");
@@ -2473,7 +2474,10 @@ async fn a_restore_forgets_how_far_humidity_was_thinned() {
         ))
         .await
         .unwrap();
-    assert_eq!((before, at), (None, None));
+    // Forgotten: the time it was forgotten stays, so a clean-up that read
+    // the old mark doesn't save over it.
+    assert_eq!(before, None);
+    assert!(at.is_some_and(|at| at > marked), "{at:?}");
 }
 
 /// A backup asked for while a restore or the daily clean-up runs says it's

@@ -2486,6 +2486,19 @@ async fn slicer_accuracy_cut_reads_what_the_whole_log_says() {
     )
     .await;
 
+    // Weighed only before the range: its pair counts over 24 months, but
+    // not over 12, where it isn't read at all.
+    let before = accuracy_spool(&app, "Before").await;
+    weigh(&app, &before, 1150.0).await;
+    print_on(&pool, &app, &before, 50.0, None).await;
+    weigh(&app, &before, 1100.0).await;
+    stamp(
+        &pool,
+        &before,
+        &[old - min(70), old - min(60), old - min(50), old - min(40)],
+    )
+    .await;
+
     // Never weighed.
     let never = accuracy_spool(&app, "Never").await;
     print_on(&pool, &app, &never, 30.0, None).await;
@@ -2524,8 +2537,8 @@ async fn slicer_accuracy_cut_reads_what_the_whole_log_says() {
         // The print running on, for its window; then from the weigh-in
         // it ran over: read again.
         (&running, 2),
-        // From the print before the range: no weigh-in before it.
-        (&never, 1),
+        // Never weighed, or weighed only before the range: no pair can
+        // close in it, so neither is read at all.
     ] {
         want.extend(&line_ids(&pool, spool).await[from..]);
     }
