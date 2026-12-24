@@ -47,7 +47,7 @@ export interface OrderStats {
 	bySource: Sale[];
 }
 
-const OPEN = new Set(['confirmed', 'printing', 'assembling', 'ready', 'pickup']);
+const OPEN = new Set(['confirmed', 'printing', 'assembling', 'ready', 'pickup', 'delivery']);
 const SOLD = new Set([...OPEN, 'shipped', 'completed']);
 
 function monthOf(d: Date): string {

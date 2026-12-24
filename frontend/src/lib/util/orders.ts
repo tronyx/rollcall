@@ -1,5 +1,6 @@
 import type {
 	Address,
+	DeliveryMethod,
 	NewAddress,
 	NewOrder,
 	Order,
@@ -44,6 +45,11 @@ export const STATUSES: { value: OrderStatus; label: string; badge: string }[] = 
 		badge: 'bg-fuchsia-100 text-fuchsia-800 dark:bg-fuchsia-950 dark:text-fuchsia-200'
 	},
 	{
+		value: 'delivery',
+		label: 'Pending delivery',
+		badge: 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200'
+	},
+	{
 		value: 'shipped',
 		label: 'Shipped',
 		badge: 'bg-teal-100 text-teal-800 dark:bg-teal-950 dark:text-teal-200'
@@ -64,12 +70,19 @@ export function statusOf(s: OrderStatus) {
 	return STATUSES.find((x) => x.value === s) ?? STATUSES[0];
 }
 
+/** How an order can reach its customer, as the order form offers them. */
+export const DELIVERY_METHODS: { value: DeliveryMethod; label: string }[] = [
+	{ value: 'ship', label: 'Ship' },
+	{ value: 'pickup', label: 'Pickup' },
+	{ value: 'delivery', label: 'Delivery' }
+];
+
 /** The tabs of the Orders page, each a set of statuses. */
 export const VIEWS: { id: string; label: string; statuses: OrderStatus[] }[] = [
 	{
 		id: 'open',
 		label: 'Open',
-		statuses: ['confirmed', 'printing', 'assembling', 'ready', 'pickup']
+		statuses: ['confirmed', 'printing', 'assembling', 'ready', 'pickup', 'delivery']
 	},
 	{ id: 'quotes', label: 'Quotes', statuses: ['quote'] },
 	{ id: 'done', label: 'Shipped and done', statuses: ['shipped', 'completed'] },
@@ -92,23 +105,36 @@ export function inView(o: Pick<Order, 'status' | 'balance'>, view: string): bool
 
 /**
  * The next step for an order, as a button: confirm a quote, start
- * printing, and so on. None once it's done or cancelled.
+ * printing, and so on. A ready order goes the way it reaches its customer:
+ * shipped, waiting for pickup or waiting to be dropped off. None once it's
+ * done or cancelled.
  */
-export function nextStep(o: Pick<Order, 'status'>): { status: OrderStatus; label: string } | null {
+export function nextStep(
+	o: Pick<Order, 'status' | 'delivery_method'>
+): { status: OrderStatus; label: string } | null {
 	switch (o.status) {
 		case 'quote':
-			return { status: 'confirmed', label: 'Confirm order' };
+			return { status: 'confirmed', label: 'Confirm Order' };
 		case 'confirmed':
-			return { status: 'printing', label: 'Start printing' };
+			return { status: 'printing', label: 'Start Printing' };
 		case 'printing':
 		case 'assembling':
-			return { status: 'ready', label: 'Mark ready' };
+			return { status: 'ready', label: 'Mark Ready' };
 		case 'ready':
-			return { status: 'shipped', label: 'Mark shipped' };
+			switch (o.delivery_method) {
+				case 'pickup':
+					return { status: 'pickup', label: 'Ready for Pickup' };
+				case 'delivery':
+					return { status: 'delivery', label: 'Ready for Delivery' };
+				default:
+					return { status: 'shipped', label: 'Mark Shipped' };
+			}
 		case 'pickup':
-			return { status: 'completed', label: 'Mark picked up' };
+			return { status: 'completed', label: 'Mark Picked Up' };
+		case 'delivery':
+			return { status: 'completed', label: 'Mark Delivered' };
 		case 'shipped':
-			return { status: 'completed', label: 'Mark completed' };
+			return { status: 'completed', label: 'Mark Completed' };
 		default:
 			return null;
 	}
@@ -116,18 +142,10 @@ export function nextStep(o: Pick<Order, 'status'>): { status: OrderStatus; label
 
 /**
  * The other way on: from Printing, putting its printed parts together
- * before it's ready; from Ready, waiting for the customer to collect it
- * instead of shipping it.
+ * before it's ready.
  */
 export function otherStep(o: Pick<Order, 'status'>): { status: OrderStatus; label: string } | null {
-	switch (o.status) {
-		case 'printing':
-			return { status: 'assembling', label: 'Start assembling' };
-		case 'ready':
-			return { status: 'pickup', label: 'Ready for pickup' };
-		default:
-			return null;
-	}
+	return o.status === 'printing' ? { status: 'assembling', label: 'Start Assembling' } : null;
 }
 
 /** "#12". */
@@ -136,11 +154,14 @@ export function orderName(o: Pick<Order, 'number'>): string {
 }
 
 /**
- * Whether it's due before today and still to be made or sent. One waiting
- * for its customer to pick it up isn't late.
+ * Whether it's due before today and still to be made, sent or dropped off.
+ * One waiting for its customer to pick it up isn't late.
  */
 export function overdue(o: Pick<Order, 'due_date' | 'status'>, today = new Date()): boolean {
-	if (!o.due_date || !['confirmed', 'printing', 'assembling', 'ready'].includes(o.status))
+	if (
+		!o.due_date ||
+		!['confirmed', 'printing', 'assembling', 'ready', 'delivery'].includes(o.status)
+	)
 		return false;
 	const t = today.toISOString().slice(0, 10);
 	return o.due_date < t;
@@ -159,6 +180,7 @@ export function blankOrder(currency: string): NewOrder {
 		shipping: 0,
 		tax: 0,
 		due_date: null,
+		delivery_method: 'ship',
 		carrier: '',
 		tracking: '',
 		notes: '',
@@ -180,6 +202,7 @@ export function toDraft(o: Order): NewOrder {
 		shipping: o.shipping,
 		tax: o.tax,
 		due_date: o.due_date,
+		delivery_method: o.delivery_method,
 		carrier: o.carrier ?? '',
 		tracking: o.tracking ?? '',
 		notes: o.notes ?? '',

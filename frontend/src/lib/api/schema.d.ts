@@ -3937,6 +3937,11 @@ export interface components {
                 [key: string]: number;
             };
         };
+        /**
+         * @description How an order reaches its customer.
+         * @enum {string}
+         */
+        DeliveryMethod: "ship" | "pickup" | "delivery";
         /** @description A dryer, with what is drying in it. */
         Dryer: {
             /** @description The sessions running in it, by slot. */
@@ -5110,6 +5115,7 @@ export interface components {
             currency?: string | null;
             /** Format: uuid */
             customer_id?: string | null;
+            delivery_method?: components["schemas"]["DeliveryMethod"] | null;
             /** Format: double */
             discount?: number;
             /** Format: date */
@@ -5353,6 +5359,7 @@ export interface components {
             /** Format: uuid */
             customer_id: string | null;
             customer_name: string | null;
+            delivery_method: components["schemas"]["DeliveryMethod"];
             /** Format: double */
             discount: number;
             /** Format: date */
@@ -5560,7 +5567,7 @@ export interface components {
          * @description Where an order is up to.
          * @enum {string}
          */
-        OrderStatus: "quote" | "confirmed" | "printing" | "assembling" | "ready" | "pickup" | "shipped" | "completed" | "cancelled";
+        OrderStatus: "quote" | "confirmed" | "printing" | "assembling" | "ready" | "pickup" | "delivery" | "shipped" | "completed" | "cancelled";
         OrderText: {
             text: string;
         };

@@ -347,6 +347,96 @@ async fn an_older_backup_brings_its_nfc_tag() {
     std::fs::remove_dir_all(backups).ok();
 }
 
+/// A backup from before orders had a delivery method comes back with its
+/// orders shipping, except one waiting for pickup or with Pickup as its
+/// carrier: read whole, or streamed as a backup from 0.8 is.
+#[tokio::test]
+async fn an_older_backup_works_out_how_orders_are_delivered() {
+    for streamed in [false, true] {
+        older_backup_delivery(streamed).await;
+    }
+}
+
+async fn older_backup_delivery(streamed: bool) {
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    let backups = test_upload_dir();
+    st.backups = Arc::new(backups.clone());
+    st.uploads = Arc::new(test_upload_dir());
+    let app = signed_in(st).await;
+    let mut ids = vec![];
+    for body in [
+        json!({ "status": "pickup" }),
+        json!({ "status": "ready", "carrier": " pickup " }),
+        json!({ "status": "ready", "carrier": "USPS" }),
+        json!({ "status": "ready", "delivery_method": "delivery" }),
+    ] {
+        let (status, o) = call(&app, Method::POST, "/orders", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{o}");
+        ids.push(o["id"].as_str().unwrap().to_string());
+    }
+    let (status, file) = call(&app, Method::POST, "/admin/backups", None).await;
+    assert_eq!(status, StatusCode::CREATED, "{file}");
+    let zip = std::fs::read(backups.join(file["name"].as_str().unwrap())).unwrap();
+
+    // Made the way an older version made it: no delivery_method, and no
+    // manifest. Streamed, the text is cut as it is, since writing the JSON
+    // out again would sort its keys and it would be read whole.
+    let files: Vec<_> = unzip(&zip)
+        .into_iter()
+        .filter(|(n, _)| n != "manifest.json")
+        .map(|(n, d)| {
+            if n != "rollcall.json" {
+                return (n, d);
+            }
+            if streamed {
+                let text = String::from_utf8(d).unwrap();
+                let mut out = text.clone();
+                for m in ["ship", "pickup", "delivery"] {
+                    for (a, b) in [
+                        (format!(",\"delivery_method\":\"{m}\""), ""),
+                        (format!("\"delivery_method\":\"{m}\","), ""),
+                    ] {
+                        out = out.replace(&a, b);
+                    }
+                }
+                assert_ne!(out, text);
+                assert!(!out.contains("delivery_method"));
+                return (n, out.into_bytes());
+            }
+            let mut data: Value = serde_json::from_slice(&d).unwrap();
+            for o in data["tables"]["orders"].as_array_mut().unwrap() {
+                o.as_object_mut().unwrap().remove("delivery_method");
+            }
+            (n, data.to_string().into_bytes())
+        })
+        .collect();
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/admin/restore")
+        .header("content-type", "application/zip")
+        .body(Body::from(rezip(&files)))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let status = resp.status();
+    let body = resp.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    let mut got = vec![];
+    for id in &ids {
+        let (_, o) = call(&app, Method::GET, &format!("/orders/{id}"), None).await;
+        got.push(o["delivery_method"].clone());
+    }
+    assert_eq!(
+        got,
+        json!(["pickup", "pickup", "ship", "ship"])
+            .as_array()
+            .unwrap()
+            .clone(),
+        "streamed: {streamed}"
+    );
+    std::fs::remove_dir_all(backups).ok();
+}
+
 /// A backup from before a channel's address was a saved secret has it in
 /// the channel's row; restoring it puts the address back.
 #[tokio::test]

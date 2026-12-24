@@ -356,7 +356,11 @@ pub(super) async fn write_plan(
                 .columns
                 .get("users")
                 .is_some_and(|c| c.contains(&"role"));
-            finish_tables(tx, has_roles).await
+            let has_delivery = scan
+                .columns
+                .get("orders")
+                .is_some_and(|c| c.contains(&"delivery_method"));
+            finish_tables(tx, has_roles, has_delivery).await
         }
     }
 }
@@ -698,7 +702,21 @@ pub(super) async fn write_tables(tx: &mut Tx, rows: &Rows) -> Result<()> {
     let has_roles = rows
         .iter()
         .any(|(t, cols, _)| t.name == "users" && cols.contains(&"role"));
-    finish_tables(tx, has_roles).await
+    let has_delivery = rows
+        .iter()
+        .any(|(t, cols, _)| t.name == "orders" && cols.contains(&"delivery_method"));
+    finish_tables(tx, has_roles, has_delivery).await
+}
+
+/// A backup from before orders had a delivery method comes back with every
+/// order shipping: one waiting for pickup, or with Pickup as its carrier,
+/// is picked up instead, as the database migration has it.
+async fn older_delivery(tx: &mut Tx) -> Result<()> {
+    tx.run(q("UPDATE orders SET delivery_method = 'pickup' \
+         WHERE status = 'pickup' OR lower(trim(carrier)) = 'pickup'"))
+        .await
+        .context("setting the delivery method of older orders")?;
+    Ok(())
 }
 
 /// Empties every table but the settings, the ones pointing at others
@@ -763,8 +781,9 @@ pub(super) async fn insert_rows(
 }
 
 /// What follows the rows: the counters PostgreSQL keeps, the accounts'
-/// roles, and drying sessions older backups lack.
-async fn finish_tables(tx: &mut Tx, has_roles: bool) -> Result<()> {
+/// roles, drying sessions older backups lack, and how their orders reach
+/// the customer.
+async fn finish_tables(tx: &mut Tx, has_roles: bool, has_delivery: bool) -> Result<()> {
     if tx.backend() == Backend::Postgres {
         tx.run(q(
             "SELECT setval(pg_get_serial_sequence('spool_weight_events', 'id'), \
@@ -794,6 +813,9 @@ async fn finish_tables(tx: &mut Tx, has_roles: bool) -> Result<()> {
     crate::repo::drying::start_missing(tx)
         .await
         .context("starting drying sessions for drying spools")?;
+    if !has_delivery {
+        older_delivery(tx).await?;
+    }
     Ok(())
 }
 

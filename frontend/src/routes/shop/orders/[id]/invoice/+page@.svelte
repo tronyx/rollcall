@@ -246,7 +246,7 @@
 			</section>
 		{/if}
 
-		{#if order.tracking}
+		{#if order.tracking && order.delivery_method === 'ship'}
 			<p class="mt-6 text-sm">
 				Shipped{order.carrier ? ` with ${order.carrier}` : ''}, tracking number
 				<span class="font-mono">{order.tracking}</span>.

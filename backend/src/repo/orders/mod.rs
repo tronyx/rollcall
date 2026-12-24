@@ -5,10 +5,10 @@ use crate::{
     db::{Db, Dec, OptDec, Tx, new_id, now, q},
     error::{AppError, AppResult},
     models::{
-        Address, Customer, EmailInvoice, InvoiceEmailSettings, InvoiceSettings, LinkOrderPrint,
-        MarkPrinted, NewAddress, NewCustomer, NewOrder, NewOrderLine, NewPayment, NewPaymentMethod,
-        Order, OrderFilter, OrderLine, OrderPrint, OrderSettings, OrderStatus, Payment,
-        PaymentMethod,
+        Address, Customer, DeliveryMethod, EmailInvoice, InvoiceEmailSettings, InvoiceSettings,
+        LinkOrderPrint, MarkPrinted, NewAddress, NewCustomer, NewOrder, NewOrderLine, NewPayment,
+        NewPaymentMethod, Order, OrderFilter, OrderLine, OrderPrint, OrderSettings, OrderStatus,
+        Payment, PaymentMethod,
     },
 };
 use chrono::{DateTime, NaiveDate, Utc};

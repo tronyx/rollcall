@@ -1824,6 +1824,15 @@
         ],
         "type": "object"
       },
+      "DeliveryMethod": {
+        "description": "How an order reaches its customer.",
+        "enum": [
+          "ship",
+          "pickup",
+          "delivery"
+        ],
+        "type": "string"
+      },
       "Dryer": {
         "description": "A dryer, with what is drying in it.",
         "properties": {
@@ -5067,6 +5076,17 @@
               "null"
             ]
           },
+          "delivery_method": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DeliveryMethod",
+                "description": "Left out, a new order ships and one already saved keeps its own."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "discount": {
             "format": "double",
             "type": "number"
@@ -5686,6 +5706,9 @@
               "null"
             ]
           },
+          "delivery_method": {
+            "$ref": "#/components/schemas/DeliveryMethod"
+          },
           "discount": {
             "format": "double",
             "type": "number"
@@ -5833,6 +5856,7 @@
           "currency",
           "customer_id",
           "customer_name",
+          "delivery_method",
           "discount",
           "due_date",
           "events",
@@ -6181,6 +6205,7 @@
           "assembling",
           "ready",
           "pickup",
+          "delivery",
           "shipped",
           "completed",
           "cancelled"

@@ -17,11 +17,14 @@ pub enum OrderStatus {
     Printing,
     /// Printed in parts that are being put together.
     Assembling,
-    /// Printed and ready to ship or be picked up.
+    /// Printed and ready to ship, be picked up or be dropped off.
     Ready,
     /// Printed and waiting for the customer to collect it. It isn't late,
     /// whatever its due date.
     Pickup,
+    /// Printed and waiting for you to drop it off. Late once its due date
+    /// has passed.
+    Delivery,
     Shipped,
     /// Delivered or picked up: nothing left to do.
     Completed,
@@ -30,8 +33,26 @@ pub enum OrderStatus {
 
 crate::text_enum!(OrderStatus {
     Quote => "quote", Confirmed => "confirmed", Printing => "printing",
-    Assembling => "assembling", Ready => "ready", Pickup => "pickup", Shipped => "shipped",
+    Assembling => "assembling", Ready => "ready", Pickup => "pickup",
+    Delivery => "delivery", Shipped => "shipped",
     Completed => "completed", Cancelled => "cancelled"
+});
+
+/// How an order reaches its customer.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DeliveryMethod {
+    /// Sent with a carrier.
+    #[default]
+    Ship,
+    /// The customer collects it.
+    Pickup,
+    /// You drop it off.
+    Delivery,
+}
+
+crate::text_enum!(DeliveryMethod {
+    Ship => "ship", Pickup => "pickup", Delivery => "delivery"
 });
 
 /// Someone you sell to.
@@ -175,6 +196,7 @@ pub struct Order {
     pub shipping: Decimal,
     pub tax: Decimal,
     pub due_date: Option<NaiveDate>,
+    pub delivery_method: DeliveryMethod,
     /// When the payments first covered the total; None while something is
     /// owed.
     pub paid_at: Option<DateTime<Utc>>,
@@ -317,6 +339,9 @@ pub struct NewOrder {
     #[serde(default)]
     pub tax: Decimal,
     pub due_date: Option<NaiveDate>,
+    /// Left out, a new order ships and one already saved keeps its own.
+    #[serde(default)]
+    pub delivery_method: Option<DeliveryMethod>,
     /// True records a payment of what is still owed, dated `paid_on`. Leave
     /// it out (or false) to change nothing: payments are added and deleted
     /// under `/api/orders/{id}/payments`.

@@ -41,23 +41,56 @@ describe('orders', () => {
 		expect(discountTooBig(d)).toBe(true);
 	});
 	it('offers the next step until it is done', () => {
-		expect(nextStep({ status: 'quote' })?.status).toBe('confirmed');
-		expect(nextStep({ status: 'ready' })?.status).toBe('shipped');
-		expect(nextStep({ status: 'pickup' })?.status).toBe('completed');
-		expect(otherStep({ status: 'ready' })?.status).toBe('pickup');
-		expect(nextStep({ status: 'printing' })?.status).toBe('ready');
-		expect(otherStep({ status: 'printing' })?.status).toBe('assembling');
-		expect(nextStep({ status: 'assembling' })?.status).toBe('ready');
+		const ship = 'ship' as const;
+		expect(nextStep({ status: 'quote', delivery_method: ship })).toEqual({
+			status: 'confirmed',
+			label: 'Confirm Order'
+		});
+		expect(nextStep({ status: 'printing', delivery_method: ship })?.status).toBe('ready');
+		expect(otherStep({ status: 'printing' })).toEqual({
+			status: 'assembling',
+			label: 'Start Assembling'
+		});
+		expect(nextStep({ status: 'assembling', delivery_method: ship })?.status).toBe('ready');
 		expect(otherStep({ status: 'assembling' })).toBeNull();
 		expect(otherStep({ status: 'confirmed' })).toBeNull();
-		expect(nextStep({ status: 'completed' })).toBeNull();
-		expect(nextStep({ status: 'cancelled' })).toBeNull();
+		expect(nextStep({ status: 'shipped', delivery_method: ship })?.label).toBe('Mark Completed');
+		expect(nextStep({ status: 'completed', delivery_method: ship })).toBeNull();
+		expect(nextStep({ status: 'cancelled', delivery_method: ship })).toBeNull();
 	});
-	it('is overdue only while still to be sent', () => {
+
+	it('moves a ready order on the way it reaches its customer', () => {
+		expect(nextStep({ status: 'ready', delivery_method: 'ship' })).toEqual({
+			status: 'shipped',
+			label: 'Mark Shipped'
+		});
+		expect(nextStep({ status: 'ready', delivery_method: 'pickup' })).toEqual({
+			status: 'pickup',
+			label: 'Ready for Pickup'
+		});
+		expect(nextStep({ status: 'ready', delivery_method: 'delivery' })).toEqual({
+			status: 'delivery',
+			label: 'Ready for Delivery'
+		});
+		// No second way on from Ready: the method chooses.
+		expect(otherStep({ status: 'ready' })).toBeNull();
+		expect(nextStep({ status: 'pickup', delivery_method: 'pickup' })).toEqual({
+			status: 'completed',
+			label: 'Mark Picked Up'
+		});
+		expect(nextStep({ status: 'delivery', delivery_method: 'delivery' })).toEqual({
+			status: 'completed',
+			label: 'Mark Delivered'
+		});
+	});
+
+	it('is overdue only while still to be sent or dropped off', () => {
 		const today = new Date('2026-12-09T12:00:00Z');
 		expect(overdue({ due_date: '2026-12-08', status: 'printing' }, today)).toBe(true);
 		expect(overdue({ due_date: '2026-12-09', status: 'printing' }, today)).toBe(false);
 		expect(overdue({ due_date: '2026-12-08', status: 'assembling' }, today)).toBe(true);
+		expect(overdue({ due_date: '2026-12-08', status: 'delivery' }, today)).toBe(true);
+		expect(overdue({ due_date: '2026-12-09', status: 'delivery' }, today)).toBe(false);
 		expect(overdue({ due_date: '2026-12-08', status: 'shipped' }, today)).toBe(false);
 		expect(overdue({ due_date: '2026-12-08', status: 'pickup' }, today)).toBe(false);
 		expect(overdue({ due_date: null, status: 'confirmed' }, today)).toBe(false);
@@ -131,6 +164,7 @@ describe('order tabs', () => {
 	it('shows orders still being made as open, paid or not', () => {
 		expect(inView(o('printing', 0), 'open')).toBe(true);
 		expect(inView(o('pickup', 30), 'open')).toBe(true);
+		expect(inView(o('delivery', 30), 'open')).toBe(true);
 		expect(inView(o('assembling', 0), 'open')).toBe(true);
 		expect(inView(o('printing', 0), 'all')).toBe(true);
 	});

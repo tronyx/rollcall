@@ -26,7 +26,14 @@
 	import OrderStatusCard from '#lib/components/shop/OrderStatusCard.svelte';
 	import OrderTotals from '#lib/components/shop/OrderTotals.svelte';
 	import { canWrite } from '#lib/state/session.svelte.ts';
-	import { blankOrder, discountTooBig, orderName, pastItems, toDraft } from '#lib/util/orders.ts';
+	import {
+		blankOrder,
+		DELIVERY_METHODS,
+		discountTooBig,
+		orderName,
+		pastItems,
+		toDraft
+	} from '#lib/util/orders.ts';
 	import { onMount } from 'svelte';
 	import Help from '#lib/components/Help.svelte';
 	const uid = $props.id();
@@ -233,8 +240,11 @@
 			unprinted === 0 &&
 			(order.status === 'confirmed' || order.status === 'printing')
 	);
-	function stepOn(status: OrderStatus) {
+	async function stepOn(status: OrderStatus) {
 		if (status === 'shipped') return startShipping();
+		// The button follows the delivery method on screen, so a changed one
+		// is saved before the order moves on.
+		if ((status === 'pickup' || status === 'delivery') && dirty && !(await saveNow())) return;
 		if (
 			status === 'completed' &&
 			unprinted > 0 &&
@@ -363,7 +373,7 @@
 	<p class="py-12 text-center text-slate-500 dark:text-slate-400">Loading…</p>
 {:else}
 	<OrderHeader
-		{order}
+		order={order && draft ? { ...order, delivery_method: draft.delivery_method ?? 'ship' } : order}
 		{busy}
 		{write}
 		oninvoice={openInvoice}
@@ -373,7 +383,8 @@
 	/>
 
 	{#if error}<div class="mb-3"><Notice kind="error">{error}</Notice></div>{/if}
-	{#if shipping && order}
+	<!-- Gone again if the order stops shipping while it's open. -->
+	{#if shipping && order && draft?.delivery_method === 'ship'}
 		<form class="card mb-4 grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end" onsubmit={ship}>
 			<label class="block">
 				<span class="field-label">Carrier</span>
@@ -384,7 +395,7 @@
 				<input bind:value={shipTracking} class="field mt-1 w-full" />
 			</label>
 			<div class="flex gap-2">
-				<button type="submit" class="btn-primary" disabled={busy}>Mark shipped</button>
+				<button type="submit" class="btn-primary" disabled={busy}>Mark Shipped</button>
 				<button type="button" class="btn-outline" onclick={() => (shipping = false)}>Cancel</button>
 			</div>
 			{#if unprinted > 0}
@@ -403,7 +414,7 @@
 					disabled={busy}
 					onclick={() => setStatus('ready')}
 				>
-					Mark it ready
+					Mark It Ready
 				</button>
 				or
 				<button
@@ -412,7 +423,7 @@
 					disabled={busy}
 					onclick={() => setStatus('assembling')}
 				>
-					start assembling it
+					Start Assembling It
 				</button>
 			</Notice>
 		</div>
@@ -505,7 +516,13 @@
 					</div>
 					<div>
 						<label class="block">
-							<span class="field-label">Ship to</span>
+							<span class="field-label">
+								{draft.delivery_method === 'delivery'
+									? 'Deliver to'
+									: draft.delivery_method === 'pickup'
+										? 'Address'
+										: 'Ship to'}
+							</span>
 							<select bind:value={draft.address_id} class="field mt-1 w-full" disabled={!chosen}>
 								<option value={null}>{chosen ? 'No address' : 'Pick a customer first'}</option>
 								{#each chosen?.addresses ?? [] as a (a.id)}
@@ -612,25 +629,37 @@
 						<input bind:value={draft.currency} maxlength="3" class="field mt-1 w-full uppercase" />
 					</label>
 				</div>
-				<div class="grid gap-3 sm:grid-cols-2">
+				<div class="grid gap-3 sm:grid-cols-3">
 					<label class="block">
-						<span class="field-label">Carrier</span>
-						<input
-							bind:value={draft.carrier}
-							list="order-carriers"
-							placeholder="USPS, UPS…"
-							class="field mt-1 w-full"
-						/>
-						<datalist id="order-carriers">
-							{#each ['USPS', 'UPS', 'FedEx', 'DHL', 'Royal Mail', 'Canada Post', 'Pickup'] as c (c)}
-								<option value={c}></option>
+						<span class="field-label">Delivery</span>
+						<select bind:value={draft.delivery_method} class="field mt-1 w-full">
+							{#each DELIVERY_METHODS as m (m.value)}
+								<option value={m.value}>{m.label}</option>
 							{/each}
-						</datalist>
+						</select>
 					</label>
-					<label class="block">
-						<span class="field-label">Tracking number</span>
-						<input bind:value={draft.tracking} class="field mt-1 w-full" />
-					</label>
+					<!-- Only shipped orders have a carrier: a saved one stays, hidden,
+					     when the order is picked up or dropped off instead. -->
+					{#if draft.delivery_method === 'ship'}
+						<label class="block">
+							<span class="field-label">Carrier</span>
+							<input
+								bind:value={draft.carrier}
+								list="order-carriers"
+								placeholder="USPS, UPS…"
+								class="field mt-1 w-full"
+							/>
+						</label>
+						<label class="block">
+							<span class="field-label">Tracking number</span>
+							<input bind:value={draft.tracking} class="field mt-1 w-full" />
+						</label>
+					{/if}
+					<datalist id="order-carriers">
+						{#each ['USPS', 'UPS', 'FedEx', 'DHL', 'Royal Mail', 'Canada Post'] as c (c)}
+							<option value={c}></option>
+						{/each}
+					</datalist>
 				</div>
 				<div class="grid gap-3 sm:grid-cols-2">
 					<label class="block">
