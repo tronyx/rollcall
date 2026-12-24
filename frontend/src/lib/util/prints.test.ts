@@ -410,4 +410,19 @@ describe('printLotMix', () => {
 		expect(printLotMix(p, () => spool('b', 'a123'))).toEqual([]);
 		expect(printLotMix(p, () => undefined)).toEqual([]);
 	});
+
+	it('passes over a logged slot whose spool was deleted', () => {
+		const p = {
+			slots: [
+				{ slot: 1, status: 'logged', spool: spool('a', 'A123') },
+				{ slot: 2, status: 'logged', spool: null },
+				{ slot: 3, status: 'logged', spool: spool('c', 'C789') }
+			]
+		} as unknown as Print;
+		expect(printLotMix(p, () => undefined)).toEqual([
+			{ name: 'Bambu Lab PLA · Black', lots: ['A123', 'C789'] }
+		]);
+		p.slots.pop();
+		expect(printLotMix(p, () => undefined)).toEqual([]);
+	});
 });

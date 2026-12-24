@@ -5,9 +5,11 @@ import {
 	heldNote,
 	inTreeOrder,
 	locationLabel,
+	locationPath,
 	placeable,
 	roomFor,
 	roomNote,
+	shelfNote,
 	withInsides
 } from './locations.ts';
 
@@ -47,6 +49,24 @@ describe('locations', () => {
 		const box = { ...loc('Box', 'owner'), kind: 'dry_box' as const };
 		for (const list of [placeable([box, shelf]), placeable([box, shelf], { owner_username: null })])
 			expect(names(inTreeOrder(list).map((x) => x.location))).toEqual(['Box', 'Shelf']);
+	});
+	it('marks the Shelf once it has another name', () => {
+		const shelf = { ...loc('Shelf', 'owner'), is_shelf: true };
+		const rack = { ...loc('Garage rack', 'owner'), is_shelf: true };
+		const box = { ...loc('Box', 'owner'), parent_id: 'Garage rack' };
+		expect(shelfNote(shelf)).toBe('');
+		expect(shelfNote({ ...shelf, name: ' shelf ' })).toBe('');
+		expect(shelfNote({ ...shelf, name: 'The Shelf' })).toBe('');
+		expect(shelfNote({ ...shelf, name: 'Shelf 2' })).toBe(' (the Shelf)');
+		expect(shelfNote(rack)).toBe(' (the Shelf)');
+		expect(shelfNote(loc('Garage rack', 'owner'))).toBe('');
+		expect(locationLabel(shelf)).toBe('Shelf');
+		expect(locationLabel(rack)).toBe('Garage rack (the Shelf)');
+		// In a sentence it goes by its name.
+		expect(locationPath(rack)).toBe('Garage rack');
+		expect(locationPath(loc('Alice edit', 'edit', 'alice'))).toBe('Alice edit (alice)');
+		// Only the Shelf itself: not the locations inside it.
+		expect(locationLabel(box, [rack, box])).toBe('Garage rack › Box');
 	});
 	it('keeps a spool with its owner', () => {
 		expect(names(placeable(all, { owner_username: null }))).toEqual(['Mine']);

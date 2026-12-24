@@ -10,7 +10,13 @@
 	import SpoolPrinterSlot from '#lib/components/spool/SpoolPrinterSlot.svelte';
 	import { printerList } from '#lib/state/printers.svelte.ts';
 	import type { SpoolView } from '#lib/state/spoolView.svelte.ts';
-	import { inTreeOrder, locationLabel, roomFor, roomNote } from '#lib/util/locations.ts';
+	import {
+		inTreeOrder,
+		locationLabel,
+		locationPath,
+		roomFor,
+		roomNote
+	} from '#lib/util/locations.ts';
 	import { spoolLabel } from '#lib/util/prints.ts';
 	import { statusChoices } from '#lib/util/spoolList.ts';
 
@@ -37,7 +43,7 @@
 		if (spool.location_id === id) return `It's already in ${l.name}.`;
 		if (askAboutRoom(l)) return `${l.name} is full: choose what to do.`;
 		return (await view.quickSave({ location_id: id }))
-			? `Moved to ${locationLabel(l, view.locations)}.`
+			? `Moved to ${locationPath(l, view.locations)}.`
 			: view.actionError;
 	}
 

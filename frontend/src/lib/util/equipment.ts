@@ -38,9 +38,13 @@ export function filterEquipment(items: Equipment[], f: EquipmentFilter): Equipme
 	);
 }
 
-/** How many items are running low. */
-export function lowCount(items: Pick<Equipment, 'running_low'>[]): number {
-	return items.filter((e) => e.running_low).length;
+/**
+ * How many items are running low among those the filters would show: the
+ * tab, brand, printer, search and retired ones, whether only the low ones
+ * are shown or not.
+ */
+export function lowCount(items: Equipment[], f: EquipmentFilter = {}): number {
+	return filterEquipment(items, { ...f, low: true }).length;
 }
 
 /** An item with a minimum: "2 left, keep 3"; null without one. */
@@ -55,6 +59,18 @@ export function withLow(search: string, low: boolean): string {
 	else p.delete('low');
 	const s = p.toString();
 	return s ? `?${s}` : '';
+}
+
+/** The filters an address can set (`?category=`, `brand_id`, `printer`, `low=1`). */
+export function addressFilter(
+	params: Pick<URLSearchParams, 'get'>
+): Required<Pick<EquipmentFilter, 'category' | 'brand_id' | 'printer' | 'low'>> {
+	return {
+		category: (params.get('category') as EquipmentCategory | null) ?? '',
+		brand_id: params.get('brand_id') ?? '',
+		printer: params.get('printer') ?? '',
+		low: params.get('low') === '1'
+	};
 }
 
 /** "BUILD_PLATE" or "build plate" as "Build plate"; null for no kind. */

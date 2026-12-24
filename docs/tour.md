@@ -18,9 +18,9 @@ More: [accounts and signing in](accounts.md#-accounts-and-signing-in), [your inv
 
 The home page is your filament. Each card shows a spool's color, brand, material and product line, its status and tags (such as **abrasive** or **needs drying**), where it is, its label code, and what the filament left on it is worth. A bar shows how much is left, in grams, metres and percent. The tiles at the top count your spools, the filament left, what that filament is worth (from what you paid, for the share left on each spool; spools without a price aren't in it), and the spools under your low-stock weight (counting the other spools of the same filament). A notice says when prints need a spool picked, and **Time to reorder** is your shopping list.
 
-Search finds spools by any word. The color chips and filters narrow the list by material, brand, location, status, color and finish, and each drop-down can pick several at once. Switch between cards and a list, star the spools you reach for, and **Select** several to move, dry or change them at once. On each card, `−10g`, `−50g`, the menu for weighing or setting what's left, and **Log print** update the weight in a tap. **Scan** reads a QR label or a barcode, and **Add spool** adds one.
+Search finds spools by any word. The color chips and filters narrow the list by material, brand, location, status, color and finish, and each drop-down can pick several at once. Switch between cards and a list, star the spools you reach for, and **Select** several to move, dry or change them at once. On each card, `−10g`, `−50g`, the menu for weighing or setting what's left, and **Log print** update the weight in a tap. **Scan** reads a QR label or a barcode, **Stocktake** checks that the spools in a location are where Rollcall says, and **Add spool** adds one.
 
-![The dashboard](images/dashboard.png)
+![The dashboard: the Scan, Stocktake and Add spool buttons, the tiles with the Value and Includes 2 converted, the filters with Not checked in 6 months, and spool cards](images/dashboard.png)
 
 Several spools of the same filament are one entry, such as `2 × 1,000 g`, with the weight left across them:
 
@@ -59,9 +59,9 @@ More: [adding a spool](spools.md#-adding-a-spool), [reading a label](spools.md#-
 
 ## 🔎 A spool's page
 
-Everything about one spool: the filament, the maker's temperatures and drying, the weight history, photos, the printer slot it's in (a loaded spool's **Location**, with **Goes back to** for where it lives), and colors from your stock that go with it. From here you weigh it, set what's left, log a print, move it, dry it, take one spool out of an entry, write an NFC tag, or print its label.
+Everything about one spool: the filament, the maker's temperatures and drying, the weight history, photos, the printer slot it's in (a loaded spool's **Location**, with **Goes back to** for where it lives), colors from your stock that go with it, and **Prices paid**, what you paid for the filament before. From here you weigh it, set what's left, log a print, move it, dry it, take one spool out of an entry, write an NFC tag, or print its label.
 
-![A spool's page](images/spool-page.png)
+![A spool's page: its weight and buttons, Status and Goes back to for a spool in a printer, and This spool with Last checked](images/spool-page.png)
 
 **Tuned settings** keeps what prints well for this filament on each printer, and exports it as an OrcaSlicer or Bambu Studio preset:
 
@@ -75,9 +75,9 @@ More: [the spool page](spools.md#-the-spool-page), [tuned settings](filament-car
 
 ## 🧰 Printers and equipment
 
-Your printers, and for each one its nozzles, AMS units, build plates, tools and spares. Your dryers have their own section after the printers, with what's drying in each slot and how long is left. Connect a Bambu Lab, Klipper (a Snapmaker U1 among them), Prusa or OctoPrint printer here, and Rollcall logs its prints by itself. Print hours and grams are counted for what's on a printer, and a badge says when something is due for replacement.
+Your printers, and for each one its nozzles, AMS units, build plates, tools and spares. Your dryers have their own section after the printers, with what's drying in each slot and how long is left. Connect a Bambu Lab, Klipper (a Snapmaker U1 among them), Prusa or OctoPrint printer here, and Rollcall logs its prints by itself. Print hours and grams are counted for what's on a printer, and a badge says when something is due for replacement. Each printer has its maintenance jobs and their log, and a spare with a **Keep at least** shows **Running low** when you have fewer.
 
-![The printers and equipment page, showing one printer's items](images/equipment.png)
+![The printers and equipment page: a printer with 1 task due, the dryers, a notice that 1 item is running low, and a nozzle marked Running low with 1 left, keep 3 and Used one](images/equipment.png)
 
 Klipper printers, the Snapmaker U1, SpoolPainter and SpoolSense can also use Rollcall as their Spoolman server, with an address you make under **Settings › Apps and printers**.
 
@@ -89,13 +89,13 @@ More: [printers and equipment](printers.md#-printers-and-equipment), [connecting
 
 Every print, newest first: where it came from, which spools it took from and how much, and what it cost in filament and power. Prints from a connected printer show up by themselves, with their grams from the printer or the slicer script. Prints from the slicer script wait as **sliced, not printed yet** until a printer reports them. A print that needs you, to pick a spool or enter its grams, is under **Needs a spool**.
 
-On each print you can pick or change a spool, add a filament, set how many pieces it made, mark it failed, **Print again**, link it to a model, put it in a project, keep photos of how it came out, or undo it.
+A print that took one filament from spools of different lots is marked **Mixed lots**, since their color may differ. On each print you can pick or change a spool, add a filament, set how many pieces it made, mark it failed, **Print again**, link it to a model, put it in a project, keep photos of how it came out, or undo it.
 
 **Queue** at the top lists what to print next, in your order. Prints tick off its copies as they finish, and each entry says whether your spools have the filament for it.
 
 ![The print queue: two entries with their plate, printer, time and filament, one with 2 of 4 done and spools that cover it, one short of filament, and an order's item to queue under For your orders](images/print-queue.png)
 
-![The Prints page: Queue at the top, each print folded to one line with its colors, date, printer, time, grams, cost and order, a slice waiting to be printed, and one print open with its spool, buttons and Photos (2)](images/prints.png)
+![The Prints page: Queue at the top, each print folded to one line with its colors, date, printer, time, grams, cost and order, one marked Mixed lots, a slice waiting to be printed, and one print open with its spool](images/prints.png)
 
 More: [prints from your slicer](prints.md#-prints-from-your-slicer), [how Rollcall picks the spool](prints.md#-how-rollcall-picks-the-spool), [projects and failed prints](prints.md#-projects-and-failed-prints), [the print queue](prints.md#-the-print-queue), [power costs](prints.md#-power-costs).
 
@@ -113,7 +113,7 @@ More: [model library](models.md#-model-library).
 
 ## 🛒 Shop
 
-Off until you turn it on in Settings. Its menu on the left has Orders, Customers, the Sales report and the Price calculator. The orders you sell, with what is printed for each, when it is due, its status and its total. An order's page holds its customer, items and prices, moves it from quote to completed (through **Assembling**, for one printed in parts), counts prints toward it, charges it only its pieces of a plate, and shows what you made. **Invoice** gives a page to print or save as a PDF. **Sales report** shows what you sold and made by month, your best sellers, top customers and where it sold.
+Off until you turn it on in Settings. Its menu on the left has Orders, Customers, the Sales report and the Price calculator. The orders you sell, with what is printed for each, when it is due, its status and its total. An order's page holds its customer, items and prices, moves it from quote to completed (through **Assembling**, for one printed in parts), goes out by **Ship**, **Pickup** or **Delivery**, counts prints toward it, charges it only its pieces of a plate, and shows what you made. **Invoice** gives a page to print or save as a PDF. **Sales report** shows what you sold and made by month, your best sellers, top customers and where it sold.
 
 ![The Orders page: open orders with what is printed, their status and total, among them a shipped order marked Unpaid](images/orders.png)
 
@@ -121,9 +121,9 @@ More: [orders](orders.md).
 
 ## 📊 Stats
 
-What you printed over the last 3, 6, 12 or 24 months: prints, filament used, filament and electricity cost, and failed prints. It also shows grams by month, and by material, brand, printer (with each printer's electricity) and project, and your **Records**, such as your most printed model and longest print. **Share your stock** makes a picture of your collection.
+What you printed over the last 3, 6, 12 or 24 months: prints, filament used, filament and electricity cost, and failed prints. It also shows grams by month, and by material, brand, printer (with each printer's electricity) and project, and your **Records**, such as your most printed model and longest print. **Slicer accuracy** compares the slicer's grams with what your scale saw. **Share your stock** makes a picture of your collection.
 
-![The Stats page: prints, filament used and costs, records, filament by month, and grams by material, brand and printer, with each printer's electricity](images/stats.png)
+![The Stats page: prints, filament used and costs, records, filament by month, and grams by material, brand and printer, with each printer's electricity, why prints failed, and Slicer accuracy by filament and printer](images/stats.png)
 
 More: [stats](prints.md#-stats), [share images](spools.md#-share-images).
 
@@ -149,9 +149,9 @@ More: [QR labels](labels-and-tags.md#-qr-labels), [designing labels](labels-and-
 
 ## 🔧 Settings
 
-Your own settings come first: general, appearance, locations, shop, your account, notifications, AI assistants, apps and printers, custom fields and exporting spools. Under them are the server's, for admins: accounts, materials, reusable spools, backups, AI, email, Home Assistant and logging. A **?** beside a field opens a short explanation of it.
+Your own settings come first: general, appearance, locations, shop, your account, notifications, AI assistants, apps and printers, custom fields and exporting spools. Under them are the server's, for admins: accounts, materials, reusable spools, backups, AI, email, Home Assistant, logging, data kept and exchange rates. A **?** beside a field opens a short explanation of it.
 
-![The settings page](images/settings.png)
+![The settings page: the menu of your settings and the server's, and General with Flag spools not checked](images/settings.png)
 
 **Appearance** sets the theme, light or dark, and workshop mode, for each browser:
 

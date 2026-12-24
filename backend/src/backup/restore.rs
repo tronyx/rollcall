@@ -122,7 +122,13 @@ pub async fn restore_opts(
     path: &Path,
     options: &RestoreOptions,
 ) -> AppResult<Restored> {
-    let _busy = BUSY.lock().await;
+    let _busy = match BUSY.try_lock() {
+        Ok(busy) => busy,
+        Err(_) => {
+            tracing::info!("restore: waiting for a backup or the daily clean-up to finish");
+            BUSY.lock().await
+        }
+    };
     tracing::debug!("restore: opening {}", path.display());
     let unlocked = unlock(db, path, options.password.as_deref()).await?;
     tracing::debug!(
@@ -168,6 +174,9 @@ pub async fn restore_opts(
     // as at start-up, so none is without it until a restart. (Not in
     // `write_plan`: checking a backup counts the rows it loads.)
     crate::repo::lookups::make_shelves_in(&mut tx).await?;
+    // The restored humidity readings aren't thinned as far as this
+    // server's were: the next clean-up goes through all of them.
+    crate::repo::retention::forget_thinning(&mut tx).await?;
 
     // The photo files go in before the commit, so the rows never name a file
     // that isn't there. If the commit fails, the startup cleanup removes them.

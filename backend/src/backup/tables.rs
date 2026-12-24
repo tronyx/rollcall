@@ -33,6 +33,10 @@ pub const NOT_BACKED_UP: &[(&str, &str)] = &[
     ("app_settings", "backup_remote_last_name"),
     ("app_settings", "backup_remote_last_error"),
     ("app_settings", "backup_remote_last_error_at"),
+    // How far the daily clean-up has thinned this server's humidity
+    // readings: a restore forgets it, and the next clean-up starts over.
+    ("app_settings", "humidity_thinned_before"),
+    ("app_settings", "humidity_thinned_at"),
     // How the checks of this server's backup files went.
     ("backup_checks", "*"),
     // What the background jobs were doing.

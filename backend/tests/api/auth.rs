@@ -612,7 +612,7 @@ async fn a3_sign_in(app: &Router, username: &str, password: &str) -> (header::He
 }
 
 /// Makes an API token as `auth` and returns it as a Bearer header.
-async fn a3_token(
+pub(crate) async fn a3_token(
     app: &Router,
     auth: &(header::HeaderName, String),
     body: Value,
@@ -633,7 +633,7 @@ async fn a3_token(
 }
 
 /// An admin (the first account), a member and a viewer, each signed in.
-async fn a3_three_roles(
+pub(crate) async fn a3_three_roles(
     app: &Router,
 ) -> (
     (header::HeaderName, String),

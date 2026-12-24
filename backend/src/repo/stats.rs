@@ -344,7 +344,7 @@ pub async fn usage(pool: &Db, me: Uuid, months: u32, tz: FixedOffset) -> AppResu
             .bind(since),
         )
         .await?;
-    let mut stats = summarize(&used, &other, now, months, pending_prints);
+    let (mut stats, kept) = summarize(&used, &other, now, months, pending_prints);
     // Each print's electricity was priced when it was logged; the amounts
     // are added up as kept and the total rounded.
     let power = super::power::total(pool, me, Some(since)).await?;
@@ -372,13 +372,23 @@ pub async fn usage(pool: &Db, me: Uuid, months: u32, tz: FixedOffset) -> AppResu
     }
     stats.records = records(pool, me, since).await?;
     let rates = super::rates::load(pool).await?;
-    stats.totals.home = home_costs(&stats.totals, &power.costs, &rates, &currency);
+    stats.totals.home = home_costs(&kept, &power.costs, &rates, &currency);
     Ok(stats)
 }
 
+/// The cost totals as kept, past the cent: what [`home_costs`] converts,
+/// so each currency is rounded once, after it is converted, not before.
+#[derive(Default)]
+struct KeptCosts {
+    costs: BTreeMap<String, Decimal>,
+    failed: BTreeMap<String, Decimal>,
+    other: BTreeMap<String, Decimal>,
+}
+
 /// The cost totals added up in `home`, or None when nothing was converted.
+/// Converted from the unrounded amounts and rounded at the end.
 fn home_costs(
-    t: &UsageTotals,
+    t: &KeptCosts,
     power: &BTreeMap<String, Decimal>,
     rates: &super::rates::Rates,
     home: &str,
@@ -390,12 +400,12 @@ fn home_costs(
         }
         out
     };
-    let filament = add(&t.costs, &t.other_costs);
+    let filament = add(&t.costs, &t.other);
     let total = add(&filament, power);
     let parts = [
         rates.fold(&filament, home),
-        rates.fold(&t.failed_costs, home),
-        rates.fold(&t.other_costs, home),
+        rates.fold(&t.failed, home),
+        rates.fold(&t.other, home),
         rates.fold(&total, home),
     ];
     let converted: std::collections::BTreeSet<String> =
@@ -743,14 +753,15 @@ fn by_reason(reasons: HashMap<Option<PrintFailureReason>, Acc>) -> Vec<FailureRe
 }
 
 /// `used` by month and by what it was, for the `months` months up to
-/// `now`'s. A print belongs to the month it was in on `now`'s clock.
+/// `now`'s. A print belongs to the month it was in on `now`'s clock. Also
+/// the cost totals before they were rounded.
 fn summarize(
     used: &[UsedSlot],
     other: &[OtherUse],
     now: DateTime<FixedOffset>,
     months: u32,
     pending_prints: i64,
-) -> UsageStats {
+) -> (UsageStats, KeptCosts) {
     let since = month_start(now, months - 1);
     let mut totals = UsageTotals {
         pending_prints,
@@ -850,6 +861,11 @@ fn summarize(
     }
     totals.other_grams = other_total.other_grams.round_dp(1);
     totals.other_costs = other_total.other_costs;
+    let kept = KeptCosts {
+        costs: totals.costs.clone(),
+        failed: totals.failed_costs.clone(),
+        other: totals.other_costs.clone(),
+    };
     round_costs(&mut totals.other_costs);
 
     totals.prints = prints.len() as i64;
@@ -859,7 +875,7 @@ fn summarize(
     round_costs(&mut totals.costs);
     round_costs(&mut totals.failed_costs);
 
-    UsageStats {
+    let stats = UsageStats {
         totals,
         months: by_month
             .into_iter()
@@ -883,7 +899,8 @@ fn summarize(
         top_projects: ranked(project, 10, |k| Some(*k)),
         failure_reasons: by_reason(reasons),
         records: Default::default(),
-    }
+    };
+    (stats, kept)
 }
 
 /// A pair the slicer put under this many grams says more about the scale
@@ -929,6 +946,9 @@ struct AccuracyEvent {
     duration_s: Option<i32>,
     printer_id: Option<Uuid>,
     printer_name: Option<String>,
+    /// Where reading the spool's log starts (see [`accuracy_events`]); None
+    /// to read all of it.
+    read_from: Option<DateTime<Utc>>,
 }
 
 /// What a pair's prints were printed on so far.
@@ -1014,10 +1034,14 @@ struct SpoolPairs<'a> {
 }
 
 impl SpoolPairs<'_> {
-    fn read(&mut self, events: &[&AccuracyEvent]) {
+    /// Reads one spool's log, as [`accuracy_events`] fetched it. Returns
+    /// false, counting nothing, when the log was cut short at a weigh-in
+    /// that a print was running over: the pair may then start further
+    /// back, so the caller reads the spool's whole log instead.
+    fn read(&mut self, events: &[&AccuracyEvent]) -> bool {
         use crate::models::WeightEventKind;
         let Some(first) = events.first() else {
-            return;
+            return true;
         };
         // When each of the spool's prints ran. A scale that reports while
         // the spool prints logs weigh-ins on the way down; those say
@@ -1036,6 +1060,30 @@ impl SpoolPairs<'_> {
             })
             .collect();
         let printing = |at: DateTime<Utc>| windows.iter().any(|(s, e)| *s < at && at < *e);
+        // Lines before where the log was cut are only there for their
+        // print's window, which runs on past the cut.
+        let events = match first.read_from {
+            Some(from) => {
+                let kept = &events[events.partition_point(|e| e.created_at < from)..];
+                // The weigh-ins the log starts with, up to its first other
+                // line after the cut: one of them opens the next pair, unless
+                // a print ran over every one of them. A log cut at another
+                // line (no weigh-in before it) has nothing open to lose.
+                let cut_at_weigh_in = kept
+                    .iter()
+                    .take_while(|e| e.created_at <= from)
+                    .any(|e| e.kind == WeightEventKind::WeighIn);
+                let mut opening = kept
+                    .iter()
+                    .take_while(|e| e.kind == WeightEventKind::WeighIn || e.created_at <= from)
+                    .filter(|e| e.kind == WeightEventKind::WeighIn);
+                if cut_at_weigh_in && opening.all(|e| printing(e.created_at)) {
+                    return false;
+                }
+                kept
+            }
+            None => events,
+        };
 
         let mut start: Option<Reading> = None;
         let mut close: Option<Reading> = None;
@@ -1079,6 +1127,7 @@ impl SpoolPairs<'_> {
         if let Some(c) = close {
             self.pair(first, start, c, &between);
         }
+        true
     }
 
     /// Counts the pair from `start` to `close`, if it says something.
@@ -1132,6 +1181,197 @@ impl SpoolPairs<'_> {
     }
 }
 
+/// The SQL that picks, for each of your spools, where reading its weight
+/// log starts (`read_from`) for pairs closed since `$2`. `$1` is you, `$3`
+/// a time before any line, for a spool with nothing to cut. A spool not
+/// weighed since `$2` is left out: every pair closes on a weigh-in.
+///
+/// A pair closed in range may have opened long before it, with prints on
+/// both sides of the range's start, so a log isn't cut at `since` but at a
+/// weigh-in the reading takes up from as if it had read everything:
+///
+/// - `last_change` is the spool's last line before `since` that isn't a
+///   weigh-in (a print, a quick deduct, a correction, the first line).
+/// - `t` is when that line's print started, when it is a logged print with
+///   a known start, else the line's own time. Weigh-ins from then until
+///   the print finished were taken while it ran (a scale that reports all
+///   the time), so they open nothing, and the cut goes back past them.
+/// - The cut is the last weigh-in before `last_change` and at or before
+///   `t`. By `last_change` it has opened the next pair (or a weigh-in
+///   right after it has, which is read too). A pair it closed ended before
+///   `since`, so it neither counts nor is skipped. Nothing before it can
+///   change a pair closed in range.
+/// - With no weigh-in by `t`, reading starts at `t`: with no weigh-in
+///   before, no pair is open there either way. With no `last_change` the
+///   whole log is read.
+///
+/// The cut still falls on a weigh-in some other print ran over (two prints
+/// at once, or a print known only by how long it ran) now and then:
+/// [`SpoolPairs::read`] then says so and the spool is read whole.
+///
+/// `cutoff` is one row per spool. Its `DISTINCT` (they are distinct anyway)
+/// keeps every database from folding it into the query that uses it,
+/// which would work the cut out again for every line.
+const CUTOFF: &str = r#"
+        WITH lc AS (
+            SELECT s.id AS spool_id,
+                   (SELECT max(n.created_at) FROM spool_weight_events n
+                    WHERE n.spool_id = s.id AND n.kind <> 'weigh_in' AND n.created_at < $2)
+                       AS last_change
+            FROM spools s
+            WHERE s.owner_id = $1
+              -- A pair closes on a weigh-in in range: no such weigh-in, no pair.
+              AND EXISTS (SELECT 1 FROM spool_weight_events w
+                          WHERE w.spool_id = s.id AND w.kind = 'weigh_in'
+                            AND w.created_at >= $2)
+        ),
+        lt AS (
+            SELECT c.spool_id, c.last_change,
+                   coalesce((SELECT min(p.started_at)
+                             FROM spool_weight_events n
+                             JOIN print_slots ps ON ps.weight_event_id = n.id
+                                                AND ps.status = 'logged'
+                             JOIN prints p ON p.id = ps.print_id
+                             WHERE n.spool_id = c.spool_id AND n.created_at = c.last_change
+                               AND n.kind = 'print' AND p.started_at < c.last_change),
+                            c.last_change) AS t
+            FROM lc c
+        ),
+        cutoff AS (
+            SELECT DISTINCT l.spool_id,
+                   coalesce((SELECT max(w.created_at) FROM spool_weight_events w
+                             WHERE w.spool_id = l.spool_id AND w.kind = 'weigh_in'
+                               AND w.created_at < l.last_change AND w.created_at <= l.t),
+                            l.t, $3) AS read_from
+            FROM lt l
+        )"#;
+
+/// The columns a pair is read from, and the joins they come from.
+const ACCURACY_LINES: &str = r#"
+        SELECT e.id, e.spool_id, e.kind, e.delta_g, e.weight_after_g, e.gross_reading_g,
+               e.created_at, s.spool_count,
+               s.filament_id, b.name AS f_brand, mt.code AS f_material,
+               f.product_name AS f_product, f.color_name AS f_color, f.color_hex AS f_color_hex,
+               ps.print_id AS slot_print, ps.grams AS slot_grams, p.owner_id AS print_owner,
+               p.started_at, p.finished_at, p.duration_s, p.printer_id, pr.name AS printer_name"#;
+
+const ACCURACY_JOINS: &str = r#"
+        JOIN spools s ON s.id = e.spool_id
+        JOIN filaments f ON f.id = s.filament_id
+        LEFT JOIN brands b ON b.id = f.brand_id
+        LEFT JOIN materials mt ON mt.id = f.material_id
+        LEFT JOIN print_slots ps ON ps.weight_event_id = e.id AND e.kind = 'print'
+                                AND ps.status = 'logged'
+        LEFT JOIN prints p ON p.id = ps.print_id
+        LEFT JOIN printers pr ON pr.id = p.printer_id"#;
+
+/// The lines of your spools' weight logs that pairs closed since `since`
+/// are read from, oldest first by spool: each log from its cut (see
+/// [`CUTOFF`]). A print's line finds its print through the logged slot
+/// that points at it; undoing the slot clears that.
+///
+/// The cut is a range on `(spool_id, created_at)`, which the database can
+/// read each log from. The prints logged before a cut that ran on past it
+/// (their finish set after they were logged, as when their times are
+/// changed) come too, before the cut, for their windows only: a second
+/// query looks for them among the prints finished since the earliest cut,
+/// also ones someone else logged on your spool. (Not a branch of the first
+/// query: MariaDB refuses `min(read_from)` over `cutoff` there.)
+async fn accuracy_events(
+    pool: &Db,
+    me: Uuid,
+    since: DateTime<Utc>,
+) -> AppResult<Vec<AccuracyEvent>> {
+    let never = DateTime::<Utc>::UNIX_EPOCH;
+    let sql = format!(
+        r#"{CUTOFF}{ACCURACY_LINES}, c.read_from
+        FROM cutoff c
+        JOIN spool_weight_events e ON e.spool_id = c.spool_id AND e.created_at >= c.read_from
+        {ACCURACY_JOINS}
+        ORDER BY e.spool_id, e.created_at, e.id"#
+    );
+    let mut events: Vec<AccuracyEvent> = pool.all(q(sql).bind(me).bind(since).bind(never)).await?;
+    let cuts: HashMap<Uuid, DateTime<Utc>> = events
+        .iter()
+        .filter_map(|e| Some((e.spool_id, e.read_from.filter(|f| *f > never)?)))
+        .collect();
+    let Some(earliest) = cuts.values().min().copied() else {
+        return Ok(events);
+    };
+    let sql = format!(
+        r#"{ACCURACY_LINES}, NULL AS read_from
+        FROM prints p
+        JOIN print_slots ps ON ps.print_id = p.id AND ps.status = 'logged'
+        JOIN spool_weight_events e ON e.id = ps.weight_event_id AND e.kind = 'print'
+        JOIN spools s ON s.id = e.spool_id
+        JOIN filaments f ON f.id = s.filament_id
+        LEFT JOIN brands b ON b.id = f.brand_id
+        LEFT JOIN materials mt ON mt.id = f.material_id
+        LEFT JOIN printers pr ON pr.id = p.printer_id
+        WHERE s.owner_id = $1 AND p.printed_at >= $2
+          AND p.finished_at > e.created_at AND e.created_at < $3"#
+    );
+    let running: Vec<AccuracyEvent> = pool.all(q(sql).bind(me).bind(earliest).bind(since)).await?;
+    let before = events.len();
+    for mut e in running {
+        let Some(&from) = cuts.get(&e.spool_id) else {
+            continue;
+        };
+        if e.created_at < from && e.finished_at.is_some_and(|f| f >= from) {
+            e.read_from = Some(from);
+            events.push(e);
+        }
+    }
+    if events.len() > before {
+        events.sort_by(|a, b| {
+            (a.spool_id, a.created_at, a.id).cmp(&(b.spool_id, b.created_at, b.id))
+        });
+    }
+    Ok(events)
+}
+
+/// All of the weight logs of the spools `ids` (yours), oldest first by spool.
+async fn whole_logs(pool: &Db, me: Uuid, ids: &[Uuid]) -> AppResult<Vec<AccuracyEvent>> {
+    let mut out = Vec::new();
+    for chunk in ids.chunks(super::spoolman::CHUNK) {
+        let sql = format!(
+            "{ACCURACY_LINES}, NULL AS read_from
+        FROM spool_weight_events e{ACCURACY_JOINS}
+        WHERE s.owner_id = $1 AND e.spool_id IN ({})
+        ORDER BY e.spool_id, e.created_at, e.id",
+            super::spoolman::marks(2, chunk.len())
+        );
+        let mut query = q(sql).bind(me);
+        for id in chunk {
+            query = query.bind(*id);
+        }
+        out.extend(pool.all::<AccuracyEvent>(query).await?);
+    }
+    Ok(out)
+}
+
+/// Every one of your spools' weight logs, whole.
+async fn all_logs(pool: &Db, me: Uuid) -> AppResult<Vec<AccuracyEvent>> {
+    let sql = format!(
+        "{ACCURACY_LINES}, NULL AS read_from
+        FROM spool_weight_events e{ACCURACY_JOINS}
+        WHERE s.owner_id = $1
+        ORDER BY e.spool_id, e.created_at, e.id"
+    );
+    Ok(pool.all(q(sql).bind(me)).await?)
+}
+
+/// A line joined to more than one slot is still one line.
+fn lines(events: &[AccuracyEvent]) -> Vec<&AccuracyEvent> {
+    let mut lines: Vec<&AccuracyEvent> = Vec::with_capacity(events.len());
+    for e in events {
+        if lines.last().is_none_or(|l| l.id != e.id) {
+            lines.push(e);
+        }
+    }
+    lines
+}
+
 /// `GET /api/stats/slicer-accuracy`: pairs of weigh-ins of your own spools
 /// with only prints between them, whose second weigh-in falls in the last
 /// `months` months on the clock `tz`. See [`SlicerAccuracy`].
@@ -1141,42 +1381,65 @@ pub async fn slicer_accuracy(
     months: u32,
     tz: FixedOffset,
 ) -> AppResult<crate::models::SlicerAccuracy> {
+    Ok(accuracy(pool, me, months, tz, Read::Cut).await?.0)
+}
+
+/// For tests: [`slicer_accuracy`] read from every spool's whole log, with
+/// no cut, to compare with.
+#[doc(hidden)]
+pub async fn slicer_accuracy_uncut(
+    pool: &Db,
+    me: Uuid,
+    months: u32,
+    tz: FixedOffset,
+) -> AppResult<crate::models::SlicerAccuracy> {
+    Ok(accuracy(pool, me, months, tz, Read::Whole).await?.0)
+}
+
+/// For tests: the ids of the weight-log lines [`slicer_accuracy`] read, and
+/// the spools it read again whole.
+#[doc(hidden)]
+pub async fn slicer_accuracy_read(
+    pool: &Db,
+    me: Uuid,
+    months: u32,
+    tz: FixedOffset,
+) -> AppResult<(Vec<i64>, Vec<Uuid>)> {
+    Ok(accuracy(pool, me, months, tz, Read::CutAndTell).await?.1)
+}
+
+/// How [`accuracy`] reads the logs.
+#[derive(Clone, Copy, PartialEq)]
+enum Read {
+    /// Each log from its cut.
+    Cut,
+    /// The same, also saying which lines it read (for tests).
+    CutAndTell,
+    /// Every log whole (for tests).
+    Whole,
+}
+
+async fn accuracy(
+    pool: &Db,
+    me: Uuid,
+    months: u32,
+    tz: FixedOffset,
+    how: Read,
+) -> AppResult<(crate::models::SlicerAccuracy, (Vec<i64>, Vec<Uuid>))> {
     use crate::models::{SlicerAccuracy, SlicerAccuracyRow, SlicerAccuracyTotal};
     let months = months.clamp(1, 120);
     let now = crate::db::now().with_timezone(&tz);
     let since = month_start(now, months - 1).with_timezone(&Utc);
-    // Only spools weighed at least twice can hold a pair. A print's line
-    // finds its print through the logged slot that points at it; undoing
-    // the slot clears that.
-    let events: Vec<AccuracyEvent> = pool
-        .all(
-            q(r#"
-        SELECT e.id, e.spool_id, e.kind, e.delta_g, e.weight_after_g, e.gross_reading_g,
-               e.created_at, s.spool_count,
-               s.filament_id, b.name AS f_brand, mt.code AS f_material,
-               f.product_name AS f_product, f.color_name AS f_color, f.color_hex AS f_color_hex,
-               ps.print_id AS slot_print, ps.grams AS slot_grams, p.owner_id AS print_owner,
-               p.started_at, p.finished_at, p.duration_s, p.printer_id, pr.name AS printer_name
-        FROM spool_weight_events e
-        JOIN spools s ON s.id = e.spool_id
-        JOIN filaments f ON f.id = s.filament_id
-        LEFT JOIN brands b ON b.id = f.brand_id
-        LEFT JOIN materials mt ON mt.id = f.material_id
-        LEFT JOIN print_slots ps ON ps.weight_event_id = e.id AND e.kind = 'print'
-                                AND ps.status = 'logged'
-        LEFT JOIN prints p ON p.id = ps.print_id
-        LEFT JOIN printers pr ON pr.id = p.printer_id
-        WHERE s.owner_id = $1
-          AND e.spool_id IN (SELECT w.spool_id FROM spool_weight_events w
-                             JOIN spools ws ON ws.id = w.spool_id
-                             WHERE ws.owner_id = $1 AND w.kind = 'weigh_in'
-                             GROUP BY w.spool_id HAVING count(*) > 1)
-        ORDER BY e.spool_id, e.created_at, e.id
-        "#)
-            .bind(me),
-        )
-        .await?;
-
+    let mut events = if how == Read::Whole {
+        all_logs(pool, me).await?
+    } else {
+        accuracy_events(pool, me, since).await?
+    };
+    let read: Vec<i64> = if how == Read::CutAndTell {
+        lines(&events).iter().map(|e| e.id).collect()
+    } else {
+        Vec::new()
+    };
     let mut groups: HashMap<(Uuid, Option<Uuid>), AccuracyAcc> = HashMap::new();
     let mut skipped = 0;
     let mut reader = SpoolPairs {
@@ -1185,15 +1448,20 @@ pub async fn slicer_accuracy(
         groups: &mut groups,
         skipped: &mut skipped,
     };
-    // A line joined to more than one slot is still one line.
-    let mut lines: Vec<&AccuracyEvent> = Vec::with_capacity(events.len());
-    for e in &events {
-        if lines.last().is_none_or(|l| l.id != e.id) {
-            lines.push(e);
+    // A spool whose log was cut at a weigh-in a print ran over is read
+    // again, whole: all of them in one go.
+    let mut again = Vec::new();
+    for spool in lines(&events).chunk_by(|a, b| a.spool_id == b.spool_id) {
+        if !reader.read(spool) {
+            again.push(spool[0].spool_id);
         }
     }
-    for spool in lines.chunk_by(|a, b| a.spool_id == b.spool_id) {
-        reader.read(spool);
+    if !again.is_empty() {
+        let whole = whole_logs(pool, me, &again).await?;
+        for spool in lines(&whole).chunk_by(|a, b| a.spool_id == b.spool_id) {
+            reader.read(spool);
+        }
+        events.extend(whole);
     }
     // The printer's name, from any of your prints on it.
     let names: HashMap<Uuid, String> = events
@@ -1242,7 +1510,7 @@ pub async fn slicer_accuracy(
         slicer_g: out.total.slicer_g.round_dp(1),
         scale_g: out.total.scale_g.round_dp(1),
     };
-    Ok(out)
+    Ok((out, (read, again)))
 }
 
 #[cfg(test)]
@@ -1325,7 +1593,7 @@ mod tests {
             other(b, utc(2026, 2, 10, 9), 20, None),
         ];
         let prints = [slot(utc(2026, 3, 10, 12), 100)];
-        let s = summarize(&prints, &rows, now, 2, 0);
+        let (s, _) = summarize(&prints, &rows, now, 2, 0);
         assert_eq!(s.totals.grams, Decimal::from(100));
         assert_eq!(s.totals.other_grams, Decimal::from(60));
         assert_eq!(s.totals.other_costs["EUR"], Decimal::from(4));
@@ -1363,6 +1631,7 @@ mod tests {
         let now = utc(2026, 3, 15, 12);
         let grams = |tz: i32| -> Vec<(String, String)> {
             summarize(&used, &[], now.with_timezone(&clock(tz).unwrap()), 2, 0)
+                .0
                 .months
                 .into_iter()
                 .map(|m| (m.month, m.grams.to_string()))
@@ -1377,5 +1646,241 @@ mod tests {
         assert_eq!(grams(0), months("0", "15"));
         assert_eq!(grams(60), months("0", "15"));
         assert_eq!(grams(-300), months("10", "5"));
+    }
+
+    /// The cut that [`CUTOFF`] makes, done again here on random logs: read
+    /// from it, every log gives what reading all of it gives.
+    mod cut_matches_whole {
+        use super::*;
+        use crate::models::WeightEventKind as K;
+
+        struct Rng(u64);
+        impl Rng {
+            fn next(&mut self) -> u64 {
+                self.0 ^= self.0 << 13;
+                self.0 ^= self.0 >> 7;
+                self.0 ^= self.0 << 17;
+                self.0
+            }
+            fn below(&mut self, n: u64) -> i64 {
+                (self.next() % n) as i64
+            }
+        }
+
+        fn ev(id: i64, spool: Uuid, fil: Uuid, kind: K, at: DateTime<Utc>) -> AccuracyEvent {
+            AccuracyEvent {
+                id,
+                spool_id: spool,
+                kind,
+                delta_g: Decimal::ZERO,
+                weight_after_g: Decimal::ZERO,
+                gross_reading_g: None,
+                created_at: at,
+                spool_count: 1,
+                filament_id: fil,
+                f_brand: None,
+                f_material: None,
+                f_product: None,
+                f_color: None,
+                f_color_hex: None,
+                slot_print: None,
+                slot_grams: None,
+                print_owner: None,
+                started_at: None,
+                finished_at: None,
+                duration_s: None,
+                printer_id: None,
+                printer_name: None,
+                read_from: None,
+            }
+        }
+
+        type Out = (Vec<(Option<Uuid>, i64, Vec<i64>, Decimal, Decimal)>, i64);
+
+        fn run(since: DateTime<Utc>, me: Uuid, logs: &[Vec<&AccuracyEvent>]) -> Out {
+            let mut groups = HashMap::new();
+            let mut skipped = 0;
+            let mut r = SpoolPairs {
+                since,
+                me,
+                groups: &mut groups,
+                skipped: &mut skipped,
+            };
+            for l in logs {
+                assert!(r.read(l));
+            }
+            let mut v: Vec<_> = groups
+                .into_iter()
+                .map(|((_, p), a)| {
+                    let mut w: Vec<i64> = a.weigh_ins.into_iter().collect();
+                    w.sort();
+                    (p, a.pairs, w, a.slicer_g, a.scale_g)
+                })
+                .collect();
+            v.sort();
+            (v, skipped)
+        }
+
+        #[test]
+        fn a_cut_log_reads_as_the_whole_log() {
+            let me = Uuid::from_u128(1);
+            let spool = Uuid::from_u128(2);
+            let fil = Uuid::from_u128(3);
+            let base = Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap();
+            let min = chrono::Duration::minutes;
+            let mut rng = Rng(0x9E3779B97F4A7C15);
+            let (mut fallbacks, mut cut, mut nonempty, mut skips) = (0, 0, 0, 0);
+            for case in 0..100_000 {
+                let n = 3 + rng.below(14);
+                let mut events = Vec::new();
+                let mut weight = 900i64;
+                for id in 0..n {
+                    let at = base + min(rng.below(40));
+                    let k = match rng.below(100) {
+                        0..=44 => K::WeighIn,
+                        45..=84 => K::Print,
+                        85..=92 => K::QuickAdjust,
+                        _ => K::Correction,
+                    };
+                    let mut e = ev(id, spool, fil, k, at);
+                    if k == K::WeighIn {
+                        weight -= rng.below(120) - 10;
+                        let w = weight.max(0);
+                        e.weight_after_g = Decimal::from(w);
+                        e.gross_reading_g = Some(Decimal::from(
+                            w + 250 + if rng.below(10) == 0 { 3 } else { 0 },
+                        ));
+                    } else if k == K::Print {
+                        let g = 5 + rng.below(90);
+                        e.delta_g = Decimal::from(-g);
+                        if rng.below(100) < 85 {
+                            e.slot_print = Some(Uuid::from_u128(100 + id as u128));
+                            e.slot_grams = Some(Decimal::from(g));
+                            e.print_owner = Some(me);
+                            e.printer_id = Some(Uuid::from_u128(10 + rng.below(2) as u128));
+                            match rng.below(4) {
+                                0 => {}
+                                1 => e.started_at = Some(at - min(rng.below(15))),
+                                2 => {
+                                    e.started_at = Some(at - min(rng.below(15)));
+                                    e.finished_at = Some(at + min(rng.below(20) - 5));
+                                }
+                                _ => {
+                                    e.duration_s = Some((rng.below(15) * 60) as i32);
+                                    if rng.below(2) == 0 {
+                                        e.finished_at = Some(at + min(rng.below(20) - 5));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    events.push(e);
+                }
+                events.sort_by_key(|e| (e.created_at, e.id));
+                let since =
+                    base + min(rng.below(42)) + chrono::Duration::seconds(30 * rng.below(2));
+                let whole: Vec<&AccuracyEvent> = events.iter().collect();
+                let want = run(since, me, std::slice::from_ref(&whole));
+
+                // What the SQL does.
+                let last_change = events
+                    .iter()
+                    .filter(|e| e.kind != K::WeighIn && e.created_at < since)
+                    .map(|e| e.created_at)
+                    .max();
+                let read_from = Some(match last_change {
+                    None => DateTime::<Utc>::UNIX_EPOCH,
+                    Some(l) => {
+                        let t = events
+                            .iter()
+                            .filter(|e| e.kind != K::WeighIn && e.created_at == l)
+                            .map(|e| match (e.kind, e.slot_print, e.started_at) {
+                                (K::Print, Some(_), Some(s)) if s < l => s,
+                                _ => l,
+                            })
+                            .min()
+                            .unwrap();
+                        events
+                            .iter()
+                            .filter(|e| {
+                                e.kind == K::WeighIn && e.created_at < l && e.created_at <= t
+                            })
+                            .map(|e| e.created_at)
+                            .max()
+                            .unwrap_or(t)
+                    }
+                });
+                let mut bounded: Vec<AccuracyEvent> = Vec::new();
+                for e in &events {
+                    let keep = match read_from {
+                        None => true,
+                        Some(f) => {
+                            e.created_at >= f
+                                || (e.kind == K::Print
+                                    && e.slot_print.is_some()
+                                    && e.finished_at.is_some_and(|x| x >= f))
+                        }
+                    };
+                    if keep {
+                        let mut c = ev(e.id, spool, fil, e.kind, e.created_at);
+                        c.delta_g = e.delta_g;
+                        c.weight_after_g = e.weight_after_g;
+                        c.gross_reading_g = e.gross_reading_g;
+                        c.slot_print = e.slot_print;
+                        c.slot_grams = e.slot_grams;
+                        c.print_owner = e.print_owner;
+                        c.started_at = e.started_at;
+                        c.finished_at = e.finished_at;
+                        c.duration_s = e.duration_s;
+                        c.printer_id = e.printer_id;
+                        c.read_from = read_from;
+                        bounded.push(c);
+                    }
+                }
+                if bounded.len() < events.len() {
+                    cut += 1;
+                }
+                let b: Vec<&AccuracyEvent> = bounded.iter().collect();
+                let mut groups = HashMap::new();
+                let mut skipped = 0;
+                let ok = SpoolPairs {
+                    since,
+                    me,
+                    groups: &mut groups,
+                    skipped: &mut skipped,
+                }
+                .read(&b);
+                let got = if ok {
+                    run(since, me, std::slice::from_ref(&b))
+                } else {
+                    fallbacks += 1;
+                    assert!(groups.is_empty() && skipped == 0);
+                    want.clone()
+                };
+                if !want.0.is_empty() {
+                    nonempty += 1;
+                }
+                skips += want.1;
+                assert_eq!(
+                    got,
+                    want,
+                    "case {case}: since {since}\n{:#?}",
+                    events
+                        .iter()
+                        .map(|e| (
+                            e.id,
+                            e.kind,
+                            e.created_at,
+                            e.slot_print.is_some(),
+                            e.started_at,
+                            e.finished_at,
+                            e.duration_s
+                        ))
+                        .collect::<Vec<_>>()
+                );
+            }
+            // The cases cover what they should.
+            assert!(cut > 10_000 && fallbacks > 0 && nonempty > 1_000 && skips > 1_000);
+        }
     }
 }

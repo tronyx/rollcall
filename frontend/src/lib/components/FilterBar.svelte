@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { inTreeOrder } from '#lib/util/locations.ts';
+	import { inTreeOrder, shelfNote } from '#lib/util/locations.ts';
 	import type { Brand, CustomField, Location, Material, SpoolFilter } from '#lib/api/types.ts';
 	import CustomFieldInput from './CustomFieldInput.svelte';
 	import MultiSelect from './MultiSelect.svelte';
@@ -78,7 +78,7 @@
 		})),
 		...inTreeOrder(locations).map(({ location: l, depth }) => ({
 			value: l.id,
-			label: l.owner_username ? `${l.name} (${l.owner_username})` : l.name,
+			label: l.owner_username ? `${l.name} (${l.owner_username})` : l.name + shelfNote(l),
 			depth
 		}))
 	]);

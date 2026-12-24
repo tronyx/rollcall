@@ -2085,3 +2085,470 @@ async fn slicer_accuracy_skips_readings_that_cant_be_right() {
     }
     assert_eq!(report["skipped"], 4);
 }
+
+/// Changes a spool's weight some other way than a weigh-in or a print.
+async fn change_weight(app: &Router, spool: &str, kind: &str, delta: f64) {
+    let (status, body) = call(
+        app,
+        Method::POST,
+        &format!("/spools/{spool}/weight"),
+        Some(json!({ "kind": kind, "delta_g": delta })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+/// A correction (a new remaining weight) or filament put back on the spool
+/// between two weigh-ins breaks the pair, like a quick deduct does. The
+/// weigh-in after it opens the next pair.
+#[tokio::test]
+async fn slicer_accuracy_skips_a_correction_or_a_refill_between() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    let corrected = accuracy_spool(&app, "Corrected").await;
+    weigh(&app, &corrected, 1150.0).await;
+    print_on(&pool, &app, &corrected, 100.0, None).await;
+    change_weight(&app, &corrected, "correction", -5.0).await;
+    weigh(&app, &corrected, 1040.0).await;
+    let refilled = accuracy_spool(&app, "Refilled").await;
+    weigh(&app, &refilled, 700.0).await;
+    print_on(&pool, &app, &refilled, 100.0, None).await;
+    change_weight(&app, &refilled, "correction", 400.0).await;
+    weigh(&app, &refilled, 1000.0).await;
+    let report = accuracy(&app).await;
+    assert_eq!(report["rows"], json!([]), "{report}");
+    assert_eq!(
+        report["skipped"], 0,
+        "left out, not counted as bad readings"
+    );
+
+    // The weigh-in after the correction opens a clean pair.
+    print_on(&pool, &app, &corrected, 100.0, None).await;
+    weigh(&app, &corrected, 940.0).await;
+    let report = accuracy(&app).await;
+    let rows = report["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "{report}");
+    assert_eq!(rows[0]["name"], "Bambu Lab PETG HF · Corrected");
+    assert_eq!(rows[0]["slicer_g"], 100.0);
+    assert_eq!(rows[0]["scale_g"], 100.0);
+}
+
+/// The scale may see from half to twice what the slicer said, both ends
+/// included; outside that the pair is a bad reading.
+#[tokio::test]
+async fn slicer_accuracy_keeps_half_to_twice() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    // 900 g before each 100 g print; the gross after says what the scale saw.
+    for (color, after) in [
+        ("Half", 1100.0),
+        ("Under half", 1101.0),
+        ("Twice", 950.0),
+        ("Over twice", 949.0),
+    ] {
+        let spool = accuracy_spool(&app, color).await;
+        weigh(&app, &spool, 1150.0).await;
+        print_on(&pool, &app, &spool, 100.0, None).await;
+        weigh(&app, &spool, after).await;
+    }
+    let report = accuracy(&app).await;
+    assert_eq!(report["skipped"], 2, "{report}");
+    let mut kept: Vec<(String, f64)> = report["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            (
+                r["name"].as_str().unwrap().to_string(),
+                r["scale_g"].as_f64().unwrap(),
+            )
+        })
+        .collect();
+    kept.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(
+        kept,
+        [
+            ("Bambu Lab PETG HF · Half".to_string(), 50.0),
+            ("Bambu Lab PETG HF · Twice".to_string(), 200.0),
+        ]
+    );
+}
+
+/// Sets the times of a spool's weight log, in the order it was written.
+async fn stamp(pool: &Db, spool: &str, times: &[chrono::DateTime<chrono::Utc>]) {
+    let spool = uuid::Uuid::parse_str(spool).unwrap();
+    let ids: Vec<i64> = pool
+        .column(
+            rollcall::db::q("SELECT id FROM spool_weight_events WHERE spool_id = $1 ORDER BY id")
+                .bind(spool),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ids.len(), times.len(), "one time per line");
+    for (id, at) in ids.into_iter().zip(times) {
+        pool.run(
+            rollcall::db::q("UPDATE spool_weight_events SET created_at = $1 WHERE id = $2")
+                .bind(*at)
+                .bind(id),
+        )
+        .await
+        .unwrap();
+    }
+}
+
+async fn accuracy_over(app: &Router, months: u32) -> Value {
+    let (status, body) = call(
+        app,
+        Method::GET,
+        &format!("/stats/slicer-accuracy?months={months}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body
+}
+
+/// A pair opened before the months asked for and closed in them counts
+/// whole: every print since its first weigh-in, also those before the
+/// range. A pair closed before the range doesn't count, and isn't a
+/// skipped one either.
+#[tokio::test]
+async fn slicer_accuracy_reads_back_to_a_pairs_first_weigh_in() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    let spool = accuracy_spool(&app, "Black").await;
+    // 900 g; 50 g said, 50 g seen. Then 60 g and 40 g said, 110 g seen.
+    weigh(&app, &spool, 1150.0).await;
+    print_on(&pool, &app, &spool, 50.0, None).await;
+    weigh(&app, &spool, 1100.0).await;
+    print_on(&pool, &app, &spool, 60.0, None).await;
+    print_on(&pool, &app, &spool, 40.0, None).await;
+    weigh(&app, &spool, 990.0).await;
+    let now = chrono::Utc::now();
+    let old = now - chrono::Duration::days(400);
+    let min = chrono::Duration::minutes;
+    stamp(
+        &pool,
+        &spool,
+        &[
+            old - min(60),
+            old - min(50),
+            old - min(40),
+            old - min(30),
+            // The 60 g print before the range, the 40 g one in it.
+            old - min(20),
+            now - min(30),
+            now - min(20),
+        ],
+    )
+    .await;
+    let report = accuracy_over(&app, 12).await;
+    assert_eq!(report["total"]["pairs"], 1, "{report}");
+    assert_eq!(report["total"]["slicer_g"], 100.0, "{report}");
+    assert_eq!(report["total"]["scale_g"], 110.0, "{report}");
+    assert_eq!(report["total"]["weigh_ins"], 2, "{report}");
+    assert_eq!(report["skipped"], 0, "{report}");
+    let report = accuracy_over(&app, 24).await;
+    assert_eq!(report["total"]["pairs"], 2, "{report}");
+    assert_eq!(report["total"]["slicer_g"], 150.0, "{report}");
+}
+
+/// The last weigh-in before the range was taken while a print ran, so it
+/// opens nothing: the pair still runs from the weigh-in before that print.
+#[tokio::test]
+async fn slicer_accuracy_passes_over_a_weigh_in_during_a_print_across_the_range() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    let spool = accuracy_spool(&app, "Black").await;
+    // 900 g before; the scale follows a 100 g print down while a 20 g
+    // print is logged on the same spool, and 780 g after both.
+    weigh(&app, &spool, 1150.0).await;
+    weigh(&app, &spool, 1120.0).await;
+    weigh(&app, &spool, 1090.0).await;
+    print_on(&pool, &app, &spool, 20.0, None).await;
+    let long = print_on(&pool, &app, &spool, 100.0, None).await;
+    weigh(&app, &spool, 1030.0).await;
+    let now = chrono::Utc::now();
+    let old = now - chrono::Duration::days(400);
+    let min = chrono::Duration::minutes;
+    stamp(
+        &pool,
+        &spool,
+        &[
+            old - min(60),
+            old,
+            old + min(2),
+            old + min(3),
+            old + min(4),
+            now - min(30),
+            now - min(20),
+        ],
+    )
+    .await;
+    // The 100 g print ran from just after the first weigh-in until it was
+    // logged, in the range.
+    pool.run(
+        rollcall::db::q("UPDATE prints SET started_at = $1, finished_at = $2 WHERE id = $3")
+            .bind(old + min(1))
+            .bind(now - min(30))
+            .bind(uuid::Uuid::parse_str(&long).unwrap()),
+    )
+    .await
+    .unwrap();
+    let report = accuracy_over(&app, 12).await;
+    assert_eq!(report["total"]["pairs"], 1, "{report}");
+    assert_eq!(report["total"]["slicer_g"], 120.0, "{report}");
+    assert_eq!(report["total"]["scale_g"], 120.0, "{report}");
+    assert_eq!(report["total"]["weigh_ins"], 2, "{report}");
+}
+
+/// A print logged before the range whose time says it ran on into it: a
+/// weigh-in taken while it ran is passed over too.
+#[tokio::test]
+async fn slicer_accuracy_follows_a_print_running_on_into_the_range() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    let spool = accuracy_spool(&app, "Black").await;
+    weigh(&app, &spool, 1150.0).await;
+    let running = print_on(&pool, &app, &spool, 50.0, None).await;
+    weigh(&app, &spool, 1100.0).await;
+    print_on(&pool, &app, &spool, 50.0, None).await;
+    weigh(&app, &spool, 1050.0).await;
+    let now = chrono::Utc::now();
+    let old = now - chrono::Duration::days(400);
+    let min = chrono::Duration::minutes;
+    stamp(
+        &pool,
+        &spool,
+        &[
+            old - min(60),
+            old,
+            old + min(1),
+            old + min(2),
+            old + min(3),
+            now - min(20),
+        ],
+    )
+    .await;
+    pool.run(
+        rollcall::db::q("UPDATE prints SET started_at = $1, finished_at = $2 WHERE id = $3")
+            .bind(old + chrono::Duration::seconds(30))
+            .bind(now - min(30))
+            .bind(uuid::Uuid::parse_str(&running).unwrap()),
+    )
+    .await
+    .unwrap();
+    let report = accuracy_over(&app, 12).await;
+    assert_eq!(report["total"]["pairs"], 1, "{report}");
+    assert_eq!(report["total"]["slicer_g"], 100.0, "{report}");
+    assert_eq!(report["total"]["scale_g"], 100.0, "{report}");
+}
+
+/// The ids of a spool's weight log, in the order it was written.
+async fn line_ids(pool: &Db, spool: &str) -> Vec<i64> {
+    pool.column(
+        rollcall::db::q("SELECT id FROM spool_weight_events WHERE spool_id = $1 ORDER BY id")
+            .bind(uuid::Uuid::parse_str(spool).unwrap()),
+    )
+    .await
+    .unwrap()
+}
+
+async fn set_print_times(
+    pool: &Db,
+    print: &str,
+    started: chrono::DateTime<chrono::Utc>,
+    finished: chrono::DateTime<chrono::Utc>,
+) {
+    pool.run(
+        rollcall::db::q("UPDATE prints SET started_at = $1, finished_at = $2 WHERE id = $3")
+            .bind(started)
+            .bind(finished)
+            .bind(uuid::Uuid::parse_str(print).unwrap()),
+    )
+    .await
+    .unwrap();
+}
+
+/// Slicer accuracy reads each spool's log from a cut before the range, not
+/// all of it, and gets what reading all of it gets: with a scale that
+/// reported during a print before the range, a pair opened before the
+/// range, two prints at once, a print running on into the range, and a
+/// spool never weighed. Only a cut on a weigh-in another print ran over
+/// has the spool read again whole, and those are read together.
+#[tokio::test]
+async fn slicer_accuracy_cut_reads_what_the_whole_log_says() {
+    let pool = test_db().await;
+    let (app, me) = as_user(&pool, "alice").await;
+    let me = uuid::Uuid::parse_str(&me).unwrap();
+    let now = chrono::Utc::now();
+    let old = now - chrono::Duration::days(400);
+    let min = chrono::Duration::minutes;
+
+    // A scale that followed a 100 g print down, all before the range; a
+    // 20 g print and the closing weigh-in in it.
+    let scale = accuracy_spool(&app, "Scale").await;
+    weigh(&app, &scale, 1150.0).await;
+    weigh(&app, &scale, 1120.0).await;
+    weigh(&app, &scale, 1090.0).await;
+    let p = print_on(&pool, &app, &scale, 100.0, None).await;
+    print_on(&pool, &app, &scale, 20.0, None).await;
+    weigh(&app, &scale, 1030.0).await;
+    stamp(
+        &pool,
+        &scale,
+        &[
+            old - min(60),
+            old,
+            old + min(2),
+            old + min(3),
+            old + min(5),
+            now - min(30),
+            now - min(20),
+        ],
+    )
+    .await;
+    set_print_times(&pool, &p, old + min(1), old + min(5)).await;
+
+    // A pair closed before the range, and one opened before it.
+    let opened = accuracy_spool(&app, "Opened").await;
+    weigh(&app, &opened, 1150.0).await;
+    print_on(&pool, &app, &opened, 50.0, None).await;
+    weigh(&app, &opened, 1100.0).await;
+    print_on(&pool, &app, &opened, 60.0, None).await;
+    print_on(&pool, &app, &opened, 40.0, None).await;
+    weigh(&app, &opened, 990.0).await;
+    stamp(
+        &pool,
+        &opened,
+        &[
+            old - min(60),
+            old - min(50),
+            old - min(40),
+            old - min(30),
+            old - min(20),
+            now - min(30),
+            now - min(20),
+        ],
+    )
+    .await;
+
+    // Two prints at once: a short one logged while a long one ran on into
+    // the range, with the scale reporting.
+    let two = accuracy_spool(&app, "Two").await;
+    weigh(&app, &two, 1150.0).await;
+    weigh(&app, &two, 1120.0).await;
+    print_on(&pool, &app, &two, 20.0, None).await;
+    weigh(&app, &two, 1080.0).await;
+    let long = print_on(&pool, &app, &two, 100.0, None).await;
+    weigh(&app, &two, 1030.0).await;
+    stamp(
+        &pool,
+        &two,
+        &[
+            old - min(60),
+            old,
+            old + min(2),
+            old + min(3),
+            old + min(4),
+            now - min(30),
+            now - min(20),
+        ],
+    )
+    .await;
+    set_print_times(&pool, &long, old + min(1), now - min(30)).await;
+
+    // A print logged before the range whose times say it ran on into it.
+    let running = accuracy_spool(&app, "Running").await;
+    weigh(&app, &running, 1150.0).await;
+    let r = print_on(&pool, &app, &running, 50.0, None).await;
+    weigh(&app, &running, 1100.0).await;
+    print_on(&pool, &app, &running, 50.0, None).await;
+    weigh(&app, &running, 1050.0).await;
+    stamp(
+        &pool,
+        &running,
+        &[
+            old - min(60),
+            old,
+            old + min(1),
+            old + min(2),
+            old + min(3),
+            now - min(20),
+        ],
+    )
+    .await;
+    set_print_times(
+        &pool,
+        &r,
+        old + chrono::Duration::seconds(30),
+        now - min(30),
+    )
+    .await;
+
+    // Weighed only before the range: its pair counts over 24 months, but
+    // not over 12, where it isn't read at all.
+    let before = accuracy_spool(&app, "Before").await;
+    weigh(&app, &before, 1150.0).await;
+    print_on(&pool, &app, &before, 50.0, None).await;
+    weigh(&app, &before, 1100.0).await;
+    stamp(
+        &pool,
+        &before,
+        &[old - min(70), old - min(60), old - min(50), old - min(40)],
+    )
+    .await;
+
+    // Never weighed.
+    let never = accuracy_spool(&app, "Never").await;
+    print_on(&pool, &app, &never, 30.0, None).await;
+    print_on(&pool, &app, &never, 30.0, None).await;
+    stamp(&pool, &never, &[old - min(60), old, now - min(30)]).await;
+
+    let tz = rollcall::repo::stats::clock(0).unwrap();
+    for months in [1, 12, 24, 120] {
+        let cut = rollcall::repo::stats::slicer_accuracy(&pool, me, months, tz)
+            .await
+            .unwrap();
+        let whole = rollcall::repo::stats::slicer_accuracy_uncut(&pool, me, months, tz)
+            .await
+            .unwrap();
+        let (cut, whole) = (
+            serde_json::to_value(cut).unwrap(),
+            serde_json::to_value(whole).unwrap(),
+        );
+        assert_eq!(cut, whole, "{months} months");
+    }
+    let report = accuracy_over(&app, 12).await;
+    assert_eq!(report["total"]["pairs"], 4, "{report}");
+
+    // Each log from its cut: what was read, and what was read again.
+    let (read, again) = rollcall::repo::stats::slicer_accuracy_read(&pool, me, 12, tz)
+        .await
+        .unwrap();
+    let mut want: Vec<i64> = Vec::new();
+    for (spool, from) in [
+        // From the weigh-in before the print the scale followed.
+        (&scale, 1),
+        // From the weigh-in that closed the old pair.
+        (&opened, 3),
+        // From a weigh-in the long print ran over: read again.
+        (&two, 2),
+        // The print running on, for its window; then from the weigh-in
+        // it ran over: read again.
+        (&running, 2),
+        // Never weighed, or weighed only before the range: no pair can
+        // close in it, so neither is read at all.
+    ] {
+        want.extend(&line_ids(&pool, spool).await[from..]);
+    }
+    let mut read = read;
+    read.sort();
+    want.sort();
+    assert_eq!(read, want);
+    let mut again: Vec<String> = again.iter().map(|id| id.to_string()).collect();
+    again.sort();
+    let mut want = vec![two.clone(), running.clone()];
+    want.sort();
+    assert_eq!(again, want);
+}

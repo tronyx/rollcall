@@ -232,7 +232,15 @@ pub async fn create_with(
     dir: &Path,
     progress: &Progress,
 ) -> Result<BackupFile> {
-    let _busy = BUSY.lock().await;
+    // Another backup, a restore or the daily clean-up may be running: the
+    // job says it's waiting rather than showing nothing.
+    let _busy = match BUSY.try_lock() {
+        Ok(busy) => busy,
+        Err(_) => {
+            progress.phase("Waiting for a restore or the daily clean-up to finish", 0);
+            BUSY.lock().await
+        }
+    };
     let began = std::time::Instant::now();
     tracing::debug!("backup: starting, into {}", dir.display());
     progress.phase("Reading the database", 0);
