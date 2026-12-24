@@ -1,10 +1,11 @@
 <script lang="ts">
 	import PageTitle from '#lib/components/PageTitle.svelte';
 	import Notice from '#lib/components/Notice.svelte';
+	import SlicerAccuracyCard from '#lib/components/SlicerAccuracyCard.svelte';
 	import { inventoryCard, shareImage } from '#lib/util/shareCard.ts';
 	import { resolve } from '$app/paths';
 	import { api, ApiError } from '#lib/api/client.ts';
-	import type { UsageGroup, UsageStats } from '#lib/api/types.ts';
+	import type { SlicerAccuracy, UsageGroup, UsageStats } from '#lib/api/types.ts';
 	import { onLiveChange } from '#lib/state/live.ts';
 	import { costs, grams, money } from '#lib/util/format.ts';
 	import { powerLine, recordRows } from '#lib/util/records.ts';
@@ -24,6 +25,7 @@
 	const RANGES = [3, 6, 12, 24];
 	let months = $state(12);
 	let usage = $state<UsageStats | null>(null);
+	let accuracy = $state<SlicerAccuracy | null>(null);
 	let loading = $state(true);
 	let error = $state<string | null>(null);
 	// Which month bar the pointer or keyboard is on, for its numbers.
@@ -31,7 +33,13 @@
 
 	async function load() {
 		try {
-			usage = await api.usage(months);
+			// The accuracy card is left out if it can't load; the rest still shows.
+			const [u, a] = await Promise.all([
+				api.usage(months),
+				api.slicerAccuracy(months).catch(() => null)
+			]);
+			usage = u;
+			accuracy = a;
 			error = null;
 		} catch (e) {
 			error = e instanceof ApiError ? e.message : 'Could not load the stats.';
@@ -498,6 +506,10 @@
 					</section>
 				{/if}
 			</div>
+		{/if}
+
+		{#if accuracy?.rows}
+			<SlicerAccuracyCard report={accuracy} />
 		{/if}
 	</div>
 {/if}

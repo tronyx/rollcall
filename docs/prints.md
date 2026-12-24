@@ -270,4 +270,16 @@ Costs are what each print cost when it was logged (see [what Rollcall does with 
 
 **Other use** is filament that left a spool without a logged print: a weigh-in that came out lighter, a quick deduct, a new remaining weight, or a reading from an NFC scale. It counts as used, in the month it happened and under the spool's material and brand, and shows as its own share next to what your prints took: in the **Filament used** and **Filament cost** tiles, as the grey part of each month's bar, and under each material and brand. Nothing is counted twice: for each spool and month, Rollcall takes what those changes removed, less what they put back, and never less than nothing. So a weigh-in that only confirms what your prints took adds nothing, and undoing a print doesn't count as use. Other use is priced like a print's filament, at the spool's price when it happened. Filament on spools shared with you counts for their owner.
 
+**Slicer accuracy** shows how far the slicer's grams are from what your scale sees. It uses two weigh-ins of the same spool with only prints between them. The slicer said the grams of those prints. The scale saw the drop between the two readings. Each row is one filament on one printer, with the grams from the slicer and the scale and the difference: +6% means the scale saw 6% more than the slicer said. A pair whose prints came from more than one printer, or were logged by hand, shows as **No single printer**. Bigger pairs count for more, since the grams are added up before the difference is taken. A pair counts in the months of its second weigh-in. Only your own spools count, also ones used up or archived since. To get numbers, weigh a spool before and after a few prints. Rollcall only reports the difference; it doesn't change your prints' grams.
+
+How the pairs are chosen:
+
+- A pair is left out when anything but a print changed the spool between the two weigh-ins: a quick deduct, a new remaining weight, a refill, or a print undone or deleted, even after the second weigh-in.
+- A pair is left out when the slicer said under 20 g, where scale error matters too much.
+- Two weigh-ins in a row with nothing between count as one: the later one. So if a reading was wrong, weigh the spool again.
+- A weigh-in taken while one of the spool's prints was running doesn't start or end a pair. This matters for a scale that reports all the time. A print needs its start time, or how long it ran, for this.
+- Some pairs are left out as implausible, and the card counts them: the scale saw less than half or more than twice what the slicer said, the empty spool's weight was changed between the two weigh-ins, or a reading was at or under the empty spool.
+
+A print counts when it's logged, so a print logged after the next weigh-in falls in the wrong pair. Filament taken by a Spoolman-compatible client is a quick deduct, so those spools have no pairs.
+
 When you update from a version before 0.2.0, Rollcall fills these in once for the prints and weight changes you already have, from the prices, rate and watts you have today, since the older values were never kept. It does that when the server starts (and after a backup is restored), and running it again changes nothing.

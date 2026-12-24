@@ -3308,6 +3308,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/stats/slicer-accuracy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How far the slicer's grams were from what the scale saw
+         * @description Pairs of weigh-ins of your own spools with only prints between them, by filament and printer. The slicer said the prints' grams; the scale saw the drop between the two readings. A pair with a quick deduct, a correction or a refill between, a print undone since, or under 20 g from the slicer is left out. Two weigh-ins in a row count as the later one, and one taken while a print of the spool ran is passed over. `skipped` counts pairs left out as bad readings. A pair counts in the months of its second weigh-in.
+         */
+        get: operations["statistics_slicer_accuracy"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/stats/stores": {
         parameters: {
             query?: never;
@@ -7097,6 +7117,83 @@ export interface components {
              *     it's set to print with, with no grams.
              */
             sliced: boolean;
+        };
+        /**
+         * @description `GET /api/stats/slicer-accuracy`: how far the slicer's grams were from
+         *     what the scale saw. Each pair is two weigh-ins of one of your spools
+         *     with only prints between them: the slicer said the prints' grams, the
+         *     scale saw the drop between the two readings. A pair with a quick
+         *     deduct, a correction or a refill between, or a print undone since, is
+         *     left out, as is one the slicer put under 20 g. A weigh-in taken while
+         *     one of the spool's prints ran is passed over, and one right after
+         *     another replaces it.
+         */
+        SlicerAccuracy: {
+            /** @description One per filament and printer, the largest difference first. */
+            rows: components["schemas"]["SlicerAccuracyRow"][];
+            /**
+             * Format: int64
+             * @description Pairs left out as bad readings: the scale saw under half or over
+             *     twice what the slicer said, the empty spool's weight changed between
+             *     the two weigh-ins, or a reading was at or under the empty spool.
+             */
+            skipped: number;
+            /** @description Over every pair. */
+            total: components["schemas"]["SlicerAccuracyTotal"];
+        };
+        /** @description The pairs of one filament on one printer. */
+        SlicerAccuracyRow: {
+            color_hex: string | null;
+            /** Format: uuid */
+            filament_id: string;
+            /** @description Like "Bambu Lab PLA Basic · Black". */
+            name: string;
+            /** Format: int64 */
+            pairs: number;
+            /**
+             * Format: double
+             * @description How far the scale was from the slicer, weighted by grams: `+6` when
+             *     the scale saw 6% more than the slicer said.
+             */
+            percent: number;
+            /**
+             * Format: uuid
+             * @description Null when a pair's prints came from more than one printer, or from
+             *     none (logged by hand).
+             */
+            printer_id: string | null;
+            printer_name: string | null;
+            /**
+             * Format: double
+             * @description Grams the scale saw.
+             */
+            scale_g: number;
+            /**
+             * Format: double
+             * @description Grams the slicer said.
+             */
+            slicer_g: number;
+            /**
+             * Format: int64
+             * @description The weigh-ins the pairs were made from. Pairs in a row share one.
+             */
+            weigh_ins: number;
+        };
+        /** @description Every pair together. */
+        SlicerAccuracyTotal: {
+            /** Format: int64 */
+            pairs: number;
+            /**
+             * Format: double
+             * @description Null when there are no pairs.
+             */
+            percent: number | null;
+            /** Format: double */
+            scale_g: number;
+            /** Format: double */
+            slicer_g: number;
+            /** Format: int64 */
+            weigh_ins: number;
         };
         /** @description `PUT /api/slicer-profiles`: this slicer preset is this filament. */
         SlicerProfile: {
@@ -14619,6 +14716,36 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InventoryStats"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    statistics_slicer_accuracy: {
+        parameters: {
+            query?: {
+                /** @description How many months back, this one included. Default 12, at most 120. */
+                months?: number;
+                /**
+                 * @description The minutes your clock is ahead of UTC (behind is negative), so a
+                 *     month starts at your midnight: `-300` for UTC-5, `60` for UTC+1.
+                 *     A browser's is `-new Date().getTimezoneOffset()`. Default 0, UTC.
+                 */
+                tz?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SlicerAccuracy"];
                 };
             };
             default: components["responses"]["Error"];

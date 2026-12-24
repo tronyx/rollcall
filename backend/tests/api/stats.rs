@@ -1619,3 +1619,469 @@ async fn spools_without_a_price_are_listed() {
     colors.sort();
     assert_eq!(colors, ["Unpriced", "Unpriced open"]);
 }
+
+/// Weighs a spool: the scale reads `gross` g with the spool on it.
+async fn weigh(app: &Router, spool: &str, gross: f64) {
+    let (status, body) = call(
+        app,
+        Method::POST,
+        &format!("/spools/{spool}/weight"),
+        Some(json!({ "kind": "weigh_in", "gross_reading_g": gross })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+/// Logs a print by hand that took `grams` from a spool, on `printer` when
+/// one is given. Returns the print's id.
+async fn print_on(
+    pool: &Db,
+    app: &Router,
+    spool: &str,
+    grams: f64,
+    printer: Option<&str>,
+) -> String {
+    let (status, print) = call(
+        app,
+        Method::POST,
+        "/prints/by-hand",
+        Some(json!({ "filaments": [{ "spool_id": spool, "grams": grams }] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{print}");
+    let id = print["id"].as_str().unwrap().to_string();
+    if let Some(printer) = printer {
+        pool.run(
+            rollcall::db::q("UPDATE prints SET printer_id = $1 WHERE id = $2")
+                .bind(uuid::Uuid::parse_str(printer).unwrap())
+                .bind(uuid::Uuid::parse_str(&id).unwrap()),
+        )
+        .await
+        .unwrap();
+    }
+    id
+}
+
+async fn new_printer(app: &Router, name: &str) -> String {
+    let (status, p) = call(
+        app,
+        Method::POST,
+        "/printers",
+        Some(json!({ "name": name })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{p}");
+    p["id"].as_str().unwrap().to_string()
+}
+
+/// A spool of 900 g on a 250 g empty spool. Returns its id.
+async fn accuracy_spool(app: &Router, color: &str) -> String {
+    let (status, s) = call(
+        app,
+        Method::POST,
+        "/spools",
+        Some(new_spool(color, "#112233", 900.0)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{s}");
+    s["id"].as_str().unwrap().to_string()
+}
+
+async fn accuracy(app: &Router) -> Value {
+    let (status, body) = call(app, Method::GET, "/stats/slicer-accuracy", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body
+}
+
+/// Two weigh-ins with only prints between them: what the slicer said
+/// against what the scale saw. Other accounts see none of it.
+#[tokio::test]
+async fn slicer_accuracy_compares_a_clean_pair() {
+    let pool = test_db().await;
+    let (alice, _) = as_user(&pool, "alice").await;
+    let (bob, _) = as_user(&pool, "bob").await;
+    let x1c = new_printer(&alice, "X1C").await;
+    let spool = accuracy_spool(&alice, "Black").await;
+
+    let empty = accuracy(&alice).await;
+    assert_eq!(empty["rows"], json!([]), "{empty}");
+    assert_eq!(empty["total"]["pairs"], 0);
+    assert_eq!(empty["total"]["percent"], Value::Null);
+
+    // The first weigh-in has nothing before it.
+    weigh(&alice, &spool, 1150.0).await;
+    print_on(&pool, &alice, &spool, 60.0, Some(&x1c)).await;
+    print_on(&pool, &alice, &spool, 40.0, Some(&x1c)).await;
+    assert_eq!(accuracy(&alice).await["rows"], json!([]));
+    // 900 g before, 790 g after: the scale saw 110 g, the slicer said 100 g.
+    weigh(&alice, &spool, 1040.0).await;
+    // Weighed again with no print between: nothing to compare.
+    weigh(&alice, &spool, 1040.0).await;
+
+    let report = accuracy(&alice).await;
+    let rows = report["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "{report}");
+    let row = &rows[0];
+    assert_eq!(row["name"], "Bambu Lab PETG HF · Black");
+    assert_eq!(row["color_hex"], "#112233");
+    assert_eq!(row["printer_id"], json!(x1c));
+    assert_eq!(row["printer_name"], "X1C");
+    assert_eq!(row["pairs"], 1);
+    assert_eq!(row["weigh_ins"], 2);
+    assert_eq!(row["slicer_g"], 100.0);
+    assert_eq!(row["scale_g"], 110.0);
+    assert_eq!(row["percent"], 10.0);
+    assert_eq!(report["total"]["pairs"], 1);
+    assert_eq!(report["total"]["slicer_g"], 100.0);
+    assert_eq!(report["total"]["scale_g"], 110.0);
+    assert_eq!(report["total"]["percent"], 10.0);
+
+    // Bob sees none of it, and his own pair isn't in Alice's.
+    let bobs = accuracy(&bob).await;
+    assert_eq!(bobs["rows"], json!([]), "{bobs}");
+    let his = accuracy_spool(&bob, "Red").await;
+    weigh(&bob, &his, 1150.0).await;
+    print_on(&pool, &bob, &his, 50.0, None).await;
+    weigh(&bob, &his, 1100.0).await;
+    assert_eq!(accuracy(&bob).await["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(accuracy(&alice).await["rows"].as_array().unwrap().len(), 1);
+
+    // A spool of Bob's in a place shared with Alice is still only his.
+    let (status, shelf) = call(
+        &bob,
+        Method::POST,
+        "/locations",
+        Some(json!({ "name": "Shared rack", "kind": "shelf" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{shelf}");
+    let shelf = shelf["id"].as_str().unwrap();
+    let (status, _) = call(
+        &bob,
+        Method::POST,
+        &format!("/spools/{his}/move"),
+        Some(json!({ "location_id": shelf })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = call(
+        &bob,
+        Method::PUT,
+        &format!("/locations/{shelf}/shares"),
+        Some(json!({ "username": "alice", "access": "edit" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = call(&alice, Method::GET, &format!("/spools/{his}"), None).await;
+    assert_eq!(status, StatusCode::OK, "shared with Alice");
+    assert_eq!(accuracy(&alice).await["rows"].as_array().unwrap().len(), 1);
+}
+
+/// A pair with anything but prints between its weigh-ins (a quick deduct,
+/// an undone print, a correction) says nothing about the slicer, and nor
+/// does one the slicer put under 20 g. A spool used up or archived since
+/// still counts.
+#[tokio::test]
+async fn slicer_accuracy_skips_broken_and_small_pairs() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    let printer = new_printer(&app, "X1C").await;
+    let spool = accuracy_spool(&app, "Black").await;
+    put_in_printer(&app, &printer, 0, &spool).await;
+
+    // A quick deduct between.
+    weigh(&app, &spool, 1150.0).await;
+    print_on(&pool, &app, &spool, 100.0, Some(&printer)).await;
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{spool}/weight"),
+        Some(json!({ "kind": "quick_adjust", "delta_g": -5 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    weigh(&app, &spool, 1040.0).await;
+    // A print undone between: the grams went back as a correction.
+    let undone = print_on(&pool, &app, &spool, 100.0, Some(&printer)).await;
+    print_on(&pool, &app, &spool, 50.0, Some(&printer)).await;
+    let (status, body) = call(&app, Method::DELETE, &format!("/prints/{undone}"), None).await;
+    assert!(status.is_success(), "{status} {body}");
+    weigh(&app, &spool, 990.0).await;
+    // Under 20 g from the slicer.
+    print_on(&pool, &app, &spool, 19.0, Some(&printer)).await;
+    weigh(&app, &spool, 970.0).await;
+    assert_eq!(accuracy(&app).await["rows"], json!([]));
+
+    // A clean pair on a spool archived since still counts.
+    print_on(&pool, &app, &spool, 20.0, Some(&printer)).await;
+    weigh(&app, &spool, 949.0).await;
+    pool.run(
+        rollcall::db::q("UPDATE spools SET status = 'archived' WHERE id = $1")
+            .bind(uuid::Uuid::parse_str(&spool).unwrap()),
+    )
+    .await
+    .unwrap();
+    let report = accuracy(&app).await;
+    let rows = report["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "{report}");
+    assert_eq!(rows[0]["pairs"], 1);
+    assert_eq!(rows[0]["slicer_g"], 20.0);
+    assert_eq!(rows[0]["scale_g"], 21.0);
+    assert_eq!(rows[0]["percent"], 5.0);
+}
+
+/// Pairs are grouped by filament and printer; a pair whose prints came
+/// from more than one printer, or from none, has no printer. Each group's
+/// difference is weighted by grams, not an average of its pairs.
+#[tokio::test]
+async fn slicer_accuracy_groups_by_printer_and_weights_by_grams() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    let x1c = new_printer(&app, "X1C").await;
+    let p1s = new_printer(&app, "P1S").await;
+    let black = accuracy_spool(&app, "Black").await;
+    let white = accuracy_spool(&app, "White").await;
+
+    // Black on the X1C: 100 g said, 110 g seen (+10%), then 300 g said and
+    // seen (0%). By grams that is 410 / 400, +2.5%, not +5%.
+    weigh(&app, &black, 1150.0).await;
+    print_on(&pool, &app, &black, 100.0, Some(&x1c)).await;
+    weigh(&app, &black, 1040.0).await;
+    print_on(&pool, &app, &black, 300.0, Some(&x1c)).await;
+    weigh(&app, &black, 740.0).await;
+    // White on both printers: no printer. 100 g said, 80 g seen (-20%).
+    weigh(&app, &white, 1150.0).await;
+    print_on(&pool, &app, &white, 50.0, Some(&x1c)).await;
+    print_on(&pool, &app, &white, 50.0, Some(&p1s)).await;
+    weigh(&app, &white, 1070.0).await;
+    // Then a print with no printer: no printer either, in the same row.
+    print_on(&pool, &app, &white, 100.0, None).await;
+    weigh(&app, &white, 970.0).await;
+
+    let report = accuracy(&app).await;
+    let rows = report["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 2, "{report}");
+    // The largest difference first.
+    assert_eq!(rows[0]["name"], "Bambu Lab PETG HF · White");
+    assert_eq!(rows[0]["printer_id"], Value::Null);
+    assert_eq!(rows[0]["printer_name"], Value::Null);
+    assert_eq!(rows[0]["pairs"], 2);
+    assert_eq!(rows[0]["weigh_ins"], 3);
+    assert_eq!(rows[0]["slicer_g"], 200.0);
+    assert_eq!(rows[0]["scale_g"], 180.0);
+    assert_eq!(rows[0]["percent"], -10.0);
+    assert_eq!(rows[1]["name"], "Bambu Lab PETG HF · Black");
+    assert_eq!(rows[1]["printer_name"], "X1C");
+    assert_eq!(rows[1]["pairs"], 2);
+    assert_eq!(rows[1]["weigh_ins"], 3);
+    assert_eq!(rows[1]["slicer_g"], 400.0);
+    assert_eq!(rows[1]["scale_g"], 410.0);
+    assert_eq!(rows[1]["percent"], 2.5);
+    // Over everything: 590 / 600.
+    let total = &report["total"];
+    assert_eq!(total["pairs"], 4);
+    assert_eq!(total["weigh_ins"], 6);
+    assert_eq!(total["slicer_g"], 600.0);
+    assert_eq!(total["scale_g"], 590.0);
+    assert_eq!(total["percent"], -1.7);
+}
+
+/// Like the rest of the page, only weigh-ins in the months asked for count.
+#[tokio::test]
+async fn slicer_accuracy_follows_the_months() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    let spool = accuracy_spool(&app, "Black").await;
+    weigh(&app, &spool, 1150.0).await;
+    print_on(&pool, &app, &spool, 100.0, None).await;
+    weigh(&app, &spool, 1040.0).await;
+    let old = chrono::Utc::now() - chrono::Duration::days(400);
+    pool.run(rollcall::db::q("UPDATE spool_weight_events SET created_at = $1").bind(old))
+        .await
+        .unwrap();
+    // The second weigh-in decides: one opened long ago and closed now counts.
+    let other = accuracy_spool(&app, "White").await;
+    weigh(&app, &other, 1150.0).await;
+    print_on(&pool, &app, &other, 100.0, None).await;
+    pool.run(
+        rollcall::db::q("UPDATE spool_weight_events SET created_at = $1 WHERE spool_id = $2")
+            .bind(old)
+            .bind(uuid::Uuid::parse_str(&other).unwrap()),
+    )
+    .await
+    .unwrap();
+    weigh(&app, &other, 1040.0).await;
+    for (months, pairs) in [(12, 1), (24, 2)] {
+        let (status, body) = call(
+            &app,
+            Method::GET,
+            &format!("/stats/slicer-accuracy?months={months}&tz=-300"),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["total"]["pairs"], pairs, "{months} months: {body}");
+    }
+    let (status, _) = call(&app, Method::GET, "/stats/slicer-accuracy?tz=9999", None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+/// Gives a spool's weight log one line a minute, in the order it was
+/// written, from an hour ago. Returns each line's time.
+async fn restamp(pool: &Db, spool: &str) -> Vec<chrono::DateTime<chrono::Utc>> {
+    let spool = uuid::Uuid::parse_str(spool).unwrap();
+    let ids: Vec<i64> = pool
+        .column(
+            rollcall::db::q("SELECT id FROM spool_weight_events WHERE spool_id = $1 ORDER BY id")
+                .bind(spool),
+        )
+        .await
+        .unwrap();
+    let base = chrono::Utc::now() - chrono::Duration::hours(1);
+    let mut times = Vec::new();
+    for (i, id) in ids.into_iter().enumerate() {
+        let at = base + chrono::Duration::minutes(i as i64);
+        pool.run(
+            rollcall::db::q("UPDATE spool_weight_events SET created_at = $1 WHERE id = $2")
+                .bind(at)
+                .bind(id),
+        )
+        .await
+        .unwrap();
+        times.push(at);
+    }
+    times
+}
+
+/// A scale that reports while the spool prints logs weigh-ins during the
+/// print. Those don't open or close a pair: it runs from the last
+/// weigh-in before the print started to the first after it finished.
+#[tokio::test]
+async fn slicer_accuracy_ignores_weigh_ins_during_a_print() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    let printer = new_printer(&app, "X1C").await;
+    let spool = accuracy_spool(&app, "Black").await;
+    // 900 g before; the scale follows the print down to 801 g.
+    weigh(&app, &spool, 1150.0).await;
+    for gross in [1120.0, 1090.0, 1051.0] {
+        weigh(&app, &spool, gross).await;
+    }
+    let print = print_on(&pool, &app, &spool, 100.0, Some(&printer)).await;
+    // 800 g after.
+    weigh(&app, &spool, 1050.0).await;
+    let times = restamp(&pool, &spool).await;
+    // Line 0 is the spool's start; 1 the weigh-in before; 2-4 during; 5
+    // the print, logged as it finished; 6 the weigh-in after.
+    pool.run(
+        rollcall::db::q("UPDATE prints SET started_at = $1, finished_at = $2 WHERE id = $3")
+            .bind(times[1] + chrono::Duration::seconds(30))
+            .bind(times[5])
+            .bind(uuid::Uuid::parse_str(&print).unwrap()),
+    )
+    .await
+    .unwrap();
+    let report = accuracy(&app).await;
+    let rows = report["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "{report}");
+    assert_eq!(rows[0]["slicer_g"], 100.0);
+    assert_eq!(rows[0]["scale_g"], 100.0);
+    assert_eq!(rows[0]["percent"], 0.0);
+    assert_eq!(rows[0]["weigh_ins"], 2);
+    assert_eq!(report["skipped"], 0);
+}
+
+/// A print undone or deleted after the pair closed takes the pair with it:
+/// its line stays in the log, but no print points at it any more.
+#[tokio::test]
+async fn slicer_accuracy_drops_a_print_undone_later() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    let printer = new_printer(&app, "X1C").await;
+    for undo in [false, true] {
+        let spool = accuracy_spool(&app, if undo { "White" } else { "Black" }).await;
+        weigh(&app, &spool, 1150.0).await;
+        let print = print_on(&pool, &app, &spool, 100.0, Some(&printer)).await;
+        weigh(&app, &spool, 1040.0).await;
+        let (status, body) = if undo {
+            call(
+                &app,
+                Method::POST,
+                &format!("/prints/{print}/slots/1/undo"),
+                None,
+            )
+            .await
+        } else {
+            call(&app, Method::DELETE, &format!("/prints/{print}"), None).await
+        };
+        assert!(status.is_success(), "{status} {body}");
+    }
+    let report = accuracy(&app).await;
+    assert_eq!(report["rows"], json!([]), "{report}");
+    assert_eq!(report["total"]["pairs"], 0);
+}
+
+/// Readings that can't be right are left out and counted: a spool heavier
+/// after printing, a drop far from what the slicer said, a tare changed
+/// between, a reading at or under the empty spool. A weigh-in right after
+/// another replaces it, so weighing again fixes a wrong reading.
+#[tokio::test]
+async fn slicer_accuracy_skips_readings_that_cant_be_right() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    let id = |s: &str| uuid::Uuid::parse_str(s).unwrap();
+
+    // Heavier after a 100 g print.
+    let heavier = accuracy_spool(&app, "Heavier").await;
+    weigh(&app, &heavier, 1150.0).await;
+    print_on(&pool, &app, &heavier, 100.0, None).await;
+    weigh(&app, &heavier, 1160.0).await;
+    // 2.5 times what the slicer said.
+    let far = accuracy_spool(&app, "Far").await;
+    weigh(&app, &far, 1150.0).await;
+    print_on(&pool, &app, &far, 100.0, None).await;
+    weigh(&app, &far, 900.0).await;
+    // The tare changed from 250 g to 200 g between, with no line in the log.
+    let tare = accuracy_spool(&app, "Tare").await;
+    weigh(&app, &tare, 1150.0).await;
+    print_on(&pool, &app, &tare, 100.0, None).await;
+    pool.run(
+        rollcall::db::q("UPDATE spools SET tare_weight_g = 200 WHERE id = $1").bind(id(&tare)),
+    )
+    .await
+    .unwrap();
+    weigh(&app, &tare, 990.0).await;
+    // 150 g left, 150 g printed, then a reading under the empty spool: it
+    // shows 0 g, though the spool may have lost more.
+    let under = accuracy_spool(&app, "Under").await;
+    weigh(&app, &under, 400.0).await;
+    print_on(&pool, &app, &under, 150.0, None).await;
+    weigh(&app, &under, 240.0).await;
+    let report = accuracy(&app).await;
+    assert_eq!(report["rows"], json!([]), "{report}");
+    assert_eq!(report["skipped"], 4);
+
+    // A wrong reading, then the right one: the right one closes the pair.
+    let fixed = accuracy_spool(&app, "Fixed").await;
+    weigh(&app, &fixed, 1150.0).await;
+    print_on(&pool, &app, &fixed, 100.0, None).await;
+    weigh(&app, &fixed, 1300.0).await;
+    weigh(&app, &fixed, 1040.0).await;
+    // Two readings before the prints: the later one opens the pair.
+    let opened = accuracy_spool(&app, "Opened").await;
+    weigh(&app, &opened, 1200.0).await;
+    weigh(&app, &opened, 1150.0).await;
+    print_on(&pool, &app, &opened, 100.0, None).await;
+    weigh(&app, &opened, 1040.0).await;
+
+    let report = accuracy(&app).await;
+    let rows = report["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 2, "{report}");
+    for row in rows {
+        assert_eq!(row["pairs"], 1, "{row}");
+        assert_eq!(row["weigh_ins"], 2, "{row}");
+        assert_eq!(row["slicer_g"], 100.0, "{row}");
+        assert_eq!(row["scale_g"], 110.0, "{row}");
+    }
+    assert_eq!(report["skipped"], 4);
+}
