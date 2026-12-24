@@ -2408,3 +2408,32 @@ async fn maintenance_is_backed_up_and_older_backups_have_none() {
     assert_eq!(log, json!([]));
     std::fs::remove_dir_all(backups).ok();
 }
+
+/// A backup from before every account had a Shelf gives each account one
+/// when it's restored, without waiting for a restart.
+#[tokio::test]
+async fn restoring_an_older_backup_makes_the_shelves() {
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    st.uploads = Arc::new(test_upload_dir());
+    st.backups = Arc::new(test_upload_dir());
+    let app = signed_in(st).await;
+    pool.run(rollcall::db::q("DELETE FROM locations"))
+        .await
+        .unwrap();
+    let (status, file) = call(&app, Method::POST, "/admin/backups", None).await;
+    assert_eq!(status, StatusCode::CREATED, "{file}");
+    let name = file["name"].as_str().unwrap().to_string();
+    let (status, r) = call(
+        &app,
+        Method::POST,
+        &format!("/admin/backups/{name}/restore"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    let (_, all) = call(&app, Method::GET, "/locations", None).await;
+    let all = all.as_array().unwrap();
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert_eq!(all[0]["is_shelf"], true);
+}

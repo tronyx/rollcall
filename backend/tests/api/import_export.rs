@@ -162,13 +162,7 @@ async fn a_spool_for_another_owner_links_nothing() {
     let pool = test_db().await;
     let (alice, _) = as_user(&pool, "alice").await;
     let (bob, _) = as_user(&pool, "bob").await;
-    let (_, shelf) = call(
-        &alice,
-        Method::POST,
-        "/locations",
-        Some(json!({ "name": "Shelf", "kind": "shelf" })),
-    )
-    .await;
+    let (_, shelf) = call(&alice, Method::POST, "/locations/shelf", None).await;
     let shelf_id = shelf["id"].as_str().unwrap().to_string();
     call(
         &alice,
@@ -342,7 +336,11 @@ async fn spools_csv_import_and_export() {
     let (_, list) = call(&app, Method::GET, "/spools?include_empty=true", None).await;
     assert_eq!(list.as_array().unwrap().len(), 0, "{list}");
     let (_, locations) = call(&app, Method::GET, "/locations", None).await;
-    assert_eq!(locations.as_array().unwrap().len(), 0, "{locations}");
+    assert_eq!(
+        locations.as_array().unwrap().len(),
+        1,
+        "only the shelf: {locations}"
+    );
     let (_, filaments) = call(&app, Method::GET, "/filaments", None).await;
     assert_eq!(filaments.as_array().unwrap().len(), 0, "{filaments}");
 

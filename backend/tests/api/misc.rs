@@ -740,7 +740,7 @@ async fn live_updates() {
         .header("content-type", "application/json")
         .header("x-rollcall-client", "tab-1")
         .body(Body::from(
-            json!({ "name": "Shelf", "kind": "shelf" }).to_string(),
+            json!({ "name": "Rack", "kind": "shelf" }).to_string(),
         ))
         .unwrap();
     let resp = alice.clone().oneshot(req).await.unwrap();

@@ -20,6 +20,10 @@
 	// Its location stays as its home: where Back to shelf puts it, the Shelf
 	// when it has none.
 	const loaded = $derived(printerList.printers.length > 0 && spool.in_printers.length > 0);
+	// Your Shelf, when the spool is yours: a loaded one with no home goes
+	// back to it, so the picker shows it picked.
+	const shelf = $derived(spool.owner_username ? undefined : view.locations.find((l) => l.is_shelf));
+	const picked = $derived(spool.location_id ?? (loaded && shelf ? shelf.id : ''));
 
 	// A move into a full location, waiting for what to do about it.
 	let moveTarget = $state<Location | null>(null);
@@ -51,7 +55,7 @@
 		const l = to ? view.locations.find((x) => x.id === to) : null;
 		if (l && askAboutRoom(l)) {
 			// Not moved yet: the picker goes back to where the spool is.
-			select.value = spool.location_id ?? '';
+			select.value = picked;
 			return;
 		}
 		view.quickSave({ location_id: to });
@@ -107,14 +111,19 @@
 		<span class="field-label">{loaded ? 'Goes back to' : 'Location'}</span>
 		<select
 			class="field w-full mt-1"
-			value={spool.location_id ?? ''}
+			value={picked}
 			disabled={view.busy}
 			onchange={(e) => pickLocation(e.currentTarget)}
 		>
-			<option value="">{loaded ? 'The Shelf' : 'None'}</option>
+			{#if !loaded}
+				<option value="">None</option>
+			{:else if !shelf}
+				<!-- Someone else's spool: their Shelf may not be in your list. -->
+				<option value="">The Shelf</option>
+			{/if}
 			{#each inTreeOrder(view.locations) as { location: l } (l.id)}
 				<option value={l.id}>
-					{locationLabel(l, view.locations)}{l.id === spool.location_id ? '' : roomNote(l)}
+					{locationLabel(l, view.locations)}{l.id === picked ? '' : roomNote(l)}
 				</option>
 			{/each}
 		</select>

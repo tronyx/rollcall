@@ -18,7 +18,8 @@ const loc = (name: string): Location => ({
 	parent_id: null,
 	capacity: null,
 	spools_here: 0,
-	spools_in_printers: 0
+	spools_in_printers: 0,
+	is_shelf: false
 });
 
 afterEach(() => {

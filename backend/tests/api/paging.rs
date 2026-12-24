@@ -223,7 +223,7 @@ async fn spools_come_in_pages_with_every_filter_in_the_database() {
         l["id"].as_str().unwrap().to_string()
     };
     let garage = place("Garage", None).await;
-    let shelf = place("Shelf", Some(&garage)).await;
+    let shelf = place("Rack", Some(&garage)).await;
     let bin = place("Bin", Some(&shelf)).await;
     let office = place("Office", None).await;
 

@@ -23,7 +23,8 @@ const loc = (name: string, access: Location['access'], owner: string | null = nu
 	parent_id: null,
 	capacity: null,
 	spools_here: 0,
-	spools_in_printers: 0
+	spools_in_printers: 0,
+	is_shelf: false
 });
 const all = [
 	loc('Mine', 'owner'),
@@ -40,6 +41,12 @@ describe('locations', () => {
 	});
 	it('puts a new spool anywhere you can add to', () => {
 		expect(names(placeable(all))).toEqual(['Mine', 'Alice edit', 'Sam edit']);
+	});
+	it('offers the Shelf wherever a spool can go, whatever kinds are around it', () => {
+		const shelf = { ...loc('Shelf', 'owner'), is_shelf: true };
+		const box = { ...loc('Box', 'owner'), kind: 'dry_box' as const };
+		for (const list of [placeable([box, shelf]), placeable([box, shelf], { owner_username: null })])
+			expect(names(inTreeOrder(list).map((x) => x.location))).toEqual(['Box', 'Shelf']);
 	});
 	it('keeps a spool with its owner', () => {
 		expect(names(placeable(all, { owner_username: null }))).toEqual(['Mine']);

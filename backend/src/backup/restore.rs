@@ -164,6 +164,10 @@ pub async fn restore_opts(
     let mut tx = db.begin().await?;
     write_plan(&mut tx, &plan, &path, &unlocked).await?;
     write_secrets(&mut tx, &secrets).await?;
+    // A backup from before every account had a Shelf: each gets one now,
+    // as at start-up, so none is without it until a restart. (Not in
+    // `write_plan`: checking a backup counts the rows it loads.)
+    crate::repo::lookups::make_shelves_in(&mut tx).await?;
 
     // The photo files go in before the commit, so the rows never name a file
     // that isn't there. If the commit fails, the startup cleanup removes them.

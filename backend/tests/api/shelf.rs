@@ -539,6 +539,13 @@ async fn add_place(app: &Router, body: Value) -> String {
     l["id"].as_str().unwrap().to_string()
 }
 
+/// The account's own shelf, which every account has.
+async fn the_shelf(app: &Router) -> String {
+    let (status, l) = call(app, Method::POST, "/locations/shelf", None).await;
+    assert_eq!(status, StatusCode::OK, "{l}");
+    l["id"].as_str().unwrap().to_string()
+}
+
 async fn add_spool_at(app: &Router, color: &str, at: &str) -> String {
     let mut body = new_spool(color, "#336699", 1000.0);
     body["location_id"] = json!(at);
@@ -571,7 +578,7 @@ async fn a_swap_leaves_a_loaded_spool_where_it_lives() {
         json!({ "name": "AMS A1", "kind": "ams_slot", "capacity": 1 }),
     )
     .await;
-    let shelf = add_place(&app, json!({ "name": "Shelf", "kind": "shelf" })).await;
+    let shelf = the_shelf(&app).await;
     let a = add_spool_at(&app, "Amber", &ams).await;
     let b = add_spool_at(&app, "Blue", &shelf).await;
     let c = add_spool_at(&app, "Cyan", &shelf).await;
@@ -620,7 +627,7 @@ async fn a_swap_leaves_a_loaded_spool_where_it_lives() {
 async fn the_rest_of_an_entry_stays_at_its_location() {
     let pool = test_db().await;
     let (app, _) = as_user(&pool, "alice").await;
-    let shelf = add_place(&app, json!({ "name": "Shelf", "kind": "shelf" })).await;
+    let shelf = the_shelf(&app).await;
     let mut body = new_spool("Ivory White", "#fffff0", 3000.0);
     body["initial_weight_g"] = json!(3000);
     body["spool_count"] = json!(3);
@@ -662,7 +669,7 @@ async fn the_rest_of_an_entry_stays_at_its_location() {
 async fn a_loaded_spool_from_a_box_inside_a_place_is_at_the_printer() {
     let pool = test_db().await;
     let (app, _) = as_user(&pool, "alice").await;
-    let shelf = add_place(&app, json!({ "name": "Shelf", "kind": "shelf" })).await;
+    let shelf = the_shelf(&app).await;
     let dry_box = add_place(
         &app,
         json!({ "name": "Dry box", "kind": "dry_box", "parent_id": shelf }),
@@ -695,7 +702,7 @@ async fn a_spool_in_someone_elses_printer_stays_at_its_location() {
     let pool = test_db().await;
     let (alice, _) = as_user(&pool, "alice").await;
     let (bob, _) = as_user(&pool, "bob").await;
-    let shelf = add_place(&alice, json!({ "name": "Shelf", "kind": "shelf" })).await;
+    let shelf = the_shelf(&alice).await;
     let (status, _) = call(
         &alice,
         Method::PUT,
