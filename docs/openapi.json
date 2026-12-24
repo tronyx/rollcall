@@ -2195,6 +2195,14 @@
             "description": "With a `printer_id`: on that printer now (true), or kept for it as a\nspare or an alternative (false). Always false without a printer.",
             "type": "boolean"
           },
+          "keep_at_least": {
+            "description": "How many to keep: fewer than this and it's running low. Null keeps\nno minimum.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "kind": {
             "type": [
               "string",
@@ -2272,6 +2280,10 @@
           "retired": {
             "type": "boolean"
           },
+          "running_low": {
+            "description": "Not retired, with a minimum, and fewer than it.",
+            "type": "boolean"
+          },
           "updated_at": {
             "format": "date-time",
             "type": "string"
@@ -2290,6 +2302,7 @@
           "discounted",
           "id",
           "installed",
+          "keep_at_least",
           "kind",
           "model",
           "name",
@@ -2303,6 +2316,7 @@
           "printer_name",
           "quantity",
           "retired",
+          "running_low",
           "updated_at"
         ],
         "type": "object"
@@ -8363,6 +8377,14 @@
             "description": "On the printer now, rather than a spare for it. Needs `printer_id`.",
             "type": "boolean"
           },
+          "keep_at_least": {
+            "description": "At least 1. Fewer than this and it's running low; leave out for no\nminimum.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "kind": {
             "type": [
               "string",
@@ -14225,6 +14247,54 @@
           }
         ],
         "summary": "Change a piece of equipment",
+        "tags": [
+          "Equipment"
+        ]
+      }
+    },
+    "/api/equipment/{id}/use": {
+      "post": {
+        "description": "For a swap: the quantity goes down by one, never below 0. Nothing else changes. `running_low` in the answer says whether it's now under its Keep at least.",
+        "operationId": "equipment_use_one",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Equipment"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Take one off an item's quantity",
         "tags": [
           "Equipment"
         ]

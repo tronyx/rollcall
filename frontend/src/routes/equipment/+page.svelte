@@ -3,9 +3,11 @@
 	import MenuIcon from '#lib/components/MenuIcon.svelte';
 	import EquipmentCard from '#lib/components/equipment/EquipmentCard.svelte';
 	import EquipmentFilters from '#lib/components/equipment/EquipmentFilters.svelte';
+	import EquipmentLowNotice from '#lib/components/equipment/EquipmentLowNotice.svelte';
 	import ListSkeleton from '#lib/components/ListSkeleton.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import { resolve } from '$app/paths';
+	import { replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type {
@@ -29,8 +31,15 @@
 	import { lookups } from '#lib/state/lookups.svelte.ts';
 	import { onLiveChange } from '#lib/state/live.ts';
 	import { activity } from '#lib/util/printerSlots.ts';
-	import { filterEquipment, fittedByPrinter, nozzleSetters, usedIds } from '#lib/util/equipment.ts';
-	import { onMount } from 'svelte';
+	import {
+		filterEquipment,
+		fittedByPrinter,
+		lowCount,
+		nozzleSetters,
+		usedIds,
+		withLow
+	} from '#lib/util/equipment.ts';
+	import { onMount, untrack } from 'svelte';
 
 	let items = $state<Equipment[]>([]);
 	// The shared list: a new brand saved here shows up in it by itself.
@@ -56,14 +65,28 @@
 	let error = $state<string | null>(null);
 
 	// The filters start from the address, so other pages can link here
-	// (?printer=<id> shows one printer's items).
+	// (?printer=<id> shows one printer's items, ?low=1 the ones running low).
 	const params = page.url.searchParams;
 	let filter = $state<EquipmentFilter>({
 		category: (params.get('category') as EquipmentCategory | null) ?? '',
 		brand_id: params.get('brand_id') ?? '',
 		printer: params.get('printer') ?? '',
 		q: '',
-		include_retired: false
+		include_retired: false,
+		low: params.get('low') === '1'
+	});
+
+	// Running low only stays in the address, so Back and a reload keep it.
+	$effect(() => {
+		const low = !!filter.low;
+		const t = setTimeout(() =>
+			// The address bar, not page.url: replaceState doesn't move page.url.
+			untrack(() => {
+				const query = withLow(location.search, low);
+				if (query !== location.search) replaceState(resolve('/equipment') + query, page.state);
+			})
+		);
+		return () => clearTimeout(t);
 	});
 
 	// null: no form; 'new': adding; otherwise the id being edited. The form
@@ -216,7 +239,10 @@
 	const selectedPrinter = $derived(printers.find((p) => p.id === filter.printer) ?? null);
 	const fitted = $derived(fittedByPrinter(items));
 	const nozzleFrom = $derived(nozzleSetters(items));
-	const filtered = $derived(!!(filter.brand_id || filter.printer || filter.q?.trim()));
+	const filtered = $derived(
+		!!(filter.brand_id || filter.printer || filter.q?.trim() || filter.low)
+	);
+	const low = $derived(lowCount(items));
 
 	async function reloadItems() {
 		try {
@@ -314,6 +340,9 @@
 	</button>
 </div>
 
+{#if !loading && !error}
+	<EquipmentLowNotice count={low} bind:low={filter.low} />
+{/if}
 <EquipmentFilters bind:filter {counts} brands={brandOptions} {printers} />
 
 {#if error}
@@ -343,7 +372,12 @@
 		class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[repeat(auto-fill,minmax(19.5rem,1fr))]"
 	>
 		{#each shown as e (e.id)}
-			<EquipmentCard item={e} wear={wear[e.id]} onedit={(id) => (editing = id)} />
+			<EquipmentCard
+				item={e}
+				wear={wear[e.id]}
+				onedit={(id) => (editing = id)}
+				onchanged={(c) => (items = items.map((x) => (x.id === c.id ? c : x)))}
+			/>
 		{/each}
 	</ul>
 {/if}

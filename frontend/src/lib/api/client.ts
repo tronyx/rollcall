@@ -804,6 +804,8 @@ export const api = {
 	updateEquipment: (id: string, body: SaveEquipment) =>
 		request<Equipment>('PUT', `/equipment/${id}`, body),
 	deleteEquipment: (id: string) => request<void>('DELETE', `/equipment/${id}`),
+	/** "Used one": one fewer, never below 0. */
+	useEquipment: (id: string) => request<Equipment>('POST', `/equipment/${id}/use`),
 	humidity: (spoolId: string) => request<HumidityReading[]>('GET', `/spools/${spoolId}/humidity`),
 	/** A spool's readings, newest first, 200 at a time. */
 	humidityPage: (spoolId: string, cursor?: string) =>

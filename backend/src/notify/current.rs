@@ -5,7 +5,9 @@ use super::{Event, HUMIDITY_SLACK, Item, Notifier, Now, RECENT, item};
 use crate::{
     error::AppResult,
     models::{LinkState, PrintFilter, PrintOutcome, SpoolFilter, SpoolStatus, SpoolView},
-    repo::{connections, drying, humidity, notifications, prints, reorder, spools, wear},
+    repo::{
+        connections, drying, equipment, humidity, notifications, prints, reorder, spools, wear,
+    },
 };
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
@@ -154,6 +156,18 @@ impl Notifier {
                 format!("wear:{}", w.equipment_id),
                 Event::MaintenanceDue,
                 item("equipment", w.equipment_id, w.name, w.due_reason),
+            );
+        }
+        // Fewer than it keeps: told once, and again only after it has been
+        // back at its Keep at least.
+        for e in equipment::running_low(&self.pool, owner).await? {
+            let detail = e
+                .keep_at_least
+                .map(|k| format!("{} left, keep {k}", e.quantity));
+            now.put(
+                format!("equip_low:{}", e.id),
+                Event::EquipmentLow,
+                item("equipment", e.id, e.name, detail),
             );
         }
         let waiting = prints::list(

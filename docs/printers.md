@@ -15,7 +15,7 @@ Below them are your items:
 - **Equipment**: nozzles, hotends, AMS units, enclosures, cameras, and upgrades. Dryers are kept [separately](#-dryers).
 - **Accessories**: build plates, tools, spare parts, glue, and other supplies.
 
-**+ Add item** and **Edit** open a form over the page, so the list stays where it was. Each item has a kind, a name, a brand, a model or part number, a printer (or **Any printer, or none**), a quantity, and how you got it, the same way as a spool.
+**+ Add item** and **Edit** open a form over the page, so the list stays where it was. Each item has a kind, a name, a brand, a model or part number, a printer (or **Any printer, or none**), a quantity, **Keep at least** (see [Running low](#-running-low)), and how you got it, the same way as a spool.
 
 For an item with a printer, **Where is it?** says whether it's **on the printer now** or **a spare, or just fits it**. The item's card then reads "On X1C now" or "For X1C", and each printer lists what is on it. A nozzle or hotend also has a **Nozzle size**, and a build plate a **Plate surface** such as Textured PEI; both show on the card and with the printer. A nozzle can also say whether it's **Hardened**. When a nozzle that says is on a printer, it sets the printer's nozzle size and **Hardened nozzle**, so the abrasive warning goes by what's fitted; the printer's own checkbox then names that nozzle and can't be changed there. Fitting a brass nozzle in its place turns **Hardened nozzle** off again. Brands are shared with filament, so typing "bambu lab" matches "Bambu Lab".
 
@@ -58,6 +58,16 @@ For an item that is **on the printer now**, Rollcall counts what it has been thr
 - **Replace after**: up to three limits, in hours, in grams, and in grams of abrasive filament. Leave one empty for no limit. A bar on the card shows how close the item is, and at a limit it gets a **Due for replacement** badge. With **Nozzle, plate or other item due for replacement** ticked on a [notification](notifications.md#-notifications) channel you're told once.
 - **On the printer since**: when it went on. For items you already had on a printer this starts as the day you added them, so set it back if the nozzle has been in longer and its earlier prints should count.
 - **Replaced it: reset counters** starts the count from zero, for when you fit a new one and keep the same entry.
+
+### 📉 Running low
+
+Give a nozzle, a plate or another spare a **Keep at least** to be warned before you run out. When you have fewer than that, the card gets a **Running low** badge and reads "2 left, keep 3". Leave it empty for no minimum. Retired items are never low.
+
+A card with a minimum has a **Used one** button. Select it when you swap one in: the quantity goes down by one, and never below 0. You can still change the quantity in the form, for example when you restock.
+
+When anything is low, a notice above the list says how many items are running low. Select it to show only those, and again to show all. The address keeps this filter, so a link or a reload keeps it too.
+
+With **Nozzles, plates or other spares running low** ticked on a [notification](notifications.md#-notifications) channel, you're told when an item goes under its minimum. You're told again only after it has been back at its minimum. It's off until you tick it, and an item that was already low when you ticked it is told the next time it goes under.
 
 ### 💻 Wall view
 

@@ -334,3 +334,337 @@ async fn an_installed_nozzle_sets_the_printers_nozzle() {
     assert_eq!(status, StatusCode::CREATED);
     assert_eq!(printer(app).await["nozzle_diameter_mm"], 0.4);
 }
+
+/// A token for a new account with `role`, and the API signed in with it.
+async fn token_for(st: AppState, username: &str, role: rollcall::models::Role) -> Router {
+    let pool = st.pool.clone();
+    let hash = rollcall::auth::hash_password("test password")
+        .await
+        .unwrap();
+    let user = rollcall::repo::accounts::create_user_as(&pool, username, &hash, true, role)
+        .await
+        .unwrap();
+    let secret = rollcall::auth::new_secret();
+    rollcall::repo::accounts::create_token(
+        &pool,
+        user.id,
+        "tests",
+        &rollcall::auth::hash_secret(&secret),
+    )
+    .await
+    .unwrap();
+    with_token(st, &secret)
+}
+
+#[tokio::test]
+async fn keep_at_least_and_used_one() {
+    let pool = test_db().await;
+    let st = state(pool.clone());
+    let (app, me) = as_user_in(st.clone(), "alice").await;
+
+    // At least 1 when it's set.
+    for bad in [0, -2] {
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/equipment",
+            Some(
+                json!({ "category": "equipment", "kind": "Nozzle", "name": "Brass 0.4",
+                         "quantity": 3, "keep_at_least": bad }),
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}: {body}");
+    }
+    // None set: no minimum, never low.
+    let (status, plain) = call(
+        &app,
+        Method::POST,
+        "/equipment",
+        Some(
+            json!({ "category": "accessory", "kind": "Tool", "name": "Flush cutters",
+                     "quantity": 0 }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{plain}");
+    assert!(plain["keep_at_least"].is_null());
+    assert_eq!(plain["running_low"], false);
+    let (status, nulled) = call(
+        &app,
+        Method::POST,
+        "/equipment",
+        Some(
+            json!({ "category": "accessory", "kind": "Tool", "name": "Scraper",
+                     "quantity": 0, "keep_at_least": null }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{nulled}");
+    assert_eq!(nulled["running_low"], false);
+
+    // Low when there are fewer than it keeps.
+    let (status, nozzle) = call(
+        &app,
+        Method::POST,
+        "/equipment",
+        Some(
+            json!({ "category": "equipment", "kind": "Nozzle", "name": "Brass 0.4",
+                     "quantity": 3, "keep_at_least": 2 }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{nozzle}");
+    assert_eq!(nozzle["keep_at_least"], 2);
+    assert_eq!(nozzle["running_low"], false);
+    let id = nozzle["id"].as_str().unwrap().to_string();
+    let used = format!("/equipment/{id}/use");
+
+    let (status, one) = call(&app, Method::POST, &used, None).await;
+    assert_eq!(status, StatusCode::OK, "{one}");
+    assert_eq!(one["quantity"], 2);
+    assert_eq!(one["running_low"], false, "2 isn't fewer than 2");
+    let (_, two) = call(&app, Method::POST, &used, None).await;
+    assert_eq!(two["quantity"], 1);
+    assert_eq!(two["running_low"], true);
+    assert_eq!(two["name"], "Brass 0.4", "nothing else changes");
+    assert_eq!(two["keep_at_least"], 2);
+    let (_, zero) = call(&app, Method::POST, &used, None).await;
+    assert_eq!(zero["quantity"], 0);
+    // Never below 0.
+    let (status, still) = call(&app, Method::POST, &used, None).await;
+    assert_eq!(status, StatusCode::OK, "{still}");
+    assert_eq!(still["quantity"], 0);
+    assert_eq!(still["running_low"], true);
+
+    // Listed as low too.
+    let (_, list) = call(&app, Method::GET, "/equipment", None).await;
+    let low: Vec<&str> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["running_low"] == true)
+        .map(|e| e["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(low, [id.as_str()]);
+
+    // Retired is never low.
+    let (status, retired) = call(
+        &app,
+        Method::PUT,
+        &format!("/equipment/{id}"),
+        Some(
+            json!({ "category": "equipment", "kind": "Nozzle", "name": "Brass 0.4",
+                     "quantity": 0, "keep_at_least": 2, "retired": true }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{retired}");
+    assert_eq!(retired["running_low"], false);
+    // Saved with no minimum, it has none.
+    let (_, cleared) = call(
+        &app,
+        Method::PUT,
+        &format!("/equipment/{id}"),
+        Some(
+            json!({ "category": "equipment", "kind": "Nozzle", "name": "Brass 0.4",
+                     "quantity": 0 }),
+        ),
+    )
+    .await;
+    assert!(cleared["keep_at_least"].is_null());
+    assert_eq!(cleared["running_low"], false);
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/equipment/{id}"),
+        Some(
+            json!({ "category": "equipment", "kind": "Nozzle", "name": "Brass 0.4",
+                     "quantity": 0, "keep_at_least": 0 }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // Someone else's item isn't there for another account.
+    let (bob, _) = as_user_in(st.clone(), "bob").await;
+    let (status, _) = call(&bob, Method::POST, &used, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/equipment/00000000-0000-0000-0000-000000000000/use",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // A view-only account and a read-only token can't take one off.
+    let viewer = token_for(st.clone(), "vic", rollcall::models::Role::Viewer).await;
+    let (status, body) = call(&viewer, Method::POST, &used, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(body["error"]["code"], "view_only");
+    let me: uuid::Uuid = me.parse().unwrap();
+    let secret = rollcall::auth::new_secret();
+    rollcall::repo::accounts::create_token_with(
+        &pool,
+        me,
+        "read",
+        &rollcall::auth::hash_secret(&secret),
+        rollcall::models::TokenScope::Read,
+        None,
+    )
+    .await
+    .unwrap();
+    let read = with_token(st.clone(), &secret);
+    let (status, body) = call(&read, Method::POST, &used, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(body["error"]["code"], "token_scope");
+}
+
+#[tokio::test]
+async fn equipment_low_is_told_once_each_time_it_runs_low() {
+    let pool = test_db().await;
+    let st = state(pool.clone());
+    let (app, me) = as_user_in(st.clone(), "alice").await;
+    let me: uuid::Uuid = me.parse().unwrap();
+    let (url, got) = webhook_receiver().await;
+    let (quiet_url, quiet) = webhook_receiver().await;
+    let (status, channel) = call(
+        &app,
+        Method::POST,
+        "/notifications/channels",
+        Some(json!({
+            "kind": "webhook", "name": "Hook", "url": url,
+            "on_low_stock": false, "on_print_pending": false, "on_drying_due": false,
+            "events": ["equipment_low"]
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{channel}");
+    assert_eq!(channel["events"], json!(["equipment_low"]));
+    // Off until it's ticked: a new channel's defaults leave it out.
+    let (_, other) = call(
+        &app,
+        Method::POST,
+        "/notifications/channels",
+        Some(json!({
+            "kind": "webhook", "name": "Quiet", "url": quiet_url,
+            "on_low_stock": false, "on_print_pending": false, "on_drying_due": false
+        })),
+    )
+    .await;
+    assert!(
+        !other["events"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("equipment_low")),
+        "{other}"
+    );
+    let sent = |got: &Arc<std::sync::Mutex<Vec<(HeaderMap, Value)>>>| -> Vec<Value> {
+        got.lock().unwrap().iter().map(|g| g.1.clone()).collect()
+    };
+
+    let (_, nozzle) = call(
+        &app,
+        Method::POST,
+        "/equipment",
+        Some(
+            json!({ "category": "equipment", "kind": "Nozzle", "name": "Brass 0.4",
+                     "quantity": 3, "keep_at_least": 2 }),
+        ),
+    )
+    .await;
+    let id = nozzle["id"].as_str().unwrap().to_string();
+    let used = format!("/equipment/{id}/use");
+    // Retired, it's never told.
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/equipment",
+        Some(
+            json!({ "category": "equipment", "kind": "Nozzle", "name": "Old brass",
+                     "quantity": 0, "keep_at_least": 2, "retired": true }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    st.notify.scan(me).await.unwrap();
+    call(&app, Method::POST, &used, None).await;
+    st.notify.scan(me).await.unwrap();
+    assert!(sent(&got).is_empty(), "{:?}", sent(&got));
+
+    // Below its minimum: told once, however many more are used.
+    call(&app, Method::POST, &used, None).await;
+    st.notify.scan(me).await.unwrap();
+    st.notify.scan(me).await.unwrap();
+    call(&app, Method::POST, &used, None).await;
+    st.notify.scan(me).await.unwrap();
+    {
+        let got = sent(&got);
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert_eq!(got[0]["event"], "equipment_low");
+        assert_eq!(got[0]["title"], "Equipment is running low");
+        assert_eq!(got[0]["message"], "Brass 0.4: 1 left, keep 2");
+        assert_eq!(got[0]["items"][0]["kind"], "equipment");
+        assert_eq!(got[0]["items"][0]["id"], id.as_str());
+        assert_eq!(got[0]["url"], "http://rollcall.test/equipment?low=1");
+    }
+    assert!(sent(&quiet).is_empty(), "{:?}", sent(&quiet));
+
+    // Restocked, then low again: told again.
+    let save = |quantity: i64| {
+        json!({ "category": "equipment", "kind": "Nozzle", "name": "Brass 0.4",
+                "quantity": quantity, "keep_at_least": 2 })
+    };
+    call(
+        &app,
+        Method::PUT,
+        &format!("/equipment/{id}"),
+        Some(save(4)),
+    )
+    .await;
+    st.notify.scan(me).await.unwrap();
+    assert_eq!(sent(&got).len(), 1);
+    call(
+        &app,
+        Method::PUT,
+        &format!("/equipment/{id}"),
+        Some(save(1)),
+    )
+    .await;
+    st.notify.scan(me).await.unwrap();
+    st.notify.scan(me).await.unwrap();
+    assert_eq!(sent(&got).len(), 2, "{:?}", sent(&got));
+
+    // Two low at once: one message for both.
+    call(
+        &app,
+        Method::PUT,
+        &format!("/equipment/{id}"),
+        Some(save(5)),
+    )
+    .await;
+    st.notify.scan(me).await.unwrap();
+    call(
+        &app,
+        Method::PUT,
+        &format!("/equipment/{id}"),
+        Some(save(0)),
+    )
+    .await;
+    call(
+        &app,
+        Method::POST,
+        "/equipment",
+        Some(
+            json!({ "category": "accessory", "kind": "Build plate", "name": "Textured PEI",
+                     "quantity": 0, "keep_at_least": 1 }),
+        ),
+    )
+    .await;
+    st.notify.scan(me).await.unwrap();
+    let got = sent(&got);
+    assert_eq!(got.len(), 3, "{got:?}");
+    assert_eq!(got[2]["title"], "2 items are running low");
+}

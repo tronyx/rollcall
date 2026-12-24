@@ -772,6 +772,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/equipment/{id}/use": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take one off an item's quantity
+         * @description For a swap: the quantity goes down by one, never below 0. Nothing else changes. `running_low` in the answer says whether it's now under its Keep at least.
+         */
+        post: operations["equipment_use_one"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/equipment/{id}/wear": {
         parameters: {
             query?: never;
@@ -4076,6 +4096,12 @@ export interface components {
              *     spare or an alternative (false). Always false without a printer.
              */
             installed: boolean;
+            /**
+             * Format: int32
+             * @description How many to keep: fewer than this and it's running low. Null keeps
+             *     no minimum.
+             */
+            keep_at_least: number | null;
             kind: string | null;
             model: string | null;
             name: string;
@@ -4103,6 +4129,8 @@ export interface components {
             /** Format: int32 */
             quantity: number;
             retired: boolean;
+            /** @description Not retired, with a minimum, and fewer than it. */
+            running_low: boolean;
             /** Format: date-time */
             updated_at: string;
         };
@@ -6399,6 +6427,12 @@ export interface components {
             discounted?: boolean;
             /** @description On the printer now, rather than a spare for it. Needs `printer_id`. */
             installed?: boolean;
+            /**
+             * Format: int32
+             * @description At least 1. Fewer than this and it's running low; leave out for no
+             *     minimum.
+             */
+            keep_at_least?: number | null;
             kind?: string | null;
             model?: string | null;
             name: string;
@@ -9052,6 +9086,29 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    equipment_use_one: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Equipment"];
+                };
             };
             default: components["responses"]["Error"];
         };

@@ -481,6 +481,7 @@ pub const TABLES: &[Table] = &[
             ("replace_after_g", Kind::Dec),
             ("replace_after_abrasive_g", Kind::Dec),
             ("wear_reset_at", Kind::Time),
+            ("keep_at_least", Kind::I32),
         ],
     },
     Table {

@@ -112,7 +112,14 @@ export type EquipmentCategory = S['EquipmentCategory'];
 export type Equipment = S['Equipment'];
 export type SaveEquipment = S['SaveEquipment'];
 /** `category` may be empty in the filter form, for every category. */
-export type EquipmentFilter = With<Query<'equipment_list'>, { category?: EquipmentCategory | '' }>;
+export type EquipmentFilter = With<
+	Query<'equipment_list'>,
+	{
+		category?: EquipmentCategory | '';
+		/** Only the items running low. The page's own filter; the server doesn't take it. */
+		low?: boolean;
+	}
+>;
 export type Photo = S['Photo'];
 export type PrintSlotStatus = S['PrintSlotStatus'];
 export type Print = S['Print'];
@@ -305,6 +312,7 @@ export type NotificationEvent =
 	| 'spool_emptied'
 	| 'drying_finished'
 	| 'maintenance_due'
+	| 'equipment_low'
 	| 'backup_failed'
 	| 'backup_ok'
 	| 'update_available';
