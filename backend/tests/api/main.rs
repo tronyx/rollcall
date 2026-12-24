@@ -3,7 +3,8 @@
 //!
 //! - `postgres://user:pass@host/` or `mysql://user:pass@host/`: a new database
 //!   `rc_test_<random>` on that server, so the user needs CREATE DATABASE.
-//! - `sqlite:` (anything after the colon is ignored): a new file in the temp folder.
+//! - `sqlite:` (anything after the colon is ignored): a new file in this
+//!   run's folder (see [`run_dir`]).
 //!
 //! CI runs them once for each backend.
 
@@ -118,7 +119,7 @@ async fn new_database(template: Option<&str>) -> (String, rollcall::db::Backend)
     let backend = rollcall::db::Backend::from_url(&base).unwrap();
     let url = match backend {
         rollcall::db::Backend::Sqlite => {
-            let path = std::env::temp_dir().join(format!("{name}.db"));
+            let path = run_dir().join(format!("{name}.db"));
             format!("sqlite://{}", path.display())
         }
         backend => {
@@ -355,9 +356,69 @@ async fn a_copied_database_is_the_migrated_template() {
     );
 }
 
+/// This test run's folder for its SQLite databases and upload folders:
+/// `<temp>/rollcall-api-tests/<id>`. A test can't delete its own files (the
+/// app may still have them open, and the test harness exits without running
+/// destructors), so the run holds `<id>.lock` locked while it lasts, and the
+/// first test of each run deletes the folders of runs whose lock is free:
+/// the ones that have ended. Only the last run's files stay behind.
+pub(crate) fn run_dir() -> &'static std::path::Path {
+    static DIR: std::sync::OnceLock<(std::path::PathBuf, std::fs::File)> =
+        std::sync::OnceLock::new();
+    &DIR.get_or_init(|| {
+        let root = std::env::temp_dir().join("rollcall-api-tests");
+        std::fs::create_dir_all(&root).unwrap();
+        remove_ended_runs(&root);
+        let id = uuid::Uuid::new_v4().simple().to_string();
+        // The lock comes first, so no run sees this folder without one.
+        let lock = std::fs::File::create(root.join(format!("{id}.lock"))).unwrap();
+        lock.lock().unwrap();
+        let dir = root.join(id);
+        std::fs::create_dir_all(&dir).unwrap();
+        (dir, lock)
+    })
+    .0
+}
+
+/// Deletes the folders of earlier runs under `root` whose lock no run holds.
+/// A lock file only a minute old is left alone: its run may not have locked
+/// it yet. Anything that can't be deleted now waits for a later run.
+fn remove_ended_runs(root: &std::path::Path) {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().is_none_or(|e| e != "lock") {
+            // A folder whose lock is gone: its run ended and was half removed.
+            if path.is_dir() && !path.with_extension("lock").exists() {
+                let _ = std::fs::remove_dir_all(&path);
+            }
+            continue;
+        }
+        let fresh = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_none_or(|age| age < std::time::Duration::from_secs(60));
+        let Ok(file) = std::fs::File::open(&path) else {
+            continue;
+        };
+        if fresh || file.try_lock().is_err() {
+            continue;
+        }
+        drop(file);
+        let dir = path.with_extension("");
+        if !dir.exists() || std::fs::remove_dir_all(&dir).is_ok() {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+}
+
 /// A fresh, empty folder for one test's uploads.
 pub(crate) fn test_upload_dir() -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("rollcall-test-{}", uuid::Uuid::new_v4()));
+    let dir = run_dir().join(format!("uploads-{}", uuid::Uuid::new_v4().simple()));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }

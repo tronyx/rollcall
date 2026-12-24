@@ -944,7 +944,7 @@ async fn backups_are_pruned() {
 async fn backup_moves_between_databases() {
     let source = test_db().await;
     let sqlite_path =
-        std::env::temp_dir().join(format!("rc_move_{}.db", uuid::Uuid::new_v4().simple()));
+        crate::run_dir().join(format!("rc_move_{}.db", uuid::Uuid::new_v4().simple()));
     let target = rollcall::db::connect(&format!("sqlite://{}", sqlite_path.display()))
         .await
         .unwrap();
