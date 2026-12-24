@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { InventoryStats } from '#lib/api/types.ts';
-	import { kg, money } from '#lib/util/format.ts';
+	import { dateOnly, kg, money } from '#lib/util/format.ts';
 
 	let {
 		stats,
@@ -28,9 +28,14 @@
 			: null
 	);
 	// What your filament left is worth, in the currency most of it is in;
-	// any others are listed under it.
+	// any others are listed under it. With exchange rates, other currencies
+	// are added into yours, and only those with no rate are listed apart.
 	const values = $derived(stats?.value_left ?? []);
 	const unpriced = $derived(stats?.unpriced_spools ?? 0);
+	const converted = $derived(stats?.value_converted ?? 0);
+	const convertedNote = $derived(
+		`${converted} ${converted === 1 ? 'spool' : 'spools'} priced in other currencies, converted at the exchange rates of ${dateOnly(stats?.value_rates_date ?? null)}`
+	);
 </script>
 
 <div class="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
@@ -73,6 +78,11 @@
 		<div class="stat-value">
 			{values[0] ? money(values[0].amount, values[0].currency) : '–'}
 		</div>
+		{#if converted}
+			<div class="mt-0.5 text-xs text-slate-500 dark:text-slate-400" title={convertedNote}>
+				Includes {converted} converted
+			</div>
+		{/if}
 		{#if values.length > 1}
 			<div class="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
 				+ {values
@@ -91,7 +101,7 @@
 					? 'Show all spools'
 					: `${unpriced} ${unpriced === 1 ? 'spool' : 'spools'} without a price`}
 			</button>
-		{:else if stats}
+		{:else if stats && !converted}
 			<div class="mt-0.5 text-xs text-slate-500 dark:text-slate-400">of filament left</div>
 		{/if}
 	</div>

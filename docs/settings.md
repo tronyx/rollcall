@@ -34,6 +34,7 @@ A **?** beside a field that needs explaining, here and on other pages, opens a s
 - **Home Assistant** (admins only): the MQTT broker for [Home Assistant sensors](notifications.md#-home-assistant-sensors).
 - **Logging** (admins only): how much goes in the log, how often a new log file starts, how many are kept, and **Download logs**. See [logging](#-logging).
 - **Data kept** (admins only): how long the activity feed and humidity readings are kept. See [data kept](#-data-kept).
+- **Exchange rates** (admins only): the rates that add up totals in several currencies, and whether Rollcall fetches them once a day. See [exchange rates](#-exchange-rates).
 - **About Rollcall**: the version and build you're running, its channel and Docker tags, links to Rollcall's website ([rollcallapp.dev](https://rollcallapp.dev)), the repository and the documentation, a **Changelog** button that lists every change to Rollcall in a window (newest first), and ways to support Rollcall on GitHub Sponsors or Ko-fi. After an update, Rollcall opens a **What's new** window with the changes you haven't seen yet in this browser; **Got it** puts it away until the next update. Admins also see the newest release and when updates were last checked. Opening About checks for updates, and **Check for updates** checks again. Admins also see how this Rollcall runs: Docker or not, the platform, the database and its version, how long it has been up, and the versions of the software it's built with. One image carries several tags (`:latest` and `:0.2.1` are the same build), so the page lists the tags of its channel, not the one you pulled.
 
   ![Settings › About Rollcall](images/about.png)
@@ -95,6 +96,19 @@ The activity feed and [humidity readings](filament-care.md#-humidity) grow for a
 A clean-up applies the limits a few minutes after Rollcall starts, then once a day. It deletes in small batches, and the log says how much it removed. What it deletes can't be brought back, so Rollcall asks before saving a shorter limit. The settings are kept in [backups](docker.md#-backups). Restoring a backup made before Rollcall had these settings keeps the limits set here, so the next clean-up applies them to the restored history too.
 
 On SQLite the database file doesn't get smaller after a clean-up: SQLite reuses the freed space for new data instead of giving it back.
+
+## 💱 Exchange rates
+
+Some totals add up prices in more than one currency: the **Value** tile on the Spools page, the cost tiles on the Stats page, and merging spools. With exchange rates, Rollcall adds them up in your own currency, the **Default currency** under **Settings › General**. The prices you entered never change.
+
+Once a day, Rollcall fetches the European Central Bank's rates from Frankfurter (`api.frankfurter.dev`). It sends nothing about you or your spools (see [configuration](configuration.md#exchange-rates)). **Settings › Exchange rates** (admins only) shows:
+
+- **Fetch rates once a day**: on to start with. Turn it off for an install without internet, or if you don't want Rollcall to contact the service. With it off, the bank rates fetched so far stay in use.
+- **Bank rates from** the day of the newest bank rate. When that is more than a week ago, it says how many days, in amber, so old rates are easy to spot. Below it is when the rates were last fetched.
+- **Fetch now**: fetches the bank's rates at once and says whether it worked. It is greyed out while the fetch is off.
+- A table of the currencies in use, with what 1 EUR buys in each: the bank's rate with its date, and **Your rate**. A rate you type wins over the bank's. It can be as small as 0.000001 and keeps six decimal places. Leave it empty to use the bank's again.
+
+Every rate is against the euro, so Rollcall converts from one currency to another through EUR. A total shows the date of the rates it used: point at **Includes 2 converted** under the Value tile to see it. A currency with no rate is listed apart, as before. The rates are the same for every account, and are kept in [backups](docker.md#-backups). Restoring a backup that has no rates, such as one made before Rollcall had them, keeps the rates here as they are.
 
 ## 🧩 Custom fields
 

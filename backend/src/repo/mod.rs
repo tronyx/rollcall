@@ -32,6 +32,7 @@ pub mod prices;
 pub mod prints;
 pub mod projects;
 pub mod queue;
+pub mod rates;
 pub mod reorder;
 pub mod retention;
 pub mod scale;

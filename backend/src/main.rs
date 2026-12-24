@@ -188,6 +188,7 @@ async fn run() -> anyhow::Result<()> {
         printers,
         logging,
         setup_code,
+        rates: rollcall::repo::rates::Fetcher::new(config.exchange_rates_url.clone()),
     };
     state.logging.spawn();
     state.printers.start_all().await;
@@ -197,6 +198,7 @@ async fn run() -> anyhow::Result<()> {
     rollcall::update::spawn(config.update_check, &state.events);
     rollcall::repo::drying::spawn(state.pool.clone(), &state.events);
     rollcall::repo::retention::spawn(state.pool.clone(), &state.events);
+    state.rates.spawn(state.pool.clone(), &state.events);
     // 3MFs added before Rollcall read what they're set up to print on.
     {
         let (pool, uploads, library) = (

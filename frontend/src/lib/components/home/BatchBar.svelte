@@ -58,7 +58,8 @@
 			p.into.label_code,
 			p.from.map((s) => s.id),
 			p.spools,
-			p.filled
+			p.filled,
+			p.converted
 		]);
 	// The list can reload with a picked spool changed (opened elsewhere,
 	// say) and the same picks: a merge being confirmed is taken back when
@@ -219,11 +220,17 @@
 						? ` (${mergeAsk.into.label_code})`
 						: ''}; the others are deleted, and their photos, humidity readings and prints move over.
 					This can't be undone.
+					{#if mergeAsk.converted}
+						Prices in {mergeAsk.converted.from.join(' and ')} are converted to {mergeAsk.converted
+							.to} at the latest exchange rates.
+					{/if}
 					{#if mergeAsk.filled}
 						{mergeAsk.filled.spools === 1
 							? '1 spool has no price, so it counts'
 							: `${mergeAsk.filled.spools} spools have no price, so they count`} at
-						{money(mergeAsk.filled.each, mergeAsk.filled.currency)} each, the average of the others.
+						{mergeAsk.filled.each != null
+							? `${money(mergeAsk.filled.each, mergeAsk.filled.currency)} each,`
+							: ''} the average of the others.
 					{/if}
 				</p>
 				<div class="flex flex-wrap gap-2">

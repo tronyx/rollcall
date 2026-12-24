@@ -37,7 +37,8 @@ const usage: UsageStats = {
 		other_costs: {},
 		hours: 2,
 		power_cost: null,
-		power_currency: null
+		power_currency: null,
+		home: null
 	},
 	months: [],
 	by_material: [group('m', 'PLA')],
@@ -111,5 +112,36 @@ describe('the ranking cards', () => {
 		render(Page);
 		await card('By printer');
 		expect(screen.queryByRole('heading', { name: 'Slicer accuracy' })).toBeNull();
+	});
+});
+
+describe('the cost totals', () => {
+	afterEach(() => vi.unstubAllGlobals());
+
+	it('add up in your currency, saying what was converted', async () => {
+		const mixed: UsageStats = {
+			...usage,
+			totals: {
+				...usage.totals,
+				costs: { EUR: 3, GBP: 1, USD: 2 },
+				home: {
+					currency: 'USD',
+					filament: { GBP: 1, USD: 5.75 },
+					failed: {},
+					other: {},
+					total: { GBP: 1, USD: 5.75 },
+					converted: ['EUR'],
+					rates_date: '2026-12-23'
+				}
+			}
+		};
+		fakeServer(({ path }) => (path.startsWith('/stats/usage') ? mixed : []));
+		render(Page);
+		const filament = (await screen.findByText('Filament cost')).closest('div.stat-tile');
+		// Yours first, then a currency with no rate.
+		expect(filament?.textContent).toMatch(/\$5\.75 \+ £1\.00/);
+		expect(filament?.textContent).not.toContain('€');
+		const note = screen.getByText('Includes EUR converted');
+		expect(note.getAttribute('title')).toBe('At the exchange rates of Dec 23, 2026');
 	});
 });

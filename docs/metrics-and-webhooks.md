@@ -166,7 +166,7 @@ The token is only for this endpoint. It isn't an API token and opens nothing els
 | `rollcall_mqtt_connected` | gauge | 1 while the MQTT broker is connected |
 | `rollcall_db_pool_connections{state}`, `rollcall_db_pool_max_connections` | gauge | Database connections open (`idle`, `in_use`), and the most there can be |
 | `rollcall_notifications_total{channel,result}` | counter | Notifications sent, by kind of channel and `ok` or `failed` |
-| `rollcall_task_runs_total{task,result}` | counter | Runs of the background tasks: `notifications`, `backup`, `update_check`, `mqtt` |
+| `rollcall_task_runs_total{task,result}` | counter | Runs of the background tasks: `notifications`, `backup`, `update_check`, `mqtt`, `exchange_rates` |
 | `rollcall_task_last_run_timestamp_seconds{task}`, `rollcall_task_last_success_timestamp_seconds{task}` | gauge | When each last ran, and last worked |
 | `rollcall_http_requests_total{method,route,status}` | counter | API requests. `route` is the route as written, like `/api/spools/{id}`, never the address with its ids |
 | `rollcall_http_request_duration_seconds{method,route}` | histogram | How long they took |

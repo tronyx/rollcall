@@ -31,6 +31,10 @@ pub struct Config {
     /// Look on GitHub once a day for a newer build (`UPDATE_CHECK`, on
     /// unless set to false).
     pub update_check: bool,
+    /// Where the daily exchange rates are fetched from
+    /// (`EXCHANGE_RATES_URL`, Frankfurter's latest European Central Bank
+    /// rates unless set). Settings › Exchange rates turns the fetch off.
+    pub exchange_rates_url: String,
     /// The pages allowed to show Rollcall in a frame, as a CSP
     /// `frame-ancestors` list (`FRAME_ANCESTORS`, `'self'` unless set).
     pub frame_ancestors: String,
@@ -261,6 +265,7 @@ impl Config {
                     .as_deref(),
                 Some("0" | "false" | "no" | "off")
             ),
+            exchange_rates_url: exchange_rates_url(var("EXCHANGE_RATES_URL")?.as_deref())?,
             frame_ancestors: frame_ancestors(var("FRAME_ANCESTORS")?.as_deref())?,
             scraper,
             llm,
@@ -324,6 +329,18 @@ pub fn var(name: &str) -> Result<Option<String>> {
 /// Who may frame Rollcall, unless `FRAME_ANCESTORS` says otherwise.
 pub const DEFAULT_FRAME_ANCESTORS: &str = "'self'";
 
+/// `EXCHANGE_RATES_URL`, or Frankfurter's address unless set. It must be
+/// an http or https address.
+pub fn exchange_rates_url(raw: Option<&str>) -> Result<String> {
+    match raw.map(str::trim).filter(|u| !u.is_empty()) {
+        None => Ok(crate::repo::rates::DEFAULT_URL.into()),
+        Some(u) if u.starts_with("http://") || u.starts_with("https://") => Ok(u.to_string()),
+        Some(u) => {
+            anyhow::bail!("EXCHANGE_RATES_URL must be an http:// or https:// address, not {u:?}")
+        }
+    }
+}
+
 /// Checks `FRAME_ANCESTORS`: space-separated sources, like
 /// `'self' https://ha.example.com`, or `'none'`.
 pub fn frame_ancestors(raw: Option<&str>) -> Result<String> {
@@ -372,6 +389,24 @@ fn env_flag(name: &str) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_exchange_rates_address_is_http_or_https() {
+        assert_eq!(
+            exchange_rates_url(None).unwrap(),
+            crate::repo::rates::DEFAULT_URL
+        );
+        assert_eq!(
+            exchange_rates_url(Some("  ")).unwrap(),
+            crate::repo::rates::DEFAULT_URL
+        );
+        assert_eq!(
+            exchange_rates_url(Some(" http://rates.lan/latest ")).unwrap(),
+            "http://rates.lan/latest"
+        );
+        assert!(exchange_rates_url(Some("api.frankfurter.dev/v1/latest")).is_err());
+        assert!(exchange_rates_url(Some("file:///etc/passwd")).is_err());
+    }
 
     #[test]
     fn numbers_that_are_not_numbers_fall_back() {

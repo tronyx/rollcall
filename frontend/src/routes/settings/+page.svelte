@@ -49,7 +49,8 @@
 		{ id: 'email', label: 'Email', icon: 'mail' },
 		{ id: 'home-assistant', label: 'Home Assistant', icon: 'screen' },
 		{ id: 'logging', label: 'Logging', icon: 'terminal' },
-		{ id: 'data-kept', label: 'Data kept', icon: 'clock' }
+		{ id: 'data-kept', label: 'Data kept', icon: 'clock' },
+		{ id: 'exchange-rates', label: 'Exchange rates', icon: 'exchange' }
 	];
 	// A view-only account gets the sections it can use: the rest only change
 	// things, which it can't. In Locations it sees what is shared with it.
@@ -335,6 +336,11 @@
 			{:else if active === 'data-kept'}
 				<section class="card">
 					{#await import('#lib/components/RetentionSettings.svelte') then { default: RetentionSettings }}<RetentionSettings
+						/>{:catch}<LoadFailed inline />{/await}
+				</section>
+			{:else if active === 'exchange-rates'}
+				<section class="card">
+					{#await import('#lib/components/ExchangeRatesSettings.svelte') then { default: ExchangeRatesSettings }}<ExchangeRatesSettings
 						/>{:catch}<LoadFailed inline />{/await}
 				</section>
 			{:else if active === 'about'}

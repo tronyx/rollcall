@@ -2,12 +2,14 @@
 //! duplicates, and taking one spool out.
 
 use super::{access, get_spool, get_spools, log_event, require_edit};
+use crate::repo::rates::BASE;
 use crate::{
     db::{Db, Dec, OptDec, Tx, new_id, now, q},
     error::{AppError, AppResult},
     models::{Access, MAX_SPOOL_COUNT, SpoolStatus, SpoolView, WeightEventKind},
 };
 use rust_decimal::{Decimal, prelude::ToPrimitive};
+use std::collections::BTreeMap;
 use uuid::Uuid;
 
 pub(super) fn check_spool_count(n: u32) -> AppResult<()> {
@@ -111,8 +113,10 @@ fn status_rank(s: SpoolStatus) -> u8 {
 
 /// Folds other entries of the same filament into `id`: their spools,
 /// weights and prices add up (a spool with no price counts at the priced
-/// ones' average per gram, and prices in two currencies can't merge), and their photos, humidity readings, custom
-/// values it lacks, and prints move over. Their own weight history is
+/// ones' average per gram), and their photos, humidity readings, custom
+/// values it lacks, and prints move over. Prices in more than one currency
+/// are converted to `id`'s at today's exchange rates, and the history says
+/// so; without a rate the merge is refused. Their own weight history is
 /// summed into one logged correction, and the entries are deleted. Only
 /// the owner can merge.
 pub async fn merge_spools(pool: &Db, me: Uuid, id: Uuid, from: &[Uuid]) -> AppResult<SpoolView> {
@@ -134,6 +138,7 @@ pub async fn merge_spools(pool: &Db, me: Uuid, id: Uuid, from: &[Uuid]) -> AppRe
         }
     }
 
+    let rates = crate::repo::rates::load(pool).await?;
     let mut tx = pool.begin().await?;
     let at = now();
     let load = |sid: Uuid| q(format!("SELECT {MERGE_COLUMNS} FROM spools WHERE id = $1")).bind(sid);
@@ -150,12 +155,12 @@ pub async fn merge_spools(pool: &Db, me: Uuid, id: Uuid, from: &[Uuid]) -> AppRe
         crate::repo::drying::end_left(&mut tx, *sid, at).await?;
     }
     let mut t: MergeRow = tx.one(load(id)).await?;
-    // The grams the prices are for, and the currency they're in.
+    // The grams the prices are for, and each price with its currency.
     let mut priced_g = Decimal::ZERO;
-    let mut currency = None;
-    if t.purchase_price.is_some() {
+    let mut prices: Vec<(String, Decimal)> = Vec::new();
+    if let Some(p) = t.purchase_price {
         priced_g = t.initial_weight_g;
-        currency = Some(t.currency.clone());
+        prices.push((t.currency.trim().to_string(), p));
     }
     let mut merged_in = 0u32;
     let mut added = Decimal::ZERO;
@@ -183,13 +188,8 @@ pub async fn merge_spools(pool: &Db, me: Uuid, id: Uuid, from: &[Uuid]) -> AppRe
             )));
         }
 
-        if s.purchase_price.is_some() {
-            if currency.as_ref().is_some_and(|c| *c != s.currency) {
-                return Err(AppError::BadRequest(
-                    "spools priced in different currencies can't be merged".into(),
-                ));
-            }
-            currency = Some(s.currency.clone());
+        if let Some(p) = s.purchase_price {
+            prices.push((s.currency.trim().to_string(), p));
             priced_g += s.initial_weight_g;
         }
         t.spool_count += s.spool_count;
@@ -197,10 +197,6 @@ pub async fn merge_spools(pool: &Db, me: Uuid, id: Uuid, from: &[Uuid]) -> AppRe
         t.remaining_weight_g += s.remaining_weight_g;
         added += s.remaining_weight_g;
         merged_in += s.spool_count;
-        t.purchase_price = match (t.purchase_price, s.purchase_price) {
-            (Some(a), Some(b)) => Some(a + b),
-            (a, b) => a.or(b),
-        };
         if status_rank(s.status) > status_rank(t.status) {
             t.status = s.status;
         }
@@ -272,6 +268,55 @@ pub async fn merge_spools(pool: &Db, me: Uuid, id: Uuid, from: &[Uuid]) -> AppRe
             .await?;
     }
 
+    // One currency adds up as it is. More than one is converted to the
+    // kept entry's, at today's rates.
+    let mut converted: Option<String> = None;
+    let currency = match prices.first() {
+        None => t.currency.trim().to_string(),
+        Some((first, _)) if prices.iter().all(|(c, _)| c == first) => {
+            t.purchase_price = Some(prices.iter().map(|(_, p)| *p).sum());
+            first.clone()
+        }
+        Some(_) => {
+            let to = t.currency.trim().to_string();
+            let mut total = Decimal::ZERO;
+            let mut from: BTreeMap<String, Decimal> = BTreeMap::new();
+            for (c, p) in &prices {
+                let Some(v) = rates.convert(*p, c, &to) else {
+                    let missing = if rates.convert(Decimal::ONE, BASE, c).is_none() {
+                        c
+                    } else {
+                        &to
+                    };
+                    return Err(AppError::BadRequest(format!(
+                        "spools priced in different currencies can't be merged without an \
+                         exchange rate for {missing}; an admin can type one under Settings › \
+                         Exchange rates"
+                    )));
+                };
+                total += v;
+                if *c != to {
+                    *from.entry(c.clone()).or_default() += *p;
+                }
+            }
+            let date = from
+                .keys()
+                .filter_map(|c| rates.date(c, &to))
+                .min()
+                .map(|d| format!(" of {d}"))
+                .unwrap_or_default();
+            let amounts: Vec<String> = from
+                .iter()
+                .map(|(c, p)| format!("{:.2} {c}", p.round_dp(2)))
+                .collect();
+            converted = Some(format!(
+                "{} converted to {to} at the exchange rates{date}",
+                amounts.join(" and ")
+            ));
+            t.purchase_price = Some(total.round_dp(2));
+            to
+        }
+    };
     // Spools with no price cost what the priced ones do, gram for gram.
     if let Some(price) = t.purchase_price
         && priced_g > Decimal::ZERO
@@ -279,7 +324,6 @@ pub async fn merge_spools(pool: &Db, me: Uuid, id: Uuid, from: &[Uuid]) -> AppRe
     {
         t.purchase_price = Some((price * t.initial_weight_g / priced_g).round_dp(2));
     }
-    let currency = currency.unwrap_or(t.currency);
     if t.remaining_weight_g > Decimal::ZERO && t.status == SpoolStatus::Empty {
         t.status = SpoolStatus::Sealed;
     }
@@ -320,8 +364,9 @@ pub async fn merge_spools(pool: &Db, me: Uuid, id: Uuid, from: &[Uuid]) -> AppRe
         None,
         None,
         Some(format!(
-            "Merged in {merged_in} spool{}",
-            if merged_in == 1 { "" } else { "s" }
+            "Merged in {merged_in} spool{}{}",
+            if merged_in == 1 { "" } else { "s" },
+            converted.map(|c| format!(". {c}")).unwrap_or_default()
         )),
     )
     .await?;

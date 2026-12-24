@@ -7,7 +7,7 @@
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { SlicerAccuracy, UsageGroup, UsageStats } from '#lib/api/types.ts';
 	import { onLiveChange } from '#lib/state/live.ts';
-	import { costs, grams, money } from '#lib/util/format.ts';
+	import { costs as listCosts, dateOnly, grams, money } from '#lib/util/format.ts';
 	import { powerLine, recordRows } from '#lib/util/records.ts';
 	import { failureLabel, successRate } from '#lib/util/failure.ts';
 	import { onMount } from 'svelte';
@@ -63,12 +63,20 @@
 		}
 		return out;
 	}
+	// Where there are exchange rates, the totals come added up in your
+	// currency, with only currencies that have no rate apart.
+	const home = $derived(usage?.totals.home ?? null);
+	/** Amounts in several currencies, yours first. */
+	const costs = (c: Record<string, number>) => listCosts(c, home?.currency);
 	/** What the prints took and what left spools some other way, per currency. */
 	const filamentCosts = $derived(
-		addCosts(usage?.totals.costs ?? {}, usage?.totals.other_costs ?? {})
+		home?.filament ?? addCosts(usage?.totals.costs ?? {}, usage?.totals.other_costs ?? {})
 	);
+	const failedCosts = $derived(home?.failed ?? usage?.totals.failed_costs ?? {});
+	const otherCosts = $derived(home?.other ?? usage?.totals.other_costs ?? {});
 	/** Filament and electricity together, per currency. */
 	const totalCosts = $derived.by(() => {
+		if (home) return home.total;
 		const out: Record<string, number> = { ...filamentCosts };
 		const t = usage?.totals;
 		if (t?.power_cost != null && t.power_currency) {
@@ -263,8 +271,8 @@
 				<div class="stat-value">{t.failed_prints}</div>
 				{#if t.failed_grams}
 					<div class="mt-0.5 {muted}">
-						{grams(t.failed_grams)} wasted ({failedShare}%){#if costs(t.failed_costs)}&nbsp;· {costs(
-								t.failed_costs
+						{grams(t.failed_grams)} wasted ({failedShare}%){#if costs(failedCosts)}&nbsp;· {costs(
+								failedCosts
 							)}{/if}
 					</div>
 				{/if}
@@ -274,8 +282,8 @@
 				<div class="stat-value">{costs(filamentCosts) || '–'}</div>
 				{#if !costs(filamentCosts) && used}
 					<div class="mt-0.5 {muted}">Add purchase prices to spools to see it</div>
-				{:else if costs(t.other_costs)}
-					<div class="mt-0.5 {muted}">{costs(t.other_costs)} of it other use</div>
+				{:else if costs(otherCosts)}
+					<div class="mt-0.5 {muted}">{costs(otherCosts)} of it other use</div>
 				{/if}
 			</div>
 			<div class={tile}>
@@ -297,6 +305,11 @@
 				<div class="stat-value">{costs(totalCosts) || '–'}</div>
 				{#if costs(totalCosts)}
 					<div class="mt-0.5 {muted}">Filament and electricity</div>
+				{/if}
+				{#if home}
+					<div class="mt-0.5 {muted}" title="At the exchange rates of {dateOnly(home.rates_date)}">
+						Includes {home.converted.join(', ')} converted
+					</div>
 				{/if}
 			</div>
 		</div>

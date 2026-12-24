@@ -42,6 +42,7 @@ mod printers;
 mod printers_bambu;
 mod prints;
 mod queue;
+mod rates;
 mod retention;
 mod security;
 mod sharing;
@@ -414,6 +415,7 @@ pub(crate) fn state(pool: Db) -> AppState {
         notify: rollcall::notify::Notifier::new(pool.clone(), Some("http://rollcall.test".into())),
         logging: rollcall::logging::Logging::detached(Default::default()),
         setup_code: None,
+        rates: rollcall::repo::rates::Fetcher::new("http://127.0.0.1:9/no-rates-in-tests"),
     }
 }
 

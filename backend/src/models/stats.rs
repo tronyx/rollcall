@@ -23,9 +23,20 @@ pub struct InventoryStats {
     pub shared_remaining_kg: Decimal,
     /// What the filament left on your own spools in stock is worth, from
     /// what you paid: one amount per currency, largest first. Spools
-    /// without a price aren't in it.
+    /// without a price aren't in it. Where there are exchange rates, spools
+    /// priced in other currencies are added into your default currency,
+    /// which then comes first; a currency with no rate stays apart.
     #[sqlx(skip)]
     pub value_left: Vec<ValueLeft>,
+    /// How many spools priced in another currency were added into your
+    /// default currency's amount.
+    #[sqlx(skip)]
+    pub value_converted: i64,
+    /// The day of the oldest exchange rate used for them; null when none
+    /// were converted.
+    #[sqlx(skip)]
+    #[schema(value_type = Option<String>, format = Date)]
+    pub value_rates_date: Option<chrono::NaiveDate>,
     /// Your spools in stock without a price, so not in `value_left`.
     #[sqlx(skip)]
     pub unpriced_spools: i64,
@@ -146,6 +157,32 @@ pub struct UsageTotals {
     /// without a rate in Settings or watts on the printers.
     pub power_cost: Option<Decimal>,
     pub power_currency: Option<String>,
+    /// The cost totals added up in your default currency, where there are
+    /// exchange rates. Null when nothing is in another currency, or no
+    /// other currency has a rate.
+    pub home: Option<HomeCosts>,
+}
+
+/// Cost totals added up in one currency. Each is by currency: your default
+/// one, and any currency with no exchange rate, which stays apart.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct HomeCosts {
+    /// Your default currency.
+    pub currency: String,
+    /// Filament: what prints took and other use, as `costs` and
+    /// `other_costs` together.
+    pub filament: BTreeMap<String, Decimal>,
+    /// As `failed_costs`.
+    pub failed: BTreeMap<String, Decimal>,
+    /// As `other_costs`.
+    pub other: BTreeMap<String, Decimal>,
+    /// Filament and electricity together.
+    pub total: BTreeMap<String, Decimal>,
+    /// The currencies converted into `currency`, A to Z.
+    pub converted: Vec<String>,
+    /// The day of the oldest exchange rate used.
+    #[schema(value_type = String, format = Date)]
+    pub rates_date: chrono::NaiveDate,
 }
 
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]

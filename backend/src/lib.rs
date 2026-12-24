@@ -62,4 +62,7 @@ pub struct AppState {
     /// ([`auth::new_setup_code`]). `None` when there were accounts already,
     /// and in tests that don't set one.
     pub setup_code: Option<Arc<str>>,
+    /// The daily exchange-rates fetch, which Settings › Exchange rates can
+    /// run now or wake early.
+    pub rates: Arc<repo::rates::Fetcher>,
 }

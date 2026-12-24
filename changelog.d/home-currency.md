@@ -1,0 +1,5 @@
+### Added
+
+- **Exchange rates**: totals with prices in more than one currency now add up in your default currency. The **Value** tile on the Spools page shows one amount and **Includes 2 converted**, with the rates' date when you point at it. The Stats page's cost tiles add up the same way. A currency with no rate is still listed apart, and the prices you entered never change.
+- **Merge**: entries priced in different currencies can now be merged. The prices are converted to the kept entry's currency at the latest rates, and the dialog and the history say so.
+- **Settings**: admins get **Settings › Exchange rates**. Rollcall fetches the European Central Bank's rates once a day from Frankfurter (api.frankfurter.dev), with a plain request that sends nothing about you. **Fetch now** fetches them at once, and a failed fetch is tried again an hour later. Turn the fetch off there: the rates fetched so far stay in use, with their date shown. Type your own rate for any currency, and it wins over the bank's. `EXCHANGE_RATES_URL` sets where the rates come from. The API has `/api/exchange-rates` and `/api/admin/exchange-rates/fetch`.
