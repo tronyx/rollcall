@@ -12918,10 +12918,12 @@ export interface operations {
                 filament_id?: string;
                 /**
                  * @description In these locations, or in a location inside one of them, and in no
-                 *     printer slot; comma-separated ids. With `printer_id`, a spool in
-                 *     either place matches.
+                 *     printer slot; comma-separated ids. With `printer_id` or
+                 *     `no_location`, a spool in any of the places matches.
                  */
                 location_id?: string;
+                /** @description In no location and no printer slot. */
+                no_location?: boolean;
                 /** @description Loaded in a slot of one of these printers; comma-separated ids. */
                 printer_id?: string;
                 /**
@@ -13250,10 +13252,12 @@ export interface operations {
                 filament_id?: string;
                 /**
                  * @description In these locations, or in a location inside one of them, and in no
-                 *     printer slot; comma-separated ids. With `printer_id`, a spool in
-                 *     either place matches.
+                 *     printer slot; comma-separated ids. With `printer_id` or
+                 *     `no_location`, a spool in any of the places matches.
                  */
                 location_id?: string;
+                /** @description In no location and no printer slot. */
+                no_location?: boolean;
                 /** @description Loaded in a slot of one of these printers; comma-separated ids. */
                 printer_id?: string;
                 /**

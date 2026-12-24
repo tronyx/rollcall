@@ -157,11 +157,14 @@ pub struct SpoolFilter {
     /// Only spools of this filament.
     pub filament_id: Option<Uuid>,
     /// In these locations, or in a location inside one of them, and in no
-    /// printer slot; comma-separated ids. With `printer_id`, a spool in
-    /// either place matches.
+    /// printer slot; comma-separated ids. With `printer_id` or
+    /// `no_location`, a spool in any of the places matches.
     #[serde(default, deserialize_with = "comma_list")]
     #[param(value_type = Option<String>)]
     pub location_id: Vec<Uuid>,
+    /// In no location and no printer slot.
+    #[serde(default)]
+    pub no_location: bool,
     /// Loaded in a slot of one of these printers; comma-separated ids.
     #[serde(default, deserialize_with = "comma_list")]
     #[param(value_type = Option<String>)]

@@ -68,6 +68,21 @@ describe('dashboard address', () => {
 		expect(fromParams(new URLSearchParams(q)).filter).toEqual({ printer_id: 'p1' });
 		expect(filtering({ printer_id: 'p1' })).toBe(true);
 	});
+	it('keeps None in the Location filter beside its locations and printers', () => {
+		const places = { location_id: 'l1', printer_id: 'p1', no_location: true };
+		expect(joinPlaces(places)).toBe('none,l1,printer:p1');
+		expect(splitPlaces('l1,none,printer:p1')).toEqual(places);
+		expect(splitPlaces('none')).toEqual({
+			location_id: undefined,
+			printer_id: undefined,
+			no_location: true
+		});
+		expect(splitPlaces('l1').no_location).toBeUndefined();
+		const q = toParams({ no_location: true }, 'default');
+		expect(q).toBe('?no_location=1');
+		expect(fromParams(new URLSearchParams(q)).filter).toEqual({ no_location: true });
+		expect(filtering({ no_location: true })).toBe(true);
+	});
 	it('counts the low stock tile as a filter, but not showing empty spools', () => {
 		expect(filtering({ low_stock: true })).toBe(true);
 		expect(filtering({ include_empty: true, q: '  ' })).toBe(false);

@@ -9,6 +9,7 @@
 		COLOR_FAMILIES,
 		filtering,
 		joinPlaces,
+		NO_PLACE,
 		PRINTER_PLACE,
 		SORTS,
 		splitPlaces,
@@ -69,6 +70,7 @@
 	// not at its location. They come first, then the locations.
 	$effect(() => void loadPrinters());
 	const placeChoices = $derived([
+		{ value: NO_PLACE, label: 'None' },
 		...printerList.printers.map((p) => ({
 			value: PRINTER_PLACE + p.id,
 			label: `${p.name} (printer)`
@@ -86,7 +88,7 @@
 		[
 			filter.material_family,
 			filter.brand_id,
-			filter.location_id || filter.printer_id,
+			filter.location_id || filter.printer_id || filter.no_location,
 			filter.status,
 			filter.color,
 			filter.finish,
