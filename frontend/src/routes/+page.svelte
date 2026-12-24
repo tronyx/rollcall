@@ -1,5 +1,6 @@
 <script lang="ts">
 	import PageTitle from '#lib/components/PageTitle.svelte';
+	import MenuIcon from '#lib/components/MenuIcon.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import { resolve } from '$app/paths';
 	import { replaceState } from '$app/navigation';
@@ -342,6 +343,21 @@
 				(filter = { ...filter, location_id: id, printer_id: undefined, no_location: undefined })}
 			class="flex items-center justify-center rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 ring-1 ring-line-strong hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
 		/>
+		<!-- A stocktake of the location the list shows, when it shows one. -->
+		<a
+			data-write
+			href={resolve('/spools/stocktake') +
+				(filter.location_id && !filter.location_id.includes(',')
+					? `?location_id=${filter.location_id}`
+					: '')}
+			title="Check that the spools are where Rollcall says"
+			class="flex items-center justify-center rounded-lg px-3 py-2 text-sm font-semibold whitespace-nowrap text-slate-700 ring-1 ring-line-strong hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
+		>
+			<!-- An icon on a phone, as the scan buttons beside it are. -->
+			<MenuIcon name="list" class="size-5" /><span class="sr-only md:not-sr-only md:ml-1">
+				Stocktake
+			</span>
+		</a>
 		<button
 			type="button"
 			data-write

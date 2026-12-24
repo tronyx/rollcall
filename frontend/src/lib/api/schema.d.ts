@@ -3035,6 +3035,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/spools/{id}/checked": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark a spool as seen, as in a stocktake */
+        post: operations["spools_checked"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/spools/{id}/custom": {
         parameters: {
             query?: never;
@@ -3712,6 +3729,13 @@ export interface components {
              *     out of an update, it stays.
              */
             share_filaments?: boolean | null;
+            /**
+             * Format: int32
+             * @description After how many months a spool not checked in a stocktake or by
+             *     weighing is flagged: 3, 6 (to start with) or 12, or null for never.
+             *     Left out of an update, it stays.
+             */
+            stocktake_flag_months?: number | null;
         };
         /** @description `PUT /api/prints/{id}/slots/{slot}`: take it from a spool, or skip it. */
         AssignSlot: {
@@ -4009,6 +4033,32 @@ export interface components {
         ChangePassword: {
             current_password: string;
             new_password: string;
+        };
+        /**
+         * @description `POST /api/spools/{id}/checked`: the spool was seen. A weight is
+         *     optional, as the weight endpoint takes it: the scale's reading with the
+         *     spool on it, or the net grams left. Not both.
+         */
+        CheckSpool: {
+            /**
+             * @description Whether the weight may use the spool up, as the weight endpoint takes
+             *     it. `false` asks first: a scale reading at or under the empty spool's
+             *     weight, or 0 g left, is refused with the code `would_empty` and
+             *     changes nothing, the check included. Left out, it's taken as given.
+             */
+            allow_empty?: boolean | null;
+            /**
+             * Format: double
+             * @description The scale's reading, spool and all, in grams: logged as a weigh-in.
+             *     The spool needs its empty weight (`tare_weight_g`).
+             */
+            gross_reading_g?: number | null;
+            /**
+             * Format: double
+             * @description The grams of filament left (net), as "Set what's left" takes them:
+             *     logged as a correction when it differs.
+             */
+            remaining_g?: number | null;
         };
         /** @description A piece of software and its version. */
         Component: {
@@ -7315,6 +7365,12 @@ export interface components {
             /** @description A refill: filament without a spool of its own. */
             is_refill: boolean;
             label_code: string | null;
+            /**
+             * Format: date-time
+             * @description When it was last seen where Rollcall says it is: confirmed in a
+             *     stocktake, or weighed. `None`: never.
+             */
+            last_checked_at: string | null;
             /** Format: date-time */
             last_dried_at: string | null;
             /** Format: uuid */
@@ -13793,6 +13849,12 @@ export interface operations {
                  *     out: no purchase price, or no starting weight to share it over.
                  */
                 no_price?: boolean;
+                /**
+                 * @description Only spools not checked (in a stocktake or by weighing) within your
+                 *     `stocktake_flag_months`, counting one never checked from when it was
+                 *     added. With that setting off, none.
+                 */
+                not_checked?: boolean;
                 /** @description Only filaments with one of these finishes, e.g. `silk,matte`. */
                 finish?: string;
                 /**
@@ -14132,6 +14194,12 @@ export interface operations {
                  *     out: no purchase price, or no starting weight to share it over.
                  */
                 no_price?: boolean;
+                /**
+                 * @description Only spools not checked (in a stocktake or by weighing) within your
+                 *     `stocktake_flag_months`, counting one never checked from when it was
+                 *     added. With that setting off, none.
+                 */
+                not_checked?: boolean;
                 /** @description Only filaments with one of these finishes, e.g. `silk,matte`. */
                 finish?: string;
                 /**
@@ -14241,6 +14309,34 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    spools_checked: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Optional: what it weighs. */
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CheckSpool"] | null;
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpoolView"];
+                };
             };
             default: components["responses"]["Error"];
         };

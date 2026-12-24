@@ -123,6 +123,7 @@ import type {
 	UpdateFilament,
 	UpdateSpool,
 	WeightAdjustment,
+	CheckSpool,
 	WeightChange,
 	ByHandPrint,
 	MoveSpool,
@@ -716,6 +717,9 @@ export const api = {
 	deleteSpool: (id: string) => request<void>('DELETE', `/spools/${id}`),
 	adjustWeight: (id: string, body: WeightAdjustment) =>
 		request<WeightChange>('POST', `/spools/${id}/weight`, body),
+	/** Marks the spool as seen where Rollcall says it is, with what it weighs if given. */
+	checkSpool: (id: string, body: CheckSpool = {}) =>
+		request<Spool>('POST', `/spools/${id}/checked`, body),
 	/**
 	 * Puts the spool in a location and, when asked, moves the spools already
 	 * there out of its way in the same step.

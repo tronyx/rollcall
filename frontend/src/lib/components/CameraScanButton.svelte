@@ -11,11 +11,17 @@
 
 	let {
 		class: className = '',
-		autostart = false
+		autostart = false,
+		keepOpen = false
 	}: {
 		class?: string;
 		/** Open the scanner as soon as the page shows: the app's "Scan" shortcut. */
 		autostart?: boolean;
+		/**
+		 * Keep reading after a code, for the next one (a stocktake). The same
+		 * code read again within a few seconds is passed over.
+		 */
+		keepOpen?: boolean;
 	} = $props();
 
 	let dialog = $state<HTMLDialogElement>();
@@ -50,9 +56,21 @@
 			status = 'Point it at a barcode or a Rollcall QR label.';
 			const reader = await read;
 			running = true;
+			// The code read last and when, to pass over the same one read again.
+			let lastText = '';
+			let lastAt = 0;
 			while (running && open) {
 				const text = await reader(video).catch(() => null);
-				if (text) {
+				if (text && keepOpen) {
+					const now = Date.now();
+					if (text !== lastText || now - lastAt > 3000) {
+						navigator.vibrate?.(60);
+						scanned.text = text;
+						status = 'Read. Point it at the next one, or close this when done.';
+					}
+					lastText = text;
+					lastAt = now;
+				} else if (text) {
 					navigator.vibrate?.(60);
 					stop();
 					scanned.text = text;

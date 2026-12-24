@@ -49,6 +49,7 @@ export type UpdateFilament = S['NewFilament'];
 export type UpdateSpool = S['UpdateSpool'];
 export type CreateSpool = S['CreateSpool'];
 export type WeightAdjustment = S['WeightAdjustment'];
+export type CheckSpool = S['CheckSpool'];
 export type ByHandPrint = S['ByHandPrint'];
 export type MoveSpool = S['MoveSpool'];
 export type MovedSpools = S['MovedSpools'];

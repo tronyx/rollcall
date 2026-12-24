@@ -89,6 +89,12 @@ describe('dashboard address', () => {
 		expect(fromParams(new URLSearchParams(q)).filter).toEqual({ no_price: true });
 		expect(filtering({ no_price: true })).toBe(true);
 	});
+	it('keeps the spools not checked in the address', () => {
+		const q = toParams({ not_checked: true }, 'default');
+		expect(q).toBe('?not_checked=1');
+		expect(fromParams(new URLSearchParams(q)).filter).toEqual({ not_checked: true });
+		expect(filtering({ not_checked: true })).toBe(true);
+	});
 	it('counts the low stock tile as a filter, but not showing empty spools', () => {
 		expect(filtering({ low_stock: true })).toBe(true);
 		expect(filtering({ include_empty: true, q: '  ' })).toBe(false);
