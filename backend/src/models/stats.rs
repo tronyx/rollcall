@@ -192,3 +192,57 @@ pub struct UsageQuery {
     /// A browser's is `-new Date().getTimezoneOffset()`. Default 0, UTC.
     pub tz: Option<i32>,
 }
+
+/// `GET /api/stats/slicer-accuracy`: how far the slicer's grams were from
+/// what the scale saw. Each pair is two weigh-ins of one of your spools
+/// with only prints between them: the slicer said the prints' grams, the
+/// scale saw the drop between the two readings. A pair with a quick
+/// deduct, a correction or a refill between, or a print undone since, is
+/// left out, as is one the slicer put under 20 g. A weigh-in taken while
+/// one of the spool's prints ran is passed over, and one right after
+/// another replaces it.
+#[derive(Debug, Clone, Default, Serialize, utoipa::ToSchema)]
+pub struct SlicerAccuracy {
+    /// One per filament and printer, the largest difference first.
+    pub rows: Vec<SlicerAccuracyRow>,
+    /// Over every pair.
+    pub total: SlicerAccuracyTotal,
+    /// Pairs left out as bad readings: the scale saw under half or over
+    /// twice what the slicer said, the empty spool's weight changed between
+    /// the two weigh-ins, or a reading was at or under the empty spool.
+    pub skipped: i64,
+}
+
+/// The pairs of one filament on one printer.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct SlicerAccuracyRow {
+    pub filament_id: Uuid,
+    /// Like "Bambu Lab PLA Basic · Black".
+    pub name: String,
+    pub color_hex: Option<String>,
+    /// Null when a pair's prints came from more than one printer, or from
+    /// none (logged by hand).
+    pub printer_id: Option<Uuid>,
+    pub printer_name: Option<String>,
+    pub pairs: i64,
+    /// The weigh-ins the pairs were made from. Pairs in a row share one.
+    pub weigh_ins: i64,
+    /// Grams the slicer said.
+    pub slicer_g: Decimal,
+    /// Grams the scale saw.
+    pub scale_g: Decimal,
+    /// How far the scale was from the slicer, weighted by grams: `+6` when
+    /// the scale saw 6% more than the slicer said.
+    pub percent: Decimal,
+}
+
+/// Every pair together.
+#[derive(Debug, Clone, Default, Serialize, utoipa::ToSchema)]
+pub struct SlicerAccuracyTotal {
+    pub pairs: i64,
+    pub weigh_ins: i64,
+    pub slicer_g: Decimal,
+    pub scale_g: Decimal,
+    /// Null when there are no pairs.
+    pub percent: Option<Decimal>,
+}

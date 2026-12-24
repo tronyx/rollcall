@@ -2,7 +2,7 @@
 import { render, screen } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { UsageGroup, UsageStats } from '#lib/api/types.ts';
-import { fakeServer } from '#lib/testing/server.ts';
+import { fakeServer, refusal } from '#lib/testing/server.ts';
 import Page from './+page.svelte';
 
 vi.mock('$app/paths', () => ({ resolve: (p: string) => p, asset: (p: string) => p }));
@@ -84,5 +84,32 @@ describe('the ranking cards', () => {
 			expect(c.textContent).not.toContain('% succeeded');
 			expect(c.querySelector('a')).toBeNull();
 		}
+	});
+
+	it('show the slicer accuracy card', async () => {
+		fakeServer(({ path }) => {
+			if (path.startsWith('/stats/usage')) return usage;
+			if (path.startsWith('/stats/slicer-accuracy'))
+				return {
+					rows: [],
+					total: { pairs: 0, weigh_ins: 0, slicer_g: 0, scale_g: 0, percent: null },
+					skipped: 0
+				};
+			return [];
+		});
+		render(Page);
+		const accuracy = await card('Slicer accuracy');
+		expect(accuracy.textContent).toContain('Weigh a spool before and after a few prints.');
+	});
+
+	it('still show when the slicer accuracy fails to load', async () => {
+		fakeServer(({ path }) => {
+			if (path.startsWith('/stats/usage')) return usage;
+			if (path.startsWith('/stats/slicer-accuracy')) return refusal(500, 'internal', 'Down.');
+			return [];
+		});
+		render(Page);
+		await card('By printer');
+		expect(screen.queryByRole('heading', { name: 'Slicer accuracy' })).toBeNull();
 	});
 });

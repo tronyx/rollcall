@@ -9609,6 +9609,140 @@
         ],
         "type": "object"
       },
+      "SlicerAccuracy": {
+        "description": "`GET /api/stats/slicer-accuracy`: how far the slicer's grams were from\nwhat the scale saw. Each pair is two weigh-ins of one of your spools\nwith only prints between them: the slicer said the prints' grams, the\nscale saw the drop between the two readings. A pair with a quick\ndeduct, a correction or a refill between, or a print undone since, is\nleft out, as is one the slicer put under 20 g. A weigh-in taken while\none of the spool's prints ran is passed over, and one right after\nanother replaces it.",
+        "properties": {
+          "rows": {
+            "description": "One per filament and printer, the largest difference first.",
+            "items": {
+              "$ref": "#/components/schemas/SlicerAccuracyRow"
+            },
+            "type": "array"
+          },
+          "skipped": {
+            "description": "Pairs left out as bad readings: the scale saw under half or over\ntwice what the slicer said, the empty spool's weight changed between\nthe two weigh-ins, or a reading was at or under the empty spool.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "total": {
+            "$ref": "#/components/schemas/SlicerAccuracyTotal",
+            "description": "Over every pair."
+          }
+        },
+        "required": [
+          "rows",
+          "skipped",
+          "total"
+        ],
+        "type": "object"
+      },
+      "SlicerAccuracyRow": {
+        "description": "The pairs of one filament on one printer.",
+        "properties": {
+          "color_hex": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "filament_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "description": "Like \"Bambu Lab PLA Basic · Black\".",
+            "type": "string"
+          },
+          "pairs": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "percent": {
+            "description": "How far the scale was from the slicer, weighted by grams: `+6` when\nthe scale saw 6% more than the slicer said.",
+            "format": "double",
+            "type": "number"
+          },
+          "printer_id": {
+            "description": "Null when a pair's prints came from more than one printer, or from\nnone (logged by hand).",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "printer_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scale_g": {
+            "description": "Grams the scale saw.",
+            "format": "double",
+            "type": "number"
+          },
+          "slicer_g": {
+            "description": "Grams the slicer said.",
+            "format": "double",
+            "type": "number"
+          },
+          "weigh_ins": {
+            "description": "The weigh-ins the pairs were made from. Pairs in a row share one.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "color_hex",
+          "filament_id",
+          "name",
+          "pairs",
+          "percent",
+          "printer_id",
+          "printer_name",
+          "scale_g",
+          "slicer_g",
+          "weigh_ins"
+        ],
+        "type": "object"
+      },
+      "SlicerAccuracyTotal": {
+        "description": "Every pair together.",
+        "properties": {
+          "pairs": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "percent": {
+            "description": "Null when there are no pairs.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "scale_g": {
+            "format": "double",
+            "type": "number"
+          },
+          "slicer_g": {
+            "format": "double",
+            "type": "number"
+          },
+          "weigh_ins": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pairs",
+          "percent",
+          "scale_g",
+          "slicer_g",
+          "weigh_ins"
+        ],
+        "type": "object"
+      },
       "SlicerProfile": {
         "description": "`PUT /api/slicer-profiles`: this slicer preset is this filament.",
         "properties": {
@@ -25108,6 +25242,66 @@
           }
         ],
         "summary": "What you have: totals by material, brand and location",
+        "tags": [
+          "Statistics"
+        ]
+      }
+    },
+    "/api/stats/slicer-accuracy": {
+      "get": {
+        "description": "Pairs of weigh-ins of your own spools with only prints between them, by filament and printer. The slicer said the prints' grams; the scale saw the drop between the two readings. A pair with a quick deduct, a correction or a refill between, a print undone since, or under 20 g from the slicer is left out. Two weigh-ins in a row count as the later one, and one taken while a print of the spool ran is passed over. `skipped` counts pairs left out as bad readings. A pair counts in the months of its second weigh-in.",
+        "operationId": "statistics_slicer_accuracy",
+        "parameters": [
+          {
+            "description": "How many months back, this one included. Default 12, at most 120.",
+            "in": "query",
+            "name": "months",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The minutes your clock is ahead of UTC (behind is negative), so a\nmonth starts at your midnight: `-300` for UTC-5, `60` for UTC+1.\nA browser's is `-new Date().getTimezoneOffset()`. Default 0, UTC.",
+            "in": "query",
+            "name": "tz",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlicerAccuracy"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "How far the slicer's grams were from what the scale saw",
         "tags": [
           "Statistics"
         ]

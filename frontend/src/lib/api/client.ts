@@ -97,6 +97,7 @@ import type {
 	NewQueueEntry,
 	UpdateQueueEntry,
 	UsageStats,
+	SlicerAccuracy,
 	StorageUse,
 	AssignSlot,
 	SlicerProfile,
@@ -1050,6 +1051,12 @@ export const api = {
 		request<UsageStats>(
 			'GET',
 			`/stats/usage${toQuery({ months, tz: -new Date().getTimezoneOffset() })}`
+		),
+	/** Slicer grams against the scale, for weigh-ins in the last `months` months. */
+	slicerAccuracy: (months = 12) =>
+		request<SlicerAccuracy>(
+			'GET',
+			`/stats/slicer-accuracy${toQuery({ months, tz: -new Date().getTimezoneOffset() })}`
 		),
 	/** G-code, or just its comment lines (see `gcodeSummary`). */
 	/** Logs a print from G-code you've printed, taking its filament now. */
