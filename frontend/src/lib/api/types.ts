@@ -257,6 +257,7 @@ export type SpoolDrying = S['SpoolDrying'];
 export type UpdateStatus = S['UpdateStatus'];
 export type Release = S['Release'];
 export type About = S['About'];
+export type ServerTime = S['ServerTime'];
 export type AboutDetails = S['AboutDetails'];
 export type SoftwareComponent = S['Component'];
 export type BatchChange = S['BatchChange'];

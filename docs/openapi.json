@@ -9612,6 +9612,19 @@
         ],
         "type": "object"
       },
+      "ServerTime": {
+        "description": "What `GET /api/time` answers.",
+        "properties": {
+          "now": {
+            "description": "The server's clock, in UTC to the millisecond, like\n`2026-12-24T20:49:37.649Z`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "now"
+        ],
+        "type": "object"
+      },
       "SetOrderStatus": {
         "description": "`POST /api/orders/{id}/status`.",
         "properties": {
@@ -10608,7 +10621,7 @@
             ]
           },
           "planned_min": {
-            "description": "Left out, each spool's filament says (or its material); a spool\nwhose filament has no drying time dries until someone ends it.",
+            "description": "Left out, each spool's filament says (or its material); a spool\nwhose filament has no drying time dries until someone ends it. Leave\nit out with `until_stopped`.",
             "format": "int32",
             "type": [
               "integer",
@@ -10636,6 +10649,10 @@
               "integer",
               "null"
             ]
+          },
+          "until_stopped": {
+            "description": "True: no planned time, so it dries until someone ends it, whatever\nthe filament says. With `planned_min` too, refused. Left out or\nfalse: `planned_min`, else the filament's (or its material's) time.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -12305,7 +12322,7 @@
       "name": "AGPL-3.0-or-later"
     },
     "title": "Rollcall API",
-    "version": "0.9.2"
+    "version": "0.9.3"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -25914,6 +25931,31 @@
         "summary": "The room your photos and uploaded model files take",
         "tags": [
           "Settings"
+        ]
+      }
+    },
+    "/api/time": {
+      "get": {
+        "operationId": "status_time",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerTime"
+                }
+              }
+            },
+            "description": "The time now."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [],
+        "summary": "The server's clock",
+        "tags": [
+          "Status"
         ]
       }
     },

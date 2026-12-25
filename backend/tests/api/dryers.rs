@@ -1741,3 +1741,136 @@ async fn mcp_finish_dryer_names_a_view_only_spool() {
     assert!(text.contains("only its owner can end it"), "{text}");
     assert!(!text.contains("one at a time"), "{text}");
 }
+
+/// "Until stopped" holds even when the filament (here its material) has a
+/// drying time: no planned time, and the timer leaves it drying. Left out
+/// or false, the filament's time is taken as before. With a time too, it
+/// is refused.
+#[tokio::test]
+async fn a_run_until_stopped_ignores_the_filaments_time() {
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+    let spool = add_spool(&app, "Green").await;
+    let (_, d) = call(&app, Method::GET, &format!("/spools/{spool}/drying"), None).await;
+    let suggested = d["suggested"]["planned_min"].clone();
+    assert!(suggested.as_i64().is_some(), "PETG has a drying time: {d}");
+
+    let (status, got) = dry(&app, json!({ "spool_ids": [spool], "until_stopped": true })).await;
+    assert_eq!(status, StatusCode::CREATED, "{got}");
+    assert_eq!(got[0]["planned_min"], Value::Null, "{got}");
+    assert_eq!(got[0]["ends_at"], Value::Null, "{got}");
+    // The temperature still comes from the filament.
+    assert_eq!(
+        got[0]["temperature_c"], d["suggested"]["temperature_c"],
+        "{got}"
+    );
+    // Long past any time the filament says, the timer leaves it alone.
+    let session: Uuid = got[0]["id"].as_str().unwrap().parse().unwrap();
+    pool.run(
+        q("UPDATE drying_sessions SET started_at = $1 WHERE id = $2")
+            .bind(now() - chrono::Duration::days(6))
+            .bind(session),
+    )
+    .await
+    .unwrap();
+    let done = rollcall::repo::drying::finish_due(&pool).await.unwrap();
+    assert!(done.is_empty(), "{done:?}");
+    let (_, s) = call(&app, Method::GET, &format!("/spools/{spool}"), None).await;
+    assert_eq!(s["status"], "drying", "{s}");
+
+    // Left out, or false: the filament's time, as before.
+    for (color, body) in [
+        ("Red", json!({})),
+        ("Blue", json!({ "until_stopped": false })),
+    ] {
+        let id = add_spool(&app, color).await;
+        let mut body = body;
+        body["spool_ids"] = json!([id]);
+        let (status, got) = dry(&app, body.clone()).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}: {got}");
+        assert_eq!(got[0]["planned_min"], suggested, "{body}: {got}");
+    }
+
+    // Both: refused, nothing changed.
+    let id = add_spool(&app, "White").await;
+    let (status, got) = dry(
+        &app,
+        json!({ "spool_ids": [id], "until_stopped": true, "planned_min": 60 }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{got}");
+    assert_eq!(
+        got["error"]["message"],
+        "Give a drying time or dry until stopped, not both."
+    );
+    let (_, s) = call(&app, Method::GET, &format!("/spools/{id}"), None).await;
+    assert_ne!(s["status"], "drying", "{s}");
+}
+
+/// The MCP tool takes "until stopped" too, and refuses it with a time.
+#[tokio::test]
+async fn mcp_dries_until_stopped() {
+    let app = app(test_db().await).await;
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        "/mcp/settings",
+        Some(json!({ "write": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let spool = add_spool(&app, "Green").await;
+    let (_, d) = call(&app, Method::GET, &format!("/spools/{spool}/drying"), None).await;
+    assert!(
+        d["suggested"]["planned_min"].as_i64().is_some(),
+        "PETG has a drying time: {d}"
+    );
+    let not_bool = mcp(
+        &app,
+        "start_drying",
+        json!({ "spools": [spool], "until_stopped": "yes" }),
+    )
+    .await;
+    assert!(
+        refusal(&not_bool).contains("until_stopped is true or false"),
+        "{not_bool}"
+    );
+    for extra in [json!({ "hours": 2 }), json!({ "planned_min": 90 })] {
+        let mut args = json!({ "spools": [spool], "until_stopped": true });
+        args.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        let got = mcp(&app, "start_drying", args.clone()).await;
+        let text = refusal(&got);
+        assert!(text.contains("until_stopped, not both"), "{args}: {text}");
+    }
+    // Every spool of the run, not only the first.
+    let other = add_spool(&app, "Red").await;
+    let got = mcp(
+        &app,
+        "start_drying",
+        json!({ "spools": [spool, other], "until_stopped": true }),
+    )
+    .await;
+    assert_eq!(got["isError"], false, "{got}");
+    let sessions = got["structuredContent"]["sessions"].as_array().unwrap();
+    assert_eq!(sessions.len(), 2, "{got}");
+    for session in sessions {
+        assert_eq!(session["planned_min"], Value::Null, "{got}");
+        assert_eq!(session["ends_at"], Value::Null, "{got}");
+    }
+
+    // False, with hours: a timed run.
+    let third = add_spool(&app, "Blue").await;
+    let got = mcp(
+        &app,
+        "start_drying",
+        json!({ "spools": [third], "until_stopped": false, "hours": 2 }),
+    )
+    .await;
+    assert_eq!(got["isError"], false, "{got}");
+    assert_eq!(
+        got["structuredContent"]["sessions"][0]["planned_min"], 120,
+        "{got}"
+    );
+}

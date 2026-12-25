@@ -3443,6 +3443,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/time": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The server's clock */
+        get: operations["status_time"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tuned/{id}": {
         parameters: {
             query?: never;
@@ -7219,6 +7236,14 @@ export interface components {
             /** @description Your spools of that filament that aren't used up, fullest first. */
             spools: components["schemas"]["SpoolView"][];
         };
+        /** @description What `GET /api/time` answers. */
+        ServerTime: {
+            /**
+             * @description The server's clock, in UTC to the millisecond, like
+             *     `2026-12-24T20:49:37.649Z`.
+             */
+            now: string;
+        };
         /** @description `POST /api/orders/{id}/status`. */
         SetOrderStatus: {
             /** @description Kept with the change in the order's history. */
@@ -7639,7 +7664,8 @@ export interface components {
             /**
              * Format: int32
              * @description Left out, each spool's filament says (or its material); a spool
-             *     whose filament has no drying time dries until someone ends it.
+             *     whose filament has no drying time dries until someone ends it. Leave
+             *     it out with `until_stopped`.
              */
             planned_min?: number | null;
             /**
@@ -7653,6 +7679,12 @@ export interface components {
              * @description Left out, each spool's filament says (or its material).
              */
             temperature_c?: number | null;
+            /**
+             * @description True: no planned time, so it dries until someone ends it, whatever
+             *     the filament says. With `planned_min` too, refused. Left out or
+             *     false: `planned_min`, else the filament's (or its material's) time.
+             */
+            until_stopped?: boolean;
         };
         /** @description How long a filament you have been using lasts. */
         StockForecast: {
@@ -15144,6 +15176,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StorageUse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    status_time: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The time now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServerTime"];
                 };
             };
             default: components["responses"]["Error"];

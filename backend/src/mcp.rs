@@ -349,7 +349,7 @@ fn tools(write: bool) -> Vec<Value> {
         out.push(tool(
             "start_drying",
             "Start drying",
-            "Puts spools to dry, as the Dry dialog does: each goes to the Drying status, in a slot of the dryer when one is given (the lowest free slots unless slots says). Temperature and time left out come from each spool's filament (or its material); with no time it dries until someone ends it.",
+            "Puts spools to dry, as the Dry dialog does: each goes to the Drying status, in a slot of the dryer when one is given (the lowest free slots unless slots says). Temperature and time left out come from each spool's filament (or its material); with no time it dries until someone ends it. until_stopped dries until someone ends it even when the filament has a time.",
             json!({
                 "spools": { "type": "array", "items": spool, "minItems": 1, "maxItems": 50 },
                 "dryer": { "type": "string", "description": "The dryer's id or name. Left out, the spools dry in no dryer" },
@@ -357,6 +357,7 @@ fn tools(write: bool) -> Vec<Value> {
                 "temperature_c": { "type": "integer", "minimum": 20, "maximum": 150 },
                 "planned_min": { "type": "integer", "minimum": 1, "maximum": 10080, "description": "How long to dry, in minutes. Give this or hours, not both" },
                 "hours": { "type": "number", "exclusiveMinimum": 0, "maximum": 168, "description": "How long to dry, in hours" },
+                "until_stopped": { "type": "boolean", "description": "No planned time: dry until someone ends it, whatever the filament says. Not with planned_min or hours" },
                 "note": { "type": "string" }
             }),
             &["spools"],
@@ -891,6 +892,16 @@ async fn call(
                 }
                 (m, h) => m.or(h),
             };
+            let until_stopped = match args.get("until_stopped") {
+                None | Some(Value::Null) => false,
+                Some(Value::Bool(b)) => *b,
+                Some(_) => return Err(Problem::Tool("until_stopped is true or false".into())),
+            };
+            if until_stopped && planned_min.is_some() {
+                return Err(Problem::Tool(
+                    "Give planned_min or hours, or until_stopped, not both.".into(),
+                ));
+            }
             let (sessions, changed) = drying::start(
                 pool,
                 me,
@@ -898,6 +909,7 @@ async fn call(
                     spool_ids,
                     temperature_c,
                     planned_min,
+                    until_stopped,
                     dryer_id: dryer,
                     slots,
                     note: text_arg(args, "note").map(Into::into),

@@ -6,6 +6,7 @@
 	import type { DryingSession, Spool } from '#lib/api/types.ts';
 	import { dryingPlan, dryingRan, minutesWords } from '#lib/util/care.ts';
 	import { endedText, timeLeft } from '#lib/util/dryers.ts';
+	import { serverNow, useServerClock } from '#lib/state/serverClock.ts';
 	import { dateTime } from '#lib/util/format.ts';
 	import { spoolLabel } from '#lib/util/prints.ts';
 	import ConfirmInline from './ConfirmInline.svelte';
@@ -31,7 +32,8 @@
 	let dialog = $state(false);
 	let confirmId = $state<string | null>(null);
 	let showAll = $state(false);
-	let now = $state(new Date());
+	// The server's clock, so a device whose own clock is off still counts right.
+	let now = $state(serverNow());
 
 	async function load(id: string) {
 		try {
@@ -58,11 +60,17 @@
 	);
 
 	// The time left counts down while a run is on.
+	// By the run's id: reading the same run again isn't a new one.
+	const runningId = $derived(running?.id ?? null);
 	$effect(() => {
-		if (!running) return;
-		now = new Date();
-		const t = setInterval(() => (now = new Date()), 1000);
-		return () => clearInterval(t);
+		if (!runningId) return;
+		now = serverNow();
+		const t = setInterval(() => (now = serverNow()), 1000);
+		const stopClock = useServerClock(() => (now = serverNow()));
+		return () => {
+			clearInterval(t);
+			stopClock();
+		};
 	});
 
 	async function end(s: DryingSession) {

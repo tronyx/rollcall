@@ -4,6 +4,13 @@ The notable changes to Rollcall, newest first.
 
 Rollcall uses [semantic versioning](https://semver.org). Each release is a merge of `develop` into `main`, with its own [GitHub release](https://github.com/tronyx/rollcall/releases) and Docker image tag (such as `:0.1.0`). Versions before 1.0 are betas: things can still change between them. Changes waiting on `develop` are in [changelog.d/](changelog.d/), one file each, until the next release lists them here.
 
+## 0.9.3 (beta), 2026-12-24
+
+### Fixed
+
+- **Drying**: the Dry dialog has an **Until I stop it** box, for one spool or several, to dry with no time set even when the filament has a drying time. Before, the filament's time was used anyway. The API (`until_stopped`) and the AI assistants' `start_drying` can ask for this too.
+- **Dryers**: the time left on the Printers page, the wall view and a spool's page follows the server's clock, so a tablet or phone whose own clock is wrong still counts down right and shows **Done** at the right moment.
+
 ## 0.9.2 (beta), 2026-12-24
 
 ### Added

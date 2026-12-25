@@ -22,6 +22,7 @@ import type {
 	UpdateExchangeRates,
 	UpdateStatus,
 	About,
+	ServerTime,
 	BackupCheck,
 	BackupFile,
 	BackupOverview,
@@ -563,6 +564,11 @@ export const api = {
 	updateStatus: () => request<UpdateStatus>('GET', '/update'),
 	checkForUpdates: () => request<UpdateStatus>('POST', '/update/check'),
 	about: () => request<About>('GET', '/about'),
+	/**
+	 * The server's clock, for countdowns; see `state/serverClock.ts`. Given up
+	 * on before it would show as slow on the page.
+	 */
+	serverTime: () => request<ServerTime>('GET', '/time', undefined, { timeout: 5_000 }),
 	login: (body: Credentials) => request<User>('POST', '/auth/login', body),
 	register: (body: Registration) => request<User>('POST', '/auth/register', body),
 	logout: () => request<void>('POST', '/auth/logout'),
