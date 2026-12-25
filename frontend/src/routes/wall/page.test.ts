@@ -8,6 +8,7 @@ import { fakeServer } from '#lib/testing/server.ts';
 vi.mock('$app/paths', () => ({ resolve: (p: string) => p, asset: (p: string) => p }));
 
 const { default: Page } = await import('./+page.svelte');
+const { resetServerClock } = await import('#lib/state/serverClock.ts');
 
 const started = new Date(Date.now() - 30 * 60_000).toISOString();
 
@@ -53,6 +54,7 @@ function serve(dryers: Dryer[]) {
 
 afterEach(() => {
 	cleanup();
+	resetServerClock();
 	vi.useRealTimers();
 	vi.unstubAllGlobals();
 });
@@ -93,5 +95,32 @@ describe('Wall view', () => {
 		expect(vi.getTimerCount()).toBeGreaterThan(0);
 		unmount();
 		expect(vi.getTimerCount()).toBe(0);
+	});
+	it("counts down by the server's clock when the device's is an hour behind", async () => {
+		const ahead = 60 * 60_000;
+		// Two hours planned, half a minute short of 30 minutes ago by the device.
+		const startedAt = new Date(Date.now() - 29.5 * 60_000).toISOString();
+		const timed = {
+			...dryer,
+			drying: [
+				{
+					...dryer.drying[0],
+					planned_min: 120,
+					started_at: startedAt,
+					ends_at: new Date(Date.parse(startedAt) + 120 * 60_000).toISOString()
+				}
+			]
+		} as unknown as Dryer;
+		fakeServer(({ path }) => {
+			if (path === '/time') return { now: new Date(Date.now() + ahead).toISOString() };
+			if (path === '/dryers') return [timed];
+			if (path === '/spools/spool-a')
+				return { status: 200, body: makeSpool({ id: 'spool-a', remaining_weight_g: 455 }) };
+			return [];
+		});
+		render(Page);
+		// By the device it would be 1 h 30 min left; by the server, 30 min.
+		expect(await screen.findByText('30 min left')).toBeTruthy();
+		expect(screen.queryByText('1 h 30 min left')).toBeNull();
 	});
 });

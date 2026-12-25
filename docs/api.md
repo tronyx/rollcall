@@ -200,4 +200,5 @@ The main endpoints are:
 | `GET`, `PUT /api/projects/{id}/filaments` | What a project plans to use: `PUT` replaces it with `[{ "filament_id", "grams" }]`; each comes back with `used_g`, `in_stock_g` and `short_g` |
 | `GET`, `POST /api/queue`; `PUT`, `DELETE /api/queue/{id}`; `PUT /api/queue/order` | The print queue, top first: `POST` adds `{ "model_id", "plate", "copies", "printer_id", "note" }` at the bottom, `PUT /api/queue/{id}` changes those (but the model) and `done_by_hand`, and `PUT /api/queue/order` takes `{ "ids" }`, every entry top first. Each entry comes back with `done`, `seconds_each`, `needs` (`grams`, `in_stock_g` and `short_g` for the copies left) and `covered` |
 | `GET /api/health` | Health check: `{"status":"ok"}`, or `503` with `{"status":"unavailable", "error": …}` when the database doesn't answer within 2 seconds. No sign-in needed |
+| `GET /api/time` | The server's clock: `{"now": "2026-12-24T20:49:37.649Z"}` (UTC, to the millisecond), which the dryer countdowns go by. No sign-in needed |
 | `GET /metrics` | [Prometheus metrics](metrics-and-webhooks.md#-metrics), with the `METRICS_TOKEN` as bearer token. Not under `/api` |
