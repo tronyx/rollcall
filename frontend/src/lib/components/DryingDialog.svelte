@@ -26,6 +26,8 @@
 
 	let temperature = $state<number | null>(null);
 	let hours = $state<number | null>(null);
+	// No planned time: it dries until someone ends it, whatever the filament says.
+	let untilStopped = $state(false);
 	let dryerId = $state('');
 	let note = $state('');
 	let dryers = $state<Dryer[]>([]);
@@ -40,6 +42,7 @@
 		const ids = spools.map((s) => s.id);
 		temperature = null;
 		hours = null;
+		untilStopped = false;
 		dryerId = startDryer ?? '';
 		note = '';
 		error = null;
@@ -61,13 +64,17 @@
 				.then((d) => {
 					suggested = d.suggested;
 					temperature ??= d.suggested.temperature_c;
-					if (hours == null && d.suggested.planned_min != null) {
-						hours = Math.round((d.suggested.planned_min / 60) * 10) / 10;
-					}
+					if (!untilStopped && hours == null) hours = suggestedHours();
 				})
 				.catch(() => {});
 		}
 	});
+
+	/** The filament's drying time in hours, to one decimal, when it has one. */
+	function suggestedHours(): number | null {
+		const min = suggested?.planned_min;
+		return min == null ? null : Math.round((min / 60) * 10) / 10;
+	}
 
 	async function start(e: SubmitEvent) {
 		e.preventDefault();
@@ -75,10 +82,13 @@
 		error = null;
 		try {
 			const h = Number(hours);
+			// Hours left empty: each spool's filament (or material) says.
+			const timed = !untilStopped && hours != null && h > 0;
 			const sessions = await api.startDrying({
 				spool_ids: spools.map((s) => s.id),
 				temperature_c: temperature == null || String(temperature) === '' ? null : temperature,
-				planned_min: hours == null || !(h > 0) ? null : Math.round(h * 60),
+				planned_min: timed ? Math.round(h * 60) : null,
+				...(untilStopped ? { until_stopped: true } : {}),
 				dryer_id: dryerId || null,
 				slots: dryer ? slotsChosen() : undefined,
 				note: note.trim() || null
@@ -172,20 +182,35 @@
 					min="0.1"
 					max="168"
 					step="0.1"
-					placeholder={spools.length > 1 ? 'From the filament' : ''}
+					placeholder={spools.length > 1 && !untilStopped ? 'From the filament' : ''}
 					bind:value={hours}
+					disabled={untilStopped}
 					class="field mt-1 w-full"
 				/>
 			</label>
 		</div>
+		<label class="flex items-center gap-2 text-sm">
+			<input
+				type="checkbox"
+				class="size-4 accent-accent-600"
+				bind:checked={untilStopped}
+				onchange={() => {
+					// Unticked, Hours starts again from the filament, as it did.
+					hours = untilStopped ? null : suggestedHours();
+				}}
+			/>
+			Until I stop it
+		</label>
 		<p class={hint}>
-			{#if spools.length > 1}
+			{#if untilStopped}
+				No time is set: {spools.length > 1 ? 'they dry' : 'it dries'} until you end it.
+			{:else if spools.length > 1}
 				Leave these empty to use what each spool's filament or material says.
 			{:else if suggested && (suggested.temperature_c != null || suggested.planned_min != null)}
 				Filled in from what the filament or its material says. Change them if you dry differently.
 			{:else}
-				With hours filled in, the spool goes back to active on its own when the time is up. Without,
-				it dries until you end it.
+				With hours filled in, the spool goes back to active on its own when the time is up. Left
+				empty, it takes its filament's drying time, or dries until you end it when there is none.
 			{/if}
 		</p>
 		{#if dryers.length}

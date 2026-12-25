@@ -10608,7 +10608,7 @@
             ]
           },
           "planned_min": {
-            "description": "Left out, each spool's filament says (or its material); a spool\nwhose filament has no drying time dries until someone ends it.",
+            "description": "Left out, each spool's filament says (or its material); a spool\nwhose filament has no drying time dries until someone ends it. Leave\nit out with `until_stopped`.",
             "format": "int32",
             "type": [
               "integer",
@@ -10636,6 +10636,10 @@
               "integer",
               "null"
             ]
+          },
+          "until_stopped": {
+            "description": "True: no planned time, so it dries until someone ends it, whatever\nthe filament says. With `planned_min` too, refused. Left out or\nfalse: `planned_min`, else the filament's (or its material's) time.",
+            "type": "boolean"
           }
         },
         "required": [
