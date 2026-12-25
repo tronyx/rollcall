@@ -134,9 +134,15 @@ pub struct StartDrying {
     #[serde(default)]
     pub temperature_c: Option<i16>,
     /// Left out, each spool's filament says (or its material); a spool
-    /// whose filament has no drying time dries until someone ends it.
+    /// whose filament has no drying time dries until someone ends it. Leave
+    /// it out with `until_stopped`.
     #[serde(default)]
     pub planned_min: Option<i32>,
+    /// True: no planned time, so it dries until someone ends it, whatever
+    /// the filament says. With `planned_min` too, refused. Left out or
+    /// false: `planned_min`, else the filament's (or its material's) time.
+    #[serde(default)]
+    pub until_stopped: bool,
     /// One of your dryers.
     #[serde(default)]
     pub dryer_id: Option<Uuid>,
@@ -467,6 +473,11 @@ pub async fn start(
             "The drying time is between a minute and a week.".into(),
         ));
     }
+    if input.until_stopped && input.planned_min.is_some() {
+        return Err(AppError::BadRequest(
+            "Give a drying time or dry until stopped, not both.".into(),
+        ));
+    }
     if !input.slots.is_empty() && input.dryer_id.is_none() {
         return Err(AppError::BadRequest("Pick the dryer for the slots.".into()));
     }
@@ -599,7 +610,11 @@ pub async fn start(
             .bind(dryer_name)
             .bind(slot)
             .bind(input.temperature_c.or(hint.temperature_c))
-            .bind(input.planned_min.or(hint.planned_min))
+            .bind(if input.until_stopped {
+                None
+            } else {
+                input.planned_min.or(hint.planned_min)
+            })
             .bind(at)
             .bind(note.clone()),
         )

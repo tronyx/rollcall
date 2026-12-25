@@ -7639,7 +7639,8 @@ export interface components {
             /**
              * Format: int32
              * @description Left out, each spool's filament says (or its material); a spool
-             *     whose filament has no drying time dries until someone ends it.
+             *     whose filament has no drying time dries until someone ends it. Leave
+             *     it out with `until_stopped`.
              */
             planned_min?: number | null;
             /**
@@ -7653,6 +7654,12 @@ export interface components {
              * @description Left out, each spool's filament says (or its material).
              */
             temperature_c?: number | null;
+            /**
+             * @description True: no planned time, so it dries until someone ends it, whatever
+             *     the filament says. With `planned_min` too, refused. Left out or
+             *     false: `planned_min`, else the filament's (or its material's) time.
+             */
+            until_stopped?: boolean;
         };
         /** @description How long a filament you have been using lasts. */
         StockForecast: {
