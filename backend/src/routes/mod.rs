@@ -94,8 +94,8 @@ pub(crate) async fn check_target(
 }
 
 /// API routes only, for integration tests: served at no particular address
-/// and trusting no proxy. Everything but health and signing in needs a
-/// session cookie or an API token.
+/// and trusting no proxy. Everything but health, the time, signing in and
+/// the public library pages needs a session cookie or an API token.
 pub fn api(state: AppState) -> Router {
     api_at(state, Site::default())
 }
@@ -113,7 +113,9 @@ pub(crate) fn described() -> (OpenApiRouter<AppState>, OpenApiRouter<AppState>) 
     let public = OpenApiRouter::default()
         .merge(area(
             "Status",
-            OpenApiRouter::default().routes(routes!(health)),
+            OpenApiRouter::default()
+                .routes(routes!(health))
+                .routes(routes!(time)),
         ))
         .merge(auth::public_routes())
         .merge(library::public_routes());
@@ -207,6 +209,29 @@ struct Health {
     /// Only when the database isn't answering.
     #[schema(nullable = false)]
     error: Option<crate::openapi::ApiErrorDetail>,
+}
+
+/// What `GET /api/time` answers.
+#[derive(serde::Serialize, utoipa::ToSchema)]
+struct ServerTime {
+    /// The server's clock, in UTC to the millisecond, like
+    /// `2026-12-24T20:49:37.649Z`.
+    now: String,
+}
+
+/// `GET /api/time`: the server's clock, so a page can count down to a
+/// time the server set (a dry's end) even on a device whose own clock is
+/// off. Only the time, so no sign-in is needed; no database either.
+#[utoipa::path(
+    get,
+    path = "/time",
+    summary = "The server's clock",
+    responses((status = 200, description = "The time now.", body = ServerTime)),
+)]
+async fn time() -> Json<ServerTime> {
+    Json(ServerTime {
+        now: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+    })
 }
 
 /// How long the database gets to answer a health check. Docker's waits

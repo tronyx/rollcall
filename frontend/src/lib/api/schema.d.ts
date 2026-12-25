@@ -3443,6 +3443,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/time": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The server's clock */
+        get: operations["status_time"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tuned/{id}": {
         parameters: {
             query?: never;
@@ -7218,6 +7235,14 @@ export interface components {
             spool_id: string | null;
             /** @description Your spools of that filament that aren't used up, fullest first. */
             spools: components["schemas"]["SpoolView"][];
+        };
+        /** @description What `GET /api/time` answers. */
+        ServerTime: {
+            /**
+             * @description The server's clock, in UTC to the millisecond, like
+             *     `2026-12-24T20:49:37.649Z`.
+             */
+            now: string;
         };
         /** @description `POST /api/orders/{id}/status`. */
         SetOrderStatus: {
@@ -15151,6 +15176,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StorageUse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    status_time: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The time now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServerTime"];
                 };
             };
             default: components["responses"]["Error"];

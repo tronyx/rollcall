@@ -14,6 +14,7 @@
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Dryer, NewDryer, Spool } from '#lib/api/types.ts';
 	import { inUseLine, timeLeft } from '#lib/util/dryers.ts';
+	import { serverNow, useServerClock } from '#lib/state/serverClock.ts';
 	import { spoolLabel } from '#lib/util/prints.ts';
 	import { onMount } from 'svelte';
 	import Help from './Help.svelte';
@@ -44,11 +45,18 @@
 	let opened: unknown = null;
 	unsaved(() => editingId !== null && changed(form, opened), 'the dryer');
 
-	// One clock for every countdown in the list.
-	let now = $state(new Date());
+	// One clock for every countdown in the list: the server's, so a device
+	// whose own clock is off still counts right.
+	// It asks the server only while something is drying.
+	let now = $state(serverNow());
 	onMount(() => {
-		const timer = setInterval(() => (now = new Date()), 1000);
+		const timer = setInterval(() => (now = serverNow()), 1000);
 		return () => clearInterval(timer);
+	});
+	const anyDrying = $derived(dryers.some((d) => d.drying.length > 0));
+	$effect(() => {
+		if (!anyDrying) return;
+		return useServerClock(() => (now = serverNow()));
 	});
 
 	const shown = $derived(dryers.find((d) => d.id === selected) ?? null);

@@ -9612,6 +9612,19 @@
         ],
         "type": "object"
       },
+      "ServerTime": {
+        "description": "What `GET /api/time` answers.",
+        "properties": {
+          "now": {
+            "description": "The server's clock, in UTC to the millisecond, like\n`2026-12-24T20:49:37.649Z`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "now"
+        ],
+        "type": "object"
+      },
       "SetOrderStatus": {
         "description": "`POST /api/orders/{id}/status`.",
         "properties": {
@@ -25918,6 +25931,31 @@
         "summary": "The room your photos and uploaded model files take",
         "tags": [
           "Settings"
+        ]
+      }
+    },
+    "/api/time": {
+      "get": {
+        "operationId": "status_time",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerTime"
+                }
+              }
+            },
+            "description": "The time now."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [],
+        "summary": "The server's clock",
+        "tags": [
+          "Status"
         ]
       }
     },

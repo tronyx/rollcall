@@ -1633,3 +1633,23 @@ async fn ai_assistants_over_mcp() {
     let (_, missing) = call(&app, Method::POST, "/mcp", Some(rpc("nope", json!({})))).await;
     assert_eq!(missing["error"]["code"], -32601);
 }
+
+/// `GET /api/time`: the server's clock, for countdowns on a device whose
+/// own clock is off. No sign-in needed, as for health.
+#[tokio::test]
+async fn the_servers_time() {
+    let app = routes::api(state(test_db().await));
+    let before = chrono::Utc::now();
+    let (status, _, body) = send(&app, Method::GET, "/time", None, None).await;
+    let after = chrono::Utc::now();
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body.as_object().unwrap().len(), 1, "{body}");
+    let now = body["now"].as_str().unwrap();
+    // RFC 3339 in UTC, to the millisecond: 2026-12-24T20:49:37.649Z.
+    assert_eq!(now.len(), 24, "{now}");
+    assert!(now.ends_with('Z'), "{now}");
+    assert_eq!(&now[19..20], ".", "{now}");
+    let at = chrono::DateTime::parse_from_rfc3339(now).unwrap();
+    let slack = chrono::Duration::milliseconds(1);
+    assert!(at >= before - slack && at <= after + slack, "{now}");
+}

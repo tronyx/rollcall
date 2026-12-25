@@ -5,6 +5,7 @@
 	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
 	import WallDryer from '#lib/components/wall/WallDryer.svelte';
 	import { onLiveChange } from '#lib/state/live.ts';
+	import { serverNow, useServerClock } from '#lib/state/serverClock.ts';
 	import { grams } from '#lib/util/format.ts';
 	import { activity, slotTrays } from '#lib/util/printerSlots.ts';
 	import { spoolLabel } from '#lib/util/prints.ts';
@@ -22,8 +23,9 @@
 	let error = $state<string | null>(null);
 	let updated = $state<Date | null>(null);
 	let fullscreen = $state(false);
-	// The clock the dryers' countdowns go by.
-	let now = $state(new Date());
+	// The clock the dryers' countdowns go by: the server's, so a tablet whose
+	// own clock is off still counts right.
+	let now = $state(serverNow());
 
 	// Up to this many loaded and drying spools are asked for one by one; a wall
 	// of more than that reads the whole inventory in one go instead. Room for
@@ -56,7 +58,8 @@
 			const sp = await loaded(c, d);
 			[printers, connections, dryers, spools] = [p, c, d, sp];
 			error = null;
-			updated = now = new Date();
+			updated = new Date();
+			now = serverNow();
 		} catch (e) {
 			error = e instanceof ApiError ? e.message : 'Could not load the wall.';
 		} finally {
@@ -68,7 +71,8 @@
 		load();
 		const t = setInterval(load, POLL_MS);
 		// Between loads, so a dryer's time left counts down by the minute.
-		const tick = setInterval(() => (now = new Date()), 10_000);
+		const tick = setInterval(() => (now = serverNow()), 10_000);
+		const stopClock = useServerClock(() => (now = serverNow()));
 		// Starting and ending a dry are changes to spools.
 		const stop = onLiveChange(
 			['spools', 'printers', 'printer-connections', 'prints', 'dryers'],
@@ -91,6 +95,7 @@
 		return () => {
 			clearInterval(t);
 			clearInterval(tick);
+			stopClock();
 			stop();
 			lock?.release().catch(() => {});
 			document.removeEventListener('visibilitychange', wake);
