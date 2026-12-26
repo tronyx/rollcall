@@ -651,10 +651,21 @@ async fn update_admin_settings(
     _: Admin,
     Json(body): Json<UpdateAdminSettings>,
 ) -> AppResult<Json<AdminSettings>> {
+    let hosted = crate::net::hosted();
+    // Refused before anything is saved.
+    if hosted && body.local_network_for_all == Some(true) {
+        return Err(AppError::BadRequest(crate::net::HOSTED_LOCAL_OFF.into()));
+    }
     if let Some(on) = body.registration_enabled {
         accounts::set_registration_enabled(&s.pool, on).await?;
     }
     if let Some(on) = body.local_network_for_all
+        && hosted
+    {
+        // Off is stored, over whatever a restore brought in. It read as off
+        // already, so no printer connection changes.
+        accounts::set_local_network_for_all(&s.pool, on).await?;
+    } else if let Some(on) = body.local_network_for_all
         && accounts::local_network_for_all(&s.pool).await? != on
     {
         accounts::set_local_network_for_all(&s.pool, on).await?;

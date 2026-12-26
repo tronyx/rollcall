@@ -179,6 +179,7 @@ impl Connections {
                 reach.why()
             );
             let message = match reach {
+                _ if crate::net::hosted() => crate::net::HOSTED_ONLY,
                 Reach::Public => "An admin has turned off local network addresses for non-admins.",
                 _ => {
                     "Only an admin can connect to an address on the machine Rollcall runs on \

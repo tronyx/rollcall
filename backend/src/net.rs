@@ -3,11 +3,45 @@
 //! notification channels and printer connections. Only admins may point
 //! those at the machine Rollcall runs on; other accounts get the local
 //! network while an admin leaves that on, and the internet always
-//! (see [`Reach`]).
+//! (see [`Reach`]). On a hosted Rollcall (see [`hosted`]) every account,
+//! admins included, gets the internet only.
 
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::sync::OnceLock;
 use url::{Host, Url};
+
+/// Whether this Rollcall is hosted (`ROLLCALL_HOSTED`), for the whole
+/// process.
+static HOSTED: OnceLock<bool> = OnceLock::new();
+
+/// Says whether this Rollcall is hosted; call once when the server starts,
+/// before anything connects. The first call wins, so nothing later (the
+/// API, the database, a restore) can change it.
+pub fn set_hosted(on: bool) {
+    let _ = HOSTED.set(on);
+}
+
+/// Whether a hosting provider runs this Rollcall for other people. It then
+/// connects only to public addresses, for every account, admins included:
+/// a private address there is the provider's network, not the user's.
+///
+/// False until [`set_hosted`] says otherwise, so a process that never calls
+/// it isn't locked. The server calls it first thing (main.rs), and
+/// `routes::router` refuses to build an app whose configuration disagrees
+/// with it; anything else that starts Rollcall with a `Config` (another
+/// command, another binary) must call `set_hosted` before it connects
+/// anywhere.
+pub fn hosted() -> bool {
+    HOSTED.get().copied().unwrap_or(false)
+}
+
+/// Why an address is refused on a hosted Rollcall, whoever asks.
+pub const HOSTED_ONLY: &str = "This Rollcall is hosted, so it connects only to internet addresses, not to local network ones.";
+
+/// Why local network addresses can't be turned on on a hosted Rollcall.
+pub const HOSTED_LOCAL_OFF: &str =
+    "This Rollcall is hosted, so local network addresses are always off.";
 
 /// Addresses on this machine or the local network, and ranges that aren't
 /// routed on the internet.
@@ -90,20 +124,35 @@ pub fn is_this_machine_ip(ip: IpAddr) -> bool {
 }
 
 /// How far an account's notification channels and printer connections may
-/// reach.
+/// reach. On a hosted Rollcall every account's is [`Reach::Public`]
+/// (`repo::accounts::reach`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reach {
-    /// Admins: anywhere, this machine included.
+    /// Admins, unless this Rollcall is hosted: anywhere, this machine
+    /// included.
     Anywhere,
     /// Other accounts while an admin leaves local network addresses on for
     /// them: the local network and the internet, but never this machine or
     /// link-local addresses.
     Network,
-    /// Other accounts otherwise: public addresses only.
+    /// Other accounts otherwise, and every account on a hosted Rollcall:
+    /// public addresses only.
     Public,
 }
 
 impl Reach {
+    /// How far the destinations an admin sets for the whole server (email,
+    /// the MQTT broker, backup storage, a local AI model) may reach:
+    /// anywhere, or public addresses only when this Rollcall is hosted.
+    pub fn for_settings() -> Self {
+        Self::for_settings_when(hosted())
+    }
+
+    /// [`Reach::for_settings`], for a Rollcall that is `hosted` or isn't.
+    pub fn for_settings_when(hosted: bool) -> Self {
+        if hosted { Self::Public } else { Self::Anywhere }
+    }
+
     /// Whether connecting to `ip` is refused.
     pub fn refuses(self, ip: IpAddr) -> bool {
         match self {
@@ -199,6 +248,9 @@ impl Reach {
 
     /// Why a target was refused, for the person who set it.
     pub fn why(self) -> &'static str {
+        if hosted() {
+            return HOSTED_ONLY;
+        }
         match self {
             Self::Public => LOCAL_OFF,
             _ => THIS_MACHINE_OFF,
@@ -311,12 +363,22 @@ impl Resolve for PublicOnly {
         Box::pin(async move {
             let host = name.as_str().to_string();
             if is_local_name(&host) {
-                return Err(format!("{host} is on the local network").into());
+                return Err(not_public(&host, "is on the local network").into());
             }
             let addrs: Vec<SocketAddr> =
                 tokio::net::lookup_host((host.as_str(), 0)).await?.collect();
             public_only_addrs(&host, addrs).map(|a| Box::new(a.into_iter()) as Addrs)
         })
+    }
+}
+
+/// Why `host` was refused as not public: `what` it is, or that this
+/// Rollcall is hosted.
+fn not_public(host: &str, what: &str) -> String {
+    if hosted() {
+        format!("{host}: {HOSTED_ONLY}")
+    } else {
+        format!("{host} {what}")
     }
 }
 
@@ -326,7 +388,7 @@ fn public_only_addrs(
     addrs: Vec<SocketAddr>,
 ) -> Result<Vec<SocketAddr>, Box<dyn std::error::Error + Send + Sync>> {
     if addrs.iter().any(|a| is_private_ip(a.ip())) {
-        return Err(format!("{host} has a local network address").into());
+        return Err(not_public(host, "has a local network address").into());
     }
     if addrs.is_empty() {
         return Err(format!("{host} has no address").into());
@@ -355,6 +417,12 @@ mod tests {
             .await
             .unwrap_err();
         assert!(e.to_string().contains(LOCAL_OFF), "{e}");
+    }
+
+    #[test]
+    fn for_settings_is_anywhere_unless_hosted() {
+        assert_eq!(Reach::for_settings_when(false), Reach::Anywhere);
+        assert_eq!(Reach::for_settings_when(true), Reach::Public);
     }
 
     #[test]

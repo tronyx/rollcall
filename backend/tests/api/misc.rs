@@ -29,6 +29,7 @@ async fn serves_frontend_with_spa_fallback() {
             base_path: base.to_string(),
             public_url: None,
             update_check: false,
+            hosted: false,
             exchange_rates_url: rollcall::repo::rates::DEFAULT_URL.into(),
             frame_ancestors: rollcall::config::DEFAULT_FRAME_ANCESTORS.into(),
             scraper: ScraperConfig::default(),

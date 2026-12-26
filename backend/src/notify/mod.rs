@@ -196,7 +196,11 @@ impl Notifier {
                     if attempt.previous().len() >= 10 {
                         attempt.error("too many redirects")
                     } else if crate::net::is_private_literal(attempt.url()) {
-                        attempt.error("redirect to a local network address")
+                        attempt.error(if crate::net::hosted() {
+                            crate::net::HOSTED_ONLY
+                        } else {
+                            "redirect to a local network address"
+                        })
                     } else {
                         attempt.follow()
                     }
