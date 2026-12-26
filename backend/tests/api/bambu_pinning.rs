@@ -382,3 +382,262 @@ async fn the_pin_comes_back_from_a_backup() {
     std::fs::remove_dir_all(uploads).ok();
     std::fs::remove_dir_all(backups).ok();
 }
+
+// The follower, against a simulated printer.
+
+const LOCAL: &str = "127.0.0.1";
+const CHANGED: &str = "The printer's certificate has changed. If the printer was reset or replaced, \
+                       trust the new certificate in its connection settings. If not, something on \
+                       your network may be pretending to be the printer.";
+
+const FILE_CHANGED: &str = "The printer's file server showed a different certificate than the one \
+                            Rollcall trusts, so the print file wasn't read.";
+
+type LiveState = Arc<tokio::sync::RwLock<rollcall::models::Live>>;
+
+/// A printer with a Bambu Lab connection saved at this machine's own
+/// address, turned off: the test runs the connection itself, on the
+/// simulated printer's ports.
+async fn local_printer(app: &Router) -> Uuid {
+    let (_, printer) = call(app, Method::POST, "/printers", Some(json!({"name": "X1C"}))).await;
+    let id: Uuid = printer["id"].as_str().unwrap().parse().unwrap();
+    put(
+        app,
+        id,
+        json!({"kind": "bambu", "host": LOCAL, "serial": "01S00A",
+               "secret": "12345678", "enabled": false}),
+    )
+    .await;
+    id
+}
+
+fn target(sim: &sim_bambu::Printer) -> rollcall::connect::bambu::Target {
+    rollcall::connect::bambu::Target {
+        host: LOCAL.into(),
+        serial: "01S00A".into(),
+        access_code: "12345678".into(),
+        mqtt_port: sim.mqtt_port,
+        ftps_port: sim.ftps_port,
+        reach: rollcall::net::Reach::Anywhere,
+    }
+}
+
+/// Follows the simulated printer as `printer`.
+async fn follow(
+    pool: &Db,
+    printer: Uuid,
+    sim: &sim_bambu::Printer,
+) -> (LiveState, tokio::task::JoinHandle<()>) {
+    let owner = rollcall::repo::accounts::find_by_username(pool, "tester")
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    let live = LiveState::default();
+    let task = tokio::spawn(rollcall::connect::follow_bambu(
+        pool.clone(),
+        Default::default(),
+        printer,
+        owner,
+        target(sim),
+        live.clone(),
+    ));
+    (live, task)
+}
+
+async fn until_state(live: &LiveState, state: rollcall::models::LinkState) {
+    until(&format!("the printer to be {state:?}"), || async {
+        live.read().await.state == state
+    })
+    .await;
+}
+
+fn count(n: &std::sync::atomic::AtomicUsize) -> usize {
+    n.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+#[tokio::test]
+async fn a_bambu_printer_is_pinned_on_first_connection() {
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+    let printer = local_printer(&app).await;
+    let key = rcgen::KeyPair::generate().unwrap();
+    let sim = sim_bambu::start_with("01S00A", "12345678", Default::default(), &key, &key).await;
+    assert_eq!(sim.pin, sim_bambu::pin_of(&key));
+    assert_eq!(sim.pin.len(), 64);
+    let (live, task) = follow(&pool, printer, &sim).await;
+    until_state(&live, rollcall::models::LinkState::Online).await;
+    assert_eq!(keys(&pool, printer).await, (some(&sim.pin), None));
+    assert_eq!(count(&sim.connects), 1);
+    task.abort();
+}
+
+#[tokio::test]
+async fn a_bambu_printer_with_another_key_is_refused() {
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+    let printer = local_printer(&app).await;
+    assert!(
+        connections::learn_pin(&pool, printer, LOCAL, A)
+            .await
+            .unwrap()
+    );
+    let sim = sim_bambu::start("01S00A", "12345678", Default::default()).await;
+    let (live, task) = follow(&pool, printer, &sim).await;
+    until_state(&live, rollcall::models::LinkState::Offline).await;
+    assert_eq!(live.read().await.message.as_deref(), Some(CHANGED));
+    // It was stopped inside the handshake: the access code never left.
+    assert_eq!(count(&sim.dials), 1);
+    assert_eq!(count(&sim.connects), 0);
+    assert_eq!(keys(&pool, printer).await, (some(A), some(&sim.pin)));
+    task.abort();
+}
+
+/// The connection is tried again after about five seconds. The second
+/// refusal leaves the row as the first made it: the store writes a refused
+/// key only when it isn't the one already noted (`a_refused_key_is_noted_once`).
+#[tokio::test]
+async fn a_refused_key_is_noted_once_across_retries() {
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+    let printer = local_printer(&app).await;
+    assert!(
+        connections::learn_pin(&pool, printer, LOCAL, A)
+            .await
+            .unwrap()
+    );
+    let sim = sim_bambu::start("01S00A", "12345678", Default::default()).await;
+    let (live, task) = follow(&pool, printer, &sim).await;
+    until_state(&live, rollcall::models::LinkState::Offline).await;
+    let row = || async {
+        let c = connections::get(&pool, printer).await.unwrap().unwrap();
+        format!("{c:?}")
+    };
+    let first = row().await;
+    assert_eq!(keys(&pool, printer).await, (some(A), some(&sim.pin)));
+    // The card reads "Connecting" from before the second try until it's
+    // refused too, and the key is noted before that.
+    for _ in 0..80 {
+        if count(&sim.dials) >= 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert_eq!(count(&sim.dials), 2, "the connection wasn't tried again");
+    until_state(&live, rollcall::models::LinkState::Offline).await;
+    assert_eq!(live.read().await.message.as_deref(), Some(CHANGED));
+    assert_eq!(row().await, first);
+    assert_eq!(count(&sim.connects), 0);
+    task.abort();
+}
+
+/// The pinned printer answers again: the key refused meanwhile is dropped.
+#[tokio::test]
+async fn a_refused_key_is_forgotten_when_the_follower_meets_the_pinned_one() {
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+    let printer = local_printer(&app).await;
+    let sim = sim_bambu::start("01S00A", "12345678", Default::default()).await;
+    assert!(
+        connections::learn_pin(&pool, printer, LOCAL, &sim.pin)
+            .await
+            .unwrap()
+    );
+    assert!(
+        connections::note_refused(&pool, printer, LOCAL, B)
+            .await
+            .unwrap()
+    );
+    let (live, task) = follow(&pool, printer, &sim).await;
+    until_state(&live, rollcall::models::LinkState::Online).await;
+    assert_eq!(keys(&pool, printer).await, (some(&sim.pin), None));
+    task.abort();
+}
+
+/// The key is learned from MQTT; the FTPS port then shows another, as
+/// something answering in the printer's place would. Its file isn't read.
+#[tokio::test]
+async fn ftps_meets_the_same_pin() {
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+    let printer = local_printer(&app).await;
+    let (_, red) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Red", "#ff0000", 900.0)),
+    )
+    .await;
+    let red_id = red["id"].as_str().unwrap().to_string();
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{printer}/slots/2"),
+        Some(json!({"spool_id": red_id})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let mut files = std::collections::HashMap::new();
+    files.insert(
+        "/cache/Benchy.gcode.3mf".to_string(),
+        sim_bambu::three_mf("PETG", "#FF0000", "Bambu PETG HF @BBL X1C", "12.5"),
+    );
+    let (real, other) = (
+        rcgen::KeyPair::generate().unwrap(),
+        rcgen::KeyPair::generate().unwrap(),
+    );
+    let sim = sim_bambu::start_with("01S00A", "12345678", files, &real, &other).await;
+    let (live, task) = follow(&pool, printer, &sim).await;
+    until_state(&live, rollcall::models::LinkState::Online).await;
+    assert_eq!(keys(&pool, printer).await, (some(&sim.pin), None));
+
+    let send = |v: Value| sim.reports.send(v).unwrap();
+    send(
+        json!({"print": {"command": "push_status", "gcode_state": "IDLE", "mc_percent": 0,
+        "ams": {"ams": [{"id": "0", "tray": [
+            {"id": "2", "tray_type": "PETG", "tray_color": "FF0000FF"}]}], "tray_now": "255"}}}),
+    );
+    send(
+        json!({"print": {"gcode_state": "PREPARE", "subtask_name": "Benchy", "task_id": "0",
+        "gcode_file": "/data/Metadata/plate_1.gcode", "gcode_start_time": "1764500000"}}),
+    );
+    send(json!({"print": {"gcode_state": "RUNNING", "mc_percent": 50, "ams": {"tray_now": "2"}}}));
+    send(json!({"print": {"gcode_state": "FINISH", "mc_percent": 100}}));
+    // The print is logged all the same, waiting for its grams: none came
+    // from the file.
+    let prints = || async { call(&app, Method::GET, "/prints", None).await.1 };
+    until("the print", || async {
+        prints().await[0]["slots"][0]["status"] == "pending"
+    })
+    .await;
+    let list = prints().await;
+    assert_eq!(list.as_array().unwrap().len(), 1, "{list}");
+    assert_eq!(list[0]["name"], "Benchy");
+    assert!(list[0]["slots"][0]["grams"].is_null(), "{list}");
+    let (_, spool) = call(&app, Method::GET, &format!("/spools/{red_id}"), None).await;
+    assert_eq!(spool["remaining_weight_g"].as_f64(), Some(900.0));
+    // The card says why, and stays online: the connection the pin holds is
+    // up. The other key is no key to trust, so it isn't kept.
+    until("the card to say why", || async {
+        live.read().await.message.as_deref() == Some(FILE_CHANGED)
+    })
+    .await;
+    assert_eq!(live.read().await.state, rollcall::models::LinkState::Online);
+    assert_eq!(keys(&pool, printer).await, (some(&sim.pin), None));
+    // It was stopped inside the handshake: the access code never left.
+    assert_eq!(count(&sim.logins), 0);
+    task.abort();
+
+    // Why the file wasn't read: under the pin, the FTPS handshake is
+    // refused as a changed certificate.
+    let pin = rollcall::connect::tls::Pin::new(some(&sim.pin));
+    let config = rollcall::connect::tls::pinned_config(&pin);
+    let e = rollcall::connect::bambu::fetch_print(config, &target(&sim), "Benchy", None)
+        .await
+        .unwrap_err();
+    assert!(rollcall::connect::tls::is_cert_changed(&e), "{e}");
+    assert_eq!(pin.seen(), some(&sim_bambu::pin_of(&other)));
+    assert_eq!(pin.expected(), some(&sim.pin));
+    assert_eq!(count(&sim.logins), 0);
+}
