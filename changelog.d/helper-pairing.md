@@ -1,0 +1,3 @@
+### Added
+
+- **Helpers**: an admin can add a helper under Settings › Apps and printers. A helper is a small program on your own network that connects out to Rollcall, so Rollcall can reach the printers there through it. Adding one gives a pairing code to enter in the helper program, with this Rollcall's address; the code works once, for 10 minutes. The card lists each helper with what it runs on, its version and when it was last seen, and an admin can rename or remove one. Once printers can connect through a helper, removing it turns those printers off until you choose another way to reach them. The helper program itself, and connecting printers through it, come later.
