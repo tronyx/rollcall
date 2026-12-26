@@ -7,6 +7,7 @@ pub mod catalog;
 pub mod config;
 pub mod connect;
 pub mod db;
+pub mod discover;
 pub mod error;
 pub mod etsy;
 pub mod events;
