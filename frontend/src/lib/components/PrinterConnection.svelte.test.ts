@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Printer, PrinterConnection as PrinterConnectionType } from '#lib/api/types.ts';
 import { fakeServer, refusal } from '#lib/testing/server.ts';
+import { hosting } from '#lib/state/hosting.svelte.ts';
+import { HOSTED_PRINTERS } from '#lib/util/hosted.ts';
 import PrinterConnection from './PrinterConnection.svelte';
 
 afterEach(() => {
@@ -309,5 +311,101 @@ describe('PrinterConnection with a trusted certificate', () => {
 		expect(screen.queryByText(/Certificate key:/)).toBeNull();
 		expect(screen.queryByText(/certificate/i)).toBeNull();
 		expect(screen.queryByRole('alert')).toBeNull();
+	});
+});
+
+describe('PrinterConnection on a hosted Rollcall', () => {
+	beforeEach(() => {
+		hosting.hosted = true;
+	});
+	afterEach(() => {
+		hosting.hosted = false;
+	});
+
+	it('says how printers connect, with nothing to connect one here', () => {
+		const asked = fakeServer(() => null);
+		render(PrinterConnection, { printer, connection: null, spools: [], onchange: vi.fn() });
+
+		expect(screen.getByText(HOSTED_PRINTERS)).toBeTruthy();
+		expect(screen.queryByRole('button', { name: '+ Connect this printer' })).toBeNull();
+		expect(screen.queryByText(/follows it over your network/)).toBeNull();
+		// What's loaded by hand needs no connection: it stays.
+		expect(screen.getByRole('heading', { name: "What's loaded" })).toBeTruthy();
+		expect(asked).toEqual([]);
+	});
+
+	it('still offers to connect a printer when not hosted', () => {
+		hosting.hosted = false;
+		fakeServer(() => null);
+		render(PrinterConnection, { printer, connection: null, spools: [], onchange: vi.fn() });
+
+		expect(screen.getByRole('button', { name: '+ Connect this printer' })).toBeTruthy();
+		expect(screen.queryByText(HOSTED_PRINTERS)).toBeNull();
+	});
+
+	it('opens a saved connection with the text and no fields, only to remove it', async () => {
+		const asked = fakeServer(() => ({ status: 204 }));
+		const { onchange } = show(
+			connection({
+				live: { state: 'offline', message: null, trays: [], ams: [], faults: [] }
+			} as unknown as Partial<PrinterConnectionType>)
+		);
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+		expect(screen.getByText(HOSTED_PRINTERS)).toBeTruthy();
+		expect(screen.queryByRole('textbox')).toBeNull();
+		expect(screen.queryByRole('radiogroup')).toBeNull();
+		expect(screen.queryByRole('checkbox')).toBeNull();
+		expect(screen.queryByLabelText(/Access code/)).toBeNull();
+		expect(screen.queryByRole('button', { name: 'Find printers' })).toBeNull();
+		expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+		expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Remove connection…' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Remove connection' }));
+		await waitFor(() => expect(onchange).toHaveBeenCalledWith(null));
+		expect(asked.map((a) => a.method)).toEqual(['DELETE']);
+	});
+
+	it('has no certificate to trust: the saved message is shown instead', () => {
+		fakeServer(() => null);
+		show({
+			...refused(),
+			live: { state: 'offline', message: HOSTED_PRINTERS, trays: [], ams: [], faults: [] }
+		} as unknown as PrinterConnectionType);
+
+		noTrustButton();
+		expect(screen.queryByRole('group', { name: HEADING })).toBeNull();
+		expect(screen.getByText(HOSTED_PRINTERS)).toBeTruthy();
+	});
+
+	it('says nothing about connecting on a saved connection, and keeps its address', () => {
+		fakeServer(() => null);
+		show(
+			connection({
+				certificate: OLD_KEY,
+				live: { state: 'offline', message: HOSTED_PRINTERS, trays: [], ams: [], faults: [] }
+			} as unknown as Partial<PrinterConnectionType>)
+		);
+
+		expect(screen.getByText(HOSTED_PRINTERS)).toBeTruthy();
+		expect(screen.getByText(/192\.168\.1\.50/)).toBeTruthy();
+		expect(screen.queryByText(/once the printer is connected/)).toBeNull();
+		expect(screen.queryByText(/Certificate key:/)).toBeNull();
+		expect(screen.queryByRole('button', { name: 'Help: Certificate key' })).toBeNull();
+	});
+
+	it('still says the slots show once connected when not hosted', () => {
+		hosting.hosted = false;
+		fakeServer(() => null);
+		show(
+			connection({
+				certificate: OLD_KEY,
+				live: { state: 'offline', message: null, trays: [], ams: [], faults: [] }
+			} as unknown as Partial<PrinterConnectionType>)
+		);
+
+		expect(screen.getByText('The slots show once the printer is connected.')).toBeTruthy();
+		expect(screen.getByText(/Certificate key:/)).toBeTruthy();
 	});
 });

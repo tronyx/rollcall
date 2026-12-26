@@ -719,6 +719,15 @@ async fn about_this_rollcall() {
 }
 
 #[tokio::test]
+async fn about_says_not_hosted() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let (status, about) = call(&app, Method::GET, "/about", None).await;
+    assert_eq!(status, StatusCode::OK, "{about}");
+    assert_eq!(about["hosted"], false, "{about}");
+}
+
+#[tokio::test]
 async fn live_updates() {
     let pool = test_db().await;
     let st = state(pool);
@@ -1654,4 +1663,21 @@ async fn the_servers_time() {
     let at = chrono::DateTime::parse_from_rfc3339(now).unwrap();
     let slack = chrono::Duration::milliseconds(1);
     assert!(at >= before - slack && at <= after + slack, "{now}");
+}
+
+/// The pages learn whether Rollcall is hosted with who is signed in, so
+/// they never show what a hosted one can't do. Nobody signed out is told.
+#[tokio::test]
+async fn the_auth_status_says_not_hosted_to_a_signed_in_account() {
+    let pool = test_db().await;
+    let (bob, _) = as_user(&pool, "bob").await;
+    let (status, body) = call(&bob, Method::GET, "/auth/status", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["user"]["username"], "bob", "{body}");
+    assert_eq!(body["hosted"], false, "{body}");
+    let anonymous = routes::api(state(pool));
+    let (status, _, body) = send(&anonymous, Method::GET, "/auth/status", None, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body["user"].is_null(), "{body}");
+    assert!(body["hosted"].is_null(), "{body}");
 }

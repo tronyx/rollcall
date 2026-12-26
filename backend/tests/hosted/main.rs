@@ -79,6 +79,38 @@ async fn the_local_network_switch_reads_off_when_hosted() {
     assert_eq!(settings["local_network_for_all"], false);
 }
 
+/// The pages ask this, to leave out what a hosted Rollcall can't do. Every
+/// account is told, not only Admins.
+#[tokio::test]
+async fn about_says_hosted() {
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+    let (status, about) = call(&app, Method::GET, "/about", None).await;
+    assert_eq!(status, StatusCode::OK, "{about}");
+    assert_eq!(about["hosted"], true, "{about}");
+    let (sam, _) = as_user(&pool, "sam").await;
+    let (status, about) = call(&sam, Method::GET, "/about", None).await;
+    assert_eq!(status, StatusCode::OK, "{about}");
+    assert_eq!(about["hosted"], true, "{about}");
+}
+
+/// The pages learn it with who is signed in, before they show anything.
+/// Someone who isn't signed in isn't told what kind of Rollcall this is.
+#[tokio::test]
+async fn the_auth_status_says_hosted_only_to_a_signed_in_account() {
+    let pool = test_db().await;
+    let (sam, _) = as_user(&pool, "sam").await;
+    let (status, body) = call(&sam, Method::GET, "/auth/status", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["user"]["username"], "sam", "{body}");
+    assert_eq!(body["hosted"], true, "{body}");
+    let anonymous = rollcall::routes::api(state(pool));
+    let (status, _, body) = send(&anonymous, Method::GET, "/auth/status", None, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body["user"].is_null(), "{body}");
+    assert!(body["hosted"].is_null(), "{body}");
+}
+
 #[tokio::test]
 async fn turning_local_addresses_on_is_refused_when_hosted() {
     let pool = test_db().await;

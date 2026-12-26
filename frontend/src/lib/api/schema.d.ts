@@ -3643,6 +3643,12 @@ export interface components {
             details: components["schemas"]["AboutDetails"] | null;
             docs_url: string;
             /**
+             * @description Whether this Rollcall is hosted (`ROLLCALL_HOSTED`). A hosted one
+             *     connects only to internet addresses, to no printer itself, and
+             *     doesn't look for printers, so the pages leave those out.
+             */
+            hosted: boolean;
+            /**
              * @description The Docker image tags builds of this channel are published under.
              *     One image carries several, so which one was pulled can't be known.
              */
@@ -3882,6 +3888,12 @@ export interface components {
         };
         /** @description What the login page needs before anyone is signed in. */
         AuthStatus: {
+            /**
+             * @description Whether this Rollcall is hosted (`ROLLCALL_HOSTED`), so the pages
+             *     leave out what a hosted one can't do. None unless an account is
+             *     signed in: nobody else is told.
+             */
+            hosted: boolean | null;
             registration_enabled: boolean;
             /**
              * @description Creating the first account asks for the setup code Rollcall wrote

@@ -5,7 +5,8 @@
 
 <script lang="ts">
 	import { onDestroy } from 'svelte';
-	import { HELP, helpDocUrl, type HelpId } from '#lib/help.ts';
+	import { HELP, helpDocUrl, type HelpEntry, type HelpId } from '#lib/help.ts';
+	import { hosting } from '#lib/state/hosting.svelte.ts';
 
 	let {
 		id,
@@ -19,7 +20,10 @@
 
 	const uid = $props.id();
 	const bubbleId = `${uid}-help`;
-	const entry = $derived<{ text: string; doc?: string }>(HELP[id]);
+	const entry = $derived<HelpEntry>(HELP[id]);
+	// A hosted Rollcall connects only to internet addresses: a help that
+	// suggests a local one says that instead.
+	const text = $derived(hosting.hosted && entry.hosted ? entry.hosted : entry.text);
 	const doc = $derived(entry.doc ? helpDocUrl(entry.doc) : undefined);
 
 	let button = $state<HTMLButtonElement>();
@@ -196,7 +200,7 @@
 	ontoggle={onToggle}
 	onfocusout={onFocusOut}
 >
-	<p>{entry.text}</p>
+	<p>{text}</p>
 	{#if doc}
 		<a
 			href={doc}

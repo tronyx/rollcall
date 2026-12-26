@@ -39,6 +39,10 @@ pub struct About {
     pub changelog_url: String,
     pub docs_url: String,
     pub license: String,
+    /// Whether this Rollcall is hosted (`ROLLCALL_HOSTED`). A hosted one
+    /// connects only to internet addresses, to no printer itself, and
+    /// doesn't look for printers, so the pages leave those out.
+    pub hosted: bool,
     /// What it runs on and with: shown to admins only.
     pub details: Option<AboutDetails>,
 }
@@ -100,6 +104,7 @@ pub async fn about(pool: &Db, admin: bool) -> About {
         changelog_url: format!("{REPOSITORY}/blob/main/CHANGELOG.md"),
         docs_url: DOCS_SITE.into(),
         license: env!("CARGO_PKG_LICENSE").into(),
+        hosted: crate::net::hosted(),
         details,
     }
 }

@@ -97,6 +97,7 @@ async fn status(
         setup_needed,
         setup_code_needed: setup_needed && s.setup_code.is_some(),
         registration_enabled: accounts::registration_enabled(&s.pool).await?,
+        hosted: user.as_ref().map(|_| crate::net::hosted()),
         user,
     })
     .into_response();
