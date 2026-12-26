@@ -137,3 +137,20 @@ The image has a `HEALTHCHECK` that runs `rollcall health`, which asks the server
 The container starts as root only long enough to give `/app/uploads` and `/app/data` to that user, then drops root before Rollcall starts. `docker compose exec rollcall rollcall reset-password` and the health check run as that user too. The image sets no user of its own because that would rule this out: `PUID` and `PGID` couldn't work, and a host folder with another owner couldn't be fixed. To never start as root, use Compose's `user: "1000:1000"` instead; then `PUID` and `PGID` are ignored, and the folders must already be writable by that user.
 
 [Hardening](installation.md#-hardening) has both ways as complete setups, with a read-only container, no capabilities beyond the ones the start-up needs, and limits on memory, processes and logs.
+
+### 🔎 Finding printers from a container
+
+[Find printers](prints.md#-finding-printers) listens for the announcements printers broadcast on your network. Docker's default bridge network doesn't pass those on to a container, so Rollcall hears nothing there and the list stays empty. Connecting to a printer you typed in still works: the bridge network can reach your LAN.
+
+There are two ways around it:
+
+- **Scan an address range**, in the same form. The scan connects out to each address, which the bridge network allows. Nothing to change in the container.
+- **Run the container on the host's network**, so it hears what the host hears:
+
+  ```yaml
+  services:
+    rollcall:
+      network_mode: host
+  ```
+
+  Take out `ports:`, which host networking ignores: Rollcall then listens on the host's port 8080 itself, on every address the machine has, so a host firewall decides who reaches it. Other containers reach it at the host's address, not as `rollcall:8080`, and Rollcall reaches a database in the same compose file at a port that one publishes on the host, not by its service name. This works on Linux. Docker Desktop on Windows and macOS runs containers in a virtual machine, where host networking doesn't hear your LAN: scan a range there.

@@ -2326,7 +2326,7 @@ export interface paths {
         put?: never;
         /**
          * Find printers by scanning a range of local network addresses
-         * @description Asks each address on the ports printers use (8883, 7125, 80 and 5000) what it is, for 20 seconds at most. One search runs at a time, a listen or a scan. The same accounts may use it as may listen.
+         * @description Asks each address on the ports printers use (8883, and 990 to check a Bambu Lab printer, 7125, 80 and 5000) what it is, for 20 seconds at most. One search runs at a time, a listen or a scan. The same accounts may use it as may listen.
          */
         post: operations["printer_discovery_scan"];
         delete?: never;

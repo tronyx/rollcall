@@ -166,6 +166,18 @@ describe('FindPrinters', () => {
 		await waitFor(() => expect(document.activeElement).toBe(said));
 	});
 
+	it('takes the buttons away for a refusal that says nothing', async () => {
+		fakeServer(() => refusal(403, 'forbidden', ''));
+		render(FindPrinters, { onpick: () => {} });
+		await find();
+
+		// What the client says for a refusal with no words of its own.
+		const said = await screen.findByText('Request failed (403)');
+		expect(screen.queryByRole('button', { name: 'Find printers' })).toBeNull();
+		expect(screen.queryByRole('button', { name: 'Scan an address range' })).toBeNull();
+		await waitFor(() => expect(document.activeElement).toBe(said));
+	});
+
 	it('says so too when a scan is refused to someone who may not', async () => {
 		const message = 'Only an admin can look for printers on the local network.';
 		fakeServer(() => refusal(403, 'forbidden', message));

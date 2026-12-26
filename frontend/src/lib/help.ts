@@ -248,10 +248,12 @@ export const HELP = {
 		doc: 'prints/#-straight-from-octoprint'
 	},
 	'conn.find': {
-		text: 'Rollcall listens for about 6 seconds for Bambu Lab, Klipper, OctoPrint and Prusa printers on your network. Picking one fills in its address, and a Bambu Lab printer’s serial number. You still enter the access code, password or API key, and nothing is saved until you save.'
+		text: 'Rollcall listens for about 6 seconds for Bambu Lab, Klipper, OctoPrint and Prusa printers on your network. Picking one fills in its address, and a Bambu Lab printer’s serial number. You still enter the access code, password or API key, and nothing is saved until you save.',
+		doc: 'prints/#-finding-printers'
 	},
 	'conn.find.range': {
-		text: 'The addresses to try, for printers Rollcall can’t hear, as in Docker without host networking. A network of up to 256 addresses (192.168.1.0/24), a first and last address (192.168.1.20-192.168.1.40) or one address. Local network addresses only.'
+		text: 'The addresses to try, for printers Rollcall can’t hear, as in Docker without host networking. A network no larger than a /24 (192.168.1.0/24), a first and last address (192.168.1.20-192.168.1.40) or one address. Local network addresses only.',
+		doc: 'prints/#-finding-printers'
 	},
 	'conn.enabled': {
 		text: 'While it’s ticked, Rollcall follows the printer and logs each print when it ends. Untick it to pause that and keep the settings.',

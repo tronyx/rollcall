@@ -208,6 +208,7 @@ export interface RequestOptions {
 	/**
 	 * Milliseconds before it shows as slow, in place of `SLOW_AFTER_MS`, for
 	 * work that is known to take longer than that, like listening for printers.
+	 * Keep it under `timeout`, or the request ends before it ever shows as slow.
 	 */
 	slowAfter?: number;
 }

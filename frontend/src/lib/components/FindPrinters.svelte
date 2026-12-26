@@ -51,6 +51,7 @@
 		} catch (err) {
 			if (err instanceof ApiError && err.status === 403) {
 				// The buttons go, so focus moves to what is said in their place.
+				// The client never leaves a refusal without words (`errorMessage`).
 				refused = err.message;
 				await tick();
 				refusedEl?.focus();
@@ -72,7 +73,7 @@
 	}
 </script>
 
-{#if refused}
+{#if refused !== null}
 	<p bind:this={refusedEl} tabindex="-1" class="text-sm text-slate-600 dark:text-slate-300">
 		{refused}
 	</p>
