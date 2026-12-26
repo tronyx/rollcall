@@ -259,7 +259,11 @@ pub async fn email(
     )
     .await
     .map_err(|e| {
-        if admin {
+        if e == crate::net::HOSTED_ONLY {
+            // Nothing was tried: a hosted Rollcall refused the mail
+            // server's address, and says only that.
+            AppError::Unavailable(e)
+        } else if admin {
             AppError::Unavailable(format!("The email didn't go through: {e}."))
         } else {
             // The reason names the admin's mail server and account.

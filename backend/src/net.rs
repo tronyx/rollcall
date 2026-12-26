@@ -52,6 +52,20 @@ pub const HOSTED_PRINTERS: &str =
 /// look on is the hosting's.
 pub const HOSTED_NO_DISCOVERY: &str = "Looking for printers isn't available on a hosted Rollcall.";
 
+/// Whether `e`, or anything it was caused by, is a hosted Rollcall refusing
+/// an address ([`HOSTED_ONLY`]). What is then shown is that text alone:
+/// nothing was connected to, so there is nothing else to say.
+pub fn is_hosted_refusal(e: &(dyn std::error::Error + 'static)) -> bool {
+    let mut next = Some(e);
+    while let Some(e) = next {
+        if e.to_string().contains(HOSTED_ONLY) {
+            return true;
+        }
+        next = e.source();
+    }
+    false
+}
+
 /// Addresses on this machine or the local network, and ranges that aren't
 /// routed on the internet.
 pub fn is_private_ip(ip: IpAddr) -> bool {
@@ -241,18 +255,39 @@ impl Reach {
         if self == Self::Anywhere {
             return tokio::net::TcpStream::connect((host, port)).await;
         }
-        let refused = || std::io::Error::other(format!("{host}: {}", self.why()));
+        let addrs = self.resolve(host, port).await?;
+        tokio::net::TcpStream::connect(&addrs[..]).await
+    }
+
+    /// The addresses of `host:port` that this reach may connect to: the
+    /// name is looked up once, here, and refused if any of its addresses
+    /// is. Whatever connects afterwards goes to these addresses, not to the
+    /// name again, so a second DNS answer can't change where it goes. A
+    /// name refused as it stands (`localhost`) isn't looked up at all.
+    pub async fn resolve(self, host: &str, port: u16) -> std::io::Result<Vec<SocketAddr>> {
+        let host = host.trim_matches(['[', ']']);
         if self.refuses_name(host) {
-            return Err(refused());
+            return Err(self.refused(host));
         }
-        let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host, port)).await?.collect();
-        if addrs.iter().any(|a| self.refuses(a.ip())) {
-            return Err(refused());
+        let addrs = tokio::net::lookup_host((host, port)).await?.collect();
+        self.checked(host, addrs)
+    }
+
+    /// `addrs`, the addresses `host` resolved to, if this reach may connect
+    /// to every one of them. One refused address refuses the name, since
+    /// which of them a connection would use isn't known.
+    pub fn checked(self, host: &str, addrs: Vec<SocketAddr>) -> std::io::Result<Vec<SocketAddr>> {
+        if self.refuses_name(host) || addrs.iter().any(|a| self.refuses(a.ip())) {
+            return Err(self.refused(host));
         }
         if addrs.is_empty() {
             return Err(std::io::Error::other(format!("{host} has no address")));
         }
-        tokio::net::TcpStream::connect(&addrs[..]).await
+        Ok(addrs)
+    }
+
+    fn refused(self, host: &str) -> std::io::Error {
+        std::io::Error::other(format!("{host}: {}", self.why()))
     }
 
     /// Why a target was refused, for the person who set it.
@@ -321,13 +356,24 @@ impl Resolve for Within {
     }
 }
 
-/// Names that only mean something on the local network.
+/// Names that only mean something on the local network. On a hosted
+/// Rollcall that includes every name of one label (`db`, `redis`,
+/// `ollama`): see [`is_local_name_when`].
 pub fn is_local_name(host: &str) -> bool {
+    is_local_name_when(hosted(), host)
+}
+
+/// [`is_local_name`], for a Rollcall that is `hosted` or isn't. A name
+/// with no dot in it is one the hosting's own network gives out (a
+/// container, a service), never one on the internet, so a hosted Rollcall
+/// refuses it as it stands: looking it up would say whether it is there.
+pub fn is_local_name_when(hosted: bool, host: &str) -> bool {
     let h = host.trim_end_matches('.').to_ascii_lowercase();
     h == "localhost"
         || [".localhost", ".local", ".internal", ".lan", ".home.arpa"]
             .iter()
             .any(|s| h.ends_with(s))
+        || (hosted && !h.contains('.') && h.trim_matches(['[', ']']).parse::<IpAddr>().is_err())
 }
 
 /// Whether a URL's host is a local address, without looking it up.
@@ -428,6 +474,57 @@ mod tests {
         assert!(e.to_string().contains(LOCAL_OFF), "{e}");
     }
 
+    /// A name is refused for what it resolves to, however public it looks,
+    /// and one local address among public ones is enough.
+    #[test]
+    fn a_name_is_refused_for_its_addresses() {
+        let a = |s: &str| -> SocketAddr { s.parse().unwrap() };
+        let public = vec![a("93.184.216.34:25")];
+        assert_eq!(
+            Reach::Public
+                .checked("mail.example.com", public.clone())
+                .unwrap(),
+            public
+        );
+        for private in [
+            "127.0.0.1:25",
+            "10.0.0.5:25",
+            "[::1]:25",
+            "169.254.169.254:25",
+        ] {
+            for addrs in [vec![a(private)], vec![a("93.184.216.34:25"), a(private)]] {
+                let e = Reach::Public
+                    .checked("mail.example.com", addrs)
+                    .unwrap_err();
+                assert!(e.to_string().contains(LOCAL_OFF), "{private}: {e}");
+            }
+        }
+        // The local network is fine one level up, this machine isn't.
+        assert!(
+            Reach::Network
+                .checked("nas.example.com", vec![a("10.0.0.5:25")])
+                .is_ok()
+        );
+        assert!(
+            Reach::Network
+                .checked("nas.example.com", vec![a("127.0.0.1:25")])
+                .is_err()
+        );
+        // A local name is refused whatever it is said to resolve to.
+        assert!(Reach::Public.checked("localhost", public.clone()).is_err());
+        assert!(Reach::Public.checked("mail.example.com", vec![]).is_err());
+    }
+
+    #[tokio::test]
+    async fn resolving_keeps_to_the_reach() {
+        for host in ["127.0.0.1", "localhost", "[::1]", "192.168.1.20"] {
+            let e = Reach::Public.resolve(host, 25).await.unwrap_err();
+            assert!(e.to_string().contains(LOCAL_OFF), "{host}: {e}");
+        }
+        let addrs = Reach::Public.resolve("93.184.216.34", 25).await.unwrap();
+        assert_eq!(addrs, ["93.184.216.34:25".parse::<SocketAddr>().unwrap()]);
+    }
+
     #[test]
     fn for_settings_is_anywhere_unless_hosted() {
         assert_eq!(Reach::for_settings_when(false), Reach::Anywhere);
@@ -483,6 +580,15 @@ mod tests {
         }
         assert!(!is_local_name("example.com"));
         assert!(!is_local_name("local.example.com"));
+        // A name of one label is the hosting's own, on a hosted Rollcall
+        // only; an address with no dot in it is not a name.
+        for h in ["db", "redis", "Ollama", "postgres.", "2130706433", ""] {
+            assert!(is_local_name_when(true, h), "{h}");
+            assert!(!is_local_name_when(false, h), "{h}");
+        }
+        for h in ["::1", "[::1]", "2606:4700::1111", "example.com", "8.8.8.8"] {
+            assert!(!is_local_name_when(true, h), "{h}");
+        }
     }
 
     #[test]

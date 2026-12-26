@@ -61,6 +61,12 @@ async fn run() -> anyhow::Result<()> {
         tracing::info!(
             "ROLLCALL_HOSTED is on: connecting only to internet addresses, for every account"
         );
+        if config.scraper.allow_private_hosts {
+            tracing::warn!(
+                "SCRAPER_ALLOW_PRIVATE_HOSTS is ignored because ROLLCALL_HOSTED is on: \
+                 the link parser fetches internet addresses only"
+            );
+        }
     }
     let pool = db::connect_sized(&config.database_url, config.database_max_connections).await?;
     db::migrate(&pool).await?;

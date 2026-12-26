@@ -113,6 +113,10 @@ async fn test(State(s): State<AppState>, _: Admin) -> AppResult<Json<Tested>> {
         Ok(_) => Err(AppError::Unavailable(
             "The model answered but read nothing from the sample. Try a larger model.".into(),
         )),
+        // Not asked at all: a hosted Rollcall refused its address.
+        Err(e) if crate::net::is_hosted_refusal(e.as_ref()) => {
+            Err(AppError::BadRequest(crate::net::HOSTED_ONLY.into()))
+        }
         Err(e) => Err(AppError::Unavailable(format!(
             "The model didn't answer: {e:#}"
         ))),

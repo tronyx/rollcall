@@ -14,7 +14,7 @@ pub struct Fetched {
 }
 
 pub fn build_client(cfg: &ScraperConfig) -> Result<Client> {
-    let allow_private = cfg.allow_private_hosts;
+    let allow_private = cfg.allows_private_hosts();
     let mut builder = Client::builder();
     if !allow_private {
         // Checked again for every name reqwest connects to, redirects

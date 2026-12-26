@@ -228,7 +228,7 @@ impl ScraperService {
     ) -> AppResult<fetch::FetchedBytes> {
         // The scheme and host were checked already, so a refusal here is
         // about where the address points.
-        match fetch::validate_target(url, self.cfg.allow_private_hosts).await {
+        match fetch::validate_target(url, self.cfg.allows_private_hosts()).await {
             Ok(fetch::Target::Ok) => {}
             Ok(fetch::Target::Unresolvable(e)) => {
                 tracing::info!("picture link: {e}");

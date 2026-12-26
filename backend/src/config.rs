@@ -181,7 +181,18 @@ pub struct ScraperConfig {
     pub timeout: Duration,
     pub max_body_bytes: usize,
     /// Allow fetching private/loopback addresses. Off by default to prevent SSRF.
+    /// Read it with [`ScraperConfig::allows_private_hosts`]: a hosted
+    /// Rollcall doesn't follow it.
     pub allow_private_hosts: bool,
+}
+
+impl ScraperConfig {
+    /// Whether the parser may fetch private and loopback addresses:
+    /// `SCRAPER_ALLOW_PRIVATE_HOSTS`, and never on a hosted Rollcall
+    /// ([`crate::net::hosted`]), where those are the hosting's network.
+    pub fn allows_private_hosts(&self) -> bool {
+        self.allow_private_hosts && !crate::net::hosted()
+    }
 }
 
 impl Default for ScraperConfig {
