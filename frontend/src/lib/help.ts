@@ -224,7 +224,7 @@ export const HELP = {
 		doc: 'prints/#-straight-from-a-bambu-lab-printer'
 	},
 	'conn.certificate': {
-		text: 'Rollcall keeps the certificate a Bambu Lab printer showed when it first connected, and refuses the printer when it shows another. A printer gets a new one when it’s reset or replaced: trust it then. The key shown is the start of the SHA-256 of the printer’s public key.',
+		text: 'Rollcall keeps the certificate a Bambu Lab printer first showed, and refuses it when it shows another. Trust a new one only after a reset or a mainboard swap. For another printer, enter its serial number and access code. The key shown starts the SHA-256 of its public key.',
 		doc: 'prints/#-bambu-lab-certificates'
 	},
 	'conn.prusa.user': {

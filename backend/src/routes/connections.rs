@@ -105,9 +105,10 @@ async fn save(
     summary = "Trust a Bambu Lab printer's new certificate",
     description = "Rollcall keeps the certificate a Bambu Lab printer showed when it first \
                    connected, and refuses the printer when it shows another: the connection's \
-                   `new_certificate`. Send that value here to trust it, after a reset or a \
-                   replacement of the printer. The printer's owner may, and an admin for any \
-                   printer.",
+                   `new_certificate`. Send that value here to trust it, after a reset of the \
+                   printer or a swap of its mainboard. A printer put in its place gets its own \
+                   serial number and access code in the connection instead, which forgets the \
+                   old certificate. The printer's owner may, and an admin for any printer.",
     responses(
         (status = 200, body = PrinterConnection),
         (status = 403, description = "A view-only account, or an API token that only reads.", body = crate::openapi::ApiError),
@@ -129,9 +130,9 @@ async fn trust_certificate(
         connections::own_printer(&s.pool, me.id, id).await?;
     }
     let gone = AppError::NotFound("printer connection");
-    if connections::get(&s.pool, id).await?.is_none() {
+    let Some(before) = connections::get(&s.pool, id).await? else {
         return Err(gone);
-    }
+    };
     let seen = body.certificate.trim().to_ascii_lowercase();
     if !connections::trust_seen(&s.pool, id, &seen).await? {
         return Err(AppError::Conflict(
@@ -139,6 +140,17 @@ async fn trust_certificate(
                 .into(),
         ));
     }
+    // Who decided it, for which printer, and from which key to which. The
+    // keys are no secret; their start is what the form shows.
+    let start = |key: &str| key.chars().take(16).collect::<String>();
+    tracing::info!(
+        user_id = %me.id,
+        username = %me.username,
+        printer_id = %id,
+        old_key = %before.cert_pin.as_deref().map(start).unwrap_or_default(),
+        new_key = %start(&seen),
+        "printer certificate trusted"
+    );
     s.printers.reload(id).await;
     let c = connections::get(&s.pool, id).await?.ok_or(gone)?;
     Ok(Json(view(&s, c).await?))

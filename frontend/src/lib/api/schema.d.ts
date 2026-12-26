@@ -2400,7 +2400,7 @@ export interface paths {
         put?: never;
         /**
          * Trust a Bambu Lab printer's new certificate
-         * @description Rollcall keeps the certificate a Bambu Lab printer showed when it first connected, and refuses the printer when it shows another: the connection's `new_certificate`. Send that value here to trust it, after a reset or a replacement of the printer. The printer's owner may, and an admin for any printer.
+         * @description Rollcall keeps the certificate a Bambu Lab printer showed when it first connected, and refuses the printer when it shows another: the connection's `new_certificate`. Send that value here to trust it, after a reset of the printer or a swap of its mainboard. A printer put in its place gets its own serial number and access code in the connection instead, which forgets the old certificate. The printer's owner may, and an admin for any printer.
          */
         post: operations["printer_connections_trust_certificate"];
         delete?: never;

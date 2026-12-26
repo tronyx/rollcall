@@ -124,7 +124,7 @@ The first connection is trusted as it comes. Rollcall can't tell then whether th
 
 The same goes for a printer you connected before this version: Rollcall remembers its key the next time it connects, as it comes. There is nothing to set up, but let that first connection happen on a network you trust.
 
-When the printer shows a different key, Rollcall stops following it. On **Printers and equipment**, the printer's connection then says **The printer's certificate has changed.**, with the first characters of the key Rollcall trusts (**Trusted key**) and of the one the printer shows now (**New key**), and the **Trust the new certificate** button. If only the file server shows another key, the print is still logged, but its file isn't read, so it waits for its grams as when the printer doesn't share the file. The printer's connection says so.
+When the printer shows a different key, Rollcall stops following it. On **Printers and equipment**, the printer's connection then says **The printer's certificate has changed**, with the first characters of the key Rollcall trusts (**Trusted key**) and of the one the printer shows now (**New key**), and the **Trust the new certificate** button. If only the file server shows another key, the print is still logged, but its file isn't read, so it waits for its grams as when the printer doesn't share the file. The printer's connection says so.
 
 - Trust the new key when you know why it changed. A printer may show a new key after a reset to factory settings or a swap of its mainboard. Choose **Trust the new certificate**, then **Yes, trust it**. Rollcall trusts the key shown there and no other. If the printer shows yet another key in the meantime, Rollcall asks you to look again.
 - Don't trust it when nothing changed on the printer. Another device on your network may be answering at the printer's address, to read the access code. Check that the address is still the printer's (its screen shows it), and look at what else is on the network. Rollcall keeps refusing the new key until you trust it, and sends it no access code.
@@ -140,13 +140,13 @@ The key Rollcall shows, as in **Certificate key: 3fa9 c21e 80b4 7d56…**, is th
 openssl s_client -connect 192.168.1.50:8883 </dev/null 2>/dev/null | openssl x509 -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256
 ```
 
-It prints `SHA2-256(stdin)= ` and then the hash, without spaces, as in `SHA2-256(stdin)= 3fa9c21e80b47d56…`. Compare the first 16 characters after the `=` with the key Rollcall shows. Run it from a computer on the same network as the printer, at a time you trust that network.
+It prints a label that ends in `=` and then the hash, without spaces, as in `SHA2-256(stdin)= 3fa9c21e80b47d56…`. The label differs between versions of OpenSSL, so go by the hash after the `=`: compare its first 16 characters with the key Rollcall shows. To compare the whole key, read it from the [API](api.md): `GET /api/printer-connections` gives all 64 characters, as `certificate` for the key Rollcall trusts and `new_certificate` for one it refused. Run the command from a computer on the same network as the printer, at a time you trust that network.
 
 Things to know:
 
 - Rollcall forgets the key when you change the printer's kind, address or serial number. The next connection is a first one again: Rollcall remembers the key of whatever answers, with no warning. Changing only the access code keeps the key.
 - Rollcall remembers the key, not the whole certificate. A printer that renews its certificate and keeps its key goes on as before.
-- The key is kept in backups. Restoring a backup made before this version forgets the keys, and Rollcall remembers them again on the next connection, as it does the first time.
+- The key is kept in backups, and so is a new key Rollcall refused that you hadn't trusted yet. A restore brings back the keys as the backup had them. So a printer that was reset since the backup, and whose new key you trusted, shows as changed again: trust its key again. Restoring a backup made before this version forgets the keys, and Rollcall remembers them again on the next connection, as it does the first time.
 - Only Bambu Lab connections are checked this way. Klipper, Prusa and OctoPrint connections are not.
 
 ### 🔌 Straight from a Klipper printer

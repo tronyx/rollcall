@@ -386,9 +386,9 @@ async fn the_pin_comes_back_from_a_backup() {
 // The follower, against a simulated printer.
 
 const LOCAL: &str = "127.0.0.1";
-const CHANGED: &str = "The printer's certificate has changed. If the printer was reset or replaced, \
-                       trust the new certificate in its connection settings. If not, something on \
-                       your network may be pretending to be the printer.";
+const CHANGED: &str = "The printer's certificate has changed. If the printer was reset or its \
+                       mainboard replaced, trust the new certificate in its connection settings. \
+                       If not, something on your network may be pretending to be the printer.";
 
 const FILE_CHANGED: &str = "The printer's file server showed a different certificate than the one \
                             Rollcall trusts, so the print file wasn't read.";
@@ -932,7 +932,7 @@ async fn only_a_bambu_connection_trusts_a_key() {
     assert_eq!(keys(&pool, printer).await, (some(A), some(B)));
 }
 
-/// The printer was replaced: refused, then trusted, and the connection
+/// The printer was reset: refused, then trusted, and the connection
 /// comes up under the new key on its next try.
 #[tokio::test]
 async fn a_trusted_certificate_lets_the_printer_back_in() {

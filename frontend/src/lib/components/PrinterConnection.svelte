@@ -582,8 +582,10 @@
 					<div class="min-w-0 flex-1" role="alert">
 						<h3 id="{uid}-certificate" class="font-semibold">{CERTIFICATE_CHANGED}</h3>
 						<p class="mt-1">
-							If you reset or replaced the printer, trust the new certificate. If not, something on
-							your network may be pretending to be the printer.
+							If you reset the printer or replaced its mainboard, trust the new certificate. For
+							another printer in its place, enter that printer's serial number and access code
+							instead. If nothing changed, something on your network may be pretending to be the
+							printer.
 						</p>
 						<dl class="mt-2 flex flex-wrap gap-x-6 gap-y-1">
 							{#if connection.certificate}
@@ -608,7 +610,7 @@
 					{:else}
 						{#if asking}
 							<ConfirmInline
-								message="Only trust it if you reset or replaced this printer."
+								message="Only trust it if you reset this printer or replaced its mainboard."
 								confirm="Yes, trust it"
 								cancel="Cancel"
 								{busy}
@@ -626,7 +628,7 @@
 							</button>
 						{/if}
 						{#if failure}
-							<p class="text-red-700 dark:text-red-400" role="alert">{failure.message}</p>
+							<p class="font-medium" role="alert">{failure.message}</p>
 						{/if}
 					{/if}
 				</div>

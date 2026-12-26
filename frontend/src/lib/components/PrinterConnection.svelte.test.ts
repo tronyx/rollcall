@@ -12,7 +12,7 @@ afterEach(() => {
 const OLD_KEY = 'dedf46f30dd5a723d6f6082bb811c27d44a4ef2017d4f7dbf8a1799c3f7ff5d8';
 const NEW_KEY = '0a1b2c3d4e5f60718293a4b5c6d7e8f9ffeeddccbbaa99887766554433221100';
 const CHANGED =
-	"The printer's certificate has changed. If the printer was reset or replaced, trust the new certificate in its connection settings. If not, something on your network may be pretending to be the printer.";
+	"The printer's certificate has changed. If the printer was reset or its mainboard replaced, trust the new certificate in its connection settings. If not, something on your network may be pretending to be the printer.";
 const AGAIN = "The printer's certificate changed again. Look at the new one before trusting it.";
 
 const printer = { id: 'p1', name: 'X1C', loaded: [] } as unknown as Printer;
@@ -50,7 +50,7 @@ function show(c: PrinterConnectionType) {
 }
 
 const HEADING = "The printer's certificate has changed";
-const QUESTION = 'Only trust it if you reset or replaced this printer.';
+const QUESTION = 'Only trust it if you reset this printer or replaced its mainboard.';
 const UNREACHABLE = 'Could not reach the printer at 192.168.1.50.';
 /** The whole warning: what it says, and its buttons. */
 const block = () => screen.getByRole('group', { name: HEADING });

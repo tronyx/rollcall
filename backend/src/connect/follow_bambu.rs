@@ -33,8 +33,16 @@ use uuid::Uuid;
 
 /// What the printer's card says when its key isn't the pinned one.
 const CERT_CHANGED: &str = "The printer's certificate has changed. If the printer was reset or \
-                            replaced, trust the new certificate in its connection settings. If \
-                            not, something on your network may be pretending to be the printer.";
+                            its mainboard replaced, trust the new certificate in its connection \
+                            settings. If not, something on your network may be pretending to be \
+                            the printer.";
+
+/// The key a session with no saved pin learned in its handshake. A session
+/// that learned none doesn't go on: it would be held to no key.
+fn first_key(pin: &tls::Pin) -> io::Result<String> {
+    pin.expected()
+        .ok_or_else(|| io::Error::other("the printer showed no certificate key to remember"))
+}
 
 /// What the card says when the printer's FTPS port shows another key than
 /// the one its MQTT port is held to. Nothing was sent to it.
@@ -368,7 +376,8 @@ impl Bambu {
             if let Err(e) = connections::clear_seen(pool, printer_id, &target.host).await {
                 tracing::warn!("printer {printer_id}: {e}");
             }
-        } else if let Some(key) = pin.expected() {
+        } else {
+            let key = first_key(pin)?;
             // The first key it showed, kept now that the printer took the
             // access code too. A session whose key isn't the one saved
             // doesn't go on: not when the key can't be kept, and not when
@@ -840,6 +849,27 @@ mod tests {
             file_server_refused(&live).await;
             assert_eq!(live.read().await.message.as_deref(), Some(CERT_CHANGED));
         }
+    }
+
+    /// A session with no saved pin that learned no key in its handshake
+    /// doesn't go on: it would be held to no key.
+    #[test]
+    fn a_session_that_learned_no_key_ends() {
+        assert!(first_key(&tls::Pin::new(None)).is_err());
+        let learned = tls::Pin::new(Some("ab".repeat(32)));
+        assert_eq!(first_key(&learned).unwrap(), "ab".repeat(32));
+    }
+
+    /// The card's message starts as the form expects, and sends a replaced
+    /// printer nowhere near the trust button.
+    #[test]
+    fn the_changed_message_names_a_reset_or_a_mainboard() {
+        assert_eq!(
+            CERT_CHANGED,
+            "The printer's certificate has changed. If the printer was reset or its mainboard \
+             replaced, trust the new certificate in its connection settings. If not, something \
+             on your network may be pretending to be the printer."
+        );
     }
 
     /// A file server that answers under the pin takes its own message off
