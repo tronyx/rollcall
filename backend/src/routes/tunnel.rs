@@ -79,6 +79,7 @@ pub fn public_routes() -> OpenApiRouter<AppState> {
     let limits = Limits {
         wrong_keys: Arc::new(Limiter::new(WRONG_KEYS, WRONG_KEYS_WINDOW)),
         said: Arc::new(Limiter::new(1, Duration::from_secs(60))),
+        refused: Arc::new(Limiter::new(1, Duration::from_secs(60))),
         connects: Arc::new(Limiter::new(CONNECTS, CONNECTS_WINDOW)),
     };
     area(
@@ -108,6 +109,8 @@ struct Limits {
     wrong_keys: Arc<Limiter<IpAddr>>,
     /// Log lines about a wrong key, for each address.
     said: Arc<Limiter<IpAddr>>,
+    /// Log lines about a helper that is told to wait, for each helper.
+    refused: Arc<Limiter<uuid::Uuid>>,
     /// Tunnels opened, for each helper.
     connects: Arc<Limiter<uuid::Uuid>>,
 }
@@ -171,12 +174,22 @@ async fn tunnel(
     // A key is good for one tunnel, not for any number of connections:
     // only so many may be open that haven't said hello, and a helper may
     // only come so often.
+    // Either refusal is said at most once a minute for a helper: one that
+    // keeps trying, whatever it is told, can't fill the log.
     let Some(greeting) = s.helpers.greet(helper.id) else {
-        tracing::warn!(helper = %helper.id, %ip, "a helper has too many connections open that haven't said hello");
+        if limits.refused.take(helper.id, now).is_ok() {
+            tracing::warn!(
+                helper = %helper.id,
+                %ip,
+                "a helper has too many connections open that haven't said hello"
+            );
+        }
         return Ok(too_many(Duration::from_secs(10), TOO_MANY_CONNECTS));
     };
     if let Err(wait) = limits.connects.take(helper.id, now) {
-        tracing::warn!(helper = %helper.id, %ip, "a helper connects too often");
+        if limits.refused.take(helper.id, now).is_ok() {
+            tracing::warn!(helper = %helper.id, %ip, "a helper connects too often");
+        }
         return Ok(too_many(wait, TOO_MANY_CONNECTS));
     }
     Ok(upgrade
@@ -276,8 +289,11 @@ async fn run(
             s.helpers.renamed(id, &now.name);
             // A helper that was connected already and says the same about
             // itself only changed tunnels: nothing is written, nobody told.
+            // Kept and told beside the tunnel, which runs from here on:
+            // whoever opens a connection through it doesn't wait for that.
             if place.news {
-                greeted(&s, id, &hello).await;
+                let (s, hello) = (s.clone(), hello.clone());
+                tokio::spawn(async move { greeted(&s, id, &hello).await });
             }
             let mut list = mux.list();
             loop {

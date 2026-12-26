@@ -317,9 +317,7 @@ impl Place {
         self.tunnels.wake();
         true
     }
-}
 
-impl Place {
     /// Takes the tunnel off the list of the connected ones, when it is
     /// still on it: it is over. Its task may go on a moment longer, to
     /// close the WebSocket.
@@ -349,8 +347,9 @@ impl Drop for Place {
 /// The entries of a helper's list that Rollcall can use, in the helper's
 /// order: a kind of printer it knows, an address that is one, and at least
 /// one port. The rest are left out, and so is an entry that is there
-/// twice. Host names are kept in lower case, and a port once. The tunnel already cleaned every text and cut it to its limit;
-/// what a kind or an address is, it left to this.
+/// twice. Host names are kept in lower case, and a port once. The tunnel
+/// already cleaned every text and cut it to its limit; what a kind or an
+/// address is, it left to this.
 pub fn usable(entries: &[ListEntry]) -> Vec<ListEntry> {
     let mut list: Vec<ListEntry> = Vec::new();
     for entry in entries {

@@ -344,6 +344,64 @@ async fn a_helper_that_connects_too_often_is_told_to_wait() {
     helper.stop().await;
 }
 
+/// A helper that keeps coming, whatever it is told, is refused each time
+/// and gets one line in the log for it, not one a try.
+#[tokio::test]
+async fn a_helper_that_is_refused_again_and_again_is_logged_once() {
+    let (_st, _admin, id, key, url) = setup().await;
+    let too_many = tokio_tungstenite::tungstenite::http::StatusCode::TOO_MANY_REQUESTS;
+
+    #[derive(Clone, Default)]
+    struct Kept(Arc<std::sync::Mutex<Vec<u8>>>);
+    impl std::io::Write for Kept {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let log = Kept::default();
+    let writer = log.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::INFO)
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+    {
+        // The test's runtime has one thread, so the server logs here too.
+        let _on = tracing::subscriber::set_default(subscriber);
+        // Two that say nothing, then every further one is refused.
+        let _first = dial(&url, Some(&key)).await.unwrap();
+        let _second = dial(&url, Some(&key)).await.unwrap();
+        for _ in 0..20 {
+            assert_eq!(dial(&url, Some(&key)).await.err(), Some(too_many));
+        }
+        // And when it has come too often, that is refused without
+        // another line.
+        drop((_first, _second));
+        let mut refused = 0;
+        for _ in 0..40 {
+            match dial(&url, Some(&key)).await {
+                Ok(socket) => drop(socket),
+                Err(status) => {
+                    assert_eq!(status, too_many);
+                    refused += 1;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert!(refused >= 20, "only {refused} were refused");
+    }
+    let log = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+    let lines = |what: &str| log.lines().filter(|l| l.contains(what)).count();
+    let said = lines("haven't said hello") + lines("connects too often");
+    assert_eq!(said, 1, "{log}");
+    assert!(log.contains(&id.to_string()), "{log}");
+    assert!(!log.contains("rch_"), "{log}");
+}
+
 /// A helper that is connected and comes again saying the same about
 /// itself only changed tunnels: nothing is written and no page is told.
 #[tokio::test]
