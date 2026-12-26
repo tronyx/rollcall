@@ -116,6 +116,9 @@ rust_decimal_macros = "1"
 tokio = { version = "1", features = ["test-util"] }
 # A simulated Bambu Lab printer's TLS certificate in tests.
 rcgen = { version = "0.14", default-features = false, features = ["ring"] }
+# The helper's end of the tunnel's WebSocket in tests. Already built for
+# axum's own WebSockets: this adds only the client's handshake.
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
 
 # Reading a label (OCR) runs two neural networks in rten, and decoding a
 # photo is a tight loop too. Unoptimized, as in a debug build and the tests,

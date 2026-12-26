@@ -106,7 +106,7 @@ pub(crate) async fn check_may_use(s: &AppState, me: &User, rights: Rights) -> Ap
 /// they changed. Helpers belong to the whole Rollcall, so this goes past
 /// the accounts [`events::announce`] tells for the one that made a change.
 /// `client` is the tab that made it, which skips it.
-async fn tell(s: &AppState, client: Option<String>) {
+pub(super) async fn tell(s: &AppState, client: Option<String>) {
     let Ok(users) = accounts::list_users(&s.pool).await else {
         return;
     };
@@ -232,8 +232,11 @@ async fn rename(
     Json(body): Json<RenameHelper>,
 ) -> AppResult<Json<Helper>> {
     helpers::rename(&s.pool, id, &body.name).await?;
+    let helper = helpers::get(&s.pool, id).await?;
+    // The name a connected helper is listed under.
+    s.helpers.renamed(id, &helper.name);
     tell(&s, events::client_id(&headers)).await;
-    Ok(Json(shown(&s, helpers::get(&s.pool, id).await?)))
+    Ok(Json(shown(&s, helper)))
 }
 
 #[utoipa::path(

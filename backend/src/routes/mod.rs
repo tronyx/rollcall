@@ -56,6 +56,7 @@ mod settings;
 mod spools;
 mod stats;
 mod tuned;
+mod tunnel;
 mod update;
 
 /// Refuses a `target` (a printer address or channel URL) a non-admin may
@@ -131,6 +132,7 @@ pub(crate) fn described() -> (OpenApiRouter<AppState>, OpenApiRouter<AppState>) 
         ))
         .merge(auth::public_routes())
         .merge(helpers::public_routes())
+        .merge(tunnel::public_routes())
         .merge(library::public_routes());
     let protected = OpenApiRouter::default()
         .merge(auth::routes())

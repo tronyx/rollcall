@@ -1103,6 +1103,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/helper/tunnel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A helper's tunnel
+         * @description Called by the helper program, not by a person. A paired helper opens a WebSocket here and keeps it open: Rollcall reaches the printers on the helper's list through it. It needs the helper's key as `Authorization: Bearer rch_...` and nothing else: no session and no API token opens it, and the key is never taken from the address or a cookie. The messages are binary frames of the tunnel's protocol (version 1), of at most 64 KiB each. The helper says hello first; one that speaks another version is closed with code `1002` and "This helper needs an update." Rollcall sends a ping every 20 seconds, and a helper it hears nothing from for 60 seconds is taken as gone. A helper has one tunnel: when it connects again, the older one is closed (`1008`), and it may connect 10 times a minute. Removing the helper closes it too (`1008`); a restored backup closes it with `1012`, and Rollcall stopping with `1001`, after which the helper connects again.
+         */
+        get: operations["helpers_tunnel"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/helpers": {
         parameters: {
             query?: never;
@@ -10693,6 +10713,52 @@ export interface operations {
                 };
             };
             /** @description Too many wrong codes from this address. `Retry-After` says how long to wait. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    helpers_tunnel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The WebSocket is open. */
+            101: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not a WebSocket request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No key, or not the key of a paired helper. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Too many wrong keys from this address (a right key is never held up by them), or this helper connects too often: more than 10 times a minute, or with 2 connections open that haven't said hello. `Retry-After` says how long to wait. */
             429: {
                 headers: {
                     [name: string]: unknown;

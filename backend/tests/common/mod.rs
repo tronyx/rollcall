@@ -17,6 +17,8 @@ pub(crate) use serde_json::{Value, json};
 pub(crate) use std::sync::Arc;
 pub(crate) use tower::ServiceExt;
 
+pub(crate) mod fake_helper;
+
 /// A new, migrated database for one test.
 ///
 /// Running the 80-odd migrations takes a second or more a test on MySQL and
