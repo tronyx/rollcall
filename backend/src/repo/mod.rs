@@ -13,6 +13,7 @@ pub mod drying;
 pub mod equipment;
 pub mod etsy;
 pub mod filaments;
+pub mod helpers;
 pub mod hueforge;
 pub mod humidity;
 pub mod jobs;

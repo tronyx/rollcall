@@ -21,6 +21,7 @@ mod dryers;
 mod equipment;
 mod etsy;
 mod filaments;
+mod helpers;
 mod import_export;
 mod jobs;
 mod library;

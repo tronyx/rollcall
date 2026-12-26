@@ -69,6 +69,10 @@ pub const NOT_BACKED_UP: &[(&str, &str)] = &[
     ("printer_connections", "job_logged"),
     ("printer_connections", "job_started_at"),
     ("printer_connections", "job_trays"),
+    // A helper's pairing code, good for ten minutes. A helper that was
+    // still waiting to be paired has nothing else, and a restore drops it.
+    ("helpers", "code_hash"),
+    ("helpers", "code_expires_at"),
 ];
 
 /// The tables a backup holds, parents before children. Sessions are left
@@ -111,6 +115,23 @@ pub const TABLES: &[Table] = &[
             ("last_used_at", Kind::Time),
             ("client", Kind::Text),
             ("expires_at", Kind::Time),
+        ],
+    },
+    // Before `printer_connections`, which points at it. The key is kept as
+    // its SHA-256, like the tokens above, so a paired helper still connects
+    // after a restore.
+    Table {
+        name: "helpers",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("name", Kind::Text),
+            ("key_hash", Kind::Bytes),
+            ("platform", Kind::Text),
+            ("version", Kind::Text),
+            ("protocol", Kind::I32),
+            ("created_by", Kind::Uuid),
+            ("created_at", Kind::Time),
+            ("last_seen_at", Kind::Time),
         ],
     },
     Table {
@@ -779,6 +800,7 @@ pub const TABLES: &[Table] = &[
             ("updated_at", Kind::Time),
             ("cert_pin", Kind::Text),
             ("cert_seen", Kind::Text),
+            ("helper_id", Kind::Uuid),
         ],
     },
     Table {
