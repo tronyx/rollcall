@@ -111,10 +111,43 @@ Things to know:
 
 - Rollcall must be on the same network as the printer, and reach it on ports 8883 (MQTT) and 990 (FTPS). In Docker, the default bridge network can reach your LAN.
 - Bambu Lab limits third-party access on newer firmware. If Rollcall can't connect, turn on **LAN Only** mode and **Developer Mode** on the printer. Developer Mode disconnects the printer from Bambu's cloud, so Bambu Handy and cloud printing stop working.
-- The connection is encrypted, but Rollcall doesn't check the printer's certificate, which Bambu Lab signs itself. The access code keeps others out.
+- The connection is encrypted. Rollcall remembers the printer's certificate key the first time it connects, as it comes, and from then on refuses a printer that shows another key. So set the printer up on a network you trust: see [Bambu Lab certificates](#-bambu-lab-certificates).
 - Rollcall only logs a print it saw start. If Rollcall restarts during a print, it still logs it when the print ends.
 - The access code is one of Rollcall's [saved passwords and tokens](configuration.md#-saved-passwords-and-tokens): kept encrypted, and in backups that way, so a restore on a server with the same key brings it back. Without that key, or with encryption turned off, enter it again after restoring. Enter it again too when you change the printer's address: a saved code is never sent to a new address.
 - The script and the connection work together: the script's slice waits, and the printer's report prints it (or replaces it, when the printer shared its own file), so nothing is logged twice. Only a script line with `--printed` logs the print at once, and then the printer logs it again; leave `--printed` out for a connected printer.
+
+### 🔐 Bambu Lab certificates
+
+A Bambu Lab printer shows a certificate when Rollcall connects, which holds the printer's public key, and it proves that it has the private half of that key. Rollcall remembers the key the first time it connects, once the printer has proved it holds it. Every time after, on both the MQTT port (8883) and the file server (990), Rollcall checks that the printer still has the same key. It does so while the encrypted connection is being set up, before it sends the serial number or the access code. From then on, a device that shows another key gets neither.
+
+The first connection is trusted as it comes. Rollcall can't tell then whether the device is your printer: it remembers the key of the one that answers at the address you entered, and sends it the access code. So set up a printer on a network you trust. To be sure, [compare the key yourself](#compare-the-key-with-the-printer).
+
+The same goes for a printer you connected before this version: Rollcall remembers its key the next time it connects, as it comes. There is nothing to set up, but let that first connection happen on a network you trust.
+
+When the printer shows a different key, Rollcall stops following it. On **Printers and equipment**, the printer's connection then says **The printer's certificate has changed.**, with the first characters of the key Rollcall trusts (**Trusted key**) and of the one the printer shows now (**New key**), and the **Trust the new certificate** button. If only the file server shows another key, the print is still logged, but its file isn't read, so it waits for its grams as when the printer doesn't share the file. The printer's connection says so.
+
+- Trust the new key when you know why it changed. A printer may show a new key after a reset to factory settings or a swap of its mainboard. Choose **Trust the new certificate**, then **Yes, trust it**. Rollcall trusts the key shown there and no other. If the printer shows yet another key in the meantime, Rollcall asks you to look again.
+- Don't trust it when nothing changed on the printer. Another device on your network may be answering at the printer's address, to read the access code. Check that the address is still the printer's (its screen shows it), and look at what else is on the network. Rollcall keeps refusing the new key until you trust it, and sends it no access code.
+- When you replaced the printer with another one, trusting isn't enough: the new printer has its own serial number and access code. Enter those in the connection, and Rollcall remembers the new printer's key on the next connection.
+
+The printer's owner can trust a new key, and so can an admin through the [API](api.md). A view-only account can't, and neither can a read-only API token.
+
+#### Compare the key with the printer
+
+The key Rollcall shows, as in **Certificate key: 3fa9 c21e 80b4 7d56…**, is the first 16 characters of the SHA-256 hash of the printer's public key, in groups of four. A hash is a short fingerprint of the key: two different keys don't give the same one. To read the key from the printer yourself, run this with the printer's address, in a terminal on Linux or macOS, or in Git Bash on Windows. Don't run it in PowerShell or the Windows command prompt: it fails there, or prints a wrong hash.
+
+```text
+openssl s_client -connect 192.168.1.50:8883 </dev/null 2>/dev/null | openssl x509 -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256
+```
+
+It prints `SHA2-256(stdin)= ` and then the hash, without spaces, as in `SHA2-256(stdin)= 3fa9c21e80b47d56…`. Compare the first 16 characters after the `=` with the key Rollcall shows. Run it from a computer on the same network as the printer, at a time you trust that network.
+
+Things to know:
+
+- Rollcall forgets the key when you change the printer's kind, address or serial number. The next connection is a first one again: Rollcall remembers the key of whatever answers, with no warning. Changing only the access code keeps the key.
+- Rollcall remembers the key, not the whole certificate. A printer that renews its certificate and keeps its key goes on as before.
+- The key is kept in backups. Restoring a backup made before this version forgets the keys, and Rollcall remembers them again on the next connection, as it does the first time.
+- Only Bambu Lab connections are checked this way. Klipper, Prusa and OctoPrint connections are not.
 
 ### 🔌 Straight from a Klipper printer
 

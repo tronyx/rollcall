@@ -1,0 +1,3 @@
+### Security
+
+- **Bambu Lab printers**: Rollcall remembers a printer's certificate key the first time it connects, as it comes, and from then on checks it on every connection, before it sends the serial number or the access code. A printer that shows another key goes offline with a warning, and its owner can look at both keys and choose **Trust the new certificate** in its connection after a reset of the printer. Printers you already connected are remembered on their next connection. Rollcall can't check that first key, so let it first connect on a network you trust. See [Bambu Lab certificates](docs/prints.md#-bambu-lab-certificates).
