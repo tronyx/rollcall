@@ -551,6 +551,9 @@ pub async fn start(
                 .filter(|s| !taken.contains(s) && !picked.contains(&Some(*s)))
                 .collect();
             let (left, needed) = (free.len(), picked.iter().filter(|s| s.is_none()).count());
+            if left == 0 && needed > 0 {
+                return Err(AppError::BadRequest(format!("{name} has no free slot.")));
+            }
             if left < needed {
                 let plural =
                     |n: usize, what: &str| format!("{n} {what}{}", if n == 1 { "" } else { "s" });
