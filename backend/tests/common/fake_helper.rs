@@ -1,0 +1,275 @@
+//! A stand-in for the helper program: it connects out to Rollcall's tunnel
+//! with a helper's key, says what is on its list, and connects to what
+//! Rollcall asks for when its list allows it, over plain TCP.
+
+use futures_util::{SinkExt, Stream, StreamExt, stream::SplitStream};
+use rollcall::tunnel::frame::{Hello, ListEntry};
+use rollcall::tunnel::mux::{BoxIo, Ended, Lists, Mux, greet};
+use std::collections::HashMap;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll};
+use std::time::Duration;
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio::net::TcpStream;
+use tokio_tungstenite::WebSocketStream;
+use tokio_tungstenite::tungstenite::{
+    self, Message, client::IntoClientRequest, http::StatusCode, http::header::AUTHORIZATION,
+};
+
+/// A Bambu Lab printer's FTPS port. Its data connections go to other
+/// ports, which the printer picks.
+pub(crate) const FTPS: u16 = 990;
+
+pub(crate) type Socket = WebSocketStream<TcpStream>;
+
+/// What a fake helper may connect to: the printers on its list, each an
+/// address with its ports.
+#[derive(Clone, Default)]
+pub(crate) struct Allow {
+    pub(crate) entries: Vec<ListEntry>,
+}
+
+impl Allow {
+    /// These addresses with these ports, each listed as a Klipper printer.
+    pub(crate) fn hosts(hosts: &[(&str, &[u16])]) -> Self {
+        let entries = hosts
+            .iter()
+            .map(|(host, ports)| entry("moonraker", host, ports));
+        Self {
+            entries: entries.collect(),
+        }
+    }
+
+    /// Whether `host:port` may be connected to. A listed port of a listed
+    /// address always. And for an address listed with the FTPS port, any
+    /// port from 1024 up while a connection to its FTPS port is open
+    /// (`ftps_open`): the data connections of a file transfer.
+    pub(crate) fn permits(&self, host: &str, port: u16, ftps_open: bool) -> bool {
+        self.entries.iter().any(|e| {
+            e.host == host
+                && (e.ports.contains(&port)
+                    || (ftps_open && port >= 1024 && e.ports.contains(&FTPS)))
+        })
+    }
+}
+
+/// One printer on a helper's list.
+pub(crate) fn entry(kind: &str, host: &str, ports: &[u16]) -> ListEntry {
+    ListEntry {
+        kind: kind.into(),
+        host: host.into(),
+        name: None,
+        serial: None,
+        model: None,
+        ports: ports.to_vec(),
+    }
+}
+
+/// What the fake helper says it is.
+pub(crate) fn hello(version: &str) -> Hello {
+    Hello {
+        protocol: 1,
+        name: "fake helper".into(),
+        platform: "test-os".into(),
+        version: version.into(),
+    }
+}
+
+/// The connections open to each address's FTPS port.
+type FtpsOpen = Arc<Mutex<HashMap<String, usize>>>;
+
+/// How a tunnel's WebSocket was closed: the code and the text.
+type Closed = Arc<Mutex<Option<(u16, String)>>>;
+
+/// A connected fake helper. It runs until it is stopped or dropped.
+pub(crate) struct FakeHelper {
+    task: tokio::task::JoinHandle<Ended>,
+    stop: Option<tokio::sync::oneshot::Sender<()>>,
+    lists: Lists,
+    allow: Arc<Mutex<Allow>>,
+    closed: Closed,
+}
+
+impl FakeHelper {
+    /// Goes away as a helper whose computer was turned off does: the
+    /// connection drops, with no goodbye.
+    pub(crate) async fn stop(mut self) {
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(());
+        }
+        let _ = self.task.await;
+    }
+
+    /// Changes the helper's list, and tells Rollcall.
+    pub(crate) fn set_list(&self, allow: Allow) {
+        self.lists.set(allow.entries.clone());
+        *self.allow.lock().unwrap() = allow;
+    }
+
+    /// Waits until Rollcall has ended the tunnel: how the tunnel ended,
+    /// and the close code and text Rollcall sent, if it sent any.
+    pub(crate) async fn closed(self) -> (Ended, Option<(u16, String)>) {
+        let ended = tokio::time::timeout(Duration::from_secs(10), self.task)
+            .await
+            .expect("the tunnel was still open after 10 seconds")
+            .unwrap();
+        let closed = self.closed.lock().unwrap().clone();
+        (ended, closed)
+    }
+}
+
+/// Opens the WebSocket at `url` with `key` as the Bearer key (none: no
+/// `Authorization` at all). `Err` has the status Rollcall refused it with.
+pub(crate) async fn dial(url: &str, key: Option<&str>) -> Result<Socket, StatusCode> {
+    let mut request = url.into_client_request().unwrap();
+    if let Some(key) = key {
+        request
+            .headers_mut()
+            .insert(AUTHORIZATION, format!("Bearer {key}").parse().unwrap());
+    }
+    let uri = request.uri().clone();
+    let at = format!("{}:{}", uri.host().unwrap(), uri.port_u16().unwrap());
+    let tcp = TcpStream::connect(at).await.unwrap();
+    match tokio_tungstenite::client_async(request, tcp).await {
+        Ok((socket, _)) => Ok(socket),
+        Err(tungstenite::Error::Http(answer)) => Err(answer.status()),
+        Err(e) => panic!("opening {url}: {e}"),
+    }
+}
+
+/// The binary messages of a tunnel's WebSocket, as the mux reads them. It
+/// keeps how the socket was closed.
+struct Frames {
+    socket: SplitStream<Socket>,
+    closed: Closed,
+}
+
+impl Stream for Frames {
+    type Item = Result<Vec<u8>, tungstenite::Error>;
+
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        loop {
+            match std::task::ready!(self.socket.poll_next_unpin(cx)) {
+                Some(Ok(Message::Binary(bytes))) => return Poll::Ready(Some(Ok(bytes.to_vec()))),
+                Some(Ok(Message::Close(frame))) => {
+                    *self.closed.lock().unwrap() =
+                        frame.map(|f| (u16::from(f.code), f.reason.to_string()));
+                }
+                Some(Ok(_)) => {}
+                Some(Err(e)) => return Poll::Ready(Some(Err(e))),
+                None => return Poll::Ready(None),
+            }
+        }
+    }
+}
+
+/// A TCP connection that counts as open, for its address, until it is
+/// dropped.
+struct Counted {
+    io: TcpStream,
+    open: Option<(FtpsOpen, String)>,
+}
+
+impl Drop for Counted {
+    fn drop(&mut self) {
+        if let Some((open, host)) = self.open.take()
+            && let Some(n) = open.lock().unwrap().get_mut(&host)
+        {
+            *n -= 1;
+        }
+    }
+}
+
+impl AsyncRead for Counted {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.io).poll_read(cx, buf)
+    }
+}
+
+impl AsyncWrite for Counted {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<std::io::Result<usize>> {
+        Pin::new(&mut self.io).poll_write(cx, buf)
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.io).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.io).poll_shutdown(cx)
+    }
+}
+
+/// A fake helper connected to the tunnel at `url` with `key`, which
+/// connects to what `allow` lists. Panics when Rollcall refuses it.
+pub(crate) async fn fake_helper(url: &str, key: &str, allow: Allow) -> FakeHelper {
+    fake_helper_as(url, key, allow, hello("0.0.1")).await
+}
+
+/// [`fake_helper`], saying `hello` about itself.
+pub(crate) async fn fake_helper_as(url: &str, key: &str, allow: Allow, hello: Hello) -> FakeHelper {
+    let socket = match dial(url, Some(key)).await {
+        Ok(socket) => socket,
+        Err(status) => panic!("the tunnel answered {status}"),
+    };
+    let closed = Closed::default();
+    let (sink, stream) = socket.split();
+    let mut sink = sink.with(|bytes: Vec<u8>| {
+        std::future::ready(Ok::<_, tungstenite::Error>(Message::Binary(bytes.into())))
+    });
+    let mut stream = Frames {
+        socket: stream,
+        closed: closed.clone(),
+    };
+    greet(&mut sink, &mut stream, hello)
+        .await
+        .expect("Rollcall didn't welcome the helper");
+
+    let allow = Arc::new(Mutex::new(allow));
+    let ftps = FtpsOpen::default();
+    let driver = Mux::helper(sink, stream, {
+        let allow = allow.clone();
+        move |host: String, port: u16| {
+            let (allow, ftps) = (allow.clone(), ftps.clone());
+            async move {
+                let ftps_open = ftps.lock().unwrap().get(&host).is_some_and(|n| *n > 0);
+                if !allow.lock().unwrap().permits(&host, port, ftps_open) {
+                    return Err("This printer isn't on the helper's list.".to_string());
+                }
+                let io = TcpStream::connect((host.as_str(), port))
+                    .await
+                    .map_err(|e| e.to_string())?;
+                let open = (port == FTPS).then(|| {
+                    *ftps.lock().unwrap().entry(host.clone()).or_default() += 1;
+                    (ftps, host)
+                });
+                Ok(Box::new(Counted { io, open }) as BoxIo)
+            }
+        }
+    });
+    let lists = driver.lists();
+    lists.set(allow.lock().unwrap().entries.clone());
+    let (stop, stopped) = tokio::sync::oneshot::channel();
+    let task = tokio::spawn(async move {
+        tokio::select! {
+            ended = driver => ended,
+            _ = stopped => Ended::Stopped,
+        }
+    });
+    FakeHelper {
+        task,
+        stop: Some(stop),
+        lists,
+        allow,
+        closed,
+    }
+}

@@ -48,6 +48,7 @@ mod spoolman;
 mod spools;
 mod stats;
 mod stocktake;
+mod tunnel;
 
 /// A copy of the MySQL template is the same as the template, which is a
 /// database migrated the usual way: the same tables, each made the same way,

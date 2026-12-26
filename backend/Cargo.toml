@@ -50,7 +50,7 @@ base64 = "0.22"
 flate2 = "1"
 # HTTP Digest sign-in for PrusaLink
 md-5 = "0.11"
-futures-util = { version = "0.3", default-features = false, features = ["std"] }
+futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
 rust_decimal = { version = "1", features = ["serde-float"] }
 
@@ -116,6 +116,9 @@ rust_decimal_macros = "1"
 tokio = { version = "1", features = ["test-util"] }
 # A simulated Bambu Lab printer's TLS certificate in tests.
 rcgen = { version = "0.14", default-features = false, features = ["ring"] }
+# The helper's end of the tunnel's WebSocket in tests. Already built for
+# axum's own WebSockets: this adds only the client's handshake.
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
 
 # Reading a label (OCR) runs two neural networks in rten, and decoding a
 # photo is a tight loop too. Unoptimized, as in a debug build and the tests,

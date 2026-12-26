@@ -256,6 +256,7 @@ async fn run() -> anyhow::Result<()> {
         state.events.clone(),
     );
     let events = state.events.clone();
+    let helpers = state.helpers.clone();
     let web = match &config.static_dir {
         Some(dir) => Some(rollcall::web::WebApp::load(dir, &config.base_path)?),
         None => None,
@@ -282,6 +283,9 @@ async fn run() -> anyhow::Result<()> {
             // Ends the live update streams, which would keep the server up
             // for as long as a page is open, and stops the background jobs.
             events.close();
+            // The helpers are told Rollcall is stopping, so each connects
+            // again when it is back instead of waiting to find out.
+            helpers.shut_down().await;
         }
     })
     .into_future();

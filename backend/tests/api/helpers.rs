@@ -525,7 +525,7 @@ async fn from_ip(
 }
 
 /// Trades `code` for a key, as a helper at `ip` would.
-async fn pair(app: &Router, ip: &str, code: &str) -> (StatusCode, HeaderMap, Value) {
+pub(crate) async fn pair(app: &Router, ip: &str, code: &str) -> (StatusCode, HeaderMap, Value) {
     from_ip(
         app,
         ip,
@@ -538,7 +538,7 @@ async fn pair(app: &Router, ip: &str, code: &str) -> (StatusCode, HeaderMap, Val
 
 /// A pairing code an admin (`app`) just made for a helper called `name`:
 /// the helper's id and the code.
-async fn new_code(app: &Router, name: &str) -> (String, String) {
+pub(crate) async fn new_code(app: &Router, name: &str) -> (String, String) {
     let (status, body) = call(app, Method::POST, "/helpers", Some(json!({"name": name}))).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     (
@@ -548,7 +548,7 @@ async fn new_code(app: &Router, name: &str) -> (String, String) {
 }
 
 /// A helper that is paired through the API: its id and its key.
-async fn paired_helper(admin: &Router, nobody: &Router, name: &str) -> (String, String) {
+pub(crate) async fn paired_helper(admin: &Router, nobody: &Router, name: &str) -> (String, String) {
     let (id, code) = new_code(admin, name).await;
     let (status, _, body) = pair(nobody, "203.0.113.200", &code).await;
     assert_eq!(status, StatusCode::OK, "{body}");
