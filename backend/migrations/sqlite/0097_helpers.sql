@@ -14,7 +14,7 @@ CREATE TABLE helpers (
     id              BLOB PRIMARY KEY,
     name            TEXT NOT NULL CHECK (trim(name) <> ''),
     key_hash        BLOB UNIQUE,
-    code_hash       BLOB,
+    code_hash       BLOB UNIQUE,
     code_expires_at TEXT,
     platform        TEXT,
     version         TEXT,

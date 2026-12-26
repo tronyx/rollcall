@@ -23,6 +23,7 @@ CREATE TABLE helpers (
     created_at      DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     last_seen_at    DATETIME(6) NULL,
     UNIQUE KEY helpers_key_hash_key (key_hash),
+    UNIQUE KEY helpers_code_hash_key (code_hash),
     CONSTRAINT helpers_created_by_fk FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE SET NULL
 ) DEFAULT CHARSET = utf8mb4;
 

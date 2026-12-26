@@ -1,5 +1,5 @@
 use chrono::{DateTime, Utc};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 /// A helper: a small program on someone's own network that connects out to
@@ -25,4 +25,63 @@ pub struct Helper {
     pub paired: bool,
     /// Whether it is connected right now.
     pub connected: bool,
+}
+
+/// A helper to add.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct NewHelper {
+    /// What to call it, like where it runs: 200 characters at most.
+    pub name: String,
+}
+
+/// A helper's new name.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct RenameHelper {
+    pub name: String,
+}
+
+/// A helper that was just added, with the pairing code to enter in it.
+/// The code is only ever returned here, and nothing prints it.
+#[derive(Serialize, utoipa::ToSchema)]
+pub struct PairingCode {
+    /// The helper that waits for this code.
+    pub id: Uuid,
+    /// The code, like `7KQ2-MX9P-4TRD`. It works once.
+    pub code: String,
+    /// When the code stops working.
+    pub expires_at: DateTime<Utc>,
+}
+
+/// What removing a helper turned off.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct RemovedHelper {
+    /// The printers whose connections went through the helper. Each is
+    /// turned off, and left without a helper.
+    pub disabled: Vec<Uuid>,
+}
+
+/// What a helper sends to trade its pairing code for its key.
+#[derive(Deserialize, utoipa::ToSchema)]
+pub struct PairHelper {
+    /// The pairing code as it was typed: any case, with or without its
+    /// dashes.
+    pub code: String,
+    /// What the helper calls itself. Rollcall keeps the name the helper
+    /// was added with.
+    #[serde(default)]
+    #[schema(nullable = false)]
+    pub name: Option<String>,
+    /// What the helper runs on, like `linux-x86_64`.
+    pub platform: String,
+    /// The helper's own version.
+    pub version: String,
+}
+
+/// A paired helper's key. It is only ever returned here.
+#[derive(Serialize, utoipa::ToSchema)]
+pub struct PairedHelper {
+    /// The key the helper connects with from now on: `rch_` and 64 more
+    /// characters.
+    pub key: String,
+    pub helper_id: Uuid,
 }

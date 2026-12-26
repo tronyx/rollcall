@@ -64,9 +64,11 @@ fn name_of(name: &str) -> AppResult<String> {
     Ok(name.to_string())
 }
 
-/// What a helper says about itself, cut to what the column holds.
-fn short(text: &str) -> String {
-    text.trim().chars().take(MAX_TEXT).collect()
+/// What a helper says about itself, made safe to keep and show the way
+/// discovery makes what a printer says: no control characters, and no
+/// longer than a name there is. None when nothing is left.
+fn said(text: &str) -> Option<String> {
+    crate::discover::clean(text)
 }
 
 /// A helper that waits to be paired: it has a name and the SHA-256 of its
@@ -107,7 +109,11 @@ pub async fn redeem(
     at: DateTime<Utc>,
     key_hash: &[u8],
 ) -> AppResult<Option<Uuid>> {
-    let changed = pool
+    // The update and reading whose it was are one step: when the read
+    // fails, the update is undone with it, and the code still works. A
+    // trade that changed nothing leaves by undoing nothing.
+    let mut tx = pool.begin_write().await?;
+    let changed = tx
         .run(
             q(r#"
             UPDATE helpers SET code_hash = NULL, code_expires_at = NULL, key_hash = $3
@@ -121,9 +127,41 @@ pub async fn redeem(
     if changed == 0 {
         return Ok(None);
     }
-    Ok(pool
+    let id: Option<Uuid> = tx
         .scalar_opt(q("SELECT id FROM helpers WHERE key_hash = $1").bind(key_hash))
-        .await?)
+        .await?;
+    let Some(id) = id else {
+        return Ok(None);
+    };
+    tx.commit().await?;
+    Ok(Some(id))
+}
+
+/// What a helper said it is as it paired, at `at`.
+pub async fn met(
+    pool: &Db,
+    id: Uuid,
+    platform: &str,
+    version: &str,
+    at: DateTime<Utc>,
+) -> AppResult<()> {
+    pool.run(
+        q("UPDATE helpers SET platform = $2, version = $3, last_seen_at = $4 WHERE id = $1")
+            .bind(id)
+            .bind(said(platform))
+            .bind(said(version))
+            .bind(at),
+    )
+    .await?;
+    Ok(())
+}
+
+/// One helper, paired or still waiting.
+pub async fn get(pool: &Db, id: Uuid) -> AppResult<Helper> {
+    let row: Option<Row> = pool
+        .opt(q(format!("SELECT {COLUMNS} FROM helpers WHERE id = $1")).bind(id))
+        .await?;
+    row.map(Helper::from).ok_or(AppError::NotFound("helper"))
 }
 
 /// The paired helper with this key, by the key's SHA-256.
@@ -143,6 +181,25 @@ pub async fn list(pool: &Db) -> AppResult<Vec<Helper>> {
         .all(q(format!(
             "SELECT {COLUMNS} FROM helpers ORDER BY created_at, id"
         )))
+        .await?;
+    Ok(rows.into_iter().map(Helper::from).collect())
+}
+
+/// The helpers to show at `at`, oldest first: the paired ones, and the
+/// ones still waiting whose code works. One whose code has run out is
+/// left out (what [`sweep_unpaired`] drops when the next is added), unless
+/// a connection points at it.
+pub async fn listed(pool: &Db, at: DateTime<Utc>) -> AppResult<Vec<Helper>> {
+    let rows: Vec<Row> = pool
+        .all(
+            q(format!(
+                "SELECT {COLUMNS} FROM helpers WHERE key_hash IS NOT NULL \
+                 OR (code_hash IS NOT NULL AND code_expires_at > $1) \
+                 OR EXISTS (SELECT 1 FROM printer_connections c WHERE c.helper_id = helpers.id) \
+                 ORDER BY created_at, id"
+            ))
+            .bind(at),
+        )
         .await?;
     Ok(rows.into_iter().map(Helper::from).collect())
 }
@@ -181,8 +238,8 @@ pub async fn seen(
            WHERE id = $1",
         )
         .bind(id)
-        .bind(short(platform))
-        .bind(short(version))
+        .bind(said(platform))
+        .bind(said(version))
         .bind(protocol)
         .bind(at),
     )
@@ -274,6 +331,12 @@ mod tests {
         assert_eq!(name_of("  Workshop ").unwrap(), "Workshop");
         assert!(name_of("   ").is_err());
         assert!(name_of(&"x".repeat(MAX_TEXT + 1)).is_err());
-        assert_eq!(short(&"x".repeat(MAX_TEXT + 50)).len(), MAX_TEXT);
+        // What a helper says about itself is held to what a printer's is.
+        assert_eq!(said(&"x".repeat(500)).unwrap().len(), 64);
+        assert_eq!(
+            said(" linux\u{7}-x86\n_64\u{1b}[31m ").unwrap(),
+            "linux-x86_64[31m"
+        );
+        assert_eq!(said(" \n "), None);
     }
 }

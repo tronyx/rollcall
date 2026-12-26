@@ -14,7 +14,7 @@ CREATE TABLE helpers (
     id              UUID PRIMARY KEY DEFAULT uuidv7(),
     name            TEXT NOT NULL CHECK (btrim(name) <> ''),
     key_hash        BYTEA UNIQUE,
-    code_hash       BYTEA,
+    code_hash       BYTEA UNIQUE,
     code_expires_at TIMESTAMPTZ,
     platform        TEXT,
     version         TEXT,

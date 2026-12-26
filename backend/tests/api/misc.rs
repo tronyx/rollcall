@@ -59,6 +59,7 @@ async fn serves_frontend_with_spa_fallback() {
             setup_code: None,
             rates: rollcall::repo::rates::Fetcher::new("http://127.0.0.1:9/no-rates-in-tests"),
             discovery: Arc::new(rollcall::discover::Discovery::fixed(Default::default())),
+            helpers: rollcall::helpers::Tunnels::new(),
         };
         let web = rollcall::web::WebApp::load(&dir, base).unwrap();
         let app = routes::router(state, &config, Some(web));

@@ -1083,6 +1083,71 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/helper/pair": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Trade a pairing code for a helper's key
+         * @description Called by the helper program, not by a person: it needs no sign-in, only the pairing code an admin was shown when adding the helper. The answer has the helper's key, this once; Rollcall keeps only its SHA-256. The key is good for the helper's own connection to Rollcall and for nothing else: it is no API token, and every other address answers it `401`. A code works once. A wrong code, a used one and one that has run out get the same `401`. After 5 of those in 10 minutes an address must wait, whatever code it sends then.
+         */
+        post: operations["helpers_pair"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/helpers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The helpers
+         * @description A helper is a small program on your own network that connects out to Rollcall, so Rollcall can reach the printers there through it. Helpers belong to the whole Rollcall, not to one account. This lists every helper, the ones still waiting for their pairing code too (`paired` is false; they are left out once the code has run out). A helper's key is never sent back. For the accounts that may connect a printer through a helper: admins; members too on a hosted Rollcall, and elsewhere while an admin has local network addresses on for everyone.
+         */
+        get: operations["helpers_list"];
+        put?: never;
+        /**
+         * Add a helper
+         * @description Makes a helper that waits to be paired, and the pairing code to enter in the helper program. The code works once, for 10 minutes; it is shown this once, and only its SHA-256 is kept. A helper whose code ran out unused is dropped.
+         */
+        post: operations["helpers_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/helpers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a helper
+         * @description The helper's key stops working and its connection to Rollcall is closed at once. Every printer connection that went through it is turned off and left without a helper (`disabled` names the printers): none goes on to reach its printer another way until someone chooses one.
+         */
+        delete: operations["helpers_remove"];
+        options?: never;
+        head?: never;
+        /** Rename a helper */
+        patch: operations["helpers_rename"];
+        trace?: never;
+    };
     "/api/humidity/{id}": {
         parameters: {
             query?: never;
@@ -4839,6 +4904,41 @@ export interface components {
             status: string;
         };
         /**
+         * @description A helper: a small program on someone's own network that connects out to
+         *     Rollcall, so Rollcall can reach the printers there through it. It
+         *     belongs to the whole Rollcall, not to one account. Its key is never
+         *     sent back.
+         */
+        Helper: {
+            /** @description Whether it is connected right now. */
+            connected: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: date-time
+             * @description When it last connected or was heard from. None: never.
+             */
+            last_seen_at: string | null;
+            name: string;
+            /** @description False while it waits for its pairing code to be entered. */
+            paired: boolean;
+            /**
+             * @description What the helper runs on, as it said the last time it connected.
+             *     None until it has connected.
+             */
+            platform: string | null;
+            /**
+             * Format: int32
+             * @description The version of the tunnel's protocol it spoke the last time it
+             *     connected.
+             */
+            protocol: number | null;
+            /** @description The helper's own version, as it said the last time it connected. */
+            version: string | null;
+        };
+        /**
          * @description Cost totals added up in one currency. Each is by currency: your default
          *     one, and any currency with no exchange rate, which stays apart.
          */
@@ -5691,6 +5791,11 @@ export interface components {
             /** Format: double */
             typical_tare_g?: number | null;
         };
+        /** @description A helper to add. */
+        NewHelper: {
+            /** @description What to call it, like where it runs: 200 characters at most. */
+            name: string;
+        };
         /**
          * @description `POST /api/spools/{id}/humidity` and `POST /api/locations/{id}/humidity`.
          *     `measured_at` defaults to now.
@@ -6237,6 +6342,51 @@ export interface components {
         OrderStatus: "quote" | "confirmed" | "printing" | "assembling" | "ready" | "pickup" | "delivery" | "shipped" | "completed" | "cancelled";
         OrderText: {
             text: string;
+        };
+        /** @description What a helper sends to trade its pairing code for its key. */
+        PairHelper: {
+            /**
+             * @description The pairing code as it was typed: any case, with or without its
+             *     dashes.
+             */
+            code: string;
+            /**
+             * @description What the helper calls itself. Rollcall keeps the name the helper
+             *     was added with.
+             */
+            name?: string;
+            /** @description What the helper runs on, like `linux-x86_64`. */
+            platform: string;
+            /** @description The helper's own version. */
+            version: string;
+        };
+        /** @description A paired helper's key. It is only ever returned here. */
+        PairedHelper: {
+            /** Format: uuid */
+            helper_id: string;
+            /**
+             * @description The key the helper connects with from now on: `rch_` and 64 more
+             *     characters.
+             */
+            key: string;
+        };
+        /**
+         * @description A helper that was just added, with the pairing code to enter in it.
+         *     The code is only ever returned here, and nothing prints it.
+         */
+        PairingCode: {
+            /** @description The code, like `7KQ2-MX9P-4TRD`. It works once. */
+            code: string;
+            /**
+             * Format: date-time
+             * @description When the code stops working.
+             */
+            expires_at: string;
+            /**
+             * Format: uuid
+             * @description The helper that waits for this code.
+             */
+            id: string;
         };
         /**
          * @description The parse result's pre-fill data. Field names match `NewFilament` so the
@@ -6965,6 +7115,18 @@ export interface components {
             url: string;
             /** @description Its version, without the `v`: `0.2.0`. */
             version: string;
+        };
+        /** @description What removing a helper turned off. */
+        RemovedHelper: {
+            /**
+             * @description The printers whose connections went through the helper. Each is
+             *     turned off, and left without a helper.
+             */
+            disabled: string[];
+        };
+        /** @description A helper's new name. */
+        RenameHelper: {
+            name: string;
         };
         /** @description A filament to buy again. */
         Reorder: {
@@ -10494,6 +10656,190 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Health"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    helpers_pair: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PairHelper"];
+            };
+        };
+        responses: {
+            /** @description The helper's key. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairedHelper"];
+                };
+            };
+            /** @description The code is wrong, was used, or has run out. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Too many wrong codes from this address. `Retry-After` says how long to wait. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    helpers_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Helper"][];
+                };
+            };
+            /** @description A view-only account, a member while only admins may use a helper, or then an admin's API token without full access. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    helpers_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewHelper"];
+            };
+        };
+        responses: {
+            /** @description The helper's id and its pairing code. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairingCode"];
+                };
+            };
+            /** @description No name, or one of more than 200 characters. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    helpers_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemovedHelper"];
+                };
+            };
+            /** @description No such helper. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    helpers_rename: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenameHelper"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Helper"];
+                };
+            };
+            /** @description No name, or one of more than 200 characters. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such helper. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
             default: components["responses"]["Error"];
