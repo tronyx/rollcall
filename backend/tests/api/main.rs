@@ -23,6 +23,7 @@ use tower::ServiceExt;
 mod auth;
 mod backups;
 mod care;
+mod discovery;
 mod dryers;
 mod equipment;
 mod etsy;
@@ -477,6 +478,8 @@ pub(crate) fn state(pool: Db) -> AppState {
         logging: rollcall::logging::Logging::detached(Default::default()),
         setup_code: None,
         rates: rollcall::repo::rates::Fetcher::new("http://127.0.0.1:9/no-rates-in-tests"),
+        // Tests find nothing, and never listen on or ask the network.
+        discovery: Arc::new(rollcall::discover::Discovery::fixed(Default::default())),
     }
 }
 

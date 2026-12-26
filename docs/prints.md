@@ -37,6 +37,38 @@ Select **Prints** in the bar at the top to see them.
 
 ![The Prints page: Queue at the top, each print folded to one line with its colors, date, printer, time, grams, cost and order, one marked Mixed lots, a slice waiting to be printed, and one print open with its spool](images/prints.png)
 
+### 🔎 Finding printers
+
+You don't have to look up a printer's address. On **Printers and equipment**, select the printer and choose **+ Connect this printer**. The form starts with **Find printers**.
+
+![The connection form with Find printers and Scan an address range above a list of four printers found: three with a Use this printer button and one marked Already added](images/find-printers.png)
+
+**Find printers** listens on your network for 6 seconds, then lists the printers it heard:
+
+- **Bambu Lab** printers announce themselves every few seconds, on UDP ports 2021 and 1990, with their address, name, model and serial number.
+- **Klipper, OctoPrint and Prusa** printers answer over mDNS: Moonraker when `moonraker.conf` has a `[zeroconf]` section, OctoPrint through its bundled Discovery plugin, and PrusaLink in the printer's own firmware.
+
+**Use this printer** fills in the kind of printer, its address and, for a Bambu Lab printer, its serial number. That is all it does. You still enter the access code, password or API key, and nothing is saved until you choose **Connect**. A printer you already connected shows **Already added**.
+
+When a printer isn't listed, choose **Scan an address range** and enter the addresses to try:
+
+- a network, as `192.168.1.0/24`. A `/24` is the largest, and scans 254 addresses.
+- a first and a last address in the same `/24`, as `192.168.1.20-192.168.1.40`.
+- one address, as `192.168.1.50`.
+
+Rollcall asks each address what it is on the printer ports only (8883 and 990 for Bambu Lab, 7125, 80 and 5000), 64 checks at a time (one check is one port of one address), and stops after 20 seconds at most with what it found by then.
+
+Things to know:
+
+- Admins can look for printers. Members can while an admin has [local network addresses](accounts.md#-accounts-and-signing-in) on for everyone, the same rule as for typing in a printer's address; a Member who can't sees why in place of the button. View-only accounts and API tokens that only read can't.
+- Only addresses on a home or office network count: `10.x.x.x`, `172.16.x.x` to `172.31.x.x` and `192.168.x.x`. A printer at any other address isn't listed (when a Bambu Lab printer announces one, Rollcall uses the address the announcement came from instead), and a range outside them is refused before anything is sent.
+- Rollcall in Docker on the default bridge network hears no announcements, so **Find printers** lists nothing there. Scan an address range, or [run the container on the host's network](docker.md#-finding-printers-from-a-container).
+- Rollcall looks once at a time. A second search while one runs is told to try again in a few seconds.
+- A Klipper printer whose Moonraker asks for sign-in may not be recognized by a scan. **Find printers** still lists it when Moonraker announces itself.
+- Rollcall talks to Klipper, OctoPrint and Prusa printers over plain HTTP only. One that announces itself on port 443, as OctoPrint behind an HTTPS proxy does, is listed as `address:443`, and Rollcall can't connect to it there. Type the address and port where it answers over plain HTTP instead, such as `192.168.1.80:5000`.
+- Nothing on the network proves which device is the printer, so one serial number at two addresses shows as two entries. Pick the address you know.
+- A found printer is only an address to fill in. Rollcall connects when you save the form, with the code, password or key you enter.
+
 ### 🔌 Straight from a Bambu Lab printer
 
 Rollcall follows the printer the way Bambu Studio does on your network: over the printer's local MQTT connection, with its LAN access code. When a print ends, Rollcall tries to download the print's file from the printer to read how many grams of each filament it used. A print you stop or that fails partway takes its share: one stopped at 40% takes 40% of its filament.
@@ -48,7 +80,7 @@ When the printer doesn't share the file, the slice from the slicer script gives 
 **Set up the [slicer script](#set-up-the-slicer-script-once) too.** Most Bambu Lab printers don't share the print's file: one printing from internal storage (such as the X2D and P3C) never does, and neither does a print started from MakerWorld or the printer's screen. Without the script, those prints are logged with no grams, and you enter them by hand. With it, the slice the script sent waits until the printer reports the print, and then takes its grams.
 
 1. On the printer's screen, find its **IP address** and **access code** in the network (WLAN) settings, and its **serial number** in the device settings.
-2. On **Printers and equipment**, add the printer, select it, and choose **+ Connect this printer**. Pick **Bambu Lab**, enter the three and choose **Connect**. The card shows when it's connected and what the printer is doing.
+2. On **Printers and equipment**, add the printer, select it, and choose **+ Connect this printer**. Pick **Bambu Lab**, enter the three and choose **Connect**. [Find printers](#-finding-printers) can fill in the address and serial number for you. The card shows when it's connected and what the printer is doing.
 3. Under **Spools in the printer**, pick the spool in each AMS slot and the external spool holder. Change it when you swap a spool.
 
 Bambu Lab spools have an RFID tag that the AMS reads, and Rollcall uses it so you pick each one only once. A slot with a tag shows **RFID: pick once**. When you pick the spool for it, Rollcall links the tag to that spool (**Matched by RFID**). From then on, loading that spool into any AMS slot, on any of your printers, puts it there by itself:
@@ -93,7 +125,7 @@ When the G-code defines its objects (OrcaSlicer, PrusaSlicer and SuperSlicer do 
 This connection has been tested against a simulated printer but not yet on a real one. If a print isn't logged or its grams look wrong, please [open an issue](https://github.com/tronyx/rollcall/issues) with what the printer's card and the log say.
 
 1. On **Printers and equipment**, add the printer, select it, and choose **+ Connect this printer**.
-2. Pick **Klipper (Moonraker), Snapmaker U1** and enter the address you open Mainsail or Fluidd at, like `192.168.1.60` or `voron.local`. Rollcall uses Moonraker's port, 7125, unless you add another: `voron.local:80` goes through Mainsail's or Fluidd's web server instead.
+2. Pick **Klipper (Moonraker), Snapmaker U1** and enter the address you open Mainsail or Fluidd at, like `192.168.1.60` or `voron.local`. [Find printers](#-finding-printers) can fill in the address for you. Rollcall uses Moonraker's port, 7125, unless you add another: `voron.local:80` goes through Mainsail's or Fluidd's web server instead.
 3. If Moonraker asks for an API key, copy it from the Mainsail or Fluidd settings (or open `http://<printer>:7125/access/api_key` from a trusted computer). Leave it empty if Rollcall's address is in `trusted_clients` under `[authorization]` in `moonraker.conf`. Choose **Connect**.
 4. Under **Spools in the printer**, pick the spool on each tool. A printer with one extruder has one, **Extruder**. With a toolchanger or a filament changer, slicer filament 1 is tool T0, filament 2 is T1, and so on, as the `T` commands number them.
 
@@ -140,7 +172,7 @@ This connection has been tested against a simulated printer but not yet on a rea
 
 1. On the printer, open **Settings › Network › PrusaLink**, turn it on, and note the **IP address**, the **user name** (usually `maker`) and the **password**.
 2. On **Printers and equipment**, add the printer, select it, and choose **+ Connect this printer**.
-3. Pick **Prusa (PrusaLink)**, enter the three and choose **Connect**. For an older PrusaLink that uses an API key, leave the user name empty and enter the key as the password.
+3. Pick **Prusa (PrusaLink)**, enter the three and choose **Connect**. For an older PrusaLink that uses an API key, leave the user name empty and enter the key as the password. [Find printers](#-finding-printers) can fill in the address for you.
 4. Under **Spools in the printer**, pick the spool on each tool. A printer with one extruder has one, **Extruder**. With an MMU or on an XL, slicer filament 1 is tool T0, filament 2 is T1, and so on.
 
 Things to know:
@@ -158,7 +190,7 @@ This connection has been tested against a simulated printer but not yet on a rea
 
 1. In OctoPrint, open **Settings › Application Keys**, enter a name such as `Rollcall` and choose **Generate**. Copy the key.
 2. On **Printers and equipment**, add the printer, select it, and choose **+ Connect this printer**.
-3. Pick **OctoPrint**, enter the address you open OctoPrint at and the key, and choose **Connect**. Add the port when it isn't 80: OctoPi answers on 80, and OctoPrint started by itself listens on 5000, as in `192.168.1.80:5000`.
+3. Pick **OctoPrint**, enter the address you open OctoPrint at and the key, and choose **Connect**. Add the port when it isn't 80: OctoPi answers on 80, and OctoPrint started by itself listens on 5000, as in `192.168.1.80:5000`. [Find printers](#-finding-printers) can fill in the address for you.
 4. Under **Spools in the printer**, pick the spool on each tool. A printer with one extruder has one, **Extruder**. With more, slicer filament 1 is tool T0, filament 2 is T1, and so on.
 
 Things to know:

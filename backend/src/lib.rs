@@ -7,6 +7,7 @@ pub mod catalog;
 pub mod config;
 pub mod connect;
 pub mod db;
+pub mod discover;
 pub mod error;
 pub mod etsy;
 pub mod events;
@@ -65,4 +66,6 @@ pub struct AppState {
     /// The daily exchange-rates fetch, which Settings › Exchange rates can
     /// run now or wake early.
     pub rates: Arc<repo::rates::Fetcher>,
+    /// Finding printers on the local network, for a printer's connection.
+    pub discovery: Arc<discover::Discovery>,
 }

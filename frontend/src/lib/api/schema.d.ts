@@ -2295,6 +2295,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/printer-discovery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Find the printers that announce themselves on the local network
+         * @description Listens for 6 seconds for Bambu Lab printers' announcements and for Klipper (Moonraker), OctoPrint and PrusaLink over mDNS, then answers. One search runs at a time, a listen or a scan. For admins, and for others while an admin has local network addresses on for everyone. Rollcall in a container on its own network hears nothing: scan an address range instead.
+         */
+        get: operations["printer_discovery_listen"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/printer-discovery/scan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Find printers by scanning a range of local network addresses
+         * @description Asks each address on the ports printers use (8883, and 990 to check a Bambu Lab printer, 7125, 80 and 5000) what it is, for 20 seconds at most. One search runs at a time, a listen or a scan. The same accounts may use it as may listen.
+         */
+        post: operations["printer_discovery_scan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/printers": {
         parameters: {
             query?: never;
@@ -4279,6 +4319,15 @@ export interface components {
          * @enum {string}
          */
         DeliveryMethod: "ship" | "pickup" | "delivery";
+        /** @description What a search for printers found. */
+        DiscoveryResult: {
+            /**
+             * @description What to know about the search, each a sentence to show: a port that
+             *     couldn't be listened on, or a scan that ran out of time.
+             */
+            notes: string[];
+            printers: components["schemas"]["FoundPrinter"][];
+        };
         /** @description A dryer, with what is drying in it. */
         Dryer: {
             /** @description The sessions running in it, by slot. */
@@ -4728,6 +4777,25 @@ export interface components {
          * @enum {string}
          */
         Finish: "matte" | "glossy" | "silk" | "translucent" | "sparkle" | "glow" | "marble" | "wood" | "carbon";
+        /** @description A printer found on the local network, to fill in a connection with. */
+        FoundPrinter: {
+            /**
+             * @description What goes in the connection's address: an IP address, with the port
+             *     when it isn't the one this kind of printer usually has.
+             */
+            host: string;
+            kind: components["schemas"]["ConnectionKind"];
+            model: string | null;
+            /** @description What the printer calls itself, when it says. */
+            name: string | null;
+            /** @description The serial number, for a Bambu Lab printer that announced it. */
+            serial: string | null;
+            /**
+             * @description One of your printers already has a connection to it: one at this
+             *     address, or for a Bambu Lab printer one with this serial number.
+             */
+            set_up: boolean;
+        };
         /** @description What `GET /api/health` answers. */
         Health: {
             /** @description Only when the database isn't answering. */
@@ -7210,6 +7278,16 @@ export interface components {
              */
             changed: boolean;
             spool: components["schemas"]["SpoolView"];
+        };
+        /** @description The addresses to scan for printers. */
+        ScanRange: {
+            /**
+             * @description A network of 256 addresses or fewer (`192.168.1.0/24`), a first and
+             *     last address in one such network (`192.168.1.20-192.168.1.40`), or
+             *     one address. Local network addresses only: 10.x.x.x, 172.16-31.x.x
+             *     and 192.168.x.x.
+             */
+            range: string;
         };
         /** @description `GET /api/barcodes/{code}`: what a scanned code is. */
         ScanResult: {
@@ -12766,6 +12844,97 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PrinterConnection"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    printer_discovery_listen: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscoveryResult"];
+                };
+            };
+            /** @description A view-only account, an API token that only reads, or not an admin while local network addresses are off for non-admins. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Another search for printers is running, a listen or a scan. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    printer_discovery_scan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScanRange"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscoveryResult"];
+                };
+            };
+            /** @description The range isn't one, isn't on a local network, or is more than a /24. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description A view-only account, an API token that only reads, or not an admin while local network addresses are off for non-admins. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Another search for printers is running, a listen or a scan. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
             default: components["responses"]["Error"];

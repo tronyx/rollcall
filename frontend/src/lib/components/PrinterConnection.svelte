@@ -2,11 +2,19 @@
 	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import MenuIcon from '#lib/components/MenuIcon.svelte';
 	import Notice from '#lib/components/Notice.svelte';
-	import { activity, amsAir, amsUnitLabel, slotTrays } from '#lib/util/printerSlots.ts';
+	import { tick } from 'svelte';
+	import {
+		activity,
+		amsAir,
+		amsUnitLabel,
+		CONNECTION_KINDS,
+		slotTrays
+	} from '#lib/util/printerSlots.ts';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type {
 		ConnectionKind,
+		FoundPrinter,
 		PrintSlot,
 		Printer,
 		PrinterConnection,
@@ -19,6 +27,7 @@
 	import { slotChoices } from '#lib/util/shelf.ts';
 	import { loadPrinters } from '#lib/state/printers.svelte.ts';
 	import Help from './Help.svelte';
+	import FindPrinters from './FindPrinters.svelte';
 	const uid = $props.id();
 
 	let {
@@ -65,14 +74,26 @@
 		secret: '',
 		enabled: true
 	});
-	const KINDS: { kind: ConnectionKind; label: string }[] = [
-		{ kind: 'bambu', label: 'Bambu Lab' },
-		{ kind: 'moonraker', label: 'Klipper (Moonraker), Snapmaker U1' },
-		{ kind: 'prusalink', label: 'Prusa (PrusaLink)' },
-		{ kind: 'octoprint', label: 'OctoPrint' }
-	];
-	/** A secret saved for the kind of printer picked now. */
-	const keepsSecret = $derived(!!connection?.has_secret && connection.kind === form.kind);
+	let formEl = $state<HTMLFormElement>();
+	/** Fills the form from a printer found on the network; its secret is still yours to type. */
+	async function useFound(p: FoundPrinter) {
+		form.kind = p.kind;
+		form.host = p.host;
+		// A code already typed was for another printer: it isn't sent to this one.
+		form.secret = '';
+		if (p.kind === 'bambu') form.serial = p.serial ?? '';
+		await tick();
+		formEl?.querySelector<HTMLInputElement>('[data-secret]')?.focus();
+	}
+	/**
+	 * A secret saved for the kind of printer picked now, at the address it was
+	 * saved for. The server keeps it only then: it isn't sent to a new address.
+	 */
+	const keepsSecret = $derived(
+		!!connection?.has_secret &&
+			connection.kind === form.kind &&
+			connection.host.trim().toLowerCase() === form.host.trim().toLowerCase()
+	);
 	let busy = $state(false);
 	let error = $state<string | null>(null);
 	let confirmRemove = $state(false);
@@ -190,9 +211,10 @@
 </div>
 
 {#if editing}
-	<form onsubmit={save} class="grid gap-3 py-2 sm:grid-cols-3">
+	<form bind:this={formEl} onsubmit={save} class="grid gap-3 py-2 sm:grid-cols-3">
+		<div class="sm:col-span-3"><FindPrinters onpick={useFound} /></div>
 		<div class="flex flex-wrap gap-2 sm:col-span-3" role="radiogroup" aria-label="Kind of printer">
-			{#each KINDS as k (k.kind)}
+			{#each CONNECTION_KINDS as k (k.kind)}
 				<label
 					class="pill-tab cursor-pointer has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent-600 dark:has-focus-visible:outline-accent-400 {form.kind ===
 					k.kind
@@ -251,6 +273,7 @@
 				<input
 					id="{uid}-conn-bambu-code"
 					type="password"
+					data-secret
 					autocomplete="off"
 					bind:value={form.secret}
 					placeholder={keepsSecret ? 'Saved; leave empty to keep it' : '12345678'}
@@ -299,6 +322,7 @@
 				<input
 					id="{uid}-conn-prusa-password"
 					type="password"
+					data-secret
 					autocomplete="off"
 					bind:value={form.secret}
 					placeholder={keepsSecret ? 'Saved; leave empty to keep it' : ''}
@@ -338,6 +362,7 @@
 				<input
 					id="{uid}-conn-octoprint-key"
 					type="password"
+					data-secret
 					autocomplete="off"
 					bind:value={form.secret}
 					placeholder={keepsSecret ? 'Saved; leave empty to keep it' : ''}
@@ -375,6 +400,7 @@
 				<input
 					id="{uid}-conn-klipper-key"
 					type="password"
+					data-secret
 					autocomplete="off"
 					bind:value={form.secret}
 					placeholder={keepsSecret ? 'Saved; leave empty to keep it' : 'Optional'}
