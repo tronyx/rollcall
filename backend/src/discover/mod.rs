@@ -5,6 +5,7 @@
 //! program can use it as it is.
 
 pub mod mdns;
+pub mod scan;
 pub mod ssdp;
 
 use crate::models::ConnectionKind;
@@ -77,24 +78,16 @@ fn clean(text: &str) -> Option<String> {
     (!text.is_empty()).then(|| text.to_string())
 }
 
-/// Merges duplicates: same kind and host, or same Bambu serial; keeps the first non-empty name/model/serial.
+/// Merges duplicates: the same kind at the same host; keeps the first non-empty name/model/serial.
 ///
 /// The order is the order things were first found in.
+///
+/// One Bambu Lab serial number at two addresses stays two entries. Nothing
+/// heard or asked on the network proves which device is the printer, so a
+/// device that copies a printer's serial number must not be able to take
+/// the printer's place in the list: both are shown, and the person picks
+/// the address they know.
 pub fn merge(found: Vec<Found>) -> Vec<Found> {
-    let mut out = merge_once(found);
-    // A merge can make two earlier entries the same printer (one learns
-    // its serial from a later entry at its address, and another already
-    // had that serial), so go again until nothing more joins.
-    loop {
-        let before = out.len();
-        out = merge_once(out);
-        if out.len() == before {
-            return out;
-        }
-    }
-}
-
-fn merge_once(found: Vec<Found>) -> Vec<Found> {
     let mut out: Vec<Found> = Vec::with_capacity(found.len());
     for mut next in found {
         for field in [&mut next.name, &mut next.serial, &mut next.model] {
@@ -115,17 +108,13 @@ fn merge_once(found: Vec<Found>) -> Vec<Found> {
 }
 
 fn same_printer(a: &Found, b: &Found) -> bool {
-    if a.kind != b.kind {
-        return false;
-    }
     // One address is one printer of a kind, even when two serial numbers
     // are claimed for it: the first heard stays, the other is dropped. The
     // form can only be filled in for one of them, and listing both would
     // let a made-up announcement add entries without end. The cost: an
     // announcement that names another printer's address, heard first, hides
     // that printer's own serial number from the list.
-    a.host == b.host
-        || (a.kind == ConnectionKind::Bambu && a.serial.is_some() && a.serial == b.serial)
+    a.kind == b.kind && a.host == b.host
 }
 
 #[cfg(test)]
@@ -190,15 +179,13 @@ mod tests {
             )]
         );
 
-        // One serial at two addresses is one printer: the first address stays.
-        let merged = merge(vec![
+        // One serial at two addresses stays two entries: a device that
+        // copies a printer's serial number doesn't hide the printer.
+        let twice = vec![
             bambu("192.168.1.50", Some("01P00A123456789"), None),
             bambu("192.168.1.51", Some("01P00A123456789"), None),
-        ]);
-        assert_eq!(
-            merged,
-            vec![bambu("192.168.1.50", Some("01P00A123456789"), None)]
-        );
+        ];
+        assert_eq!(merge(twice.clone()), twice);
 
         // Same kind and host, the serial known only from one of them.
         let merged = merge(vec![
@@ -230,7 +217,7 @@ mod tests {
         assert_eq!(merge(both.clone()), both);
 
         // Found by a scan (no serial), then announced from two addresses:
-        // the third joins the first by address, and so the second by serial.
+        // the third joins the first by address, and the second stays.
         let merged = merge(vec![
             bambu("192.168.1.50", None, None),
             bambu(
@@ -242,11 +229,14 @@ mod tests {
         ]);
         assert_eq!(
             merged,
-            vec![bambu(
-                "192.168.1.50",
-                Some("01P00A123456789"),
-                Some("Workshop P1P")
-            )]
+            vec![
+                bambu("192.168.1.50", Some("01P00A123456789"), None),
+                bambu(
+                    "192.168.1.51",
+                    Some("01P00A123456789"),
+                    Some("Workshop P1P"),
+                ),
+            ]
         );
 
         // Two Bambu Lab printers stay two.

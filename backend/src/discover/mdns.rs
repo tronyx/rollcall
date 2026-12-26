@@ -40,8 +40,8 @@ pub const SERVICES: &[(&str, ConnectionKind)] = &[
 /// address on the local network ([`is_lan_host`]): an answer can name any
 /// address at all, and the form is only filled in with one a printer at
 /// home has. Of several, the lowest, so the same answer always gives the
-/// same address. Who sent the answer isn't checked, as it is for Bambu Lab
-/// announcements: the mDNS library doesn't say.
+/// same address. Unlike a Bambu Lab announcement, who sent the answer isn't
+/// checked: the mDNS library doesn't say.
 pub fn to_found(service_type: &str, instance: &str, addrs: &[IpAddr], port: u16) -> Option<Found> {
     let (_, kind) = SERVICES
         .iter()

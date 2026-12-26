@@ -105,6 +105,10 @@ socket2 = { version = "0.6", features = ["all"] }
 # Printer discovery: hearing what Klipper, OctoPrint and PrusaLink announce
 # about themselves on the local network (mDNS).
 mdns-sd = "0.23"
+# Printer discovery: the serial number in the certificate a Bambu Lab printer
+# shows. Until now only the tests built it (through rcgen): this puts it and
+# its parser crates in the release binary.
+x509-parser = "0.18"
 
 [dev-dependencies]
 rust_decimal_macros = "1"

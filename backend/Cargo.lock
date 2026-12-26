@@ -2360,6 +2360,7 @@ dependencies = [
  "utoipa-axum",
  "uuid",
  "webpki-roots",
+ "x509-parser",
  "zip",
 ]
 
