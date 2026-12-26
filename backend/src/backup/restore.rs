@@ -177,6 +177,10 @@ pub async fn restore_opts(
     // The restored humidity readings aren't thinned as far as this
     // server's were: the next clean-up goes through all of them.
     crate::repo::retention::forget_thinning(&mut tx).await?;
+    // A helper that was waiting to be paired came back without its code,
+    // which a backup doesn't hold, so it could never be paired: it goes.
+    // (Not in `write_plan` either, for the same reason as the shelves.)
+    crate::repo::helpers::sweep_unpaired_in(&mut tx, crate::db::now()).await?;
 
     // The photo files go in before the commit, so the rows never name a file
     // that isn't there. If the commit fails, the startup cleanup removes them.

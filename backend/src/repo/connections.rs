@@ -25,6 +25,9 @@ pub struct Stored {
     pub cert_pin: Option<String>,
     /// Another key the printer's address showed since, which was refused.
     pub cert_seen: Option<String>,
+    /// The helper the connection goes through. None: Rollcall connects to
+    /// the printer itself.
+    pub helper_id: Option<Uuid>,
 }
 
 impl Stored {
@@ -43,8 +46,17 @@ impl Stored {
     }
 }
 
+/// What saving a connection does to the helper it goes through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HelperChange {
+    /// Leaves it as it is stored. A new connection has none.
+    Keep,
+    /// Through this helper or, with None, straight to the printer.
+    Set(Option<Uuid>),
+}
+
 const COLUMNS: &str = "c.printer_id, p.owner_id, c.kind, c.host, c.serial, c.username, \
-                       c.secret, c.enabled, c.cert_pin, c.cert_seen";
+                       c.secret, c.enabled, c.cert_pin, c.cert_seen, c.helper_id";
 
 pub async fn list(pool: &Db, me: Uuid) -> AppResult<Vec<Stored>> {
     let rows: Vec<Stored> = pool
@@ -111,7 +123,21 @@ pub async fn own_printer(pool: &Db, me: Uuid, printer_id: Uuid) -> AppResult<()>
     }
 }
 
-pub async fn save(pool: &Db, me: Uuid, printer_id: Uuid, input: SaveConnection) -> AppResult<()> {
+/// Saves `me`'s printer's connection. `helper` says whether the helper it
+/// goes through changes.
+pub async fn save(
+    pool: &Db,
+    me: Uuid,
+    printer_id: Uuid,
+    input: SaveConnection,
+    helper: HelperChange,
+) -> AppResult<()> {
+    // Kept, the row keeps the helper it has when it is written, not one
+    // read before.
+    let (sets_helper, helper_id) = match helper {
+        HelperChange::Keep => (false, None),
+        HelperChange::Set(id) => (true, id),
+    };
     own_printer(pool, me, printer_id).await?;
     let host = input.host.trim().to_string();
     if host.is_empty() || host.contains(['/', ' ']) {
@@ -136,7 +162,10 @@ pub async fn save(pool: &Db, me: Uuid, printer_id: Uuid, input: SaveConnection) 
     // the row as it is when written: a connection may have learned a key
     // for another address since `existing` was read, and that key must not
     // stay with this one. The two key columns are set first there, as MySQL
-    // reads columns set earlier in the same statement.
+    // reads columns set earlier in the same statement. The helper is only
+    // the way to the printer, not the printer: another helper, or none,
+    // keeps the key, so changing the way there is no way to have another
+    // key learned.
     let keeps_pin = same_printer && existing.as_ref().is_some_and(|e| e.serial == serial);
     // As it is stored: encrypted when `SECRET_KEY` is set.
     let secret = crate::secrets::seal_opt(secret);
@@ -184,7 +213,8 @@ pub async fn save(pool: &Db, me: Uuid, printer_id: Uuid, input: SaveConnection) 
                                  THEN cert_seen ELSE NULL END,
                 kind = $2, host = $3, serial = $4, username = $5,
                 secret = CASE WHEN $9 THEN COALESCE($6, secret) ELSE $6 END,
-                enabled = $7, updated_at = $8
+                enabled = $7, updated_at = $8,
+                helper_id = CASE WHEN $12 THEN $11 ELSE helper_id END
             WHERE printer_id = $1
             "#)
             .bind(printer_id)
@@ -196,15 +226,18 @@ pub async fn save(pool: &Db, me: Uuid, printer_id: Uuid, input: SaveConnection) 
             .bind(input.enabled)
             .bind(now())
             .bind(same_printer)
-            .bind(keeps_pin),
+            .bind(keeps_pin)
+            .bind(helper_id)
+            .bind(sets_helper),
         )
         .await?;
     } else {
         pool.run(
             q(r#"
             INSERT INTO printer_connections
-                (printer_id, kind, host, serial, username, secret, enabled, job_logged, updated_at)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, false, $8)
+                (printer_id, kind, host, serial, username, secret, enabled, job_logged, updated_at,
+                 helper_id)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, false, $8, $9)
             "#)
             .bind(printer_id)
             .bind(input.kind.as_str())
@@ -213,7 +246,8 @@ pub async fn save(pool: &Db, me: Uuid, printer_id: Uuid, input: SaveConnection) 
             .bind(&username)
             .bind(&secret)
             .bind(input.enabled)
-            .bind(now()),
+            .bind(now())
+            .bind(helper_id),
         )
         .await?;
     }

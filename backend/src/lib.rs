@@ -12,6 +12,7 @@ pub mod error;
 pub mod etsy;
 pub mod events;
 pub mod gcode;
+pub mod helpers;
 pub mod jobs;
 pub mod logging;
 pub mod mail;
@@ -68,4 +69,6 @@ pub struct AppState {
     pub rates: Arc<repo::rates::Fetcher>,
     /// Finding printers on the local network, for a printer's connection.
     pub discovery: Arc<discover::Discovery>,
+    /// The helpers that are connected right now.
+    pub helpers: Arc<helpers::Tunnels>,
 }

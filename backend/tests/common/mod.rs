@@ -351,6 +351,7 @@ pub(crate) fn state(pool: Db) -> AppState {
         rates: rollcall::repo::rates::Fetcher::new("http://127.0.0.1:9/no-rates-in-tests"),
         // Tests find nothing, and never listen on or ask the network.
         discovery: Arc::new(rollcall::discover::Discovery::fixed(Default::default())),
+        helpers: rollcall::helpers::Tunnels::new(),
     }
 }
 

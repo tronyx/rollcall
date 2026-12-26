@@ -61,6 +61,10 @@ struct Running {
     live: Arc<RwLock<Live>>,
 }
 
+/// What a printer says while the helper it connects through isn't there.
+pub const HELPER_AWAY: &str = "The helper this printer connects through isn't connected. \
+                               Check that it's running on your network.";
+
 /// The running connections, one per printer.
 pub struct Connections {
     pool: Db,
@@ -163,6 +167,12 @@ impl Connections {
             state: LinkState::Connecting,
             ..Default::default()
         }));
+        // A connection that goes through a helper is never made directly:
+        // its address is on the helper's network, and its access code goes
+        // only there. No helper is connected yet, so it waits.
+        if row.helper_id.is_some() {
+            return self.park(row.printer_id, live, HELPER_AWAY).await;
+        }
         // A hosted Rollcall isn't on the printer's network: it follows no
         // printer itself, at a public address either. The connection stays
         // saved as it is.

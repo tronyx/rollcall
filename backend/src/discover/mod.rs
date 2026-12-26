@@ -185,7 +185,7 @@ pub fn default_port(kind: ConnectionKind) -> Option<u16> {
 
 /// Text a device sent, made safe to show: no control characters, and not
 /// longer than a name is.
-fn clean(text: &str) -> Option<String> {
+pub(crate) fn clean(text: &str) -> Option<String> {
     let text: String = text
         .chars()
         .filter(|c| !c.is_control())

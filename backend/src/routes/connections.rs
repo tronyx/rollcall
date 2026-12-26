@@ -96,7 +96,8 @@ async fn save(
         return Err(AppError::BadRequest(crate::net::HOSTED_PRINTERS.into()));
     }
     super::check_target(&s, &me, Some(&body.host)).await?;
-    connections::save(&s.pool, me.id, id, body).await?;
+    // No request names a helper yet: the connection keeps the one it has.
+    connections::save(&s.pool, me.id, id, body, connections::HelperChange::Keep).await?;
     s.printers.reload(id).await;
     let c = connections::get(&s.pool, id)
         .await?

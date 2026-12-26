@@ -539,6 +539,57 @@ async fn nothing_looks_for_printers_when_hosted() {
     assert!(answered.found.is_empty() && answered.notes.is_empty());
 }
 
+/// On a hosted Rollcall a helper is the way to a printer for members too,
+/// with the local network switch stored on or off: they are shown the
+/// helpers. A view-only account still isn't, and only an admin adds one.
+#[tokio::test]
+async fn members_see_the_helpers_when_hosted() {
+    let pool = test_db().await;
+    let st = state(pool.clone());
+    let admin = signed_in(st.clone()).await;
+    let (member, member_id) = as_user_in(st.clone(), "sam").await;
+    let (viewer, viewer_id) = as_user_in(st.clone(), "vic").await;
+    for (id, role) in [(&member_id, "member"), (&viewer_id, "viewer")] {
+        let (status, body) = call(
+            &admin,
+            Method::PUT,
+            &format!("/users/{id}"),
+            Some(json!({ "role": role })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+    let (status, made) = call(
+        &admin,
+        Method::POST,
+        "/helpers",
+        Some(json!({ "name": "Workshop" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+
+    for on in [false, true] {
+        store_switch(&pool, on).await;
+        for app in [&admin, &member] {
+            let (status, list) = call(app, Method::GET, "/helpers", None).await;
+            assert_eq!(status, StatusCode::OK, "switch {on}: {list}");
+            assert_eq!(list[0]["id"], made["id"], "{list}");
+        }
+        let (status, body) = call(&viewer, Method::GET, "/helpers", None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "switch {on}: {body}");
+        for app in [&member, &viewer] {
+            let (status, body) = call(
+                app,
+                Method::POST,
+                "/helpers",
+                Some(json!({ "name": "Mine" })),
+            )
+            .await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "switch {on}: {body}");
+        }
+    }
+}
+
 /// A printer that isn't followed because the Rollcall is hosted isn't
 /// away: nobody is told it is offline, and what was told before (as in a
 /// restored backup) is cleared.

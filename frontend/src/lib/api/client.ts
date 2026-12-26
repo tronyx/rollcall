@@ -41,7 +41,10 @@ import type {
 	Credentials,
 	Registration,
 	NewApiToken,
+	Helper,
 	NewSpoolmanToken,
+	PairingCode,
+	RemovedHelper,
 	NewUser,
 	Role,
 	User,
@@ -609,6 +612,13 @@ export const api = {
 			...(days > 0 ? { expires_in_days: days } : {})
 		}),
 	deleteSpoolmanToken: (id: string) => request<void>('DELETE', `/account/spoolman-tokens/${id}`),
+	/** The helpers: refused (403) for an account that may not connect a printer through one. */
+	helpers: () => request<Helper[]>('GET', '/helpers'),
+	/** Admins only. The answer has the pairing code, which is never sent again. */
+	createHelper: (name: string) => request<PairingCode>('POST', '/helpers', { name }),
+	renameHelper: (id: string, name: string) => request<Helper>('PATCH', `/helpers/${id}`, { name }),
+	/** Turns off every printer connection that went through it; `disabled` names the printers. */
+	deleteHelper: (id: string) => request<RemovedHelper>('DELETE', `/helpers/${id}`),
 	users: () => request<User[]>('GET', '/users'),
 	addUser: (body: NewUser) => request<User>('POST', '/users', body),
 	setRole: (id: string, role: Role) => request<User>('PUT', `/users/${id}`, { role }),

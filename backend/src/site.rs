@@ -362,7 +362,8 @@ pub async fn own_pages_only(req: Request, next: Next) -> Response {
             tracing::warn!(
                 origin = text(req.headers(), "origin").unwrap_or("-"),
                 host = authority,
-                path = req.uri().path(),
+                // Without what signs someone in, should it be in the address.
+                path = %crate::routes::logged_uri(req.uri()),
                 "refused a request from another site's page"
             );
             return crate::error::error_response(

@@ -36,6 +36,21 @@ describe('unsaved changes', () => {
 		expect(okToLeave(() => true)).toBe(true);
 	});
 
+	it('asks with a warning for what is shown only once', () => {
+		let asked = '';
+		const ask = (q: string) => ((asked = q), false);
+		stop.push(watch(() => true, 'the pairing code', "The pairing code won't be shown again."));
+		// It counts as something to lose when the tab is closed.
+		expect(pending()).toEqual(['the pairing code']);
+		expect(okToLeave(ask)).toBe(false);
+		expect(asked).toBe("The pairing code won't be shown again. Leave this page?");
+		stop.push(watch(() => true, 'the order'));
+		expect(okToLeave(ask)).toBe(false);
+		expect(asked).toBe(
+			"The pairing code won't be shown again. Leave without saving your changes to the order?"
+		);
+	});
+
 	it('compares a form with what was saved, whatever the order of its keys', () => {
 		expect(changed({ a: 1, b: 'x' }, { b: 'x', a: 1 })).toBe(false);
 		expect(changed({ a: 1, b: 'x' }, { a: 1, b: 'y' })).toBe(true);

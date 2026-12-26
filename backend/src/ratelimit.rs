@@ -292,7 +292,8 @@ pub fn client_ip(req: &Request) -> IpAddr {
     bucket(Caller::of(req.extensions(), req.headers()).ip)
 }
 
-fn bucket(ip: IpAddr) -> IpAddr {
+/// The address `ip` is counted as: an IPv6 one by its /64.
+pub(crate) fn bucket(ip: IpAddr) -> IpAddr {
     match ip {
         IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
             Some(v4) => IpAddr::V4(v4),

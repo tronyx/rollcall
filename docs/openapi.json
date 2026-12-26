@@ -3229,6 +3229,72 @@
         ],
         "type": "object"
       },
+      "Helper": {
+        "description": "A helper: a small program on someone's own network that connects out to\nRollcall, so Rollcall can reach the printers there through it. It\nbelongs to the whole Rollcall, not to one account. Its key is never\nsent back.",
+        "properties": {
+          "connected": {
+            "description": "Whether it is connected right now.",
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "last_seen_at": {
+            "description": "When it last connected or was heard from. None: never.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "paired": {
+            "description": "False while it waits for its pairing code to be entered.",
+            "type": "boolean"
+          },
+          "platform": {
+            "description": "What the helper runs on, as it said the last time it connected.\nNone until it has connected.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "protocol": {
+            "description": "The version of the tunnel's protocol it spoke the last time it\nconnected.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "version": {
+            "description": "The helper's own version, as it said the last time it connected.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "connected",
+          "created_at",
+          "id",
+          "last_seen_at",
+          "name",
+          "paired",
+          "platform",
+          "protocol",
+          "version"
+        ],
+        "type": "object"
+      },
       "HomeCosts": {
         "description": "Cost totals added up in one currency. Each is by currency: your default\none, and any currency with no exchange rate, which stays apart.",
         "properties": {
@@ -5456,6 +5522,19 @@
         ],
         "description": "Inline filament definition used when adding a spool of a product that is\nnot in the catalog yet. Brand and material are matched case-insensitively\nand created if missing (a material by its code, e.g. \"PETG\" or \"PCTG\")."
       },
+      "NewHelper": {
+        "description": "A helper to add.",
+        "properties": {
+          "name": {
+            "description": "What to call it, like where it runs: 200 characters at most.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "NewHumidityReading": {
         "description": "`POST /api/spools/{id}/humidity` and `POST /api/locations/{id}/humidity`.\n`measured_at` defaults to now.",
         "properties": {
@@ -6843,6 +6922,76 @@
         },
         "required": [
           "text"
+        ],
+        "type": "object"
+      },
+      "PairHelper": {
+        "description": "What a helper sends to trade its pairing code for its key.",
+        "properties": {
+          "code": {
+            "description": "The pairing code as it was typed: any case, with or without its\ndashes.",
+            "type": "string"
+          },
+          "name": {
+            "description": "What the helper calls itself. Rollcall keeps the name the helper\nwas added with.",
+            "type": "string"
+          },
+          "platform": {
+            "description": "What the helper runs on, like `linux-x86_64`.",
+            "type": "string"
+          },
+          "version": {
+            "description": "The helper's own version.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "platform",
+          "version"
+        ],
+        "type": "object"
+      },
+      "PairedHelper": {
+        "description": "A paired helper's key. It is only ever returned here.",
+        "properties": {
+          "helper_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "key": {
+            "description": "The key the helper connects with from now on: `rch_` and 64 more\ncharacters.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "helper_id",
+          "key"
+        ],
+        "type": "object"
+      },
+      "PairingCode": {
+        "description": "A helper that was just added, with the pairing code to enter in it.\nThe code is only ever returned here, and nothing prints it.",
+        "properties": {
+          "code": {
+            "description": "The code, like `7KQ2-MX9P-4TRD`. It works once.",
+            "type": "string"
+          },
+          "expires_at": {
+            "description": "When the code stops working.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "The helper that waits for this code.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "expires_at",
+          "id"
         ],
         "type": "object"
       },
@@ -8659,6 +8808,35 @@
           "published_at",
           "url",
           "version"
+        ],
+        "type": "object"
+      },
+      "RemovedHelper": {
+        "description": "What removing a helper turned off.",
+        "properties": {
+          "disabled": {
+            "description": "The printers whose connections went through the helper. Each is\nturned off, and left without a helper.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "disabled"
+        ],
+        "type": "object"
+      },
+      "RenameHelper": {
+        "description": "A helper's new name.",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
         ],
         "type": "object"
       },
@@ -16280,6 +16458,300 @@
         "summary": "Whether Rollcall is up and can reach its database",
         "tags": [
           "Status"
+        ]
+      }
+    },
+    "/api/helper/pair": {
+      "post": {
+        "description": "Called by the helper program, not by a person: it needs no sign-in, only the pairing code an admin was shown when adding the helper. The answer has the helper's key, this once; Rollcall keeps only its SHA-256. The key is good for the helper's own connection to Rollcall and for nothing else: it is no API token, and every other address answers it `401`. A code works once. A wrong code, a used one and one that has run out get the same `401`. After 5 of those in 10 minutes an address must wait, whatever code it sends then.",
+        "operationId": "helpers_pair",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PairHelper"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairedHelper"
+                }
+              }
+            },
+            "description": "The helper's key."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The code is wrong, was used, or has run out."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Too many wrong codes from this address. `Retry-After` says how long to wait."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [],
+        "summary": "Trade a pairing code for a helper's key",
+        "tags": [
+          "Helpers"
+        ]
+      }
+    },
+    "/api/helpers": {
+      "get": {
+        "description": "A helper is a small program on your own network that connects out to Rollcall, so Rollcall can reach the printers there through it. Helpers belong to the whole Rollcall, not to one account. This lists every helper, the ones still waiting for their pairing code too (`paired` is false; they are left out once the code has run out). A helper's key is never sent back. For the accounts that may connect a printer through a helper: admins; members too on a hosted Rollcall, and elsewhere while an admin has local network addresses on for everyone.",
+        "operationId": "helpers_list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Helper"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "A view-only account, a member while only admins may use a helper, or then an admin's API token without full access."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "The helpers",
+        "tags": [
+          "Helpers"
+        ]
+      },
+      "post": {
+        "description": "Makes a helper that waits to be paired, and the pairing code to enter in the helper program. The code works once, for 10 minutes; it is shown this once, and only its SHA-256 is kept. A helper whose code ran out unused is dropped.",
+        "operationId": "helpers_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewHelper"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairingCode"
+                }
+              }
+            },
+            "description": "The helper's id and its pairing code."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "No name, or one of more than 200 characters."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "admin"
+            ]
+          },
+          {
+            "token": [
+              "admin"
+            ]
+          }
+        ],
+        "summary": "Add a helper",
+        "tags": [
+          "Helpers"
+        ]
+      }
+    },
+    "/api/helpers/{id}": {
+      "delete": {
+        "description": "The helper's key stops working and its connection to Rollcall is closed at once. Every printer connection that went through it is turned off and left without a helper (`disabled` names the printers): none goes on to reach its printer another way until someone chooses one.",
+        "operationId": "helpers_remove",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemovedHelper"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "No such helper."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "admin"
+            ]
+          },
+          {
+            "token": [
+              "admin"
+            ]
+          }
+        ],
+        "summary": "Remove a helper",
+        "tags": [
+          "Helpers"
+        ]
+      },
+      "patch": {
+        "operationId": "helpers_rename",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameHelper"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Helper"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "No name, or one of more than 200 characters."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "No such helper."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "admin"
+            ]
+          },
+          {
+            "token": [
+              "admin"
+            ]
+          }
+        ],
+        "summary": "Rename a helper",
+        "tags": [
+          "Helpers"
         ]
       }
     },
@@ -26733,6 +27205,9 @@
     },
     {
       "name": "Filaments"
+    },
+    {
+      "name": "Helpers"
     },
     {
       "name": "Humidity"

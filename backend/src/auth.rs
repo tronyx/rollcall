@@ -58,6 +58,63 @@ pub fn hash_secret(secret: &str) -> Vec<u8> {
     Sha256::digest(secret.as_bytes()).to_vec()
 }
 
+/// A helper's key starts with this. It is no API token and no Spoolman
+/// token: it is kept in the helpers' own table, which nothing that signs a
+/// request in ever reads, so it opens the helper's tunnel and nothing else.
+pub const HELPER_KEY_PREFIX: &str = "rch_";
+
+/// A new key for a helper: the prefix, then 32 random bytes in hex.
+pub fn new_helper_key() -> String {
+    format!("{HELPER_KEY_PREFIX}{}", new_secret())
+}
+
+/// Whether `key` is written like a helper's key. Anything else is never
+/// looked up.
+fn helper_key_shaped(key: &str) -> bool {
+    key.strip_prefix(HELPER_KEY_PREFIX).is_some_and(|secret| {
+        secret.len() == 64
+            && secret
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    })
+}
+
+/// The paired helper `key` belongs to. None for anything that isn't
+/// written like a helper's key, and for a key no helper has: one that was
+/// never given out, or whose helper was removed. The key is found by its
+/// SHA-256, and the stored hash is compared again in constant time
+/// ([`crate::repo::helpers::by_key`]).
+pub async fn helper_key(
+    pool: &crate::db::Db,
+    key: &str,
+) -> AppResult<Option<crate::models::Helper>> {
+    if !helper_key_shaped(key) {
+        return Ok(None);
+    }
+    crate::repo::helpers::by_key(pool, &hash_secret(key)).await
+}
+
+/// The longest pairing code looked at, as typed: a code is 14 characters,
+/// and people add spaces.
+const MAX_PAIRING_CODE: usize = 64;
+
+/// The SHA-256 a helper's pairing code ([`new_setup_code`]) is kept and
+/// found by. The code is taken as people type it: any case, with or
+/// without its dashes and spaces. None for what can't be a code, which is
+/// never looked up.
+pub fn pairing_code_hash(typed: &str) -> Option<Vec<u8>> {
+    if typed.len() > MAX_PAIRING_CODE {
+        return None;
+    }
+    let plain: Vec<u8> = typed
+        .bytes()
+        .filter(|b| !matches!(b, b' ' | b'-'))
+        .map(|b| b.to_ascii_uppercase())
+        .collect();
+    let code = plain.len() == 12 && plain.iter().all(|b| SETUP_LETTERS.contains(b));
+    code.then(|| Sha256::digest(&plain).to_vec())
+}
+
 pub fn check_username(username: &str) -> AppResult<String> {
     let u = username.trim();
     let ok = (1..=40).contains(&u.len())
@@ -581,6 +638,61 @@ mod tests {
 
     fn rights(role: Role, scope: Option<TokenScope>) -> Rights {
         Rights { role, scope }
+    }
+
+    #[test]
+    fn a_helper_key_has_one_shape() {
+        let key = new_helper_key();
+        assert_eq!(key.len(), 68);
+        assert!(helper_key_shaped(&key));
+        assert_ne!(key, new_helper_key());
+        let secret = &key[4..];
+        for not_one in [
+            secret.to_string(),
+            format!("rc_{secret}"),
+            format!("rcsm_{secret}"),
+            format!("RCH_{secret}"),
+            format!(
+                "rch_{}",
+                secret.to_uppercase().replace(char::is_numeric, "A")
+            ),
+            format!("rch_{}", &secret[1..]),
+            format!("rch_{secret}0"),
+            format!(" rch_{secret}"),
+            format!("rch_{}g", &secret[1..]),
+            String::new(),
+        ] {
+            assert!(!helper_key_shaped(&not_one), "{not_one}");
+        }
+    }
+
+    #[test]
+    fn a_pairing_code_is_hashed_as_it_is_typed() {
+        let code = new_setup_code();
+        let hash = pairing_code_hash(&code).unwrap();
+        assert_eq!(hash.len(), 32);
+        for typed in [
+            code.to_lowercase(),
+            code.replace('-', ""),
+            code.replace('-', " "),
+            format!("  {code} "),
+        ] {
+            assert_eq!(pairing_code_hash(&typed).as_ref(), Some(&hash), "{typed}");
+        }
+        assert_ne!(pairing_code_hash(&new_setup_code()), Some(hash));
+        // What can't be a code isn't hashed at all.
+        for not_one in [
+            String::new(),
+            "----".into(),
+            code[..code.len() - 1].to_string(),
+            format!("{code}2"),
+            // 0, O, 1 and I are in no code.
+            "0000-0000-0000".into(),
+            "AAAA-BBBB-CCC\u{e9}".into(),
+            format!("{code}{}", " ".repeat(MAX_PAIRING_CODE)),
+        ] {
+            assert_eq!(pairing_code_hash(&not_one), None, "{not_one}");
+        }
     }
 
     #[test]

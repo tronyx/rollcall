@@ -144,6 +144,10 @@ export const HELP = {
 		doc: 'printers/#setting-it-up'
 	},
 
+	'helpers.name': {
+		text: 'Only a label for your list, such as where the helper runs: Garage, or Workshop PC. You can change it later.'
+	},
+
 	// Settings › Your account and Accounts
 	'tokens.scope': {
 		text: 'Read and write suits the slicer script and a scale. Read only suits a dashboard. Full access can do whatever your account can, which for an admin includes downloading backups. It can’t be changed later.',

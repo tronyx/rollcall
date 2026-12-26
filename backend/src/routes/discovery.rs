@@ -206,6 +206,7 @@ mod tests {
             enabled: true,
             cert_pin: None,
             cert_seen: None,
+            helper_id: None,
         }
     }
 
