@@ -22,6 +22,7 @@ use tower::ServiceExt;
 
 mod auth;
 mod backups;
+mod bambu_pinning;
 mod care;
 mod discovery;
 mod dryers;
