@@ -83,7 +83,20 @@ pub async fn enabled(pool: &Db) -> AppResult<Vec<Stored>> {
     Ok(rows.into_iter().map(Stored::opened).collect())
 }
 
-async fn own_printer(pool: &Db, me: Uuid, printer_id: Uuid) -> AppResult<()> {
+/// A 404 unless there is such a printer, whoever's it is.
+pub async fn a_printer(pool: &Db, printer_id: Uuid) -> AppResult<()> {
+    let ok: bool = pool
+        .scalar(q("SELECT EXISTS (SELECT 1 FROM printers WHERE id = $1)").bind(printer_id))
+        .await?;
+    if ok {
+        Ok(())
+    } else {
+        Err(AppError::NotFound("printer"))
+    }
+}
+
+/// A 404, as for a printer there isn't, unless `printer_id` is `me`'s.
+pub async fn own_printer(pool: &Db, me: Uuid, printer_id: Uuid) -> AppResult<()> {
     let ok: bool = pool
         .scalar(
             q("SELECT EXISTS (SELECT 1 FROM printers WHERE id = $1 AND owner_id = $2)")
@@ -282,7 +295,7 @@ pub async fn trust_seen(pool: &Db, printer_id: Uuid, seen: &str) -> AppResult<bo
         .run(
             q(r#"
             UPDATE printer_connections SET cert_pin = cert_seen, cert_seen = NULL
-            WHERE printer_id = $1 AND cert_seen = $2
+            WHERE printer_id = $1 AND kind = 'bambu' AND cert_seen = $2
             "#)
             .bind(printer_id)
             .bind(seen),

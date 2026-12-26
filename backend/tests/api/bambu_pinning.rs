@@ -641,3 +641,324 @@ async fn ftps_meets_the_same_pin() {
     assert_eq!(pin.expected(), some(&sim.pin));
     assert_eq!(count(&sim.logins), 0);
 }
+
+// Trusting a new certificate.
+
+const CHANGED_AGAIN: &str =
+    "The printer's certificate changed again. Look at the new one before trusting it.";
+
+/// A new account with `role`, made by an admin.
+async fn account(pool: &Db, username: &str, role: rollcall::models::Role) -> Uuid {
+    let hash = rollcall::auth::hash_password("test password")
+        .await
+        .unwrap();
+    rollcall::repo::accounts::create_user_as(pool, username, &hash, true, role)
+        .await
+        .unwrap()
+        .id
+}
+
+/// The API as `user`, through a new API token of this scope.
+async fn api_as(pool: &Db, user: Uuid, scope: rollcall::models::TokenScope) -> Router {
+    let secret = rollcall::auth::new_secret();
+    rollcall::repo::accounts::create_token_with(
+        pool,
+        user,
+        "tests",
+        &rollcall::auth::hash_secret(&secret),
+        scope,
+        None,
+    )
+    .await
+    .unwrap();
+    with_token(state(pool.clone()), &secret)
+}
+
+/// The admin's API, and a Member's with a printer of theirs that has a pin
+/// and a refused key on record.
+async fn a_members_printer(pool: &Db) -> (Router, Router, Uuid, Uuid) {
+    let admin = app(pool.clone()).await;
+    // A member's printer is at a local address.
+    rollcall::repo::accounts::set_local_network_for_all(pool, true)
+        .await
+        .unwrap();
+    let ada = account(pool, "ada", rollcall::models::Role::Member).await;
+    let member = api_as(pool, ada, rollcall::models::TokenScope::Full).await;
+    let printer = pinned(pool, &member).await;
+    (admin, member, ada, printer)
+}
+
+async fn trust(app: &Router, printer: Uuid, key: &str) -> (StatusCode, Value) {
+    call(
+        app,
+        Method::POST,
+        &format!("/printers/{printer}/connection/trust-certificate"),
+        Some(json!({ "certificate": key })),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn the_connection_shows_its_certificates() {
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+    let printer = pinned(&pool, &app).await;
+    let (_, klipper) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({"name": "Voron"})),
+    )
+    .await;
+    let klipper: Uuid = klipper["id"].as_str().unwrap().parse().unwrap();
+    put(
+        &app,
+        klipper,
+        json!({"kind": "moonraker", "host": "192.168.1.60", "enabled": false}),
+    )
+    .await;
+    // Keys on a row that isn't Bambu's can't come from Rollcall; put there
+    // by hand, they still aren't shown.
+    pool.run(
+        rollcall::db::q(
+            "UPDATE printer_connections SET cert_pin = $2, cert_seen = $3 WHERE printer_id = $1",
+        )
+        .bind(klipper)
+        .bind(A)
+        .bind(B),
+    )
+    .await
+    .unwrap();
+
+    let (status, list) = call(&app, Method::GET, "/printer-connections", None).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    let of = |id: Uuid| {
+        list.as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["printer_id"] == id.to_string())
+            .unwrap()
+            .clone()
+    };
+    let bambu = of(printer);
+    assert_eq!(bambu["certificate"], A, "{bambu}");
+    assert_eq!(bambu["new_certificate"], B, "{bambu}");
+    let other = of(klipper);
+    let fields = other.as_object().unwrap();
+    assert_eq!(fields.get("certificate"), Some(&Value::Null), "{other}");
+    assert_eq!(fields.get("new_certificate"), Some(&Value::Null), "{other}");
+}
+
+#[tokio::test]
+async fn the_owner_trusts_the_new_certificate() {
+    let pool = test_db().await;
+    let (_, member, _, printer) = a_members_printer(&pool).await;
+    let (status, body) = trust(&member, printer, B).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["printer_id"], printer.to_string(), "{body}");
+    assert_eq!(body["certificate"], B, "{body}");
+    assert!(body["new_certificate"].is_null(), "{body}");
+    assert_eq!(keys(&pool, printer).await, (some(B), None));
+    // Once only: nothing is refused now.
+    let (status, body) = trust(&member, printer, B).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+}
+
+#[tokio::test]
+async fn an_admin_trusts_another_members_certificate() {
+    let pool = test_db().await;
+    let (admin, _, _, printer) = a_members_printer(&pool).await;
+    let (status, body) = trust(&admin, printer, B).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["certificate"], B, "{body}");
+    assert!(body["new_certificate"].is_null(), "{body}");
+    assert_eq!(keys(&pool, printer).await, (some(B), None));
+}
+
+#[tokio::test]
+async fn another_member_cannot_trust() {
+    let pool = test_db().await;
+    let (_, _, _, printer) = a_members_printer(&pool).await;
+    let bob = account(&pool, "bob", rollcall::models::Role::Member).await;
+    let other = api_as(&pool, bob, rollcall::models::TokenScope::Full).await;
+    let (status, body) = trust(&other, printer, B).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    // As for a printer there isn't.
+    let (_, none) = trust(&other, Uuid::new_v4(), B).await;
+    assert_eq!(body, none);
+    assert_eq!(keys(&pool, printer).await, (some(A), some(B)));
+}
+
+/// An admin's token with write access is a member's: it does nothing that
+/// needs an admin.
+#[tokio::test]
+async fn an_admins_write_token_cannot_trust_for_another() {
+    let pool = test_db().await;
+    let (_, _, _, printer) = a_members_printer(&pool).await;
+    let admin = rollcall::repo::accounts::find_by_username(&pool, "tester")
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    let writes = api_as(&pool, admin, rollcall::models::TokenScope::Write).await;
+    let (status, body) = trust(&writes, printer, B).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(keys(&pool, printer).await, (some(A), some(B)));
+}
+
+#[tokio::test]
+async fn a_read_only_token_cannot_trust() {
+    let pool = test_db().await;
+    let (_, _, ada, printer) = a_members_printer(&pool).await;
+    let reads = api_as(&pool, ada, rollcall::models::TokenScope::Read).await;
+    let (status, body) = trust(&reads, printer, B).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(body["error"]["code"], "token_scope", "{body}");
+    // The same refusal as on another route that writes.
+    let (other, _) = call(
+        &reads,
+        Method::DELETE,
+        &format!("/printers/{printer}/connection"),
+        None,
+    )
+    .await;
+    assert_eq!(status, other);
+    assert_eq!(keys(&pool, printer).await, (some(A), some(B)));
+
+    // Nor the owner, once the account is view only.
+    pool.run(
+        rollcall::db::q("UPDATE users SET role = 'viewer', is_admin = $2 WHERE id = $1")
+            .bind(ada)
+            .bind(false),
+    )
+    .await
+    .unwrap();
+    let views = api_as(&pool, ada, rollcall::models::TokenScope::Full).await;
+    let (status, body) = trust(&views, printer, B).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(body["error"]["code"], "view_only", "{body}");
+    assert_eq!(keys(&pool, printer).await, (some(A), some(B)));
+}
+
+#[tokio::test]
+async fn trusting_a_key_not_seen_is_a_conflict() {
+    let pool = test_db().await;
+    let (_, member, _, printer) = a_members_printer(&pool).await;
+    // The printer showed B; the request names another key.
+    let (status, body) = trust(&member, printer, C).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["error"]["message"], CHANGED_AGAIN, "{body}");
+    assert_eq!(keys(&pool, printer).await, (some(A), some(B)));
+
+    // With nothing refused.
+    connections::clear_seen(&pool, printer, HOST).await.unwrap();
+    for key in [A, B] {
+        let (status, body) = trust(&member, printer, key).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert_eq!(body["error"]["message"], CHANGED_AGAIN, "{body}");
+    }
+    assert_eq!(keys(&pool, printer).await, (some(A), None));
+}
+
+/// A printer with no connection has no certificate to trust.
+#[tokio::test]
+async fn trusting_needs_a_connection() {
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+    let (_, printer) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({"name": "X1C"})),
+    )
+    .await;
+    let printer: Uuid = printer["id"].as_str().unwrap().parse().unwrap();
+    let (status, body) = trust(&app, printer, B).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    // Not the answer for a printer there isn't, which an admin gets in the
+    // words anyone does.
+    let (status, none) = trust(&app, Uuid::new_v4(), B).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{none}");
+    assert_ne!(body, none);
+    rollcall::repo::accounts::set_local_network_for_all(&pool, true)
+        .await
+        .unwrap();
+    let bob = account(&pool, "bob", rollcall::models::Role::Member).await;
+    let member = api_as(&pool, bob, rollcall::models::TokenScope::Full).await;
+    let (status, theirs) = trust(&member, Uuid::new_v4(), B).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{theirs}");
+    assert_eq!(none, theirs);
+    // And a member's own printer with no connection reads as the admin's.
+    let (_, own) = call(
+        &member,
+        Method::POST,
+        "/printers",
+        Some(json!({"name": "A1"})),
+    )
+    .await;
+    let own: Uuid = own["id"].as_str().unwrap().parse().unwrap();
+    let (status, theirs) = trust(&member, own, B).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{theirs}");
+    assert_eq!(body, theirs);
+}
+
+/// A key on a row that isn't Bambu's can't come from Rollcall; put there by
+/// hand, it still isn't trusted.
+#[tokio::test]
+async fn only_a_bambu_connection_trusts_a_key() {
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+    let printer = bambu_printer(&app).await;
+    put(
+        &app,
+        printer,
+        json!({"kind": "moonraker", "host": HOST, "enabled": false}),
+    )
+    .await;
+    pool.run(
+        rollcall::db::q(
+            "UPDATE printer_connections SET cert_pin = $2, cert_seen = $3 WHERE printer_id = $1",
+        )
+        .bind(printer)
+        .bind(A)
+        .bind(B),
+    )
+    .await
+    .unwrap();
+    assert!(!connections::trust_seen(&pool, printer, B).await.unwrap());
+    assert_eq!(keys(&pool, printer).await, (some(A), some(B)));
+    let (status, body) = trust(&app, printer, B).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(keys(&pool, printer).await, (some(A), some(B)));
+}
+
+/// The printer was replaced: refused, then trusted, and the connection
+/// comes up under the new key on its next try.
+#[tokio::test]
+async fn a_trusted_certificate_lets_the_printer_back_in() {
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+    let printer = local_printer(&app).await;
+    assert!(
+        connections::learn_pin(&pool, printer, LOCAL, A)
+            .await
+            .unwrap()
+    );
+    let sim = sim_bambu::start("01S00A", "12345678", Default::default()).await;
+    let (live, task) = follow(&pool, printer, &sim).await;
+    until_state(&live, rollcall::models::LinkState::Offline).await;
+    assert_eq!(live.read().await.message.as_deref(), Some(CHANGED));
+    assert_eq!(count(&sim.connects), 0);
+
+    let (_, list) = call(&app, Method::GET, "/printer-connections", None).await;
+    let new = list[0]["new_certificate"].as_str().unwrap().to_string();
+    assert_eq!(new, sim.pin);
+    let (status, body) = trust(&app, printer, &new).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["certificate"], sim.pin, "{body}");
+
+    until_state(&live, rollcall::models::LinkState::Online).await;
+    assert_eq!(keys(&pool, printer).await, (some(&sim.pin), None));
+    assert_eq!(count(&sim.connects), 1);
+    task.abort();
+}

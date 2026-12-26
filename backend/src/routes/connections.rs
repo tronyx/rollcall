@@ -1,9 +1,11 @@
 use crate::openapi::area;
 use crate::{
     AppState,
-    auth::CurrentUser,
-    error::AppResult,
-    models::{PrinterConnection, PrinterSlot, SaveConnection, SetSlot},
+    auth::{CurrentUser, Rights},
+    error::{AppError, AppResult},
+    models::{
+        ConnectionKind, PrinterConnection, PrinterSlot, SaveConnection, SetSlot, TrustCertificate,
+    },
     repo::connections,
 };
 use axum::{
@@ -20,6 +22,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         OpenApiRouter::default()
             .routes(routes!(list))
             .routes(routes!(save, remove))
+            .routes(routes!(trust_certificate))
             .routes(routes!(set_slot)),
     )
 }
@@ -34,12 +37,16 @@ async fn view_with(
     c: connections::Stored,
     slots: Vec<crate::models::PrinterSlot>,
 ) -> PrinterConnection {
+    // Only a Bambu Lab connection is pinned.
+    let pinned = c.kind() == Some(ConnectionKind::Bambu);
     PrinterConnection {
         printer_id: c.printer_id,
-        kind: c.kind().unwrap_or(crate::models::ConnectionKind::Bambu),
+        kind: c.kind().unwrap_or(ConnectionKind::Bambu),
         has_secret: c.has_secret(),
         live: s.printers.live(c.printer_id).await,
         slots,
+        certificate: c.cert_pin.filter(|_| pinned),
+        new_certificate: c.cert_seen.filter(|_| pinned),
         host: c.host,
         serial: c.serial,
         username: c.username,
@@ -85,7 +92,55 @@ async fn save(
     s.printers.reload(id).await;
     let c = connections::get(&s.pool, id)
         .await?
-        .ok_or(crate::error::AppError::NotFound("printer connection"))?;
+        .ok_or(AppError::NotFound("printer connection"))?;
+    Ok(Json(view(&s, c).await?))
+}
+
+/// `POST /api/printers/{id}/connection/trust-certificate` with
+/// `{"certificate": …}`: the certificate the printer was refused for
+/// becomes the one Rollcall trusts.
+#[utoipa::path(
+    post,
+    path = "/printers/{id}/connection/trust-certificate",
+    summary = "Trust a Bambu Lab printer's new certificate",
+    description = "Rollcall keeps the certificate a Bambu Lab printer showed when it first \
+                   connected, and refuses the printer when it shows another: the connection's \
+                   `new_certificate`. Send that value here to trust it, after a reset or a \
+                   replacement of the printer. The printer's owner may, and an admin for any \
+                   printer.",
+    responses(
+        (status = 200, body = PrinterConnection),
+        (status = 403, description = "A view-only account, or an API token that only reads.", body = crate::openapi::ApiError),
+        (status = 404, description = "No such printer, one that isn't yours while you aren't an admin, or one with no connection.", body = crate::openapi::ApiError),
+        (status = 409, description = "The certificate named isn't the one the printer was last refused for: it showed another since, or the trusted one again.", body = crate::openapi::ApiError),
+    ),
+)]
+async fn trust_certificate(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    rights: Rights,
+    Path(id): Path<Uuid>,
+    Json(body): Json<TrustCertificate>,
+) -> AppResult<Json<PrinterConnection>> {
+    // An admin's token without full access is a member's here too.
+    if rights.is_admin() {
+        connections::a_printer(&s.pool, id).await?;
+    } else {
+        connections::own_printer(&s.pool, me.id, id).await?;
+    }
+    let gone = AppError::NotFound("printer connection");
+    if connections::get(&s.pool, id).await?.is_none() {
+        return Err(gone);
+    }
+    let seen = body.certificate.trim().to_ascii_lowercase();
+    if !connections::trust_seen(&s.pool, id, &seen).await? {
+        return Err(AppError::Conflict(
+            "The printer's certificate changed again. Look at the new one before trusting it."
+                .into(),
+        ));
+    }
+    s.printers.reload(id).await;
+    let c = connections::get(&s.pool, id).await?.ok_or(gone)?;
     Ok(Json(view(&s, c).await?))
 }
 
