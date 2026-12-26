@@ -41,6 +41,15 @@ async fn check_may_look(s: &AppState, me: &User, rights: Rights) -> AppResult<()
     ))
 }
 
+/// On a hosted Rollcall there is no looking for printers, for anyone: the
+/// network it would look on is the hosting's. Asked before anything else.
+fn check_not_hosted() -> AppResult<()> {
+    if crate::net::hosted() {
+        return Err(AppError::NotHere(crate::net::HOSTED_NO_DISCOVERY));
+    }
+    Ok(())
+}
+
 /// The 409 while another search, a listen or a scan, has the turn.
 fn busy() -> AppError {
     AppError::Conflict(
@@ -115,6 +124,7 @@ async fn result(s: &AppState, me: &User, report: Report) -> AppResult<DiscoveryR
     responses(
         (status = 200, body = DiscoveryResult),
         (status = 403, description = "A view-only account, an API token that only reads, or not an admin while local network addresses are off for non-admins.", body = crate::openapi::ApiError),
+        (status = 404, description = "On a hosted Rollcall, where looking for printers is off.", body = crate::openapi::ApiError),
         (status = 409, description = "Another search for printers is running, a listen or a scan.", body = crate::openapi::ApiError),
     ),
 )]
@@ -123,6 +133,7 @@ async fn listen(
     CurrentUser(me): CurrentUser,
     rights: Rights,
 ) -> AppResult<Json<DiscoveryResult>> {
+    check_not_hosted()?;
     check_may_look(&s, &me, rights).await?;
     let report = s.discovery.listen().await.ok_or_else(busy)?;
     Ok(Json(result(&s, &me, report).await?))
@@ -141,6 +152,7 @@ async fn listen(
         (status = 200, body = DiscoveryResult),
         (status = 400, description = "The range isn't one, isn't on a local network, or is more than a /24.", body = crate::openapi::ApiError),
         (status = 403, description = "A view-only account, an API token that only reads, or not an admin while local network addresses are off for non-admins.", body = crate::openapi::ApiError),
+        (status = 404, description = "On a hosted Rollcall, where looking for printers is off.", body = crate::openapi::ApiError),
         (status = 409, description = "Another search for printers is running, a listen or a scan.", body = crate::openapi::ApiError),
     ),
 )]
@@ -150,6 +162,7 @@ async fn scan(
     rights: Rights,
     Json(body): Json<ScanRange>,
 ) -> AppResult<Json<DiscoveryResult>> {
+    check_not_hosted()?;
     check_may_look(&s, &me, rights).await?;
     let hosts = parse_range(&body.range).map_err(|why| {
         AppError::BadRequest(

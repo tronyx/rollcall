@@ -386,6 +386,11 @@ impl Notifier {
     /// long enough to tell, came back, or reports an error, since the last
     /// look.
     async fn printers_changed(&self) -> HashSet<Uuid> {
+        // A hosted Rollcall follows no printer, so none goes away or
+        // comes back (see `current::printers`).
+        if crate::net::hosted() {
+            return HashSet::new();
+        }
         let Some(printers) = self.printers.get() else {
             return HashSet::new();
         };

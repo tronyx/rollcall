@@ -163,6 +163,14 @@ impl Connections {
             state: LinkState::Connecting,
             ..Default::default()
         }));
+        // A hosted Rollcall isn't on the printer's network: it follows no
+        // printer itself, at a public address either. The connection stays
+        // saved as it is.
+        if crate::net::hosted() {
+            return self
+                .park(row.printer_id, live, crate::net::HOSTED_PRINTERS)
+                .await;
+        }
         // Where the owner's account may connect. A non-admin's printer is
         // never on the machine Rollcall runs on, and only on the local
         // network while an admin leaves that on.
@@ -179,7 +187,6 @@ impl Connections {
                 reach.why()
             );
             let message = match reach {
-                _ if crate::net::hosted() => crate::net::HOSTED_ONLY,
                 Reach::Public => "An admin has turned off local network addresses for non-admins.",
                 _ => {
                     "Only an admin can connect to an address on the machine Rollcall runs on \

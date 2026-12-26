@@ -21085,6 +21085,16 @@
             },
             "description": "A view-only account, an API token that only reads, or not an admin while local network addresses are off for non-admins."
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "On a hosted Rollcall, where looking for printers is off."
+          },
           "409": {
             "content": {
               "application/json": {
@@ -21161,6 +21171,16 @@
               }
             },
             "description": "A view-only account, an API token that only reads, or not an admin while local network addresses are off for non-admins."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "On a hosted Rollcall, where looking for printers is off."
           },
           "409": {
             "content": {
@@ -21445,6 +21465,16 @@
             },
             "description": "OK."
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Something in the connection isn't right, or this Rollcall is hosted: there printers connect through a Rollcall helper, and no connection is saved."
+          },
           "default": {
             "$ref": "#/components/responses/Error"
           }
@@ -21502,6 +21532,16 @@
               }
             },
             "description": "OK."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "On a hosted Rollcall, which connects to no printer itself."
           },
           "403": {
             "content": {

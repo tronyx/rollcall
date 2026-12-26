@@ -11,6 +11,10 @@ pub type AppResult<T> = Result<T, AppError>;
 pub enum AppError {
     #[error("{0} not found")]
     NotFound(&'static str),
+    /// Something this Rollcall doesn't have, the way it is set up: 404,
+    /// with why in the message as it is written.
+    #[error("{0}")]
+    NotHere(&'static str),
     #[error("{0}")]
     BadRequest(String),
     #[error("{0}")]
@@ -52,7 +56,9 @@ pub enum AppError {
 impl AppError {
     fn parts(&self) -> (StatusCode, &'static str, String) {
         match self {
-            Self::NotFound(_) => (StatusCode::NOT_FOUND, "not_found", self.to_string()),
+            Self::NotFound(_) | Self::NotHere(_) => {
+                (StatusCode::NOT_FOUND, "not_found", self.to_string())
+            }
             Self::BadRequest(m) => (StatusCode::BAD_REQUEST, "bad_request", m.clone()),
             Self::Conflict(m) => (StatusCode::CONFLICT, "conflict", m.clone()),
             Self::Unauthorized(m) => (StatusCode::UNAUTHORIZED, "unauthorized", m.clone()),

@@ -12917,6 +12917,15 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            /** @description On a hosted Rollcall, where looking for printers is off. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
             /** @description Another search for printers is running, a listen or a scan. */
             409: {
                 headers: {
@@ -12962,6 +12971,15 @@ export interface operations {
             };
             /** @description A view-only account, an API token that only reads, or not an admin while local network addresses are off for non-admins. */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description On a hosted Rollcall, where looking for printers is off. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13099,6 +13117,15 @@ export interface operations {
                     "application/json": components["schemas"]["PrinterConnection"];
                 };
             };
+            /** @description Something in the connection isn't right, or this Rollcall is hosted: there printers connect through a Rollcall helper, and no connection is saved. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
             default: components["responses"]["Error"];
         };
     };
@@ -13145,6 +13172,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PrinterConnection"];
+                };
+            };
+            /** @description On a hosted Rollcall, which connects to no printer itself. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
             /** @description A view-only account, or an API token that only reads. */

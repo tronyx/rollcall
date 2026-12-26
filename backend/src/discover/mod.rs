@@ -95,8 +95,14 @@ impl Discovery {
     /// both at once. A source that couldn't be used is a note, and the
     /// other's printers are still returned. `None`, and nothing listened
     /// for, while another search is running.
+    ///
+    /// On a hosted Rollcall ([`crate::net::hosted`]) nothing is listened
+    /// for and nothing is found: the network is the hosting's.
     pub async fn listen(&self) -> Option<Report> {
         let _turn = self.turn()?;
+        if crate::net::hosted() {
+            return Some(Report::default());
+        }
         Some(match &self.source {
             Source::Fixed(report) => report.clone(),
             Source::Waiting(report, signal) => {
@@ -129,8 +135,13 @@ impl Discovery {
     /// within [`SCAN_LIMIT`]. `None`, and nothing asked, while another
     /// search is running. Give it what [`scan::parse_range`] returned: the
     /// addresses aren't checked here.
+    ///
+    /// On a hosted Rollcall nothing is asked and nothing is found.
     pub async fn scan(&self, hosts: Vec<Ipv4Addr>) -> Option<Report> {
         let _turn = self.turn()?;
+        if crate::net::hosted() {
+            return Some(Report::default());
+        }
         Some(match &self.source {
             Source::Fixed(report) => report.clone(),
             Source::Waiting(report, signal) => {

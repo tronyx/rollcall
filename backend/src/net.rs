@@ -43,6 +43,15 @@ pub const HOSTED_ONLY: &str = "This Rollcall is hosted, so it connects only to i
 pub const HOSTED_LOCAL_OFF: &str =
     "This Rollcall is hosted, so local network addresses are always off.";
 
+/// Why a hosted Rollcall saves and follows no printer connection of its
+/// own: it isn't on the printer's network.
+pub const HOSTED_PRINTERS: &str =
+    "On a hosted Rollcall, printers connect through a Rollcall helper on your own network.";
+
+/// Why a hosted Rollcall doesn't look for printers: the network it would
+/// look on is the hosting's.
+pub const HOSTED_NO_DISCOVERY: &str = "Looking for printers isn't available on a hosted Rollcall.";
+
 /// Addresses on this machine or the local network, and ranges that aren't
 /// routed on the internet.
 pub fn is_private_ip(ip: IpAddr) -> bool {
