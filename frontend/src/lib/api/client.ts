@@ -850,6 +850,11 @@ export const api = {
 		request<PrinterConnection>('PUT', `/printers/${printerId}/connection`, body, SLOW),
 	deleteConnection: (printerId: string) =>
 		request<void>('DELETE', `/printers/${printerId}/connection`),
+	/** Trusts the certificate a Bambu Lab printer shows now: the connection's `new_certificate`. */
+	trustCertificate: (printerId: string, certificate: string) =>
+		request<PrinterConnection>('POST', `/printers/${printerId}/connection/trust-certificate`, {
+			certificate
+		}),
 	/** Listens for printers that announce themselves on the network, for about 6 seconds. */
 	findPrinters: (signal?: AbortSignal) =>
 		request<DiscoveryResult>('GET', '/printer-discovery', undefined, { ...LISTENING, signal }),

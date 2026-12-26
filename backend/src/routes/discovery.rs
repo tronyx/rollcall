@@ -191,6 +191,8 @@ mod tests {
             username: None,
             secret: None,
             enabled: true,
+            cert_pin: None,
+            cert_seen: None,
         }
     }
 

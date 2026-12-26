@@ -2389,6 +2389,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/printers/{id}/connection/trust-certificate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Trust a Bambu Lab printer's new certificate
+         * @description Rollcall keeps the certificate a Bambu Lab printer showed when it first connected, and refuses the printer when it shows another: the connection's `new_certificate`. Send that value here to trust it, after a reset of the printer or a swap of its mainboard. A printer put in its place gets its own serial number and access code in the connection instead, which forgets the old certificate. The printer's owner may, and an admin for any printer.
+         */
+        post: operations["printer_connections_trust_certificate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/printers/{id}/maintenance/log": {
         parameters: {
             query?: never;
@@ -6730,11 +6750,24 @@ export interface components {
         };
         /** @description `GET /api/printer-connections`. The secret is never sent back. */
         PrinterConnection: {
+            /**
+             * @description The certificate Rollcall trusts for a Bambu Lab printer: the SHA-256
+             *     of its public key, as 64 hex digits. It is learned the first time
+             *     the printer connects. None before that, and for other printers.
+             */
+            certificate: string | null;
             enabled: boolean;
             has_secret: boolean;
             host: string;
             kind: components["schemas"]["ConnectionKind"];
             live: components["schemas"]["PrinterLive"];
+            /**
+             * @description A certificate the printer showed that isn't the trusted one, in the
+             *     same form, so the connection was refused. Trust it with
+             *     `POST /api/printers/{id}/connection/trust-certificate`. None when the
+             *     printer shows the trusted one, and for other printers.
+             */
+            new_certificate: string | null;
             /** Format: uuid */
             printer_id: string;
             serial: string | null;
@@ -7869,6 +7902,14 @@ export interface components {
              *     units. None for an external spool and for a tool.
              */
             unit: number | null;
+        };
+        /** @description `POST /api/printers/{id}/connection/trust-certificate`. */
+        TrustCertificate: {
+            /**
+             * @description The connection's `new_certificate`, as it was read. It is trusted
+             *     only if the printer hasn't shown yet another one since.
+             */
+            certificate: string;
         };
         /**
          * @description Your tested settings for a filament, on one printer or (with no
@@ -13078,6 +13119,60 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    printer_connections_trust_certificate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrustCertificate"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrinterConnection"];
+                };
+            };
+            /** @description A view-only account, or an API token that only reads. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such printer, one that isn't yours while you aren't an admin, or one with no connection. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The certificate named isn't the one the printer was last refused for: it showed another since, or the trusted one again. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
             };
             default: components["responses"]["Error"];
         };

@@ -223,6 +223,10 @@ export const HELP = {
 		text: 'The 8-character LAN access code on the printer’s network (WLAN) screen. With a secret key, which a new install makes, it’s kept encrypted and a backup brings it back on a server with the same key. It isn’t sent to a new address: enter it again then.',
 		doc: 'prints/#-straight-from-a-bambu-lab-printer'
 	},
+	'conn.certificate': {
+		text: 'Rollcall keeps the certificate a Bambu Lab printer first showed, and refuses it when it shows another. Trust a new one only after a reset or a mainboard swap. For another printer, enter its serial number and access code. The key shown starts the SHA-256 of its public key.',
+		doc: 'prints/#-bambu-lab-certificates'
+	},
 	'conn.prusa.user': {
 		text: 'The PrusaLink user name from the printer’s Settings › Network › PrusaLink, usually maker. For an older PrusaLink with an API key, leave it empty and put the key in Password.',
 		doc: 'prints/#-straight-from-a-prusa-printer'

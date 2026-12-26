@@ -22,6 +22,7 @@ use tower::ServiceExt;
 
 mod auth;
 mod backups;
+mod bambu_pinning;
 mod care;
 mod discovery;
 mod dryers;
@@ -781,11 +782,18 @@ pub(crate) async fn open_events(app: &Router) -> Body {
 }
 
 /// A simulated Bambu Lab printer: an MQTT broker and an FTPS server, both
-/// over TLS with a self-signed certificate, as on the real thing.
+/// over TLS with one self-signed certificate for the two, as on the real
+/// thing.
 pub(crate) mod sim_bambu {
     use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
     use serde_json::Value;
-    use std::{collections::HashMap, sync::Arc};
+    use std::{
+        collections::HashMap,
+        sync::{
+            Arc, OnceLock,
+            atomic::{AtomicUsize, Ordering},
+        },
+    };
     use tokio::{
         io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
         net::TcpListener,
@@ -797,6 +805,16 @@ pub(crate) mod sim_bambu {
         pub mqtt_port: u16,
         pub ftps_port: u16,
         pub reports: mpsc::UnboundedSender<Value>,
+        /// The pin of the key its MQTT side shows.
+        pub pin: String,
+        /// How many connections reached its MQTT port.
+        pub dials: Arc<AtomicUsize>,
+        /// How many of them got through TLS and sent an MQTT CONNECT, which
+        /// carries the access code.
+        pub connects: Arc<AtomicUsize>,
+        /// How many FTPS connections got through TLS and sent a PASS, which
+        /// is the access code.
+        pub logins: Arc<AtomicUsize>,
     }
 
     /// Like the printers, FTPS data connections must resume a session from
@@ -820,11 +838,21 @@ pub(crate) mod sim_bambu {
         }
     }
 
+    /// A new certificate for `key`, signed by itself.
+    fn cert(key: &rcgen::KeyPair) -> CertificateDer<'static> {
+        let params = rcgen::CertificateParams::new(vec!["bambu-printer".into()]).unwrap();
+        CertificateDer::from(params.self_signed(key).unwrap().der().to_vec())
+    }
+
+    /// The pin a connection learns from a printer that shows `key`.
+    pub fn pin_of(key: &rcgen::KeyPair) -> String {
+        rollcall::connect::tls::key_pin(&cert(key)).unwrap()
+    }
+
     /// For control connections (and MQTT), and for FTPS data connections.
-    fn acceptor() -> (TlsAcceptor, TlsAcceptor) {
-        let cert = rcgen::generate_simple_self_signed(vec!["bambu-printer".into()]).unwrap();
-        let der = CertificateDer::from(cert.cert.der().to_vec());
-        let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(cert.signing_key.serialize_der()));
+    fn acceptor(key: &rcgen::KeyPair) -> (TlsAcceptor, TlsAcceptor) {
+        let der = cert(key);
+        let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key.serialize_der()));
         let config = rustls::ServerConfig::builder_with_provider(Arc::new(
             rustls::crypto::ring::default_provider(),
         ))
@@ -833,12 +861,16 @@ pub(crate) mod sim_bambu {
         .with_no_client_auth()
         .with_single_cert(vec![der], key)
         .unwrap();
-        let mut data = config.clone();
-        data.session_storage = Arc::new(ControlSessionsOnly(config.session_storage.clone()));
-        (
-            TlsAcceptor::from(Arc::new(config)),
-            TlsAcceptor::from(Arc::new(data)),
-        )
+        let control = TlsAcceptor::from(Arc::new(config));
+        let data = acceptor_data(&control);
+        (control, data)
+    }
+
+    /// The acceptor for the data connections of `control`'s server.
+    fn acceptor_data(control: &TlsAcceptor) -> TlsAcceptor {
+        let mut data = rustls::ServerConfig::clone(control.config());
+        data.session_storage = Arc::new(ControlSessionsOnly(data.session_storage.clone()));
+        TlsAcceptor::from(Arc::new(data))
     }
 
     /// Whether a data connection resumed a control connection's session.
@@ -883,27 +915,57 @@ pub(crate) mod sim_bambu {
         out
     }
 
+    /// A printer with the key every printer started this way has: a test
+    /// that starts a printer a second time gets the same printer back, as
+    /// one switched off and on, and the pin learned from the first holds.
     pub async fn start(serial: &str, code: &str, files: HashMap<String, Vec<u8>>) -> Printer {
-        let (tls, data_tls) = acceptor();
+        static KEY: OnceLock<rcgen::KeyPair> = OnceLock::new();
+        let key = KEY.get_or_init(|| rcgen::KeyPair::generate().unwrap());
+        start_with(serial, code, files, key, key).await
+    }
+
+    /// A printer that shows `mqtt_key` on its MQTT port and `ftps_key` on
+    /// its FTPS ports. A real one has one key for both; two are for
+    /// something else answering in its place.
+    pub async fn start_with(
+        serial: &str,
+        code: &str,
+        files: HashMap<String, Vec<u8>>,
+        mqtt_key: &rcgen::KeyPair,
+        ftps_key: &rcgen::KeyPair,
+    ) -> Printer {
+        let pin = pin_of(mqtt_key);
+        let (mqtt_tls, _) = acceptor(mqtt_key);
+        // With one key, MQTT and the FTPS control connections are one
+        // server, sessions and all.
+        let (tls, data_tls) = if pin_of(ftps_key) == pin {
+            (mqtt_tls.clone(), acceptor_data(&mqtt_tls))
+        } else {
+            acceptor(ftps_key)
+        };
+        let (dials, connects) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
         let (tx, rx) = mpsc::unbounded_channel::<Value>();
         let rx = Arc::new(Mutex::new(rx));
 
         let mqtt = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let mqtt_port = mqtt.local_addr().unwrap().port();
         let (acc, topic, code_m) = (
-            tls.clone(),
+            mqtt_tls,
             format!("device/{serial}/report"),
             code.to_string(),
         );
+        let (dialled, connected) = (dials.clone(), connects.clone());
         tokio::spawn(async move {
             loop {
                 let (tcp, _) = mqtt.accept().await.unwrap();
+                dialled.fetch_add(1, Ordering::SeqCst);
                 let Ok(mut s) = acc.accept(tcp).await else {
                     continue;
                 };
                 let Some((0x10, connect)) = read_packet(&mut s).await else {
                     continue;
                 };
+                connected.fetch_add(1, Ordering::SeqCst);
                 let ok = connect
                     .windows(code_m.len())
                     .any(|w| w == code_m.as_bytes());
@@ -938,6 +1000,8 @@ pub(crate) mod sim_bambu {
         let ftps = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let ftps_port = ftps.local_addr().unwrap().port();
         let (control_acc, code_f, files) = (tls, code.to_string(), Arc::new(files));
+        let logins = Arc::new(AtomicUsize::new(0));
+        let logged_in = logins.clone();
         tokio::spawn(async move {
             loop {
                 let (tcp, _) = ftps.accept().await.unwrap();
@@ -945,6 +1009,7 @@ pub(crate) mod sim_bambu {
                     continue;
                 };
                 let (acc, code, files) = (data_tls.clone(), code_f.clone(), files.clone());
+                let logged_in = logged_in.clone();
                 tokio::spawn(async move {
                     let mut s = BufReader::new(s);
                     s.get_mut().write_all(b"220 Bambu\r\n").await.unwrap();
@@ -956,6 +1021,9 @@ pub(crate) mod sim_bambu {
                         }
                         let line = line.trim_end();
                         let (cmd, arg) = line.split_once(' ').unwrap_or((line, ""));
+                        if cmd == "PASS" {
+                            logged_in.fetch_add(1, Ordering::SeqCst);
+                        }
                         let reply: String = match cmd {
                             "USER" => "331 password\r\n".into(),
                             "PASS" if arg == code => "230 in\r\n".into(),
@@ -1037,6 +1105,10 @@ pub(crate) mod sim_bambu {
             mqtt_port,
             ftps_port,
             reports: tx,
+            pin,
+            dials,
+            connects,
+            logins,
         }
     }
 

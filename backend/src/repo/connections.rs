@@ -20,6 +20,11 @@ pub struct Stored {
     pub username: Option<String>,
     pub secret: Option<String>,
     pub enabled: bool,
+    /// A Bambu Lab printer's key as first seen: the lower-case hex SHA-256
+    /// of its certificate's public key. None until a connection learns it.
+    pub cert_pin: Option<String>,
+    /// Another key the printer's address showed since, which was refused.
+    pub cert_seen: Option<String>,
 }
 
 impl Stored {
@@ -39,7 +44,7 @@ impl Stored {
 }
 
 const COLUMNS: &str = "c.printer_id, p.owner_id, c.kind, c.host, c.serial, c.username, \
-                       c.secret, c.enabled";
+                       c.secret, c.enabled, c.cert_pin, c.cert_seen";
 
 pub async fn list(pool: &Db, me: Uuid) -> AppResult<Vec<Stored>> {
     let rows: Vec<Stored> = pool
@@ -78,7 +83,20 @@ pub async fn enabled(pool: &Db) -> AppResult<Vec<Stored>> {
     Ok(rows.into_iter().map(Stored::opened).collect())
 }
 
-async fn own_printer(pool: &Db, me: Uuid, printer_id: Uuid) -> AppResult<()> {
+/// A 404 unless there is such a printer, whoever's it is.
+pub async fn a_printer(pool: &Db, printer_id: Uuid) -> AppResult<()> {
+    let ok: bool = pool
+        .scalar(q("SELECT EXISTS (SELECT 1 FROM printers WHERE id = $1)").bind(printer_id))
+        .await?;
+    if ok {
+        Ok(())
+    } else {
+        Err(AppError::NotFound("printer"))
+    }
+}
+
+/// A 404, as for a printer there isn't, unless `printer_id` is `me`'s.
+pub async fn own_printer(pool: &Db, me: Uuid, printer_id: Uuid) -> AppResult<()> {
     let ok: bool = pool
         .scalar(
             q("SELECT EXISTS (SELECT 1 FROM printers WHERE id = $1 AND owner_id = $2)")
@@ -112,6 +130,14 @@ pub async fn save(pool: &Db, me: Uuid, printer_id: Uuid, input: SaveConnection) 
         .as_ref()
         .is_some_and(|e| e.kind() == Some(input.kind) && e.host.trim().eq_ignore_ascii_case(&host));
     let keeps_secret = same_printer && existing.as_ref().is_some_and(Stored::has_secret);
+    // The pinned key belongs to one printer too, and that is its serial
+    // number as well: another printer at the same address has another key.
+    // The serial is compared as written. The statement below asks again of
+    // the row as it is when written: a connection may have learned a key
+    // for another address since `existing` was read, and that key must not
+    // stay with this one. The two key columns are set first there, as MySQL
+    // reads columns set earlier in the same statement.
+    let keeps_pin = same_printer && existing.as_ref().is_some_and(|e| e.serial == serial);
     // As it is stored: encrypted when `SECRET_KEY` is set.
     let secret = crate::secrets::seal_opt(secret);
     match input.kind {
@@ -150,7 +176,13 @@ pub async fn save(pool: &Db, me: Uuid, printer_id: Uuid, input: SaveConnection) 
         pool.run(
             q(r#"
             UPDATE printer_connections
-            SET kind = $2, host = $3, serial = $4, username = $5,
+            SET cert_pin = CASE WHEN $10 AND kind = $2 AND lower(trim(host)) = lower($3)
+                                     AND COALESCE(serial, '') = COALESCE($4, '')
+                                THEN cert_pin ELSE NULL END,
+                cert_seen = CASE WHEN $10 AND kind = $2 AND lower(trim(host)) = lower($3)
+                                      AND COALESCE(serial, '') = COALESCE($4, '')
+                                 THEN cert_seen ELSE NULL END,
+                kind = $2, host = $3, serial = $4, username = $5,
                 secret = CASE WHEN $9 THEN COALESCE($6, secret) ELSE $6 END,
                 enabled = $7, updated_at = $8
             WHERE printer_id = $1
@@ -163,7 +195,8 @@ pub async fn save(pool: &Db, me: Uuid, printer_id: Uuid, input: SaveConnection) 
             .bind(&secret)
             .bind(input.enabled)
             .bind(now())
-            .bind(same_printer),
+            .bind(same_printer)
+            .bind(keeps_pin),
         )
         .await?;
     } else {
@@ -185,6 +218,90 @@ pub async fn save(pool: &Db, me: Uuid, printer_id: Uuid, input: SaveConnection) 
         .await?;
     }
     Ok(())
+}
+
+/// The key the printer's connections are held to, once one has learned it.
+pub async fn cert_pin(pool: &Db, printer_id: Uuid) -> AppResult<Option<String>> {
+    let pin: Option<Option<String>> = pool
+        .scalar_opt(
+            q("SELECT cert_pin FROM printer_connections WHERE printer_id = $1").bind(printer_id),
+        )
+        .await?;
+    Ok(pin.flatten())
+}
+
+/// Keeps the key a printer showed on its first connection. Only the first:
+/// a pin that is there is never written over, and nothing is kept for an
+/// address the connection has since moved from. True when it was kept.
+pub async fn learn_pin(pool: &Db, printer_id: Uuid, host: &str, pin: &str) -> AppResult<bool> {
+    let changed = pool
+        .run(
+            q(r#"
+            UPDATE printer_connections SET cert_pin = $3, cert_seen = NULL
+            WHERE printer_id = $1 AND host = $2 AND kind = 'bambu' AND cert_pin IS NULL
+            "#)
+            .bind(printer_id)
+            .bind(host)
+            .bind(pin),
+        )
+        .await?;
+    Ok(changed > 0)
+}
+
+/// Notes a key that was refused because it isn't the pin, for the printer's
+/// owner to look at. A connection that is refused tries again and again, so
+/// this writes only when the key isn't the one already noted. True when it
+/// wrote.
+pub async fn note_refused(pool: &Db, printer_id: Uuid, host: &str, seen: &str) -> AppResult<bool> {
+    let changed = pool
+        .run(
+            q(r#"
+            UPDATE printer_connections SET cert_seen = $3
+            WHERE printer_id = $1 AND host = $2 AND kind = 'bambu'
+              AND cert_pin IS NOT NULL AND cert_pin <> $3
+              AND (cert_seen IS NULL OR cert_seen <> $3)
+            "#)
+            .bind(printer_id)
+            .bind(host)
+            .bind(seen),
+        )
+        .await?;
+    Ok(changed > 0)
+}
+
+/// Forgets the refused key: a connection has opened under the pin, so the
+/// printer at this address is the one known again, and the other key isn't
+/// left for its owner to trust later.
+pub async fn clear_seen(pool: &Db, printer_id: Uuid, host: &str) -> AppResult<()> {
+    pool.run(
+        q(r#"
+        UPDATE printer_connections SET cert_seen = NULL
+        WHERE printer_id = $1 AND host = $2 AND cert_seen IS NOT NULL
+        "#)
+        .bind(printer_id)
+        .bind(host),
+    )
+    .await?;
+    Ok(())
+}
+
+/// Makes the refused key the pin, if `seen` is still the key on record: the
+/// printer may have shown yet another one since its owner looked. True when
+/// the pin changed.
+pub async fn trust_seen(pool: &Db, printer_id: Uuid, seen: &str) -> AppResult<bool> {
+    // `cert_pin` is set first, as MySQL reads columns set earlier in the
+    // same statement.
+    let changed = pool
+        .run(
+            q(r#"
+            UPDATE printer_connections SET cert_pin = cert_seen, cert_seen = NULL
+            WHERE printer_id = $1 AND kind = 'bambu' AND cert_seen = $2
+            "#)
+            .bind(printer_id)
+            .bind(seen),
+        )
+        .await?;
+    Ok(changed > 0)
 }
 
 pub async fn delete(pool: &Db, me: Uuid, printer_id: Uuid) -> AppResult<()> {

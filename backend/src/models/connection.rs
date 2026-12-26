@@ -135,6 +135,23 @@ pub struct PrinterConnection {
     pub live: Live,
     /// The spool in each of the printer's slots.
     pub slots: Vec<PrinterSlot>,
+    /// The certificate Rollcall trusts for a Bambu Lab printer: the SHA-256
+    /// of its public key, as 64 hex digits. It is learned the first time
+    /// the printer connects. None before that, and for other printers.
+    pub certificate: Option<String>,
+    /// A certificate the printer showed that isn't the trusted one, in the
+    /// same form, so the connection was refused. Trust it with
+    /// `POST /api/printers/{id}/connection/trust-certificate`. None when the
+    /// printer shows the trusted one, and for other printers.
+    pub new_certificate: Option<String>,
+}
+
+/// `POST /api/printers/{id}/connection/trust-certificate`.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct TrustCertificate {
+    /// The connection's `new_certificate`, as it was read. It is trusted
+    /// only if the printer hasn't shown yet another one since.
+    pub certificate: String,
 }
 
 /// `PUT /api/printers/{id}/connection`.

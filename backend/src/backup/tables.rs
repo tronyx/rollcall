@@ -764,7 +764,9 @@ pub const TABLES: &[Table] = &[
         ],
     },
     // A printer's connection, but not its access code, password or API
-    // key, which stays out of backups like the AI key.
+    // key, which stays out of backups like the AI key. The key a Bambu Lab
+    // printer is held to is in: it's the hash of a public key, no secret,
+    // and a restore that forgot it would trust whatever answers next.
     Table {
         name: "printer_connections",
         columns: &[
@@ -775,6 +777,8 @@ pub const TABLES: &[Table] = &[
             ("username", Kind::Text),
             ("enabled", Kind::Bool),
             ("updated_at", Kind::Time),
+            ("cert_pin", Kind::Text),
+            ("cert_seen", Kind::Text),
         ],
     },
     Table {

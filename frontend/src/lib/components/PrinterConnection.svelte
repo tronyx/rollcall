@@ -2,7 +2,8 @@
 	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import MenuIcon from '#lib/components/MenuIcon.svelte';
 	import Notice from '#lib/components/Notice.svelte';
-	import { tick } from 'svelte';
+	import NoticeIcon, { NOTICE_TINT } from '#lib/components/NoticeIcon.svelte';
+	import { tick, untrack } from 'svelte';
 	import {
 		activity,
 		amsAir,
@@ -153,6 +154,85 @@
 		}
 	}
 
+	/** The start of a certificate's key, in fours, to compare with another by eye. */
+	const shortKey = (hex: string) => hex.slice(0, 16).replace(/(.{4})(?=.)/g, '$1 ');
+	/** What the printer says while it's refused for its certificate: the block below says it. */
+	const CERTIFICATE_CHANGED = "The printer's certificate has changed";
+	/** A Bambu Lab printer that showed another certificate than the trusted one. */
+	const newCertificate = $derived(
+		connection?.kind === 'bambu' ? (connection.new_certificate ?? null) : null
+	);
+	/** Which printer's key a confirmation or a failure is about: neither outlives it. */
+	interface Asked {
+		printer: string;
+		certificate: string;
+	}
+	const isShown = (a: Asked | null) =>
+		!!a && a.printer === printer.id && a.certificate === newCertificate;
+	/** The key the confirmation is open for: the one that was on the page when it was asked. */
+	let asking = $state<Asked | null>(null);
+	/**
+	 * Trusting that key failed. `changed` is the server's 409: the printer has
+	 * shown yet another key since, so there is nothing to press until it shows.
+	 */
+	let failed = $state<(Asked & { message: string; changed: boolean }) | null>(null);
+	const failure = $derived(isShown(failed) ? failed : null);
+	let headingEl = $state<HTMLHeadingElement>();
+	let certificateEl = $state<HTMLDivElement>();
+	let trustButton = $state<HTMLButtonElement>();
+	let failedEl = $state<HTMLParagraphElement>();
+
+	// Another key, or another printer, while the confirmation is open: it
+	// closes, so the key that gets trusted is one that was looked at.
+	$effect(() => {
+		const shown = isShown(asking);
+		untrack(() => {
+			if (!asking || shown) return;
+			const within = certificateEl?.contains(document.activeElement);
+			asking = null;
+			if (within) void tick().then(() => trustButton?.focus());
+		});
+	});
+
+	function askToTrust() {
+		if (!newCertificate) return;
+		failed = null;
+		asking = { printer: printer.id, certificate: newCertificate };
+	}
+
+	async function cancelTrust() {
+		asking = null;
+		await tick();
+		trustButton?.focus();
+	}
+
+	async function trustCertificate() {
+		const asked = asking;
+		if (!asked) return;
+		busy = true;
+		failed = null;
+		try {
+			const c = await api.trustCertificate(asked.printer, asked.certificate);
+			asking = null;
+			// The page may show another printer by now: it reads this one's again by itself.
+			if (printer.id !== asked.printer) return;
+			onchange(c);
+			// The block goes with its buttons: focus goes to the section's heading.
+			await tick();
+			headingEl?.focus();
+		} catch (err) {
+			const changed = err instanceof ApiError && err.status === 409;
+			const message = err instanceof ApiError ? err.message : 'Could not trust the certificate.';
+			asking = null;
+			failed = { ...asked, message, changed };
+			// What is said takes the button's place after a 409; otherwise the button is back.
+			await tick();
+			(changed ? failedEl : trustButton)?.focus();
+		} finally {
+			busy = false;
+		}
+	}
+
 	async function setSlot(slot: number, spoolId: string) {
 		if (!connection) return;
 		error = null;
@@ -204,7 +284,7 @@
 </script>
 
 <div class="mb-1 flex items-center justify-between gap-2">
-	<h2 class="font-semibold">Log prints from {printer.name}</h2>
+	<h2 bind:this={headingEl} tabindex="-1" class="font-semibold">Log prints from {printer.name}</h2>
 	{#if connection && !editing}
 		<button type="button" class="link-action" onclick={startEdit}>Edit</button>
 	{/if}
@@ -484,8 +564,84 @@
 			<span class="text-xs text-slate-500 dark:text-slate-400">· {connection.host}</span>
 		</p>
 	{/if}
-	{#if connection.live.message}
+	{#if connection.live.message && !(newCertificate && connection.live.message.startsWith(CERTIFICATE_CHANGED))}
 		<p class="mt-1 text-sm text-amber-700 dark:text-amber-400">{connection.live.message}</p>
+	{/if}
+	{#if newCertificate}
+		<div
+			bind:this={certificateEl}
+			class="mt-2 flex items-start gap-2 rounded-lg px-3 py-2 text-sm {NOTICE_TINT}"
+			role="group"
+			aria-labelledby="{uid}-certificate"
+		>
+			<NoticeIcon kind="warning" class="mt-px" />
+			<div class="min-w-0 flex-1">
+				<div class="flex items-start gap-1">
+					<!-- Only what is said is the alert: the buttons are outside it, so
+					     pressing one doesn't have it all read out again. -->
+					<div class="min-w-0 flex-1" role="alert">
+						<h3 id="{uid}-certificate" class="font-semibold">{CERTIFICATE_CHANGED}</h3>
+						<p class="mt-1">
+							If you reset the printer or replaced its mainboard, trust the new certificate. For
+							another printer in its place, enter that printer's serial number and access code
+							instead. If nothing changed, something on your network may be pretending to be the
+							printer.
+						</p>
+						<dl class="mt-2 flex flex-wrap gap-x-6 gap-y-1">
+							{#if connection.certificate}
+								<div>
+									<dt class="text-xs">Trusted key</dt>
+									<dd class="font-mono whitespace-nowrap">{shortKey(connection.certificate)}</dd>
+								</div>
+							{/if}
+							<div>
+								<dt class="text-xs">New key</dt>
+								<dd class="font-mono whitespace-nowrap">{shortKey(newCertificate)}</dd>
+							</div>
+						</dl>
+					</div>
+					<Help id="conn.certificate" label="Certificate" />
+				</div>
+				<div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+					{#if failure?.changed}
+						<p bind:this={failedEl} tabindex="-1" class="font-medium" role="alert">
+							{failure.message}
+						</p>
+					{:else}
+						{#if asking}
+							<ConfirmInline
+								message="Only trust it if you reset this printer or replaced its mainboard."
+								confirm="Yes, trust it"
+								cancel="Cancel"
+								{busy}
+								onconfirm={trustCertificate}
+								oncancel={cancelTrust}
+							/>
+						{:else}
+							<button
+								bind:this={trustButton}
+								type="button"
+								class="btn-outline px-3 py-1.5 font-semibold"
+								onclick={askToTrust}
+							>
+								Trust the new certificate
+							</button>
+						{/if}
+						{#if failure}
+							<p class="font-medium" role="alert">{failure.message}</p>
+						{/if}
+					{/if}
+				</div>
+			</div>
+		</div>
+	{:else if connection.kind === 'bambu' && connection.certificate}
+		<p class="mt-1 flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400">
+			<span>
+				Certificate key:
+				<span class="font-mono">{shortKey(connection.certificate)}…</span>
+			</span>
+			<Help id="conn.certificate" label="Certificate key" />
+		</p>
 	{/if}
 	{#if connection.live.state === 'online'}
 		{#each connection.live.faults ?? [] as fault (fault.code)}
