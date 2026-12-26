@@ -2,7 +2,7 @@
 //! five seconds: an SSDP `NOTIFY` datagram, broadcast to UDP port 2021 (and
 //! on some firmware sent to the SSDP multicast group on port 1990).
 
-use super::{Found, Report, merge};
+use super::{Found, MAX_FOUND, MAX_TEXT, Report, clean, is_lan_host, merge};
 use crate::models::ConnectionKind;
 use socket2::{Domain, Protocol, Socket, Type};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4};
@@ -20,10 +20,6 @@ const BAMBU_NT: &str = "urn:bambulab-com:device:3dprinter:1";
 /// (and then fails to parse or is read without its tail) or, on Windows,
 /// is a failed read, which the listener skips.
 const MAX_DATAGRAM: usize = 2048;
-/// No home has this many printers: past it, something is flooding the port.
-const MAX_FOUND: usize = 256;
-/// The longest name, model or serial number kept, in characters.
-const MAX_TEXT: usize = 64;
 
 /// Reads one datagram as a Bambu Lab printer's announcement, sent from
 /// `from`. `None` for anything else heard on the port.
@@ -75,35 +71,6 @@ pub fn parse_notify(datagram: &[u8], from: IpAddr) -> Option<Found> {
         serial: Some(serial.to_string()),
         model: model.and_then(clean),
     })
-}
-
-/// An address a printer on a home or office network has: 10.0.0.0/8,
-/// 172.16.0.0/12 or 192.168.0.0/16 (RFC 1918), and nothing else. Both the
-/// sender of an announcement and the address it names must pass.
-///
-/// This is a list of what is believed, not of what is refused, so this
-/// machine (loopback), link-local addresses (169.254.169.254 is a cloud's
-/// metadata service), carrier NAT and the reserved ranges are all out,
-/// though [`crate::net::is_private_ip`] calls them private. IPv4 only: the
-/// listener's sockets are IPv4, and Bambu Lab printers announce an IPv4
-/// address.
-fn is_lan_host(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(ip) => ip.is_private(),
-        IpAddr::V6(_) => false,
-    }
-}
-
-/// Text a device sent, made safe to show: no control characters, and not
-/// longer than a name is.
-fn clean(text: &str) -> Option<String> {
-    let text: String = text
-        .chars()
-        .filter(|c| !c.is_control())
-        .take(MAX_TEXT)
-        .collect();
-    let text = text.trim();
-    (!text.is_empty()).then(|| text.to_string())
 }
 
 /// A UDP socket on every interface's `port`, shared with whatever else
@@ -324,34 +291,6 @@ mod tests {
 
         // A private one is believed.
         assert_eq!(host(NOTIFY.to_string()).as_deref(), Some("192.168.1.50"));
-    }
-
-    #[test]
-    fn only_home_network_addresses_are_believed() {
-        for lan in ["10.0.0.5", "172.16.0.1", "172.31.255.254", "192.168.1.50"] {
-            assert!(is_lan_host(ip(lan)), "{lan}");
-        }
-        for other in [
-            "127.0.0.1",
-            "0.0.0.0",
-            "0.1.2.3",
-            "8.8.8.8",
-            "172.32.0.1",
-            "169.254.169.254",
-            "169.254.10.20",
-            "100.64.0.1",
-            "192.0.2.1",
-            "198.18.0.1",
-            "240.0.0.1",
-            "239.255.255.250",
-            "255.255.255.255",
-            "::1",
-            "fe80::1",
-            "fd00::50",
-            "::ffff:192.168.1.50",
-        ] {
-            assert!(!is_lan_host(ip(other)), "{other}");
-        }
     }
 
     /// A socket of the listener's on a port nothing else has, with

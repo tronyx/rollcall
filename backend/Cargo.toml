@@ -102,6 +102,9 @@ webpki-roots = "1"
 # Printer discovery: a UDP port shared with other listeners (SO_REUSEADDR),
 # for Bambu Lab announcements; already in the tree through tokio.
 socket2 = { version = "0.6", features = ["all"] }
+# Printer discovery: hearing what Klipper, OctoPrint and PrusaLink announce
+# about themselves on the local network (mDNS).
+mdns-sd = "0.23"
 
 [dev-dependencies]
 rust_decimal_macros = "1"

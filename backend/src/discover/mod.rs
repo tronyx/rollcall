@@ -4,9 +4,16 @@
 //! This module stands alone (no routes, database or app state), so another
 //! program can use it as it is.
 
+pub mod mdns;
 pub mod ssdp;
 
 use crate::models::ConnectionKind;
+use std::net::IpAddr;
+
+/// No home has this many printers: past it, something is flooding the network.
+const MAX_FOUND: usize = 256;
+/// The longest name, model or serial number kept, in characters.
+const MAX_TEXT: usize = 64;
 
 /// A printer found on the network.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -26,6 +33,48 @@ pub struct Found {
 pub struct Report {
     pub found: Vec<Found>,
     pub notes: Vec<String>,
+}
+
+/// An address a printer on a home or office network has: 10.0.0.0/8,
+/// 172.16.0.0/12 or 192.168.0.0/16 (RFC 1918), and nothing else. Every
+/// address an announcement or an mDNS answer names must pass. So must the
+/// sender of a Bambu Lab announcement ([`ssdp`]); the sender of an mDNS
+/// answer ([`mdns`]) isn't checked, because the mDNS library doesn't say
+/// who sent what it heard.
+///
+/// This is a list of what is believed, not of what is refused, so this
+/// machine (loopback), link-local addresses (169.254.169.254 is a cloud's
+/// metadata service), carrier NAT and the reserved ranges are all out,
+/// though [`crate::net::is_private_ip`] calls them private. IPv4 only: the
+/// address goes in a form as it is, and an IPv6 link-local one means
+/// nothing without the interface it was heard on.
+pub fn is_lan_host(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(ip) => ip.is_private(),
+        IpAddr::V6(_) => false,
+    }
+}
+
+/// The port a connection of this kind uses when the address names none.
+/// `None` for Bambu Lab, whose address never names a port.
+pub fn default_port(kind: ConnectionKind) -> Option<u16> {
+    match kind {
+        ConnectionKind::Moonraker => Some(7125),
+        ConnectionKind::OctoPrint | ConnectionKind::PrusaLink => Some(80),
+        ConnectionKind::Bambu => None,
+    }
+}
+
+/// Text a device sent, made safe to show: no control characters, and not
+/// longer than a name is.
+fn clean(text: &str) -> Option<String> {
+    let text: String = text
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(MAX_TEXT)
+        .collect();
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_string())
 }
 
 /// Merges duplicates: same kind and host, or same Bambu serial; keeps the first non-empty name/model/serial.
@@ -90,6 +139,34 @@ mod tests {
             name: name.map(Into::into),
             serial: serial.map(Into::into),
             model: None,
+        }
+    }
+
+    #[test]
+    fn only_home_network_addresses_are_believed() {
+        for lan in ["10.0.0.5", "172.16.0.1", "172.31.255.254", "192.168.1.50"] {
+            assert!(is_lan_host(lan.parse().unwrap()), "{lan}");
+        }
+        for other in [
+            "127.0.0.1",
+            "0.0.0.0",
+            "0.1.2.3",
+            "8.8.8.8",
+            "172.32.0.1",
+            "169.254.169.254",
+            "169.254.10.20",
+            "100.64.0.1",
+            "192.0.2.1",
+            "198.18.0.1",
+            "240.0.0.1",
+            "239.255.255.250",
+            "255.255.255.255",
+            "::1",
+            "fe80::1",
+            "fd00::50",
+            "::ffff:192.168.1.50",
+        ] {
+            assert!(!is_lan_host(other.parse().unwrap()), "{other}");
         }
     }
 
