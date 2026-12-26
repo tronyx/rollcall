@@ -189,6 +189,7 @@ async fn run() -> anyhow::Result<()> {
         logging,
         setup_code,
         rates: rollcall::repo::rates::Fetcher::new(config.exchange_rates_url.clone()),
+        discovery: Arc::new(rollcall::discover::Discovery::network()),
     };
     state.logging.spawn();
     state.printers.start_all().await;

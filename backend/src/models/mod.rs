@@ -6,6 +6,7 @@
 mod account;
 mod connection;
 mod custom;
+mod discovery;
 mod enums;
 mod equipment;
 mod filament;
@@ -24,6 +25,7 @@ mod tuned;
 pub use account::*;
 pub use connection::*;
 pub use custom::*;
+pub use discovery::*;
 pub use enums::*;
 pub use equipment::*;
 pub use filament::*;

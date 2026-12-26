@@ -66,4 +66,6 @@ pub struct AppState {
     /// The daily exchange-rates fetch, which Settings › Exchange rates can
     /// run now or wake early.
     pub rates: Arc<repo::rates::Fetcher>,
+    /// Finding printers on the local network, for a printer's connection.
+    pub discovery: Arc<discover::Discovery>,
 }

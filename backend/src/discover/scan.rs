@@ -3,7 +3,8 @@
 //! don't announce themselves).
 //!
 //! Only addresses on a home or office network are asked, a /24 at most, and
-//! only on the ports a printer listens on ([`PORTS`]). [`parse_range`] is
+//! only on the ports a printer listens on ([`PORTS`], and port 990 as well
+//! at an address that looks like a Bambu Lab printer). [`parse_range`] is
 //! where that is checked: [`scan`] asks whatever it is given.
 
 use super::{Found, MAX_FOUND, Report, clean, default_port, is_lan_host, merge};
@@ -17,7 +18,8 @@ use tokio::{net::TcpStream, sync::Semaphore, task::JoinSet, time::timeout};
 
 /// The ports asked: Bambu Lab (MQTT over TLS), Moonraker, a web interface
 /// (PrusaLink, or OctoPrint or Moonraker behind a web server), and OctoPrint
-/// itself.
+/// itself. Port 990 (FTPS) is also contacted, at an address that looks like
+/// a Bambu Lab printer on 8883, to check it is one.
 pub const PORTS: [u16; 4] = [BAMBU_PORT, 7125, 80, 5000];
 
 const BAMBU_PORT: u16 = 8883;
@@ -839,8 +841,7 @@ mod tests {
     async fn scan_follows_no_redirect() {
         use std::sync::atomic::{AtomicBool, Ordering};
         static ASKED: AtomicBool = AtomicBool::new(false);
-        // Where the redirect points: OctoPrint's front page, on port 54021
-        // as far as the redirecting server knows.
+        // Where the redirect points: OctoPrint's front page.
         let elsewhere = TcpListener::bind((LOCAL, 0)).await.unwrap();
         let elsewhere_port = elsewhere.local_addr().unwrap().port();
         tokio::spawn(async move {

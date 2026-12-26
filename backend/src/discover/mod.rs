@@ -9,12 +9,20 @@ pub mod scan;
 pub mod ssdp;
 
 use crate::models::ConnectionKind;
-use std::net::IpAddr;
+use std::{
+    net::{IpAddr, Ipv4Addr},
+    time::Duration,
+};
 
 /// No home has this many printers: past it, something is flooding the network.
 const MAX_FOUND: usize = 256;
 /// The longest name, model or serial number kept, in characters.
 const MAX_TEXT: usize = 64;
+
+/// How long announcements and mDNS answers are waited for.
+pub const LISTEN: Duration = Duration::from_secs(6);
+/// The longest a scan of a range runs.
+pub const SCAN_LIMIT: Duration = Duration::from_secs(20);
 
 /// A printer found on the network.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -34,6 +42,104 @@ pub struct Found {
 pub struct Report {
     pub found: Vec<Found>,
     pub notes: Vec<String>,
+}
+
+/// Where printers are looked for: the network, or for tests a fixed answer.
+///
+/// One search runs at a time, a listen or a scan ([`Discovery::turn`]):
+/// listening holds UDP ports and an mDNS daemon, a scan opens up to 64
+/// connections at once, and a second search beside either would only add
+/// to that for the same answer.
+pub struct Discovery {
+    source: Source,
+    looking: tokio::sync::Mutex<()>,
+}
+
+enum Source {
+    Network,
+    Fixed(Report),
+    /// The report, once the signal is given.
+    Waiting(Report, std::sync::Arc<tokio::sync::Notify>),
+}
+
+/// The one search that may run. Dropping it lets the next one start.
+pub struct Turn<'a>(#[allow(dead_code)] tokio::sync::MutexGuard<'a, ()>);
+
+impl Discovery {
+    /// Looks on the network this machine is on.
+    pub fn network() -> Self {
+        Self::from(Source::Network)
+    }
+
+    /// Finds `report` whatever is asked, for tests: nothing is sent or
+    /// listened for.
+    pub fn fixed(report: Report) -> Self {
+        Self::from(Source::Fixed(report))
+    }
+
+    /// Like [`Discovery::fixed`], but each search waits for `signal`
+    /// before it answers, for tests of a search that is still running.
+    pub fn fixed_after(report: Report, signal: std::sync::Arc<tokio::sync::Notify>) -> Self {
+        Self::from(Source::Waiting(report, signal))
+    }
+
+    fn from(source: Source) -> Self {
+        Self {
+            source,
+            looking: tokio::sync::Mutex::new(()),
+        }
+    }
+
+    /// What announces itself within [`LISTEN`]: Bambu Lab printers
+    /// ([`ssdp`]) and Klipper, OctoPrint and PrusaLink over mDNS ([`mdns`]),
+    /// both at once. A source that couldn't be used is a note, and the
+    /// other's printers are still returned. `None`, and nothing listened
+    /// for, while another search is running.
+    pub async fn listen(&self) -> Option<Report> {
+        let _turn = self.turn()?;
+        Some(match &self.source {
+            Source::Fixed(report) => report.clone(),
+            Source::Waiting(report, signal) => {
+                signal.notified().await;
+                report.clone()
+            }
+            Source::Network => {
+                let (heard, answered) = tokio::join!(ssdp::listen(LISTEN), mdns::browse(LISTEN));
+                let Report {
+                    mut found,
+                    mut notes,
+                } = heard;
+                match answered {
+                    Ok(more) => found.extend(more),
+                    Err(why) => notes.push(why),
+                }
+                let mut found = merge(found);
+                found.truncate(MAX_FOUND);
+                Report { found, notes }
+            }
+        })
+    }
+
+    /// The turn to search, or `None` while a listen or a scan is running.
+    pub fn turn(&self) -> Option<Turn<'_>> {
+        self.looking.try_lock().ok().map(Turn)
+    }
+
+    /// What answers at `hosts` on a printer's ports ([`scan::PORTS`]),
+    /// within [`SCAN_LIMIT`]. `None`, and nothing asked, while another
+    /// search is running. Give it what [`scan::parse_range`] returned: the
+    /// addresses aren't checked here.
+    pub async fn scan(&self, hosts: Vec<Ipv4Addr>) -> Option<Report> {
+        let _turn = self.turn()?;
+        Some(match &self.source {
+            Source::Fixed(report) => report.clone(),
+            Source::Waiting(report, signal) => {
+                signal.notified().await;
+                report.clone()
+            }
+            Source::Network => scan::scan(hosts, &scan::PORTS, SCAN_LIMIT).await,
+        })
+    }
 }
 
 /// An address a printer on a home or office network has: 10.0.0.0/8,
@@ -120,6 +226,26 @@ fn same_printer(a: &Found, b: &Found) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn one_search_at_a_time() {
+        let report = Report {
+            found: vec![bambu("192.168.1.50", None, None)],
+            notes: vec!["a note".into()],
+        };
+        let discovery = Discovery::fixed(report.clone());
+        let hosts = || vec![Ipv4Addr::new(192, 168, 1, 50)];
+        assert_eq!(discovery.listen().await, Some(report.clone()));
+        assert_eq!(discovery.scan(hosts()).await, Some(report.clone()));
+
+        let turn = discovery.turn().unwrap();
+        assert!(discovery.turn().is_none());
+        assert_eq!(discovery.scan(hosts()).await, None);
+        assert_eq!(discovery.listen().await, None);
+        drop(turn);
+        assert_eq!(discovery.scan(hosts()).await, Some(report.clone()));
+        assert_eq!(discovery.listen().await, Some(report));
+    }
 
     fn bambu(host: &str, serial: Option<&str>, name: Option<&str>) -> Found {
         Found {
