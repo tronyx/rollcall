@@ -31,6 +31,11 @@ pub struct Config {
     /// Look on GitHub once a day for a newer build (`UPDATE_CHECK`, on
     /// unless set to false).
     pub update_check: bool,
+    /// This Rollcall is run by a hosting provider for other people
+    /// (`ROLLCALL_HOSTED`, off unless set): it then connects only to
+    /// public addresses, for every account, and nothing in Rollcall can
+    /// change that (see [`crate::net::hosted`]).
+    pub hosted: bool,
     /// Where the daily exchange rates are fetched from
     /// (`EXCHANGE_RATES_URL`, Frankfurter's latest European Central Bank
     /// rates unless set). Settings › Exchange rates turns the fetch off.
@@ -176,7 +181,18 @@ pub struct ScraperConfig {
     pub timeout: Duration,
     pub max_body_bytes: usize,
     /// Allow fetching private/loopback addresses. Off by default to prevent SSRF.
+    /// Read it with [`ScraperConfig::allows_private_hosts`]: a hosted
+    /// Rollcall doesn't follow it.
     pub allow_private_hosts: bool,
+}
+
+impl ScraperConfig {
+    /// Whether the parser may fetch private and loopback addresses:
+    /// `SCRAPER_ALLOW_PRIVATE_HOSTS`, and never on a hosted Rollcall
+    /// ([`crate::net::hosted`]), where those are the hosting's network.
+    pub fn allows_private_hosts(&self) -> bool {
+        self.allow_private_hosts && !crate::net::hosted()
+    }
 }
 
 impl Default for ScraperConfig {
@@ -265,6 +281,7 @@ impl Config {
                     .as_deref(),
                 Some("0" | "false" | "no" | "off")
             ),
+            hosted: hosted_flag(var("ROLLCALL_HOSTED")?.as_deref())?,
             exchange_rates_url: exchange_rates_url(var("EXCHANGE_RATES_URL")?.as_deref())?,
             frame_ancestors: frame_ancestors(var("FRAME_ANCESTORS")?.as_deref())?,
             scraper,
@@ -379,6 +396,18 @@ pub fn base_path(raw: &str) -> Result<String> {
     Ok(format!("/{trimmed}"))
 }
 
+/// `ROLLCALL_HOSTED`: on for `true`, `1`, `yes` or `on`; off for `false`,
+/// `0`, `no`, `off`, nothing, or when it isn't set. Anything else stops
+/// Rollcall from starting: a mistyped value must not leave a hosted
+/// Rollcall able to reach the hosting's own network without a word.
+fn hosted_flag(value: Option<&str>) -> Result<bool> {
+    match value.unwrap_or("").trim().to_ascii_lowercase().as_str() {
+        "true" | "1" | "yes" | "on" => Ok(true),
+        "" | "false" | "0" | "no" | "off" => Ok(false),
+        other => anyhow::bail!("ROLLCALL_HOSTED must be true or false, not {other:?}"),
+    }
+}
+
 fn env_flag(name: &str) -> Result<bool> {
     Ok(matches!(
         var(name)?.map(|v| v.to_ascii_lowercase()).as_deref(),
@@ -389,6 +418,23 @@ fn env_flag(name: &str) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rollcall_hosted_is_true_false_or_an_error() {
+        for on in ["true", "1", "yes", "on", "TRUE", "On", " true ", "yes\n"] {
+            assert!(hosted_flag(Some(on)).unwrap(), "{on:?}");
+        }
+        for off in [
+            "false", "0", "no", "off", "False", "OFF", "", "  ", " false ",
+        ] {
+            assert!(!hosted_flag(Some(off)).unwrap(), "{off:?}");
+        }
+        assert!(!hosted_flag(None).unwrap());
+        for wrong in ["enabled", "ture", "2", "hosted", "true false", "y"] {
+            let e = hosted_flag(Some(wrong)).unwrap_err().to_string();
+            assert!(e.contains("ROLLCALL_HOSTED"), "{wrong:?}: {e}");
+        }
+    }
 
     #[test]
     fn the_exchange_rates_address_is_http_or_https() {

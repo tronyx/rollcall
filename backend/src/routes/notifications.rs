@@ -168,10 +168,15 @@ async fn test(
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<Channel>> {
     let c = notifications::get(&s.pool, me.id, id).await?;
-    s.notify
-        .test(&c)
-        .await
-        .map_err(|e| AppError::Unavailable(format!("The test didn't go through: {e}.")))?;
+    s.notify.test(&c).await.map_err(|e| {
+        // Nothing was tried: a hosted Rollcall refused the address, and
+        // says only that.
+        AppError::Unavailable(if e.contains(crate::net::HOSTED_ONLY) {
+            crate::net::HOSTED_ONLY.into()
+        } else {
+            format!("The test didn't go through: {e}.")
+        })
+    })?;
     Ok(Json(notifications::get(&s.pool, me.id, id).await?))
 }
 
@@ -248,6 +253,14 @@ async fn test_email(
         },
     )
     .await
-    .map_err(|e| AppError::Unavailable(format!("The test didn't go through: {e}.")))?;
+    .map_err(|e| {
+        // Nothing was tried: a hosted Rollcall refused the mail server's
+        // address, and says only that.
+        AppError::Unavailable(if e == crate::net::HOSTED_ONLY {
+            e
+        } else {
+            format!("The test didn't go through: {e}.")
+        })
+    })?;
     Ok(StatusCode::NO_CONTENT)
 }

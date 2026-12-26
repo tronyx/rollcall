@@ -220,10 +220,12 @@ jobs:
             SHOW GLOBAL VARIABLES WHERE Variable_name IN
               ('table_definition_cache', 'table_open_cache');" 2>/dev/null
       # The unit tests (and the OCR ones) don't touch a database, so they
-      # run once, with PostgreSQL; the others run only the API tests.
+      # run once, with PostgreSQL; the others run only the API tests and
+      # the hosted ones (the API with ROLLCALL_HOSTED on, a test program of
+      # its own because the setting is one for the whole process).
       - name: Test
         id: tests
-        run: cargo test --locked ${{ matrix.db != 'postgres' && '--test api' || '' }}
+        run: cargo test --locked ${{ matrix.db != 'postgres' && '--test api --test hosted' || '' }}
         env:
           TEST_DATABASE_URL: ${{ matrix.url }}
           OCR_TEST_MODELS: ${{ runner.temp }}/ocr-models
@@ -706,7 +708,7 @@ jobs:
             export CARGO_TARGET_DIR=/root/target CARGO_INCREMENTAL=0
             (cd backend && cargo build --release --locked)
             # Without debug info the test build is smaller and links faster.
-            (cd backend && CARGO_PROFILE_DEV_DEBUG=0 TEST_DATABASE_URL=sqlite: cargo test --locked --test api)
+            (cd backend && CARGO_PROFILE_DEV_DEBUG=0 TEST_DATABASE_URL=sqlite: cargo test --locked --test api --test hosted)
             scripts/package-native.sh /root/target/release/rollcall frontend/build "$NAME" dist
             cd /tmp && tar -xzf "$REPO/dist/$NAME.tar.gz" && cd "$NAME"
             ./install.sh

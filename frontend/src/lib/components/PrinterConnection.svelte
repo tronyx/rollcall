@@ -27,6 +27,8 @@
 	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
 	import { slotChoices } from '#lib/util/shelf.ts';
 	import { loadPrinters } from '#lib/state/printers.svelte.ts';
+	import { hosting } from '#lib/state/hosting.svelte.ts';
+	import { HOSTED_PRINTERS } from '#lib/util/hosted.ts';
 	import Help from './Help.svelte';
 	import FindPrinters from './FindPrinters.svelte';
 	const uid = $props.id();
@@ -158,9 +160,13 @@
 	const shortKey = (hex: string) => hex.slice(0, 16).replace(/(.{4})(?=.)/g, '$1 ');
 	/** What the printer says while it's refused for its certificate: the block below says it. */
 	const CERTIFICATE_CHANGED = "The printer's certificate has changed";
-	/** A Bambu Lab printer that showed another certificate than the trusted one. */
+	/**
+	 * A Bambu Lab printer that showed another certificate than the trusted one.
+	 * Not on a hosted Rollcall: it connects to no printer, so it has nothing
+	 * to trust, and the server refuses it.
+	 */
 	const newCertificate = $derived(
-		connection?.kind === 'bambu' ? (connection.new_certificate ?? null) : null
+		connection?.kind === 'bambu' && !hosting.hosted ? (connection.new_certificate ?? null) : null
 	);
 	/** Which printer's key a confirmation or a failure is about: neither outlives it. */
 	interface Asked {
@@ -290,7 +296,71 @@
 	{/if}
 </div>
 
-{#if editing}
+<!-- The slots of a printer that isn't connected, loaded by hand. -->
+{#snippet whatsLoaded()}
+	<h3 class="mt-4 text-sm font-semibold">What's loaded</h3>
+	<p class="text-xs text-slate-500 dark:text-slate-400">
+		Filament only comes off a spool that's loaded in a printer. {handSlots.length === 1
+			? 'Edit the printer to give it more filament slots, such as 4 for an AMS.'
+			: 'Edit the printer to change how many filament slots it has.'}
+	</p>
+	<ul class="mt-1 divide-y divide-slate-100 dark:divide-line-soft">
+		{#each handSlots as t (t.slot)}
+			{@const current = loadedIn(t.slot)}
+			<li class="flex flex-wrap items-center gap-3 py-2 text-sm">
+				<span class="w-24 shrink-0">{t.label}</span>
+				<SpoolPicker
+					class="min-w-0 flex-1"
+					label="Spool in {t.label}"
+					spools={handChoices(current)}
+					value={current}
+					none="Nothing loaded"
+					onpick={(id) => loadByHand(t.slot, id)}
+				/>
+			</li>
+		{/each}
+	</ul>
+{/snippet}
+
+{#snippet removeAndCancel()}
+	{#if connection}
+		{#if confirmRemove}
+			<ConfirmInline
+				message="Prints already logged stay."
+				confirm="Remove connection"
+				{busy}
+				onconfirm={remove}
+				oncancel={() => (confirmRemove = false)}
+			/>
+		{:else}
+			<button
+				type="button"
+				class="mr-auto rounded-lg bg-red-700 px-4 py-2 text-sm font-semibold text-white hover:bg-red-800"
+				onclick={() => (confirmRemove = true)}
+			>
+				Remove connection…
+			</button>
+		{/if}
+	{/if}
+	<button
+		type="button"
+		onclick={() => (editing = false)}
+		class="btn-outline px-4 py-2 font-semibold"
+	>
+		Cancel
+	</button>
+{/snippet}
+
+{#if editing && hosting.hosted}
+	<!-- A hosted Rollcall connects to no printer itself: there is nothing to
+	     fill in, and a connection saved before can only be removed. -->
+	<div class="grid gap-3 py-2">
+		<p class="text-sm text-slate-600 dark:text-slate-300">{HOSTED_PRINTERS}</p>
+		<div class="flex flex-wrap items-center justify-end gap-2">
+			{@render removeAndCancel()}
+		</div>
+	</div>
+{:else if editing}
 	<form bind:this={formEl} onsubmit={save} class="grid gap-3 py-2 sm:grid-cols-3">
 		<div class="sm:col-span-3"><FindPrinters onpick={useFound} /></div>
 		<div class="flex flex-wrap gap-2 sm:col-span-3" role="radiogroup" aria-label="Kind of printer">
@@ -496,37 +566,15 @@
 			<Help id="conn.enabled" label="Connected" />
 		</span>
 		<div class="flex flex-wrap items-center justify-end gap-2 sm:col-span-3">
-			{#if connection}
-				{#if confirmRemove}
-					<ConfirmInline
-						message="Prints already logged stay."
-						confirm="Remove connection"
-						{busy}
-						onconfirm={remove}
-						oncancel={() => (confirmRemove = false)}
-					/>
-				{:else}
-					<button
-						type="button"
-						class="mr-auto rounded-lg bg-red-700 px-4 py-2 text-sm font-semibold text-white hover:bg-red-800"
-						onclick={() => (confirmRemove = true)}
-					>
-						Remove connection…
-					</button>
-				{/if}
-			{/if}
-			<button
-				type="button"
-				onclick={() => (editing = false)}
-				class="btn-outline px-4 py-2 font-semibold"
-			>
-				Cancel
-			</button>
+			{@render removeAndCancel()}
 			<button type="submit" disabled={busy} class="btn-primary">
 				{connection ? 'Save' : 'Connect'}
 			</button>
 		</div>
 	</form>
+{:else if !connection && hosting.hosted}
+	<p class="mb-2 text-sm text-slate-500 dark:text-slate-400">{HOSTED_PRINTERS}</p>
+	{@render whatsLoaded()}
 {:else if !connection}
 	<p class="mb-2 text-sm text-slate-500 dark:text-slate-400">
 		Connect a Bambu Lab, Klipper, Prusa or OctoPrint printer and Rollcall follows it over your
@@ -534,28 +582,7 @@
 		Lab printers mostly don't share a print's grams, so set up the slicer script for them too.
 	</p>
 	<button type="button" class="link-action" onclick={startEdit}>+ Connect this printer</button>
-	<h3 class="mt-4 text-sm font-semibold">What's loaded</h3>
-	<p class="text-xs text-slate-500 dark:text-slate-400">
-		Filament only comes off a spool that's loaded in a printer. {handSlots.length === 1
-			? 'Edit the printer to give it more filament slots, such as 4 for an AMS.'
-			: 'Edit the printer to change how many filament slots it has.'}
-	</p>
-	<ul class="mt-1 divide-y divide-slate-100 dark:divide-line-soft">
-		{#each handSlots as t (t.slot)}
-			{@const current = loadedIn(t.slot)}
-			<li class="flex flex-wrap items-center gap-3 py-2 text-sm">
-				<span class="w-24 shrink-0">{t.label}</span>
-				<SpoolPicker
-					class="min-w-0 flex-1"
-					label="Spool in {t.label}"
-					spools={handChoices(current)}
-					value={current}
-					none="Nothing loaded"
-					onpick={(id) => loadByHand(t.slot, id)}
-				/>
-			</li>
-		{/each}
-	</ul>
+	{@render whatsLoaded()}
 {:else}
 	{#if status}
 		<p class="flex items-center gap-2 text-sm" role="status">
@@ -634,7 +661,7 @@
 				</div>
 			</div>
 		</div>
-	{:else if connection.kind === 'bambu' && connection.certificate}
+	{:else if connection.kind === 'bambu' && connection.certificate && !hosting.hosted}
 		<p class="mt-1 flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400">
 			<span>
 				Certificate key:
@@ -654,13 +681,16 @@
 		back to the slicer preset, or waits under Needs a spool on the prints page.
 	</p>
 	{#if trays.length === 0}
-		<p class="text-sm text-slate-500 dark:text-slate-400">
-			{connection.live.state === 'online'
-				? "The printer hasn't reported any filament."
-				: connection.kind !== 'bambu'
-					? 'The tools show once the printer is connected.'
-					: 'The slots show once the printer is connected.'}
-		</p>
+		<!-- A hosted Rollcall doesn't connect to it: the message above says so. -->
+		{#if !hosting.hosted}
+			<p class="text-sm text-slate-500 dark:text-slate-400">
+				{connection.live.state === 'online'
+					? "The printer hasn't reported any filament."
+					: connection.kind !== 'bambu'
+						? 'The tools show once the printer is connected.'
+						: 'The slots show once the printer is connected.'}
+			</p>
+		{/if}
 	{:else}
 		<ul class="divide-y divide-slate-100 dark:divide-line-soft">
 			{#each trays as t, i (t.slot)}

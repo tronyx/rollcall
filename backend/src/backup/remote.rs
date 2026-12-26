@@ -503,7 +503,17 @@ impl Target {
         query: &[(&str, &str)],
         payload_sha256: &str,
     ) -> Result<reqwest::RequestBuilder> {
+        // A hosted Rollcall's storage is on the internet. A name is checked
+        // by the client as it connects; an address written out never gets
+        // that far, as the storage's own or with the bucket's name on it.
+        let reach = crate::net::Reach::for_settings();
+        if reach.refuses_literal(&self.endpoint) {
+            bail!(crate::net::HOSTED_ONLY);
+        }
         let signed = self.signed(method.as_str(), key, query, payload_sha256, Utc::now())?;
+        if reach.refuses_literal(&signed.url) {
+            bail!(crate::net::HOSTED_ONLY);
+        }
         let mut req = http.request(method, signed.url);
         for (name, value) in signed.headers {
             req = req.header(name, value);
@@ -633,6 +643,10 @@ fn sha256_of(path: &Path, progress: &Progress, size: u64) -> Result<String> {
 
 /// Why a request didn't get an answer, without the URL's query.
 fn plain(e: &reqwest::Error) -> String {
+    // Refused before anything connected: the reason is all there is.
+    if crate::net::is_hosted_refusal(e) {
+        return crate::net::HOSTED_ONLY.into();
+    }
     let what = if e.is_timeout() {
         "the storage didn't answer in time"
     } else if e.is_connect() {
@@ -710,10 +724,12 @@ fn unescape(s: &str) -> String {
 
 /// A client for the remote storage. An admin sets it up, so it may be
 /// anywhere, a NAS on the local network or this machine included, as an
-/// admin's printers and channels may; redirects aren't followed, since a
-/// signed request is for one address.
+/// admin's printers and channels may; on a hosted Rollcall, where that
+/// network is the hosting's, only on the internet, however its name
+/// resolves. Redirects aren't followed, since a signed request is for one
+/// address.
 pub fn client() -> reqwest::Client {
-    crate::net::Reach::Anywhere
+    crate::net::Reach::for_settings()
         .client(reqwest::Client::builder())
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(15))

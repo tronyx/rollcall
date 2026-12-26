@@ -97,6 +97,7 @@ async fn status(
         setup_needed,
         setup_code_needed: setup_needed && s.setup_code.is_some(),
         registration_enabled: accounts::registration_enabled(&s.pool).await?,
+        hosted: user.as_ref().map(|_| crate::net::hosted()),
         user,
     })
     .into_response();
@@ -651,15 +652,28 @@ async fn update_admin_settings(
     _: Admin,
     Json(body): Json<UpdateAdminSettings>,
 ) -> AppResult<Json<AdminSettings>> {
+    let hosted = crate::net::hosted();
+    // Refused before anything is saved.
+    if hosted && body.local_network_for_all == Some(true) {
+        return Err(AppError::BadRequest(crate::net::HOSTED_LOCAL_OFF.into()));
+    }
     if let Some(on) = body.registration_enabled {
         accounts::set_registration_enabled(&s.pool, on).await?;
     }
-    if let Some(on) = body.local_network_for_all
-        && accounts::local_network_for_all(&s.pool).await? != on
-    {
-        accounts::set_local_network_for_all(&s.pool, on).await?;
-        // Printer connections check it when they start.
-        s.printers.restart_all().await;
+    match (hosted, body.local_network_for_all) {
+        (_, None) => {}
+        // Off is stored, over whatever a restore brought in. It read as off
+        // already, so no printer connection changes. (On was refused above.)
+        (true, Some(on)) => {
+            accounts::set_local_network_for_all(&s.pool, on).await?;
+        }
+        (false, Some(on)) => {
+            if accounts::local_network_for_all(&s.pool).await? != on {
+                accounts::set_local_network_for_all(&s.pool, on).await?;
+                // Printer connections check it when they start.
+                s.printers.restart_all().await;
+            }
+        }
     }
     if let Some(mb) = body.storage_quota_mb {
         storage::set_quota_mb(&s.pool, mb).await?;

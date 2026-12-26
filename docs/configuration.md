@@ -30,11 +30,12 @@ Any variable can instead be read from a file: set `NAME_FILE` to the file's path
 | `METRICS_TOKEN` | unset | Turns on the Prometheus endpoint at `/metrics`, for requests that send this token. See [metrics](metrics-and-webhooks.md#-metrics) |
 | `EXCHANGE_RATES_URL` | `https://api.frankfurter.dev/v1/latest` | Where Rollcall fetches the daily [exchange rates](settings.md#-exchange-rates) from: an `http://` or `https://` address that answers like Frankfurter's v1 does. Anything else stops Rollcall at start-up. Turn the fetch off under **Settings › Exchange rates** |
 | `UPDATE_CHECK` | `true` | Once a day, ask GitHub whether a newer build of the image or download is out, and tell admins at the top of each page. **Settings › About Rollcall** shows the result and checks again on request. It sends no data about your install, only the build's commit. `false` turns it off. Builds you make yourself never check |
+| `ROLLCALL_HOSTED` | `false` | `true` when a hosting service runs this Rollcall for other people. Rollcall then connects only to internet addresses, for every account, and doesn't connect to printers or look for them. Nothing in Rollcall can change it. See [a hosted Rollcall](#-a-hosted-rollcall) |
 | `PUID`, `PGID` | `10001` | The user and group IDs the image runs Rollcall as. See [Docker](docker.md#-the-container) |
 | `RUST_LOG` | unset | Log levels in [`tracing`'s own form](https://docs.rs/tracing-subscriber/latest/tracing_subscriber/filter/struct.EnvFilter.html), such as `rollcall=debug,sqlx=info`. Set, it decides the level instead of `LOG_LEVEL`, and **Settings › Logging** can't change it |
 | `SCRAPER_TIMEOUT_SECS` | `12` | How long the link parser waits for a page. A value that isn't a whole number is ignored, with a warning in the log, and the default is used |
 | `SCRAPER_USER_AGENT` | a browser-like value | User agent for fetching product pages |
-| `SCRAPER_ALLOW_PRIVATE_HOSTS` | `false` | Allow the link parser to fetch pages on private networks. While it's off, every address the parser connects to is checked, redirects included, so a page can't send it to your network |
+| `SCRAPER_ALLOW_PRIVATE_HOSTS` | `false` | Allow the link parser to fetch pages on private networks. While it's off, every address the parser connects to is checked, redirects included, so a page can't send it to your network. Ignored on [a hosted Rollcall](#-a-hosted-rollcall), where the parser fetches internet addresses only |
 | `CATALOG_URLS` | the Open Filament Database, then its GitHub releases | Where the community filament catalog is downloaded from, or `off`. See [the filament catalog](#-the-filament-catalog) |
 | `CATALOG_CACHE` | `catalog.json.gz` (`/app/data/catalog.json.gz` in the image) | Where the last copy of the catalog is kept |
 | `SPOOLMANDB_URLS` | SpoolmanDB's site | Where SpoolmanDB, the catalog's second source, is downloaded from, or `off`. See [the filament catalog](#-the-filament-catalog) |
@@ -95,13 +96,41 @@ How it works, for the curious: the encryption key is derived from `SECRET_KEY` w
 
 ## 🌍 Outgoing connections and proxies
 
-Where Rollcall has to be sure which address it connects to, it connects directly and ignores `HTTP_PROXY` and `HTTPS_PROXY`, because a proxy would look the name up itself. That is the link parser (unless `SCRAPER_ALLOW_PRIVATE_HOSTS=true`), and the notification channels and printer connections of accounts that aren't admins. Admins' notification channels, the filament catalog, the update check, the exchange rates and the AI step still use a proxy from the environment.
+Where Rollcall has to be sure which address it connects to, it connects directly and ignores `HTTP_PROXY` and `HTTPS_PROXY`, because a proxy would look the name up itself. That is the link parser (unless `SCRAPER_ALLOW_PRIVATE_HOSTS=true`), and the notification channels and printer connections of accounts that aren't admins. Admins' notification channels, the filament catalog, the update check, the exchange rates and the AI step still use a proxy from the environment. On [a hosted Rollcall](#-a-hosted-rollcall) the link parser, admins' notification channels, the backup storage and a model server under **Settings › AI** connect directly too.
 
 ### Exchange rates
 
 Once a day, starting a few minutes after it starts, Rollcall fetches the European Central Bank's exchange rates from Frankfurter, at `api.frankfurter.dev` (`EXCHANGE_RATES_URL`). It is a plain GET with no account and no key. It sends nothing about you, your install or your spools: the only thing it says is `Rollcall/<version>` as its user agent. If the fetch fails, the old rates stay, the log has a warning, and Rollcall tries again an hour later. An admin can also fetch at once with **Fetch now**. Turning the fetch on, or restoring a backup that leaves no bank rates, fetches within a minute or so.
 
 To stop it, turn off **Fetch rates once a day** under [Settings › Exchange rates](settings.md#-exchange-rates). The bank rates fetched so far then stay in use, with their date, so you can see how old they are. A rate an admin types wins over them. An install that never had internet uses only typed rates.
+
+## 🏢 A hosted Rollcall
+
+`ROLLCALL_HOSTED=true` is for a Rollcall that a hosting service runs for other people. Its server sits on the hosting service's network, not on yours, so an address on the local network there is one of the hosting service's own machines. With the setting on, Rollcall connects only to internet addresses, for every account, admins included.
+
+The hosting service sets it, in the environment. No page, API call or restored backup can change it, and no admin can. `true`, `1`, `yes` and `on` turn it on; `false`, `0`, `no`, `off` and an empty value leave it off. Any other value stops Rollcall at start-up. When it's on, the log says so at start-up.
+
+What is off:
+
+- **Local network addresses.** **Let everyone connect to addresses on the local network** isn't shown in **Settings › Accounts** and counts as off, also after a restore of a backup that had it on.
+- **Printer connections.** Rollcall follows no printer itself. A connection saved before stays saved, with its slots and its certificate key, but isn't followed; you can still remove it. Saving a connection and trusting a new certificate are refused. A hosted Rollcall can't follow printers yet, and it doesn't send the **Printer offline, and back** and **Printer error** notifications.
+- **Finding printers.** **Find printers** and **Scan an address range** aren't there.
+
+What connects to internet addresses only:
+
+- notification channels and the link parser, for every account. `SCRAPER_ALLOW_PRIVATE_HOSTS` is ignored
+- the mail server under **Settings › Email**
+- the MQTT broker under **Settings › Home Assistant**
+- the storage backups are copied to
+- the model server under **Settings › AI**
+
+For each of these, Rollcall checks every address a name has as it connects, and connects to an address it checked. Local names (`localhost`, and names that end in `.local`, `.lan`, `.internal` or `.home.arpa`) are refused, and so is a name without a dot, such as `mosquitto` or `ollama`, since only a local network knows it. For a notification channel, the mail server, the MQTT broker, the backup storage and the model server, a local address, or a name that leads to one or doesn't resolve, is refused with only "This Rollcall is hosted, so it connects only to internet addresses, not to local network ones.", not with whether anything answered at the address or whether the name exists. The link parser refuses with its own message, as it does on any Rollcall, and it too answers the same for a name that doesn't resolve as for one that leads to a local address.
+
+The setting is not a firewall: it goes by the kind of address, so it can't tell a service of the hosting that listens on an internet address from any other. The hosting service should also restrict the outbound traffic of the container Rollcall runs in.
+
+What the setting leaves alone is what the hosting service sets itself or what is fixed: the database, Rollcall's own health check, the filament catalogs, the OCR models, the exchange rates, `ANTHROPIC_BASE_URL`, Etsy and the update check.
+
+You can set it on a Rollcall you host yourself for the same protection, for example one that is open to people you don't know. It then can't reach anything on your network, your printers included.
 
 ## 💾 The database
 
@@ -214,7 +243,7 @@ An admin picks the model in **Settings › AI**:
 | Choice | What it is |
 | --- | --- |
 | **None** | No AI. Links are read by Rollcall's own parser only. Free, and nothing leaves your server. |
-| **OpenAI-compatible (local or hosted)** | Any server with an OpenAI-compatible chat API: [Ollama](https://ollama.com/), llama.cpp, LM Studio, vLLM and others on your own server, or a hosted GPU such as [RunPod](local-ai.md#-a-hosted-gpu-runpod). Give its address as Rollcall's server sees it (such as `http://ollama:11434`), the model's name, and a key only if the server wants one. Any chat model reads links, such as `qwen2.5` or `llama3.2`; reading labels needs one that takes pictures, such as `qwen2.5vl`, `llama3.2-vision` or `gemma3`. On your own server it's free, and pages and photos stay on your network. |
+| **OpenAI-compatible (local or hosted)** | Any server with an OpenAI-compatible chat API: [Ollama](https://ollama.com/), llama.cpp, LM Studio, vLLM and others on your own server, or a hosted GPU such as [RunPod](local-ai.md#-a-hosted-gpu-runpod). Give its address as Rollcall's server sees it (such as `http://ollama:11434`; an internet address on [a hosted Rollcall](#-a-hosted-rollcall)), the model's name, and a key only if the server wants one. Any chat model reads links, such as `qwen2.5` or `llama3.2`; reading labels needs one that takes pictures, such as `qwen2.5vl`, `llama3.2-vision` or `gemma3`. On your own server it's free, and pages and photos stay on your network. |
 | **Claude** | Anthropic's model, with an API key from [the Anthropic Console](https://console.anthropic.com/). Usually the most accurate, and billed by Anthropic. |
 
 **Test** asks the model to read a short sample, so a wrong address, model name or key shows up right away. The key is kept in the database, encrypted like the other [saved passwords and tokens](#-saved-passwords-and-tokens), and never shown again; backups carry it encrypted, so a restore with the same key brings it back.

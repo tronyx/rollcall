@@ -66,6 +66,10 @@ pub struct AuthStatus {
     pub registration_enabled: bool,
     /// The signed-in account, if any.
     pub user: Option<User>,
+    /// Whether this Rollcall is hosted (`ROLLCALL_HOSTED`), so the pages
+    /// leave out what a hosted one can't do. None unless an account is
+    /// signed in: nobody else is told.
+    pub hosted: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]

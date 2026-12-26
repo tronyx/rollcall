@@ -79,7 +79,10 @@ async fn list(
     put,
     path = "/printers/{id}/connection",
     summary = "Set up or change a printer's connection",
-    responses((status = 200, body = PrinterConnection)),
+    responses(
+        (status = 200, body = PrinterConnection),
+        (status = 400, description = "Something in the connection isn't right, or this Rollcall is hosted: there printers connect through a Rollcall helper, and no connection is saved.", body = crate::openapi::ApiError),
+    ),
 )]
 async fn save(
     State(s): State<AppState>,
@@ -87,6 +90,11 @@ async fn save(
     Path(id): Path<Uuid>,
     Json(body): Json<SaveConnection>,
 ) -> AppResult<Json<PrinterConnection>> {
+    // A hosted Rollcall connects to no printer itself, so it takes no
+    // connection, whatever the address. Those it has stay as they are.
+    if crate::net::hosted() {
+        return Err(AppError::BadRequest(crate::net::HOSTED_PRINTERS.into()));
+    }
     super::check_target(&s, &me, Some(&body.host)).await?;
     connections::save(&s.pool, me.id, id, body).await?;
     s.printers.reload(id).await;
@@ -111,6 +119,7 @@ async fn save(
                    old certificate. The printer's owner may, and an admin for any printer.",
     responses(
         (status = 200, body = PrinterConnection),
+        (status = 400, description = "On a hosted Rollcall, which connects to no printer itself.", body = crate::openapi::ApiError),
         (status = 403, description = "A view-only account, or an API token that only reads.", body = crate::openapi::ApiError),
         (status = 404, description = "No such printer, one that isn't yours while you aren't an admin, or one with no connection.", body = crate::openapi::ApiError),
         (status = 409, description = "The certificate named isn't the one the printer was last refused for: it showed another since, or the trusted one again.", body = crate::openapi::ApiError),
@@ -123,6 +132,11 @@ async fn trust_certificate(
     Path(id): Path<Uuid>,
     Json(body): Json<TrustCertificate>,
 ) -> AppResult<Json<PrinterConnection>> {
+    // A hosted Rollcall can't see the printer's certificate, so it changes
+    // none it has kept.
+    if crate::net::hosted() {
+        return Err(AppError::BadRequest(crate::net::HOSTED_PRINTERS.into()));
+    }
     // An admin's token without full access is a member's here too.
     if rights.is_admin() {
         connections::a_printer(&s.pool, id).await?;

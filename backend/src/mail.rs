@@ -2,13 +2,18 @@
 //! email notifications, the test email and invoices sent to customers as
 //! PDF files.
 
+use crate::net::Reach;
 use crate::repo::notifications::ServerRow;
 use lettre::{
     AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor,
     message::{Attachment, Mailbox, MultiPart, SinglePart, header::ContentType},
-    transport::smtp::authentication::Credentials,
+    transport::smtp::{
+        SUBMISSION_PORT, SUBMISSIONS_PORT,
+        authentication::Credentials,
+        client::{Tls, TlsParameters},
+    },
 };
-use std::time::Duration;
+use std::{net::IpAddr, time::Duration};
 
 /// One email.
 #[derive(Debug, Default)]
@@ -170,15 +175,78 @@ pub async fn send(server: &ServerRow, m: Mail) -> Result<(), String> {
         return Err("there's no mail server yet: an admin sets one under Settings › Email".into());
     };
     let mail = build(server, m)?;
-    let mut builder = match server.smtp_security.as_str() {
-        "tls" => AsyncSmtpTransport::<Tokio1Executor>::relay(host),
-        "none" => Ok(AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(
-            host,
-        )),
-        _ => AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(host),
+    let reach = Reach::for_settings();
+    if reach == Reach::Anywhere {
+        return transport(server, host, None)?
+            .send(mail)
+            .await
+            .map(|_| ())
+            .map_err(|e| explain(&e, server));
     }
-    .map_err(|e| e.to_string())?
-    .timeout(Some(Duration::from_secs(30)));
+    // A hosted Rollcall: the name is looked up once, here, refused if any
+    // of its addresses is on the hosting's network, and the mail goes to an
+    // address that was checked. Left to itself, lettre would look the name
+    // up again and connect wherever that answer pointed. A refusal says
+    // only why: nothing was connected to.
+    // A name that doesn't resolve is refused in the same words, so the
+    // answer doesn't say which names the hosting's own DNS knows.
+    let addrs = reach
+        .resolve(host, 0)
+        .await
+        .map_err(|_| crate::net::HOSTED_ONLY.to_string())?;
+    let mut last = None;
+    for addr in addrs {
+        match transport(server, host, Some(addr.ip()))?
+            .send(mail.clone())
+            .await
+        {
+            Ok(_) => return Ok(()),
+            // Only a connection that was never made is tried at the next
+            // address, as lettre does with a name's addresses: after that
+            // the mail may have gone.
+            Err(e) if e.to_string().starts_with("Connection error") => last = Some(e),
+            Err(e) => return Err(explain(&e, server)),
+        }
+    }
+    Err(match last {
+        Some(e) => explain(&e, server),
+        None => format!("there's no mail server called {host}; check the host name"),
+    })
+}
+
+/// The connection to the mail server `host`, as Settings › Email describes
+/// it. With `pinned`, it connects to that address and to nothing else,
+/// while TLS still asks for, and checks the certificate against, `host`.
+fn transport(
+    server: &ServerRow,
+    host: &str,
+    pinned: Option<IpAddr>,
+) -> Result<AsyncSmtpTransport<Tokio1Executor>, String> {
+    let security = server.smtp_security.as_str();
+    let builder = match pinned {
+        None => match security {
+            "tls" => AsyncSmtpTransport::<Tokio1Executor>::relay(host),
+            "none" => Ok(AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(
+                host,
+            )),
+            _ => AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(host),
+        },
+        // What `relay` and `starttls_relay` do, with the address to
+        // connect to apart from the name the certificate is for.
+        Some(ip) => {
+            let to = AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(ip.to_string());
+            match security {
+                "tls" => TlsParameters::new(host.to_string())
+                    .map(|tls| to.port(SUBMISSIONS_PORT).tls(Tls::Wrapper(tls))),
+                "none" => Ok(to),
+                _ => TlsParameters::new(host.to_string())
+                    .map(|tls| to.port(SUBMISSION_PORT).tls(Tls::Required(tls))),
+            }
+        }
+    };
+    let mut builder = builder
+        .map_err(|e| e.to_string())?
+        .timeout(Some(Duration::from_secs(30)));
     if let Some(port) = server.smtp_port {
         builder = builder.port(port as u16);
     }
@@ -188,12 +256,7 @@ pub async fn send(server: &ServerRow, m: Mail) -> Result<(), String> {
             server.smtp_password.clone().unwrap_or_default(),
         ));
     }
-    builder
-        .build()
-        .send(mail)
-        .await
-        .map(|_| ())
-        .map_err(|e| explain(&e, server))
+    Ok(builder.build())
 }
 
 #[cfg(test)]
@@ -205,6 +268,125 @@ mod tests {
             smtp_host: Some("mail.example.com".into()),
             smtp_from: Some("rollcall@example.com".into()),
             ..Default::default()
+        }
+    }
+
+    /// A connection given its address goes there, whatever the name would
+    /// resolve to, and TLS is still asked for the name: the certificate is
+    /// checked against the mail server's name, not the address.
+    #[tokio::test]
+    async fn a_pinned_connection_goes_to_its_address_under_the_servers_name() {
+        for security in ["tls", "starttls", "none"] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let heard = tokio::spawn(async move {
+                use tokio::io::{AsyncReadExt, AsyncWriteExt};
+                let (mut tcp, _) = listener.accept().await.unwrap();
+                if security != "tls" {
+                    // Enough SMTP to be asked for TLS, or to be sent mail.
+                    let mut buf = [0u8; 512];
+                    tcp.write_all(b"220 mail.example.com ESMTP\r\n").await.ok();
+                    let _ = tcp.read(&mut buf).await;
+                    tcp.write_all(b"250-mail.example.com\r\n250 STARTTLS\r\n")
+                        .await
+                        .ok();
+                    let n = tcp.read(&mut buf).await.unwrap_or(0);
+                    let said = String::from_utf8_lossy(&buf[..n]).to_string();
+                    if security == "none" {
+                        return said;
+                    }
+                    assert!(said.starts_with("STARTTLS"), "{said}");
+                    tcp.write_all(b"220 Go ahead\r\n").await.ok();
+                }
+                let hello =
+                    tokio_rustls::LazyConfigAcceptor::new(rustls::server::Acceptor::default(), tcp)
+                        .await
+                        .unwrap();
+                hello
+                    .client_hello()
+                    .server_name()
+                    .unwrap_or_default()
+                    .to_string()
+            });
+            let server = ServerRow {
+                // A name that resolves to nothing: only the address is used.
+                smtp_host: Some("mail.example.invalid".into()),
+                smtp_port: Some(port.into()),
+                smtp_security: security.into(),
+                ..server()
+            };
+            let mail = build(
+                &server,
+                Mail {
+                    to: "pat@example.com".into(),
+                    subject: "Hi".into(),
+                    text: "Hello".into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            let pinned = transport(
+                &server,
+                "mail.example.invalid",
+                Some("127.0.0.1".parse().unwrap()),
+            )
+            .unwrap();
+            // The stand-in hangs up before any mail is taken.
+            assert!(pinned.send(mail).await.is_err());
+            let heard = heard.await.unwrap();
+            match security {
+                "none" => assert!(heard.starts_with("MAIL FROM"), "{heard}"),
+                _ => assert_eq!(heard, "mail.example.invalid", "{security}"),
+            }
+        }
+        // A connection that is never made is the error `send` goes on to
+        // the next address for, and no other: this is how lettre words it.
+        let closed = {
+            let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            l.local_addr().unwrap().port()
+        };
+        let unanswered = ServerRow {
+            smtp_port: Some(closed.into()),
+            smtp_security: "none".into(),
+            ..server()
+        };
+        let mail = build(
+            &unanswered,
+            Mail {
+                to: "pat@example.com".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let e = transport(
+            &unanswered,
+            "mail.example.com",
+            Some("127.0.0.1".parse().unwrap()),
+        )
+        .unwrap()
+        .send(mail)
+        .await
+        .unwrap_err();
+        assert!(e.to_string().starts_with("Connection error"), "{e}");
+
+        // The ports are those of `relay` and `starttls_relay` unless one is set.
+        let ip = Some("93.184.216.34".parse().unwrap());
+        for security in ["tls", "starttls", "none"] {
+            let server = ServerRow {
+                smtp_security: security.into(),
+                ..server()
+            };
+            let pinned = format!("{:?}", transport(&server, "mail.example.com", ip).unwrap());
+            let named = format!(
+                "{:?}",
+                transport(&server, "mail.example.com", None).unwrap()
+            );
+            let port = |s: &str| -> Option<String> {
+                let after = s.split("port: ").nth(1)?;
+                Some(after.chars().take_while(char::is_ascii_digit).collect())
+            };
+            assert!(port(&named).is_some_and(|p| !p.is_empty()), "{named}");
+            assert_eq!(port(&pinned), port(&named), "{security}");
         }
     }
 

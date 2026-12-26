@@ -399,6 +399,10 @@ pub struct Client {
 }
 
 impl Client {
+    /// For tests, which point it at a simulated printer: without
+    /// `public_only` it is an admin's reach. (On a hosted Rollcall every
+    /// reach is public addresses only: `Reach::effective`.)
+    #[doc(hidden)]
     pub fn new(target: Target) -> Self {
         Self::with_http(target.clone(), super::http::client(target.public_only))
     }

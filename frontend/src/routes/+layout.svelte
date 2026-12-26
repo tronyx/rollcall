@@ -8,6 +8,7 @@
 	import { page } from '$app/state';
 	import { api, ApiError, handleSignedOut } from '#lib/api/client.ts';
 	import { session, viewOnly } from '#lib/state/session.svelte.ts';
+	import { askHosting, hosting, noteHosting } from '#lib/state/hosting.svelte.ts';
 	import ViewOnlyNotice from '#lib/components/ViewOnlyNotice.svelte';
 	import AppNav from '#lib/components/AppNav.svelte';
 	import ShortcutHelp from '#lib/components/ShortcutHelp.svelte';
@@ -45,6 +46,12 @@
 		if (!session.user) return;
 		loadPrefs();
 		return onLiveChange(['settings'], loadPrefs);
+	});
+
+	// Whether this Rollcall is hosted is known before anyone is signed in
+	// here, but for a sign-in whose own question about it failed: asked again.
+	$effect(() => {
+		if (session.user && !hosting.known) void askHosting();
 	});
 
 	// The shared lists (locations, materials, brands) are the account's:
@@ -87,7 +94,11 @@
 	onMount(async () => {
 		handleSignedOut(toLogin);
 		try {
-			session.user = (await api.authStatus()).user;
+			const status = await api.authStatus();
+			// Whether this Rollcall is hosted comes with who is signed in, so no
+			// page shows before it is known.
+			noteHosting(status);
+			session.user = status.user;
 			if (!session.user) toLogin();
 		} catch (e) {
 			loadError = e instanceof ApiError ? e.message : "Can't reach the Rollcall server.";

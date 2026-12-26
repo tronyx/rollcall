@@ -3,9 +3,36 @@
  * `home` is the app's own front page, which includes any base path.
  */
 export function safeNext(next: string | null, home = '/'): string {
-	return next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\')
-		? next
-		: home;
+	return next && onThisSite(next) ? next : home;
+}
+
+/** A control character (a browser drops tabs and newlines from an address) or a backslash (a slash to it). */
+// eslint-disable-next-line no-control-regex
+const NOT_IN_A_PATH = /[\u0000-\u001f\u007f\\]/;
+
+/**
+ * Whether `next` is a path a browser reads as one on this site. It starts
+ * with one slash; its path, the part before any `?` or `#`, has no control
+ * character or backslash, as written or percent-encoded (a search may hold
+ * either: it can't change which site it is); and the whole resolves to
+ * this site's own origin.
+ */
+function onThisSite(next: string): boolean {
+	if (!next.startsWith('/') || next.startsWith('//')) return false;
+	const path = next.split(/[?#]/, 1)[0];
+	if (NOT_IN_A_PATH.test(path)) return false;
+	try {
+		if (NOT_IN_A_PATH.test(decodeURIComponent(path))) return false;
+	} catch {
+		// Not valid percent-encoding: not a path of this app's.
+		return false;
+	}
+	const origin = globalThis.location?.origin ?? 'http://rollcall.invalid';
+	try {
+		return new URL(next, origin).origin === new URL(origin).origin;
+	} catch {
+		return false;
+	}
 }
 
 /** What the pages need of an account to tell what it may do. */

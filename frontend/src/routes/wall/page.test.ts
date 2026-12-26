@@ -9,6 +9,8 @@ vi.mock('$app/paths', () => ({ resolve: (p: string) => p, asset: (p: string) => 
 
 const { default: Page } = await import('./+page.svelte');
 const { resetServerClock } = await import('#lib/state/serverClock.ts');
+const { hosting } = await import('#lib/state/hosting.svelte.ts');
+const { HOSTED_PRINTERS } = await import('#lib/util/hosted.ts');
 
 const started = new Date(Date.now() - 30 * 60_000).toISOString();
 
@@ -54,6 +56,7 @@ function serve(dryers: Dryer[]) {
 
 afterEach(() => {
 	cleanup();
+	hosting.hosted = false;
 	resetServerClock();
 	vi.useRealTimers();
 	vi.unstubAllGlobals();
@@ -66,6 +69,23 @@ describe('Wall view', () => {
 		expect(await screen.findByText('No connected printers yet.')).toBeTruthy();
 		expect(screen.getByRole('heading', { level: 1 }).textContent?.trim()).toBe('Printers');
 		expect(screen.queryByRole('heading', { name: 'Dryers' })).toBeNull();
+	});
+
+	it('invites connecting a printer when there are none', async () => {
+		serve([]);
+		render(Page);
+		expect(await screen.findByText(/and its slots show here/)).toBeTruthy();
+		expect(screen.getByRole('link', { name: 'Printers page' })).toBeTruthy();
+		expect(screen.queryByText(HOSTED_PRINTERS)).toBeNull();
+	});
+
+	it('says how printers connect on a hosted Rollcall, with nothing to connect here', async () => {
+		hosting.hosted = true;
+		serve([]);
+		render(Page);
+		expect(await screen.findByText(HOSTED_PRINTERS)).toBeTruthy();
+		expect(screen.queryByText(/and its slots show here/)).toBeNull();
+		expect(screen.queryByRole('link', { name: 'Printers page' })).toBeNull();
 	});
 
 	it('shows the dryers after the printers, with the grams of the spools drying', async () => {

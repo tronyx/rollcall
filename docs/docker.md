@@ -53,11 +53,11 @@ Nothing you have is touched. The list shows when each backup was last checked an
 
 ### ⛅ A copy somewhere else
 
-Backups in `BACKUP_DIR` share a disk with everything else. Under **Settings › Backups › A copy somewhere else** an admin can name one S3-compatible storage, and Rollcall copies each backup there after it is made and checked: Amazon S3, Backblaze B2, Cloudflare R2, Wasabi, or MinIO or Garage on a machine of your own.
+Backups in `BACKUP_DIR` share a disk with everything else. Under **Settings › Backups › A copy somewhere else** an admin can name one S3-compatible storage, and Rollcall copies each backup there after it is made and checked: Amazon S3, Backblaze B2, Cloudflare R2, Wasabi, or MinIO or Garage on a machine of your own. On [a hosted Rollcall](configuration.md#-a-hosted-rollcall) the storage has to be at an internet address.
 
 | Field | What goes in it |
 | --- | --- |
-| **Address** | The storage's address, like `https://s3.eu-central-1.amazonaws.com` or `http://nas.lan:9000`. An address on your own network is fine |
+| **Address** | The storage's address, like `https://s3.eu-central-1.amazonaws.com` or `http://nas.lan:9000`. An address on your own network is fine, except on [a hosted Rollcall](configuration.md#-a-hosted-rollcall) |
 | **Bucket** | An existing bucket. Rollcall doesn't create it |
 | **Folder in the bucket** | Optional. Backups go under it, like `rollcall/rollcall-backup-20261128-030000.zip` |
 | **Region** | What the storage calls its region; `us-east-1` when left empty, which MinIO and most others accept |

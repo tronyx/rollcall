@@ -60,7 +60,8 @@ mod update;
 /// Refuses a `target` (a printer address or channel URL) a non-admin may
 /// not use: one on the machine Rollcall runs on or a link-local address,
 /// always, and any local network address while an admin has turned those
-/// off.
+/// off. On a hosted Rollcall, any address that isn't public, for an admin
+/// too.
 pub(crate) async fn check_target(
     s: &AppState,
     me: &crate::models::User,
@@ -70,6 +71,15 @@ pub(crate) async fn check_target(
     let Some(target) = target.map(str::trim).filter(|t| !t.is_empty()) else {
         return Ok(());
     };
+    if crate::net::hosted() {
+        return if Reach::Public.refuses_target(target).await {
+            Err(crate::error::AppError::Forbidden(
+                crate::net::HOSTED_ONLY.into(),
+            ))
+        } else {
+            Ok(())
+        };
+    }
     if me.is_admin {
         return Ok(());
     }
@@ -466,6 +476,13 @@ fn panicked(panic: Box<dyn Any + Send + 'static>) -> Response {
 
 /// The API under `/api` and the web interface, both under `BASE_PATH`.
 pub fn router(state: AppState, config: &Config, web: Option<WebApp>) -> Router {
+    // `net::hosted` is off until it's told, so a server built without
+    // telling it would be a hosted Rollcall with no lock.
+    assert_eq!(
+        crate::net::hosted(),
+        config.hosted,
+        "call net::set_hosted(config.hosted) before building the app"
+    );
     let metrics = state.clone();
     let mut app = Router::new()
         .nest("/api", api_at(state.clone(), Site::from_config(config)))

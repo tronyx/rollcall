@@ -3643,6 +3643,15 @@ export interface components {
             details: components["schemas"]["AboutDetails"] | null;
             docs_url: string;
             /**
+             * @description Whether this Rollcall is hosted (`ROLLCALL_HOSTED`). A hosted one
+             *     connects only to internet addresses, to no printer itself, and
+             *     doesn't look for printers, so the pages leave those out. Rollcall's
+             *     own pages read this from the sign-in status (`AuthStatus.hosted`),
+             *     which they have before anyone signs in; it is here for other
+             *     clients of the API.
+             */
+            hosted: boolean;
+            /**
              * @description The Docker image tags builds of this channel are published under.
              *     One image carries several, so which one was pulled can't be known.
              */
@@ -3882,6 +3891,12 @@ export interface components {
         };
         /** @description What the login page needs before anyone is signed in. */
         AuthStatus: {
+            /**
+             * @description Whether this Rollcall is hosted (`ROLLCALL_HOSTED`), so the pages
+             *     leave out what a hosted one can't do. None unless an account is
+             *     signed in: nobody else is told.
+             */
+            hosted: boolean | null;
             registration_enabled: boolean;
             /**
              * @description Creating the first account asks for the setup code Rollcall wrote
@@ -12917,6 +12932,15 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            /** @description On a hosted Rollcall, where looking for printers is off. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
             /** @description Another search for printers is running, a listen or a scan. */
             409: {
                 headers: {
@@ -12962,6 +12986,15 @@ export interface operations {
             };
             /** @description A view-only account, an API token that only reads, or not an admin while local network addresses are off for non-admins. */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description On a hosted Rollcall, where looking for printers is off. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13099,6 +13132,15 @@ export interface operations {
                     "application/json": components["schemas"]["PrinterConnection"];
                 };
             };
+            /** @description Something in the connection isn't right, or this Rollcall is hosted: there printers connect through a Rollcall helper, and no connection is saved. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
             default: components["responses"]["Error"];
         };
     };
@@ -13145,6 +13187,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PrinterConnection"];
+                };
+            };
+            /** @description On a hosted Rollcall, which connects to no printer itself. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
             /** @description A view-only account, or an API token that only reads. */

@@ -137,6 +137,10 @@ pub async fn save(
                     "Give the model server's address, like http://ollama:11434.".into(),
                 ));
             }
+            // On a hosted Rollcall the local network is the hosting's.
+            if url.as_deref().is_some_and(crate::scraper::local::refuses) {
+                return Err(AppError::BadRequest(crate::net::HOSTED_ONLY.into()));
+            }
             if model.is_none() {
                 return Err(AppError::BadRequest(
                     "Give the model's name, like qwen2.5vl:7b.".into(),

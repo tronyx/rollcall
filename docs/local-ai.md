@@ -230,6 +230,8 @@ Now **Read a label** in **Add spool** has the model to fall back on: take a phot
 
 The request goes from Rollcall's server to Ollama, not from your browser. So it works the same from your phone, or from outside your home through a [reverse proxy](reverse-proxy.md), and Ollama never needs to be reachable from the internet. Don't forward port 11434 on your router.
 
+[A hosted Rollcall](configuration.md#-a-hosted-rollcall) is the exception: its server isn't on your network, so it takes only a model server at an internet address, such as the [RunPod](#-a-hosted-gpu-runpod) one.
+
 ## 🩺 When it doesn't work
 
 | What Rollcall says | What to do |

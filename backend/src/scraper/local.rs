@@ -7,6 +7,7 @@ use super::{
     label,
     llm::{schema, system_prompt},
 };
+use crate::net::{HOSTED_ONLY, Reach};
 use anyhow::{Context, Result, anyhow, bail};
 use reqwest::Client;
 use serde_json::{Value, json};
@@ -28,12 +29,24 @@ pub struct LocalExtractor {
 
 impl LocalExtractor {
     pub fn new(cfg: LocalConfig) -> Result<Self> {
-        // A model on a home server can take a while.
-        let client = Client::builder()
+        Ok(Self::with_client(cfg, Self::client_builder().build()?))
+    }
+
+    /// The client the model is asked with, before it is built. A model on
+    /// a home server can take a while. On a hosted Rollcall the server has
+    /// to be on the internet, however its name resolves and wherever it
+    /// redirects to.
+    pub fn client_builder() -> reqwest::ClientBuilder {
+        Reach::for_settings()
+            .client(Client::builder())
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(300))
-            .build()?;
-        Ok(Self { client, cfg })
+    }
+
+    /// For tests, which add to [`LocalExtractor::client_builder`].
+    #[doc(hidden)]
+    pub fn with_client(cfg: LocalConfig, client: Client) -> Self {
+        Self { client, cfg }
     }
 
     pub async fn extract(&self, url: &str, page_text: &str, materials: &[String]) -> Result<Draft> {
@@ -87,14 +100,25 @@ impl LocalExtractor {
                 "json_schema": { "name": "filament", "strict": true, "schema": schema }
             }
         });
-        let mut req = self.client.post(chat_url(&self.cfg.url)).json(&body);
+        let chat = chat_url(&self.cfg.url);
+        // The client checks names as it connects; an address written out
+        // is checked here. Nothing is sent to one that is refused.
+        if refuses(&chat) {
+            bail!(HOSTED_ONLY);
+        }
+        let mut req = self.client.post(chat).json(&body);
         // The body is written out above; the JSON (with any photos in it)
         // needn't wait for the answer too.
         drop(body);
         if let Some(key) = self.cfg.api_key.as_deref().filter(|k| !k.is_empty()) {
             req = req.bearer_auth(key);
         }
-        let resp = req.send().await.context("calling the local model")?;
+        let resp = match req.send().await {
+            Ok(resp) => resp,
+            // Refused before anything connected: the reason is all there is.
+            Err(e) if crate::net::is_hosted_refusal(&e) => bail!(HOSTED_ONLY),
+            Err(e) => return Err(e).context("calling the local model"),
+        };
         let status = resp.status();
         let payload: Value = resp
             .json()
@@ -116,6 +140,17 @@ impl LocalExtractor {
             .ok_or_else(|| anyhow!("no answer from the local model"))?;
         parse_answer(text)
     }
+}
+
+/// Whether the model server's address is one a hosted Rollcall doesn't
+/// connect to, as far as the address itself says: a local network address
+/// or name (`http://localhost:11434`, `http://192.168.1.10:11434`). False
+/// when this Rollcall isn't hosted. A name that only resolves to such an
+/// address is refused by the client when it connects.
+pub fn refuses(url: &str) -> bool {
+    let reach = Reach::for_settings();
+    reach != Reach::Anywhere
+        && url::Url::parse(url.trim()).map_or(true, |u| reach.refuses_literal(&u))
 }
 
 /// `…/v1/chat/completions` under the address given, which may already end

@@ -30,7 +30,6 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    net::TcpStream,
     sync::broadcast::{Receiver, error::RecvError},
     time::Instant,
 };
@@ -81,11 +80,24 @@ fn tls_config(mode: &str, ca: Option<&str>) -> io::Result<Arc<rustls::ClientConf
     Ok(Arc::new(config))
 }
 
-/// Opens the connection the settings describe.
+/// Opens the connection the settings describe. On a hosted Rollcall the
+/// broker has to be on the internet: its name is looked up once and the
+/// connection goes to the addresses that were checked. One that is refused
+/// says only why, since nothing was connected to.
 async fn open(host: &str, port: u16, s: &notifications::ServerRow) -> io::Result<Box<dyn Io>> {
-    let tcp = tokio::time::timeout(Duration::from_secs(10), TcpStream::connect((host, port)))
-        .await
-        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "couldn't reach the broker"))??;
+    let tcp = tokio::time::timeout(
+        Duration::from_secs(10),
+        crate::net::Reach::for_settings().tcp_connect(host, port),
+    )
+    .await
+    .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "couldn't reach the broker"))?
+    .map_err(|e| {
+        if crate::net::is_hosted_refusal(&e) {
+            io::Error::other(crate::net::HOSTED_ONLY)
+        } else {
+            e
+        }
+    })?;
     if s.mqtt_tls == "off" {
         return Ok(Box::new(tcp));
     }
@@ -146,6 +158,12 @@ pub fn spawn(n: Arc<Notifier>, events: &Events) {
                     };
                     tracing::warn!("Home Assistant MQTT: {why}");
                     n.set_mqtt_status(format!("error: {why}"));
+                    if why == crate::net::HOSTED_ONLY {
+                        // Trying again can't change it: only another
+                        // broker in the settings can. Said once, above.
+                        n.mqtt_reload.notified().await;
+                        continue;
+                    }
                     false
                 }
             };

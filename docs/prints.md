@@ -68,6 +68,7 @@ Things to know:
 - Rollcall talks to Klipper, OctoPrint and Prusa printers over plain HTTP only. One that announces itself on port 443, as OctoPrint behind an HTTPS proxy does, is listed as `address:443`, and Rollcall can't connect to it there. Type the address and port where it answers over plain HTTP instead, such as `192.168.1.80:5000`.
 - Nothing on the network proves which device is the printer, so one serial number at two addresses shows as two entries. Pick the address you know.
 - A found printer is only an address to fill in. Rollcall connects when you save the form, with the code, password or key you enter.
+- [A hosted Rollcall](configuration.md#-a-hosted-rollcall) doesn't look for printers and doesn't connect to them itself, since its server isn't on your network. The connection form isn't shown there.
 
 ### 🔌 Straight from a Bambu Lab printer
 

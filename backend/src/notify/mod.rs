@@ -196,7 +196,11 @@ impl Notifier {
                     if attempt.previous().len() >= 10 {
                         attempt.error("too many redirects")
                     } else if crate::net::is_private_literal(attempt.url()) {
-                        attempt.error("redirect to a local network address")
+                        attempt.error(if crate::net::hosted() {
+                            crate::net::HOSTED_ONLY
+                        } else {
+                            "redirect to a local network address"
+                        })
                     } else {
                         attempt.follow()
                     }
@@ -382,6 +386,11 @@ impl Notifier {
     /// long enough to tell, came back, or reports an error, since the last
     /// look.
     async fn printers_changed(&self) -> HashSet<Uuid> {
+        // A hosted Rollcall follows no printer, so none goes away or
+        // comes back (see `current::printers`).
+        if crate::net::hosted() {
+            return HashSet::new();
+        }
         let Some(printers) = self.printers.get() else {
             return HashSet::new();
         };

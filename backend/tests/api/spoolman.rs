@@ -1708,6 +1708,7 @@ async fn served_under_spoolman_with_the_base_path() {
         base_path: "/rollcall".into(),
         public_url: None,
         update_check: false,
+        hosted: false,
         exchange_rates_url: rollcall::repo::rates::DEFAULT_URL.into(),
         frame_ancestors: rollcall::config::DEFAULT_FRAME_ANCESTORS.into(),
         scraper: ScraperConfig::default(),

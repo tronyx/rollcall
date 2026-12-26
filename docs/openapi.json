@@ -54,6 +54,10 @@
           "docs_url": {
             "type": "string"
           },
+          "hosted": {
+            "description": "Whether this Rollcall is hosted (`ROLLCALL_HOSTED`). A hosted one\nconnects only to internet addresses, to no printer itself, and\ndoesn't look for printers, so the pages leave those out. Rollcall's\nown pages read this from the sign-in status (`AuthStatus.hosted`),\nwhich they have before anyone signs in; it is here for other\nclients of the API.",
+            "type": "boolean"
+          },
           "image_tags": {
             "description": "The Docker image tags builds of this channel are published under.\nOne image carries several, so which one was pulled can't be known.",
             "items": {
@@ -80,6 +84,7 @@
           "commit_url",
           "details",
           "docs_url",
+          "hosted",
           "image_tags",
           "license",
           "repository_url",
@@ -626,6 +631,13 @@
       "AuthStatus": {
         "description": "What the login page needs before anyone is signed in.",
         "properties": {
+          "hosted": {
+            "description": "Whether this Rollcall is hosted (`ROLLCALL_HOSTED`), so the pages\nleave out what a hosted one can't do. None unless an account is\nsigned in: nobody else is told.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "registration_enabled": {
             "type": "boolean"
           },
@@ -650,6 +662,7 @@
           }
         },
         "required": [
+          "hosted",
           "registration_enabled",
           "setup_code_needed",
           "setup_needed",
@@ -21085,6 +21098,16 @@
             },
             "description": "A view-only account, an API token that only reads, or not an admin while local network addresses are off for non-admins."
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "On a hosted Rollcall, where looking for printers is off."
+          },
           "409": {
             "content": {
               "application/json": {
@@ -21161,6 +21184,16 @@
               }
             },
             "description": "A view-only account, an API token that only reads, or not an admin while local network addresses are off for non-admins."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "On a hosted Rollcall, where looking for printers is off."
           },
           "409": {
             "content": {
@@ -21445,6 +21478,16 @@
             },
             "description": "OK."
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Something in the connection isn't right, or this Rollcall is hosted: there printers connect through a Rollcall helper, and no connection is saved."
+          },
           "default": {
             "$ref": "#/components/responses/Error"
           }
@@ -21502,6 +21545,16 @@
               }
             },
             "description": "OK."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "On a hosted Rollcall, which connects to no printer itself."
           },
           "403": {
             "content": {

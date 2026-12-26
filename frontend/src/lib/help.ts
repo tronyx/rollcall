@@ -5,10 +5,16 @@
 // one is a heading in docs/.
 
 import { DOCS_SITE } from '#lib/util/changelog.ts';
+import { HOSTED_ONLY } from '#lib/util/hosted.ts';
 
 export interface HelpEntry {
 	/** One to three short sentences: what it is, what to enter, any catch. */
 	text: string;
+	/**
+	 * What it says instead on a hosted Rollcall, which connects only to
+	 * internet addresses: for a text that suggests a local one.
+	 */
+	hosted?: string;
 	/** The docs section, as `page/#anchor`, from https://docs.rollcallapp.dev/. */
 	doc?: string;
 }
@@ -43,6 +49,7 @@ export const HELP = {
 	// Settings › AI
 	'ai.url': {
 		text: 'The model server’s address as Rollcall’s server reaches it, not as your browser does, such as http://192.168.1.50:11434, or http://ollama:11434 when both run in the same Compose file.',
+		hosted: `The model server’s address as Rollcall’s server reaches it, not as your browser does, such as https://ai.example.com. ${HOSTED_ONLY}`,
 		doc: 'local-ai/#-connect-rollcall'
 	},
 	'ai.key': {
@@ -63,6 +70,7 @@ export const HELP = {
 	// Settings › Email and Home Assistant
 	'email.security': {
 		text: 'STARTTLS (port 587) or TLS (port 465), as your mail provider says. None sends mail and the password unencrypted: only for a relay on this machine or your own network.',
+		hosted: `STARTTLS (port 587) or TLS (port 465), as your mail provider says. None sends mail and the password unencrypted across the internet. ${HOSTED_ONLY}`,
 		doc: 'settings/#-settings'
 	},
 	'email.from': {
@@ -71,6 +79,7 @@ export const HELP = {
 	},
 	'mqtt.tls': {
 		text: 'Off suits a broker on the same machine or a network you trust. Pick On for a broker that offers TLS, usually on port 8883. Without checking the certificate, someone on the network could pose as the broker.',
+		hosted: `Pick On for a broker that offers TLS, usually on port 8883. Without checking the certificate, someone in between could pose as the broker. ${HOSTED_ONLY}`,
 		doc: 'notifications/#-home-assistant-sensors'
 	},
 	'mqtt.prefix': {
@@ -113,6 +122,7 @@ export const HELP = {
 	},
 	'remote.address': {
 		text: 'The S3-compatible storage’s address, such as https://s3.eu-central-1.amazonaws.com or http://nas.lan:9000 for MinIO. An address on your own network is fine.',
+		hosted: `The S3-compatible storage’s address, such as https://s3.eu-central-1.amazonaws.com. ${HOSTED_ONLY}`,
 		doc: 'docker/#-a-copy-somewhere-else'
 	},
 	'remote.region': {

@@ -206,7 +206,11 @@ impl Notifier {
             );
         }
         let res = req.send().await.map_err(|e| {
-            if e.is_timeout() {
+            if crate::net::is_hosted_refusal(&e) {
+                // Refused before anything connected: the reason is all
+                // there is.
+                crate::net::HOSTED_ONLY.to_string()
+            } else if e.is_timeout() {
                 "it didn't answer in time".to_string()
             } else if e.is_connect() {
                 "couldn't connect to it".to_string()
