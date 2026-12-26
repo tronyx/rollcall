@@ -42,9 +42,11 @@ Each thing is sent once, and again only after it clears (you top up the spool, p
 
 Set `PUBLIC_URL` (see [configuration](configuration.md)) and each notification links to its spool or page.
 
+On [a hosted Rollcall](configuration.md#-a-hosted-rollcall) every channel, an admin's too, and the mail server take internet addresses only.
+
 ## 🏠 Home Assistant sensors
 
-An admin can have Rollcall publish sensors to an MQTT broker, under **Settings › Home Assistant**: the broker's host, port, username and password, and the discovery prefix (`homeassistant`). With Home Assistant's Mosquitto add-on, that's Home Assistant's own address and a Home Assistant user. The status next to the switch says whether it's connected.
+An admin can have Rollcall publish sensors to an MQTT broker, under **Settings › Home Assistant**: the broker's host, port, username and password, and the discovery prefix (`homeassistant`). With Home Assistant's Mosquitto add-on, that's Home Assistant's own address and a Home Assistant user. The status next to the switch says whether it's connected. On [a hosted Rollcall](configuration.md#-a-hosted-rollcall) the broker has to be at an internet address.
 
 **Encryption (TLS)** is off by default, which suits a broker on the same machine or a network you trust: the password and everything published cross the network as plain text. Turn it **On** for a broker that offers TLS (port 8883 by default, 1883 without). For a broker with a certificate of your own making, paste the **Certificate authority** that signed it, as PEM. **On, without checking the broker's certificate** encrypts but takes any certificate, so someone on the network could pose as the broker; use it only when you can't get the authority's certificate.
 

@@ -23,7 +23,7 @@ A volume made by PostgreSQL 17 or older, mounted at `/var/lib/postgresql/data`, 
 ## 🔗 The link parser fills in almost nothing
 
 - The store probably blocked the request. The form shows a warning when it did. Try the manufacturer's own product page, or fill in the form by hand.
-- A link to a server on your own network is refused unless you set `SCRAPER_ALLOW_PRIVATE_HOSTS=true`.
+- A link to a server on your own network is refused unless you set `SCRAPER_ALLOW_PRIVATE_HOSTS=true`. On [a hosted Rollcall](configuration.md#-a-hosted-rollcall) it is always refused.
 - Pick an AI model in **Settings › AI** (an OpenAI-compatible one, on your own server or hosted, or Claude) to fill the gaps on pages that the parser can reach but can't fully read.
 
 ## 🧱 Rollcall started with an empty inventory after changing `DATABASE_URL`
@@ -75,6 +75,14 @@ Rollcall refuses a change that a browser says another site's page sent. If you s
 ## 💻 "Only an admin can use an address on the machine Rollcall runs on"
 
 A printer connection or notification channel of an account that isn't an admin can't point at Rollcall's own machine (`localhost`, `127.0.0.1`, `::1`) or at a link-local address (`169.254.x.x`, `fe80::...`), whatever the local network setting says. Use the device's address on your network, such as `192.168.1.50`, or ask an admin to set it up. A connection saved before this rule stays offline with the same message.
+
+## 🏢 "This Rollcall is hosted" and "On a hosted Rollcall"
+
+A hosting service runs this Rollcall with `ROLLCALL_HOSTED=true`, so its server isn't on your network. See [a hosted Rollcall](configuration.md#-a-hosted-rollcall).
+
+- **"This Rollcall is hosted, so it connects only to internet addresses, not to local network ones."**: a notification channel, the mail server, the MQTT broker, the backup storage or the model server has a local address, or a name that leads to one. Use an address that is reachable from the internet.
+- **"This Rollcall is hosted, so local network addresses are always off."**: this is in **Settings › Accounts** in place of the switch. Nobody can turn it on, admins included.
+- **"On a hosted Rollcall, printers connect through a Rollcall helper on your own network."**: a hosted Rollcall doesn't connect to printers itself, and can't follow them yet. A connection saved before stays, and you can remove it. Log prints with the [slicer script](prints.md#set-up-the-slicer-script-once) instead, and mark each one **Printed it**, or add `--printed` to the script's line.
 
 ## 🧾 The slicer script doesn't run
 
