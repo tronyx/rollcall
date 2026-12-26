@@ -660,18 +660,20 @@ async fn update_admin_settings(
     if let Some(on) = body.registration_enabled {
         accounts::set_registration_enabled(&s.pool, on).await?;
     }
-    if let Some(on) = body.local_network_for_all
-        && hosted
-    {
+    match (hosted, body.local_network_for_all) {
+        (_, None) => {}
         // Off is stored, over whatever a restore brought in. It read as off
-        // already, so no printer connection changes.
-        accounts::set_local_network_for_all(&s.pool, on).await?;
-    } else if let Some(on) = body.local_network_for_all
-        && accounts::local_network_for_all(&s.pool).await? != on
-    {
-        accounts::set_local_network_for_all(&s.pool, on).await?;
-        // Printer connections check it when they start.
-        s.printers.restart_all().await;
+        // already, so no printer connection changes. (On was refused above.)
+        (true, Some(on)) => {
+            accounts::set_local_network_for_all(&s.pool, on).await?;
+        }
+        (false, Some(on)) => {
+            if accounts::local_network_for_all(&s.pool).await? != on {
+                accounts::set_local_network_for_all(&s.pool, on).await?;
+                // Printer connections check it when they start.
+                s.printers.restart_all().await;
+            }
+        }
     }
     if let Some(mb) = body.storage_quota_mb {
         storage::set_quota_mb(&s.pool, mb).await?;

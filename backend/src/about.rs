@@ -41,7 +41,10 @@ pub struct About {
     pub license: String,
     /// Whether this Rollcall is hosted (`ROLLCALL_HOSTED`). A hosted one
     /// connects only to internet addresses, to no printer itself, and
-    /// doesn't look for printers, so the pages leave those out.
+    /// doesn't look for printers, so the pages leave those out. Rollcall's
+    /// own pages read this from the sign-in status (`AuthStatus.hosted`),
+    /// which they have before anyone signs in; it is here for other
+    /// clients of the API.
     pub hosted: bool,
     /// What it runs on and with: shown to admins only.
     pub details: Option<AboutDetails>,

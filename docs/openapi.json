@@ -55,7 +55,7 @@
             "type": "string"
           },
           "hosted": {
-            "description": "Whether this Rollcall is hosted (`ROLLCALL_HOSTED`). A hosted one\nconnects only to internet addresses, to no printer itself, and\ndoesn't look for printers, so the pages leave those out.",
+            "description": "Whether this Rollcall is hosted (`ROLLCALL_HOSTED`). A hosted one\nconnects only to internet addresses, to no printer itself, and\ndoesn't look for printers, so the pages leave those out. Rollcall's\nown pages read this from the sign-in status (`AuthStatus.hosted`),\nwhich they have before anyone signs in; it is here for other\nclients of the API.",
             "type": "boolean"
           },
           "image_tags": {

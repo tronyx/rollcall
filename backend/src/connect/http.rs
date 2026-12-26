@@ -32,7 +32,10 @@ pub fn base_url(host: &str, default_port: Option<u16>) -> String {
 
 /// A client for a printer on the local network. With `public_only` (the
 /// owner may not reach local addresses), it refuses names with a local
-/// address and doesn't follow redirects.
+/// address and doesn't follow redirects. Without it, it is an admin's
+/// reach: only tests ask for that by this way. (On a hosted Rollcall every
+/// reach is public addresses only: `Reach::effective`.)
+#[doc(hidden)]
 pub fn client(public_only: bool) -> reqwest::Client {
     client_within(if public_only {
         Reach::Public

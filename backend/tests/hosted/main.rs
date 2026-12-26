@@ -1118,3 +1118,196 @@ async fn the_local_ai_endpoint_cannot_redirect_to_a_private_address_when_hosted(
     }
     assert!(nothing_came(&private).await, "something connected");
 }
+
+/// A name the lookup doesn't know (`.invalid` never resolves).
+const NO_SUCH_NAME: &str = "rollcall-no-such-host.invalid";
+
+/// A name that doesn't resolve is answered exactly as one that resolves to
+/// a private address: a different answer would say which names the
+/// hosting's own DNS knows.
+#[tokio::test]
+async fn a_name_that_does_not_resolve_is_answered_like_a_private_one_when_hosted() {
+    let pool = test_db().await;
+    let state = state(pool.clone());
+    state.notify.start(&state.events);
+    let app = signed_in(state.clone()).await;
+
+    // The check itself: no address is the same as a private one.
+    let private = Reach::Public
+        .checked(NO_SUCH_NAME, vec!["10.0.0.5:25".parse().unwrap()])
+        .unwrap_err()
+        .to_string();
+    let none = Reach::Public
+        .checked(NO_SUCH_NAME, Vec::new())
+        .unwrap_err()
+        .to_string();
+    assert_eq!(none, private);
+    let unknown = Reach::Public
+        .resolve(NO_SUCH_NAME, 25)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert_eq!(unknown, private);
+    let e = Reach::Public
+        .tcp_connect(NO_SUCH_NAME, 25)
+        .await
+        .unwrap_err();
+    assert_eq!(e.to_string(), private);
+    assert!(Reach::Public.refuses_target(NO_SUCH_NAME).await);
+    assert!(
+        Reach::Public
+            .refuses_target(&format!("https://{NO_SUCH_NAME}/hook"))
+            .await
+    );
+
+    // Saving a channel (the check on saving).
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/notifications/channels",
+        Some(json!({
+            "kind": "webhook", "name": "Hook", "url": format!("https://{NO_SUCH_NAME}/hook"),
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(body["error"]["message"], HOSTED);
+
+    // A channel that is there already, sent to.
+    let (status, channel) = call(
+        &app,
+        Method::POST,
+        "/notifications/channels",
+        Some(json!({ "kind": "webhook", "name": "Hook", "url": "https://93.184.216.34/hook" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{channel}");
+    let id = channel["id"].as_str().unwrap();
+    pool.run(
+        rollcall::db::q("UPDATE notification_channels SET url = $1 WHERE id = $2")
+            .bind(format!("https://{NO_SUCH_NAME}/hook"))
+            .bind(uuid::Uuid::parse_str(id).unwrap()),
+    )
+    .await
+    .unwrap();
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &format!("/notifications/channels/{id}/test"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert_eq!(body["error"]["message"], HOSTED);
+
+    // The mail server and the MQTT broker.
+    let (status, saved) = call(
+        &app,
+        Method::PUT,
+        "/admin/integrations",
+        Some(json!({
+            "smtp_host": NO_SUCH_NAME, "smtp_security": "starttls",
+            "smtp_from": "rollcall@example.com",
+            "mqtt_enabled": true, "mqtt_host": NO_SUCH_NAME, "mqtt_tls": "off",
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/admin/integrations/test-email",
+        Some(json!({ "to": "pat@example.com" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert_eq!(body["error"]["message"], HOSTED);
+    mqtt_status_is(&app, &format!("error: {HOSTED}")).await;
+
+    // The backup storage, by its own name and with the bucket's on it.
+    for path_style in [true, false] {
+        let (status, saved) = call(
+            &app,
+            Method::PUT,
+            "/admin/backups/remote",
+            Some(json!({
+                "enabled": true, "endpoint": format!("https://{NO_SUCH_NAME}"),
+                "region": "eu-test-1", "bucket": "attic", "prefix": "rollcall",
+                "access_key": "AKIDEXAMPLE", "secret_key": "secret", "path_style": path_style,
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        let (status, body) = call(&app, Method::POST, "/admin/backups/remote/test", None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(body["error"]["message"], HOSTED);
+    }
+
+    // The model server: saved without a lookup, as any name with a dot is,
+    // and refused when it is asked.
+    let (status, ai) = call(
+        &app,
+        Method::PUT,
+        "/admin/ai",
+        Some(json!({
+            "provider": "local", "url": format!("http://{NO_SUCH_NAME}:11434"),
+            "model": "qwen2.5vl:7b",
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{ai}");
+    let (status, body) = call(&app, Method::POST, "/admin/ai/test", None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["error"]["message"], HOSTED);
+
+    // The link parser, in the words it has for a private address.
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/filaments/parse-url",
+        Some(json!({ "url": format!("https://{NO_SUCH_NAME}/filament") })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(
+        body["error"]["message"],
+        "refusing to fetch a private address"
+    );
+}
+
+/// Whatever reach a caller names, a hosted Rollcall keeps to public
+/// addresses: the lock doesn't depend on every caller asking for it.
+#[tokio::test]
+async fn no_reach_goes_past_public_when_hosted() {
+    let _pool = test_db().await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    for reach in [Reach::Anywhere, Reach::Network, Reach::Public] {
+        for host in ["127.0.0.1", "localhost", "[::1]", "10.0.0.5", "db"] {
+            let e = reach.tcp_connect(host, port).await.unwrap_err();
+            assert!(
+                rollcall::net::is_hosted_refusal(&e),
+                "{reach:?} {host}: {e}"
+            );
+            assert!(reach.refuses_target(host).await, "{reach:?} {host}");
+        }
+        assert!(reach.refuses("192.168.1.20".parse().unwrap()), "{reach:?}");
+        assert!(
+            !reach.refuses("93.184.216.34".parse().unwrap()),
+            "{reach:?}"
+        );
+        let url = |s: &str| url::Url::parse(s).unwrap();
+        assert!(reach.refuses_literal(&url("http://10.0.0.5/")), "{reach:?}");
+        assert!(reach.refuses_literal(&url("http://nas.lan/")), "{reach:?}");
+        assert_eq!(reach.why(), HOSTED, "{reach:?}");
+
+        let client = reach.client(reqwest::Client::builder()).build().unwrap();
+        let e = client
+            .get(format!("http://localhost:{port}/"))
+            .send()
+            .await
+            .unwrap_err();
+        assert!(rollcall::net::is_hosted_refusal(&e), "{reach:?}: {e:?}");
+    }
+    assert!(nothing_came(&listener).await, "something connected");
+}

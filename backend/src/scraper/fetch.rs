@@ -72,17 +72,21 @@ pub async fn validate_target(url: &Url, allow_private: bool) -> Result<Target> {
     }
     let port = url.port_or_known_default().unwrap_or(443);
     let addrs = match tokio::net::lookup_host((host.trim_matches(['[', ']']), port)).await {
-        Ok(a) => a,
+        Ok(a) => a.collect::<Vec<_>>(),
+        // On a hosted Rollcall a name that doesn't resolve is answered as
+        // one with a private address: told apart, the answers would say
+        // which names the hosting's own DNS knows.
+        Err(_) if crate::net::unknown_is_refused() => Vec::new(),
         Err(e) => {
             return Ok(Target::Unresolvable(format!(
                 "could not resolve {host}: {e}"
             )));
         }
     };
-    for addr in addrs {
-        if is_private_ip(addr.ip()) {
-            bail!("refusing to fetch a private address");
-        }
+    if addrs.iter().any(|a| is_private_ip(a.ip()))
+        || (addrs.is_empty() && crate::net::unknown_is_refused())
+    {
+        bail!("refusing to fetch a private address");
     }
     Ok(Target::Ok)
 }

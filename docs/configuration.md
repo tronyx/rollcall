@@ -124,7 +124,9 @@ What connects to internet addresses only:
 - the storage backups are copied to
 - the model server under **Settings › AI**
 
-For each of these, Rollcall checks every address a name has as it connects, and connects to an address it checked. Local names (`localhost`, and names that end in `.local`, `.lan`, `.internal` or `.home.arpa`) are refused, and so is a name without a dot, such as `mosquitto` or `ollama`, since only a local network knows it. A notification channel, the mail server, the MQTT broker, the backup storage and the model server refuse with only "This Rollcall is hosted, so it connects only to internet addresses, not to local network ones.", not with whether anything answered at the address. The link parser refuses with its own message, as it does on any Rollcall.
+For each of these, Rollcall checks every address a name has as it connects, and connects to an address it checked. Local names (`localhost`, and names that end in `.local`, `.lan`, `.internal` or `.home.arpa`) are refused, and so is a name without a dot, such as `mosquitto` or `ollama`, since only a local network knows it. For a notification channel, the mail server, the MQTT broker, the backup storage and the model server, a local address, or a name that leads to one or doesn't resolve, is refused with only "This Rollcall is hosted, so it connects only to internet addresses, not to local network ones.", not with whether anything answered at the address or whether the name exists. The link parser refuses with its own message, as it does on any Rollcall, and it too answers the same for a name that doesn't resolve as for one that leads to a local address.
+
+The setting is not a firewall: it goes by the kind of address, so it can't tell a service of the hosting that listens on an internet address from any other. The hosting service should also restrict the outbound traffic of the container Rollcall runs in.
 
 What the setting leaves alone is what the hosting service sets itself or what is fixed: the database, Rollcall's own health check, the filament catalogs, the OCR models, the exchange rates, `ANTHROPIC_BASE_URL`, Etsy and the update check.
 

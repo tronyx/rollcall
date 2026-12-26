@@ -188,13 +188,12 @@ pub async fn send(server: &ServerRow, m: Mail) -> Result<(), String> {
     // address that was checked. Left to itself, lettre would look the name
     // up again and connect wherever that answer pointed. A refusal says
     // only why: nothing was connected to.
-    let addrs = reach.resolve(host, 0).await.map_err(|e| {
-        if crate::net::is_hosted_refusal(&e) {
-            crate::net::HOSTED_ONLY.to_string()
-        } else {
-            format!("there's no mail server called {host}; check the host name")
-        }
-    })?;
+    // A name that doesn't resolve is refused in the same words, so the
+    // answer doesn't say which names the hosting's own DNS knows.
+    let addrs = reach
+        .resolve(host, 0)
+        .await
+        .map_err(|_| crate::net::HOSTED_ONLY.to_string())?;
     let mut last = None;
     for addr in addrs {
         match transport(server, host, Some(addr.ip()))?
