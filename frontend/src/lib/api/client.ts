@@ -70,6 +70,8 @@ import type {
 	NewLocations,
 	NewPrinter,
 	SaveConnection,
+	DiscoveryResult,
+	ScanRange,
 	Photo,
 	Print,
 	NotificationChannel,
@@ -203,6 +205,11 @@ export interface RequestOptions {
 	 * model). The slow notice says this in place of "taking longer than usual".
 	 */
 	waitingFor?: string;
+	/**
+	 * Milliseconds before it shows as slow, in place of `SLOW_AFTER_MS`, for
+	 * work that is known to take longer than that, like listening for printers.
+	 */
+	slowAfter?: number;
 }
 
 /** Whether an error is a request that was cancelled on purpose, which is nothing to show. */
@@ -297,7 +304,8 @@ async function attempt(
 	write: boolean,
 	timeout: number,
 	outer: AbortSignal | undefined,
-	waitingFor?: string
+	waitingFor?: string,
+	slowAfter: number = SLOW_AFTER_MS
 ): Promise<Attempt> {
 	if (outer?.aborted) return { failed: 'aborted' };
 	const controller = new AbortController();
@@ -327,7 +335,7 @@ async function attempt(
 	const slowTimer = setTimeout(() => {
 		entry.slow = true;
 		tellWatchers();
-	}, SLOW_AFTER_MS);
+	}, slowAfter);
 	try {
 		const res = await fetch(url, { ...init, signal: controller.signal });
 		const text = res.status === 204 ? '' : await res.text().catch(() => null);
@@ -424,7 +432,8 @@ async function answered<T>(
 			write,
 			timeout,
 			opts.signal,
-			opts.waitingFor
+			opts.waitingFor,
+			opts.slowAfter
 		);
 		if ('res' in a) ({ res, text } = a);
 		else if (a.failed === 'retry' && tries < MAX_TRIES) continue;
@@ -541,6 +550,19 @@ export function toQuery(params: object): string {
 
 /** For calls that are slow by nature. */
 const SLOW: RequestOptions = { timeout: SLOW_TIMEOUT_MS };
+const FINDING_WAIT = 'Rollcall is still looking for printers on your network.';
+/** For listening for printers, which takes 6 seconds: slow only well past that. */
+const LISTENING: RequestOptions = {
+	timeout: SLOW_TIMEOUT_MS,
+	waitingFor: FINDING_WAIT,
+	slowAfter: 10_000
+};
+/** For scanning a range for printers, which can take 20 seconds. */
+const SCANNING: RequestOptions = {
+	timeout: SLOW_TIMEOUT_MS,
+	waitingFor: FINDING_WAIT,
+	slowAfter: 25_000
+};
 /** For calls that wait on the AI model, which can take a while to start. */
 const AI: RequestOptions = {
 	timeout: SLOW_TIMEOUT_MS,
@@ -827,6 +849,11 @@ export const api = {
 		request<PrinterConnection>('PUT', `/printers/${printerId}/connection`, body, SLOW),
 	deleteConnection: (printerId: string) =>
 		request<void>('DELETE', `/printers/${printerId}/connection`),
+	/** Listens for printers that announce themselves on the network, for about 6 seconds. */
+	findPrinters: () => request<DiscoveryResult>('GET', '/printer-discovery', undefined, LISTENING),
+	/** Tries each address of a range for a printer, for up to 20 seconds. */
+	scanForPrinters: (body: ScanRange) =>
+		request<DiscoveryResult>('POST', '/printer-discovery/scan', body, SCANNING),
 	setPrinterSlot: (printerId: string, slot: number, spoolId: string | null) =>
 		request<PrinterSlot[]>('PUT', `/printers/${printerId}/slots/${slot}`, { spool_id: spoolId }),
 	equipment: (filter: EquipmentFilter = {}) =>

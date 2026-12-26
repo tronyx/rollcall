@@ -83,6 +83,9 @@ export type PrinterSlot = S['PrinterSlot'];
 export type LoadedSpool = S['LoadedSpool'];
 export type PrinterConnection = S['PrinterConnection'];
 export type SaveConnection = S['SaveConnection'];
+export type FoundPrinter = S['FoundPrinter'];
+export type DiscoveryResult = S['DiscoveryResult'];
+export type ScanRange = S['ScanRange'];
 /** The values you can tune per printer. Empty ones fall back to the filament's. */
 export type TunedValues = Pick<
 	S['TunedSettings'],

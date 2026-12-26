@@ -247,6 +247,12 @@ export const HELP = {
 		text: 'An application key from OctoPrint’s Settings › Application Keys: enter a name such as Rollcall and choose Generate. With a secret key, which a new install makes, it’s kept encrypted and a backup brings it back on a server with the same key.',
 		doc: 'prints/#-straight-from-octoprint'
 	},
+	'conn.find': {
+		text: 'Rollcall listens for about 6 seconds for Bambu Lab, Klipper, OctoPrint and Prusa printers on your network. Picking one fills in its address, and a Bambu Lab printer’s serial number. You still enter the access code, password or API key, and nothing is saved until you save.'
+	},
+	'conn.find.range': {
+		text: 'The addresses to try, for printers Rollcall can’t hear, as in Docker without host networking. A network of up to 256 addresses (192.168.1.0/24), a first and last address (192.168.1.20-192.168.1.40) or one address. Local network addresses only.'
+	},
 	'conn.enabled': {
 		text: 'While it’s ticked, Rollcall follows the printer and logs each print when it ends. Untick it to pause that and keep the settings.',
 		doc: 'prints/#-prints-from-your-slicer'

@@ -1,4 +1,19 @@
-import type { AmsUnit, PrinterConnection, PrinterLive, PrintSlot, Tray } from '#lib/api/types.ts';
+import type {
+	AmsUnit,
+	ConnectionKind,
+	PrinterConnection,
+	PrinterLive,
+	PrintSlot,
+	Tray
+} from '#lib/api/types.ts';
+
+/** The kinds of printer Rollcall connects to, as the connection form names them. */
+export const CONNECTION_KINDS: { kind: ConnectionKind; label: string }[] = [
+	{ kind: 'bambu', label: 'Bambu Lab' },
+	{ kind: 'moonraker', label: 'Klipper (Moonraker), Snapmaker U1' },
+	{ kind: 'prusalink', label: 'Prusa (PrusaLink)' },
+	{ kind: 'octoprint', label: 'OctoPrint' }
+];
 
 /**
  * The AMS unit a Bambu Lab slot is in and its place there, both from 0:
