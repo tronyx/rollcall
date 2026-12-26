@@ -79,12 +79,21 @@
 	async function useFound(p: FoundPrinter) {
 		form.kind = p.kind;
 		form.host = p.host;
+		// A code already typed was for another printer: it isn't sent to this one.
+		form.secret = '';
 		if (p.kind === 'bambu') form.serial = p.serial ?? '';
 		await tick();
 		formEl?.querySelector<HTMLInputElement>('[data-secret]')?.focus();
 	}
-	/** A secret saved for the kind of printer picked now. */
-	const keepsSecret = $derived(!!connection?.has_secret && connection.kind === form.kind);
+	/**
+	 * A secret saved for the kind of printer picked now, at the address it was
+	 * saved for. The server keeps it only then: it isn't sent to a new address.
+	 */
+	const keepsSecret = $derived(
+		!!connection?.has_secret &&
+			connection.kind === form.kind &&
+			connection.host.trim().toLowerCase() === form.host.trim().toLowerCase()
+	);
 	let busy = $state(false);
 	let error = $state<string | null>(null);
 	let confirmRemove = $state(false);

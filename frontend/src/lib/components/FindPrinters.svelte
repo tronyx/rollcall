@@ -1,8 +1,8 @@
 <script lang="ts">
 	// Looks for printers on the network, for the connection form: it lists
 	// what answered, and the one you pick fills in the form. It saves nothing.
-	import { tick } from 'svelte';
-	import { api, ApiError } from '#lib/api/client.ts';
+	import { onDestroy, tick } from 'svelte';
+	import { api, ApiError, isAborted } from '#lib/api/client.ts';
 	import type { DiscoveryResult, FoundPrinter } from '#lib/api/types.ts';
 	import { CONNECTION_KINDS } from '#lib/util/printerSlots.ts';
 	import Notice from './Notice.svelte';
@@ -33,6 +33,11 @@
 	const kindLabel = (p: FoundPrinter) =>
 		CONNECTION_KINDS.find((k) => k.kind === p.kind)?.label ?? p.kind;
 
+	// The search that is running is dropped when the form closes, so the server
+	// stops looking and the next search doesn't find it still busy.
+	let asking: AbortController | null = null;
+	onDestroy(() => asking?.abort());
+
 	async function search(by: 'listen' | 'scan') {
 		if (busy) return;
 		if (by === 'scan' && !range.trim()) {
@@ -42,13 +47,17 @@
 		busy = by;
 		error = null;
 		rangeError = null;
+		const mine = new AbortController();
+		asking = mine;
 		try {
 			const found =
 				by === 'scan'
-					? await api.scanForPrinters({ range: range.trim() })
-					: await api.findPrinters();
+					? await api.scanForPrinters({ range: range.trim() }, mine.signal)
+					: await api.findPrinters(mine.signal);
 			result = { ...found, by };
 		} catch (err) {
+			// The form closed: there is nowhere left to say anything.
+			if (isAborted(err)) return;
 			if (err instanceof ApiError && err.status === 403) {
 				// The buttons go, so focus moves to what is said in their place.
 				// The client never leaves a refusal without words (`errorMessage`).
@@ -61,6 +70,7 @@
 			if (by === 'scan') rangeError = message;
 			else error = message;
 		} finally {
+			if (asking === mine) asking = null;
 			busy = null;
 		}
 	}
@@ -153,7 +163,9 @@
 					{:else}
 						No printers answered. If Rollcall runs in Docker on its default network, it can’t hear
 						printers announce themselves: scan an address range instead, or run the container with
-						host networking. A printer that is off or on another network doesn’t answer either.
+						host networking. A firewall on the machine Rollcall runs on that blocks UDP ports 2021
+						and 5353 does the same. A printer that is off or on another network doesn’t answer
+						either.
 					{/if}
 				</p>
 			{:else}

@@ -36,6 +36,23 @@ function found(printers: FoundPrinter[], notes: string[] = []): DiscoveryResult 
 	return { printers, notes };
 }
 
+/** A server that never answers: gives the signal of each request, to see it dropped. */
+function hangingServer(): AbortSignal[] {
+	const signals: AbortSignal[] = [];
+	vi.stubGlobal(
+		'fetch',
+		vi.fn(
+			(_url: string | URL, init?: RequestInit) =>
+				new Promise<Response>((_, reject) => {
+					const signal = init!.signal!;
+					signals.push(signal);
+					signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+				})
+		)
+	);
+	return signals;
+}
+
 const find = () => fireEvent.click(screen.getByRole('button', { name: 'Find printers' }));
 
 async function openScan(range: string) {
@@ -99,6 +116,8 @@ describe('FindPrinters', () => {
 		expect(why.textContent).toMatch(/default network/);
 		expect(why.textContent).toMatch(/can’t hear/);
 		expect(why.textContent).toMatch(/host networking/);
+		expect(why.textContent).toMatch(/firewall on the machine Rollcall runs on/);
+		expect(why.textContent).toMatch(/UDP ports 2021\s+and\s+5353/);
 		expect(screen.getByRole('button', { name: 'Scan an address range' })).toBeTruthy();
 		expect(screen.queryByRole('listitem')).toBeNull();
 	});
@@ -234,6 +253,27 @@ describe('FindPrinters', () => {
 		})) as HTMLButtonElement;
 		expect(again.disabled).toBe(false);
 	});
+
+	it('drops the search that is running when it goes away', async () => {
+		const signals = hangingServer();
+		const { unmount } = render(FindPrinters, { onpick: () => {} });
+		await find();
+		await waitFor(() => expect(signals).toHaveLength(1));
+		expect(signals[0].aborted).toBe(false);
+
+		unmount();
+		expect(signals[0].aborted).toBe(true);
+	});
+
+	it('drops a scan that is running when it goes away', async () => {
+		const signals = hangingServer();
+		const { unmount } = render(FindPrinters, { onpick: () => {} });
+		await openScan('192.168.1.0/24');
+		await waitFor(() => expect(signals).toHaveLength(1));
+
+		unmount();
+		expect(signals[0].aborted).toBe(true);
+	});
 });
 
 describe('PrinterConnection with a found printer', () => {
@@ -340,6 +380,77 @@ describe('PrinterConnection with a found printer', () => {
 
 		expect((screen.getByLabelText('IP address *') as HTMLInputElement).value).toBe('192.168.1.51');
 		expect((screen.getByLabelText('Serial number *') as HTMLInputElement).value).toBe('');
+	});
+
+	const saved = {
+		kind: 'bambu',
+		host: '192.168.1.50',
+		serial: '01P00A123456789',
+		username: null,
+		enabled: true,
+		has_secret: true,
+		slots: [],
+		live: { state: 'offline', trays: [] }
+	} as unknown as PrinterConnectionType;
+
+	it("doesn't send a code typed for one printer to another one you pick", async () => {
+		fakeServer(() => found([bambu, prusa]));
+		await openForm();
+		const code = screen.getByLabelText('Access code *') as HTMLInputElement;
+		await fireEvent.input(code, { target: { value: 'typed-before' } });
+		expect(code.value).toBe('typed-before');
+		await use(1);
+
+		const password = (await screen.findByLabelText('Password *')) as HTMLInputElement;
+		expect(password.value).toBe('');
+	});
+
+	it('asks for the code again when the printer you pick is at a new address', async () => {
+		fakeServer(() => found([{ ...bambu, host: '192.168.1.51' }]));
+		await openForm(saved);
+		// At the address it was saved for, the saved code is kept.
+		const kept = screen.getByLabelText('Access code') as HTMLInputElement;
+		expect(kept.placeholder).toBe('Saved; leave empty to keep it');
+		expect(kept.required).toBe(false);
+		await use(0);
+
+		// The server doesn't send a saved code to a new address.
+		const code = (await screen.findByLabelText('Access code *')) as HTMLInputElement;
+		expect(code.placeholder).toBe('12345678');
+		expect(code.required).toBe(true);
+
+		// Back at the saved address, however it is typed, it is kept again.
+		await fireEvent.input(screen.getByLabelText('IP address *'), {
+			target: { value: ' 192.168.1.50 ' }
+		});
+		const again = (await screen.findByLabelText('Access code')) as HTMLInputElement;
+		expect(again.placeholder).toBe('Saved; leave empty to keep it');
+		expect(again.required).toBe(false);
+	});
+
+	it('drops the search that is running when the form is closed', async () => {
+		const signals = hangingServer();
+		await openForm();
+		await waitFor(() => expect(signals).toHaveLength(1));
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+		expect(signals[0].aborted).toBe(true);
+		expect(screen.queryByRole('button', { name: 'Looking for printers…' })).toBeNull();
+	});
+
+	it('closes the list of printers found when the form is saved', async () => {
+		const asked = fakeServer(({ method }) => (method === 'PUT' ? saved : found([bambu])));
+		const { container } = await openForm();
+		await use(0);
+		await fireEvent.input(screen.getByLabelText('Access code *'), {
+			target: { value: '12345678' }
+		});
+		await fireEvent.submit(container.querySelector('form')!);
+
+		await waitFor(() => expect(asked.some((a) => a.method === 'PUT')).toBe(true));
+		// No list is left to mark: the next search marks the printer "Already added".
+		await waitFor(() => expect(screen.queryByRole('list', { name: 'Printers found' })).toBeNull());
+		expect(screen.queryByRole('button', { name: 'Find printers' })).toBeNull();
 	});
 
 	it("doesn't save the form when you press Enter in the range field", async () => {

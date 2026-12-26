@@ -851,10 +851,11 @@ export const api = {
 	deleteConnection: (printerId: string) =>
 		request<void>('DELETE', `/printers/${printerId}/connection`),
 	/** Listens for printers that announce themselves on the network, for about 6 seconds. */
-	findPrinters: () => request<DiscoveryResult>('GET', '/printer-discovery', undefined, LISTENING),
+	findPrinters: (signal?: AbortSignal) =>
+		request<DiscoveryResult>('GET', '/printer-discovery', undefined, { ...LISTENING, signal }),
 	/** Tries each address of a range for a printer, for up to 20 seconds. */
-	scanForPrinters: (body: ScanRange) =>
-		request<DiscoveryResult>('POST', '/printer-discovery/scan', body, SCANNING),
+	scanForPrinters: (body: ScanRange, signal?: AbortSignal) =>
+		request<DiscoveryResult>('POST', '/printer-discovery/scan', body, { ...SCANNING, signal }),
 	setPrinterSlot: (printerId: string, slot: number, spoolId: string | null) =>
 		request<PrinterSlot[]>('PUT', `/printers/${printerId}/slots/${slot}`, { spool_id: spoolId }),
 	equipment: (filter: EquipmentFilter = {}) =>

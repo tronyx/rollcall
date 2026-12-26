@@ -56,7 +56,7 @@ When a printer isn't listed, choose **Scan an address range** and enter the addr
 - a first and a last address in the same `/24`, as `192.168.1.20-192.168.1.40`.
 - one address, as `192.168.1.50`.
 
-Rollcall asks each address what it is on the printer ports only (8883 and 990 for Bambu Lab, 7125, 80 and 5000), 64 connections at a time, and stops after 20 seconds at most with what it found by then.
+Rollcall asks each address what it is on the printer ports only (8883 and 990 for Bambu Lab, 7125, 80 and 5000), 64 checks at a time (one check is one port of one address), and stops after 20 seconds at most with what it found by then.
 
 Things to know:
 
@@ -65,6 +65,7 @@ Things to know:
 - Rollcall in Docker on the default bridge network hears no announcements, so **Find printers** lists nothing there. Scan an address range, or [run the container on the host's network](docker.md#-finding-printers-from-a-container).
 - Rollcall looks once at a time. A second search while one runs is told to try again in a few seconds.
 - A Klipper printer whose Moonraker asks for sign-in may not be recognized by a scan. **Find printers** still lists it when Moonraker announces itself.
+- Rollcall talks to Klipper, OctoPrint and Prusa printers over plain HTTP only. One that announces itself on port 443, as OctoPrint behind an HTTPS proxy does, is listed as `address:443`, and Rollcall can't connect to it there. Type the address and port where it answers over plain HTTP instead, such as `192.168.1.80:5000`.
 - Nothing on the network proves which device is the printer, so one serial number at two addresses shows as two entries. Pick the address you know.
 - A found printer is only an address to fill in. Rollcall connects when you save the form, with the code, password or key you enter.
 
