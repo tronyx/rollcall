@@ -1,9 +1,10 @@
 //! Printer connections other than Bambu Lab: Klipper (Moonraker over HTTP and its WebSocket), PrusaLink, OctoPrint, and a nozzle per tool.
 
 use super::*;
+use rollcall::net::Reach;
 
 /// A Moonraker that serves a print history the test changes as it goes.
-mod sim_moonraker {
+pub(crate) mod sim_moonraker {
     use axum::{
         Json, Router,
         extract::{Path, State},
@@ -165,7 +166,7 @@ async fn prints_from_a_klipper_printer() {
         base: moonraker::base_url(&format!("127.0.0.1:{port}")),
         api_key: Some(key.into()),
         every: std::time::Duration::from_millis(50),
-        public_only: false,
+        dial: Reach::Anywhere.into(),
     };
 
     // A wrong key is turned away, in words the person can act on.
@@ -175,7 +176,7 @@ async fn prints_from_a_klipper_printer() {
     // name: the address is checked as the client connects.
     let refused = moonraker::Client::new(moonraker::Target {
         base: moonraker::base_url(&format!("localhost:{port}")),
-        public_only: true,
+        dial: Reach::Public.into(),
         ..target("nope")
     })
     .status()
@@ -429,7 +430,7 @@ async fn prints_from_a_klipper_printer() {
 }
 
 /// A Prusa printer's PrusaLink, behind HTTP Digest sign-in.
-mod sim_prusalink {
+pub(crate) mod sim_prusalink {
     use axum::{
         Json, Router,
         extract::State,
@@ -484,6 +485,9 @@ mod sim_prusalink {
                     header::WWW_AUTHENTICATE,
                     r#"Digest realm="Printer API", nonce="4f5e", qop="auth", algorithm=MD5"#,
                 )],
+                // A page about signing in, far longer than Rollcall reads:
+                // it is still coming when the signed-in request is made.
+                "Unauthorized\n".repeat(96 * 1024),
             )
                 .into_response()
         })
@@ -627,7 +631,7 @@ async fn prints_from_a_prusa_printer() {
         username: Some("maker".into()),
         secret: Some(pass.into()),
         every: std::time::Duration::from_millis(50),
-        public_only: false,
+        dial: Reach::Anywhere.into(),
     };
     let wrong = prusalink::Client::new(target("nope")).status().await;
     assert!(matches!(wrong, Err(http::Error::Denied)), "{wrong:?}");
@@ -740,7 +744,7 @@ async fn prints_from_a_prusa_printer() {
     task.abort();
 }
 
-mod sim_octoprint {
+pub(crate) mod sim_octoprint {
     use axum::{
         Json, Router,
         extract::State,
@@ -902,7 +906,7 @@ async fn prints_from_octoprint() {
         base: http::base_url(&format!("127.0.0.1:{port}"), None),
         api_key: key.into(),
         every: std::time::Duration::from_millis(40),
-        public_only: false,
+        dial: Reach::Anywhere.into(),
     };
     // A wrong key is turned away, and an owner who may not reach the local
     // network doesn't get through by name.
@@ -910,7 +914,7 @@ async fn prints_from_octoprint() {
     assert!(matches!(wrong, Err(http::Error::Denied)), "{wrong:?}");
     let refused = octoprint::Client::new(octoprint::Target {
         base: http::base_url(&format!("localhost:{port}"), None),
-        public_only: true,
+        dial: Reach::Public.into(),
         ..target("octo-key")
     })
     .job()
@@ -1402,7 +1406,7 @@ async fn klipper_over_the_websocket() {
         base: moonraker::base_url(&format!("127.0.0.1:{port}")),
         api_key: Some("secret-key".into()),
         every: std::time::Duration::from_millis(50),
-        public_only: false,
+        dial: Reach::Anywhere.into(),
     };
     let live = Arc::new(tokio::sync::RwLock::new(rollcall::models::Live::default()));
     let task = tokio::spawn(rollcall::connect::follow_moonraker(
@@ -1937,7 +1941,7 @@ async fn prints_from_a_snapmaker_u1() {
             base: moonraker::base_url(&format!("127.0.0.1:{port}")),
             api_key: None,
             every: std::time::Duration::from_millis(50),
-            public_only: false,
+            dial: Reach::Anywhere.into(),
         },
         live.clone(),
     ));

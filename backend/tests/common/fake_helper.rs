@@ -115,9 +115,20 @@ pub(crate) struct FakeHelper {
     closed: Closed,
     asked: Arc<Mutex<Vec<(String, u16)>>>,
     refusing: Arc<Mutex<Option<Refusal>>>,
+    streams: Streams,
 }
 
 impl FakeHelper {
+    /// How many connections to printers the helper has open now.
+    pub(crate) fn open(&self) -> usize {
+        self.streams.0.lock().unwrap().0
+    }
+
+    /// The most connections it had open at the same time.
+    pub(crate) fn most_open(&self) -> usize {
+        self.streams.0.lock().unwrap().1
+    }
+
     /// Goes away as a helper whose computer was turned off does: the
     /// connection drops, with no goodbye.
     pub(crate) async fn stop(mut self) {
@@ -206,10 +217,25 @@ impl Stream for Frames {
 struct Counted {
     io: TcpStream,
     open: Option<(FtpsOpen, String)>,
+    streams: Streams,
+}
+
+/// How many connections a fake helper has open now, and the most it had
+/// open at once.
+#[derive(Clone, Default)]
+struct Streams(Arc<Mutex<(usize, usize)>>);
+
+impl Streams {
+    fn opened(&self) {
+        let mut s = self.0.lock().unwrap();
+        s.0 += 1;
+        s.1 = s.1.max(s.0);
+    }
 }
 
 impl Drop for Counted {
     fn drop(&mut self) {
+        self.streams.0.lock().unwrap().0 -= 1;
         if let Some((open, host)) = self.open.take()
             && let Some(n) = open.lock().unwrap().get_mut(&host)
         {
@@ -288,10 +314,13 @@ pub(crate) async fn fake_helper_on(
     let asked = Arc::new(Mutex::new(Vec::new()));
     let refusing = Arc::new(Mutex::new(None::<Refusal>));
     let network = Arc::new(network);
+    let streams = Streams::default();
+    let counted = streams.clone();
     let driver = Mux::helper(sink, stream, {
         let (allow, asked, refusing) = (allow.clone(), asked.clone(), refusing.clone());
         move |host: String, port: u16| {
             let (allow, ftps, network) = (allow.clone(), ftps.clone(), network.clone());
+            let streams = counted.clone();
             asked.lock().unwrap().push((host.clone(), port));
             let refusing = refusing.lock().unwrap().clone();
             async move {
@@ -318,7 +347,8 @@ pub(crate) async fn fake_helper_on(
                     *ftps.lock().unwrap().entry(host.clone()).or_default() += 1;
                     (ftps, host)
                 });
-                Ok(Box::new(Counted { io, open }) as BoxIo)
+                streams.opened();
+                Ok(Box::new(Counted { io, open, streams }) as BoxIo)
             }
         }
     });
@@ -339,5 +369,6 @@ pub(crate) async fn fake_helper_on(
         closed,
         asked,
         refusing,
+        streams,
     }
 }

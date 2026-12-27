@@ -47,8 +47,6 @@ pub use follow_bambu::follow as follow_bambu;
 #[doc(hidden)]
 pub use follow_moonraker::follow as follow_moonraker;
 #[doc(hidden)]
-pub use follow_moonraker::follow_through as follow_moonraker_through;
-#[doc(hidden)]
 pub use follow_octoprint::follow as follow_octoprint;
 #[doc(hidden)]
 pub use follow_prusalink::follow as follow_prusalink;
@@ -237,21 +235,21 @@ impl Connections {
                 self.events.clone(),
                 row.clone(),
                 live.clone(),
-                reach,
+                dial::Dial::Direct(reach),
             )),
             Some(ConnectionKind::PrusaLink) => self.events.spawn(follow_prusalink::run(
                 self.pool.clone(),
                 self.events.clone(),
                 row.clone(),
                 live.clone(),
-                reach,
+                dial::Dial::Direct(reach),
             )),
             Some(ConnectionKind::OctoPrint) => self.events.spawn(follow_octoprint::run(
                 self.pool.clone(),
                 self.events.clone(),
                 row.clone(),
                 live.clone(),
-                reach,
+                dial::Dial::Direct(reach),
             )),
             None => return,
         };

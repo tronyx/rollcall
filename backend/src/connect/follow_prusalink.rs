@@ -3,6 +3,7 @@
 //! job that ends is logged.
 
 use super::{
+    dial::Dial,
     http,
     log::{announce, job_done, log_on_tools, retried},
     prusalink,
@@ -13,30 +14,31 @@ use crate::{
     events::Events,
     gcode::SlicedPrint,
     models::{LinkState, Live},
-    net::Reach,
     repo::{connections, connections::Stored},
 };
 use std::{convert::Infallible, sync::Arc, time::Duration};
 use tokio::sync::{Mutex, RwLock};
 use uuid::Uuid;
 
-/// `reach`: how far the owner may connect. Short of an admin's, every
-/// connection checks where it goes.
+/// `dial`: how the printer's connections are opened. Directly, that is as
+/// far as the owner may connect: short of an admin's reach, every
+/// connection checks where it goes. Through a helper, all of them are the
+/// helper's.
 pub(super) async fn run(
     pool: Db,
     events: Events,
     row: Stored,
     live: Arc<RwLock<Live>>,
-    reach: Reach,
+    dial: Dial,
 ) {
     let target = prusalink::Target {
         base: http::base_url(&row.host, None),
         username: row.username.clone().filter(|u| !u.is_empty()),
         secret: row.secret.clone().filter(|k| !k.is_empty()),
         every: Duration::from_secs(5),
-        public_only: reach == Reach::Public,
+        dial,
     };
-    let client = prusalink::Client::with_http(target.clone(), http::client_within(reach));
+    let client = prusalink::Client::new(target.clone());
     follow_with(
         pool,
         events,
@@ -64,6 +66,7 @@ fn prusalink_reason(host: &str, e: &http::Error) -> String {
              on, and that the address is right."
         ),
         http::Error::Other(e) => format!("Lost the connection to PrusaLink: {e}"),
+        http::Error::Helper { shown } => (*shown).into(),
     }
 }
 

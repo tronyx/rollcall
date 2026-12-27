@@ -23,11 +23,13 @@ pub struct Target {
     pub api_key: Option<String>,
     /// How often to ask the printer what it's doing.
     pub every: Duration,
-    /// Refuse local network addresses and redirects.
-    pub public_only: bool,
+    /// How its connections are opened: from Rollcall, as far as the
+    /// printer's owner may connect, or through a helper.
+    pub dial: Dial,
 }
 
 pub use super::http::Error;
+use super::{dial::Dial, http::Http};
 
 /// `http://{host}:7125`, or the host's own port if it names one.
 pub fn base_url(host: &str) -> String {
@@ -394,22 +396,16 @@ pub struct Klipper {
 
 /// Talks to one Moonraker.
 pub struct Client {
-    http: reqwest::Client,
+    http: Http,
     target: Target,
 }
 
 impl Client {
-    /// For tests, which point it at a simulated printer: without
-    /// `public_only` it is an admin's reach. (On a hosted Rollcall every
-    /// reach is public addresses only: `Reach::effective`.)
-    #[doc(hidden)]
+    /// Asks the way `target.dial` says: directly, with a client made for
+    /// how far the printer's owner may connect (see `http::client_within`),
+    /// or through a helper.
     pub fn new(target: Target) -> Self {
-        Self::with_http(target.clone(), super::http::client(target.public_only))
-    }
-
-    /// With a client made for how far the printer's owner may connect
-    /// (see `http::client_within`).
-    pub fn with_http(target: Target, http: reqwest::Client) -> Self {
+        let http = Http::through(&target.dial, &target.base);
         Self { http, target }
     }
 
@@ -419,14 +415,15 @@ impl Client {
     }
 
     async fn get(&self, path: &str, query: &[(&str, &str)]) -> Result<reqwest::Response, Error> {
-        let mut req = self
-            .http
-            .get(format!("{}{path}", self.target.base))
-            .query(query);
-        if let Some(key) = &self.target.api_key {
-            req = req.header("X-Api-Key", key);
+        let mut url = format!("{}{path}", self.target.base);
+        if !query.is_empty() {
+            url = reqwest::Url::parse_with_params(&url, query)
+                .map_err(|e| Error::Other(e.to_string()))?
+                .into();
         }
-        Ok(req.send().await?.error_for_status()?)
+        let key = self.target.api_key.as_deref();
+        let headers: Vec<_> = key.map(|key| ("X-Api-Key", key)).into_iter().collect();
+        Ok(self.http.get(&url, &headers).await?.error_for_status()?)
     }
 
     async fn json(&self, path: &str, query: &[(&str, &str)]) -> Result<Value, Error> {

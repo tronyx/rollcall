@@ -6,7 +6,6 @@
 
 use super::{
     dial::Dial,
-    http,
     log::{announce, announce_slots, log_used_on_tools, retried},
     moonraker,
     moonraker_ws::{self, Notice},
@@ -16,40 +15,30 @@ use crate::{
     db::Db,
     events::Events,
     models::{LinkState, Live},
-    net::Reach,
     repo::{connections, connections::Stored},
 };
 use std::{collections::BTreeMap, convert::Infallible, sync::Arc, time::Duration};
 use tokio::{sync::RwLock, time::Instant};
 use uuid::Uuid;
 
-/// `reach`: how far the owner may connect. Short of an admin's, every
-/// connection checks where it goes.
+/// `dial`: how the printer's connections are opened. Directly, that is as
+/// far as the owner may connect: short of an admin's reach, every
+/// connection checks where it goes. Through a helper, all of them are the
+/// helper's.
 pub(super) async fn run(
     pool: Db,
     events: Events,
     row: Stored,
     live: Arc<RwLock<Live>>,
-    reach: Reach,
+    dial: Dial,
 ) {
     let target = moonraker::Target {
         base: moonraker::base_url(&row.host),
         api_key: row.secret.clone().filter(|k| !k.is_empty()),
         every: Duration::from_secs(5),
-        public_only: reach == Reach::Public,
+        dial,
     };
-    let client = moonraker::Client::with_http(target.clone(), http::client_within(reach));
-    follow_with(
-        pool,
-        events,
-        row.printer_id,
-        row.owner_id,
-        client,
-        target,
-        Dial::Direct(reach),
-        live,
-    )
-    .await
+    follow(pool, events, row.printer_id, row.owner_id, target, live).await
 }
 
 /// A plain reason Moonraker can't be followed.
@@ -66,6 +55,7 @@ fn moonraker_reason(host: &str, e: &moonraker::Error) -> String {
              and port are right."
         ),
         moonraker::Error::Other(e) => format!("Lost the connection to Moonraker: {e}"),
+        moonraker::Error::Helper { shown } => (*shown).into(),
     }
 }
 
@@ -80,52 +70,13 @@ pub async fn follow(
     target: moonraker::Target,
     live: Arc<RwLock<Live>>,
 ) {
-    let client = moonraker::Client::new(target.clone());
-    let reach = if target.public_only {
-        Reach::Public
-    } else {
-        Reach::Anywhere
-    };
-    let dial = Dial::Direct(reach);
-    follow_with(pool, events, printer_id, owner, client, target, dial, live).await
-}
-
-/// [`follow`], with Moonraker's WebSocket opened the way `dial` says. For
-/// tests of a socket that goes through a helper; the HTTP requests don't
-/// yet, and are made as `target` says.
-#[doc(hidden)]
-pub async fn follow_through(
-    pool: Db,
-    events: Events,
-    printer_id: Uuid,
-    owner: Uuid,
-    target: moonraker::Target,
-    dial: Dial,
-    live: Arc<RwLock<Live>>,
-) {
-    let client = moonraker::Client::new(target.clone());
-    follow_with(pool, events, printer_id, owner, client, target, dial, live).await
-}
-
-#[allow(clippy::too_many_arguments)]
-async fn follow_with(
-    pool: Db,
-    events: Events,
-    printer_id: Uuid,
-    owner: Uuid,
-    client: moonraker::Client,
-    target: moonraker::Target,
-    dial: Dial,
-    live: Arc<RwLock<Live>>,
-) {
     let link = Moonraker {
         pool,
         events,
         printer_id,
         owner,
-        client,
+        client: moonraker::Client::new(target.clone()),
         target,
-        dial,
         socket_after: Instant::now(),
         socket_fails: 0,
         tags_seen: BTreeMap::new(),
@@ -151,9 +102,9 @@ struct Moonraker {
     printer_id: Uuid,
     owner: Uuid,
     client: moonraker::Client,
+    /// Where Moonraker is, and how its connections are opened: the HTTP
+    /// requests and the socket alike.
     target: moonraker::Target,
-    /// How the socket is opened.
-    dial: Dial,
     /// When the socket is tried next, and how often it failed in a row.
     socket_after: Instant,
     socket_fails: u32,
@@ -218,7 +169,7 @@ impl Moonraker {
             ),
             None => None,
         };
-        moonraker_ws::Feed::open(&self.dial, &self.target.base, token.as_deref()).await
+        moonraker_ws::Feed::open(&self.target.dial, &self.target.base, token.as_deref()).await
     }
 
     /// Reads the print history, logs what ended, and shows the printer's

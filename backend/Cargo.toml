@@ -19,6 +19,11 @@ http-body-util = "0.1"
 # Names the frames of a request body that is read from the disk as it is sent
 # (a backup copied to remote storage); already in the tree through axum.
 http-body = "1"
+# A printer's HTTP API asked through a helper's tunnel: an HTTP/1 client over
+# a connection that is already open. Both are already in the tree through
+# axum and reqwest.
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
 tower-http = { version = "0.7", features = ["catch-panic", "cors", "trace", "compression-gzip"] }
 
 # Database

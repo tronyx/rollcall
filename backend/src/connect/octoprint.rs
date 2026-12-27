@@ -4,7 +4,10 @@
 //! takes as a length and a volume. Rollcall turns that into grams with the
 //! diameter and density of the filament on the tool.
 
-use super::http::{self, Error};
+use super::{
+    dial::Dial,
+    http::{self, Error, Http},
+};
 use crate::models::{Live, Tray};
 use rust_decimal::{Decimal, prelude::FromPrimitive};
 use serde_json::Value;
@@ -19,8 +22,9 @@ pub struct Target {
     pub api_key: String,
     /// How often to ask what the printer is doing.
     pub every: Duration,
-    /// Refuse local network addresses and redirects.
-    pub public_only: bool,
+    /// How its connections are opened: from Rollcall, as far as the
+    /// printer's owner may connect, or through a helper.
+    pub dial: Dial,
 }
 
 /// The filament one tool takes for the job, by OctoPrint's analysis.
@@ -161,22 +165,16 @@ pub fn grams(
 
 /// Talks to one OctoPrint.
 pub struct Client {
-    http: reqwest::Client,
+    http: Http,
     target: Target,
 }
 
 impl Client {
-    /// For tests, which point it at a simulated printer: without
-    /// `public_only` it is an admin's reach. (On a hosted Rollcall every
-    /// reach is public addresses only: `Reach::effective`.)
-    #[doc(hidden)]
+    /// Asks the way `target.dial` says: directly, with a client made for
+    /// how far the printer's owner may connect (see `http::client_within`),
+    /// or through a helper.
     pub fn new(target: Target) -> Self {
-        Self::with_http(target.clone(), http::client(target.public_only))
-    }
-
-    /// With a client made for how far the printer's owner may connect
-    /// (see `http::client_within`).
-    pub fn with_http(target: Target, http: reqwest::Client) -> Self {
+        let http = Http::through(&target.dial, &target.base);
         Self { http, target }
     }
 
@@ -185,12 +183,10 @@ impl Client {
         self.target.every
     }
 
-    async fn get(&self, path: &str) -> Result<reqwest::Response, reqwest::Error> {
-        self.http
-            .get(format!("{}{path}", self.target.base))
-            .header("X-Api-Key", &self.target.api_key)
-            .send()
-            .await
+    async fn get(&self, path: &str) -> Result<reqwest::Response, Error> {
+        let url = format!("{}{path}", self.target.base);
+        let headers = [("X-Api-Key", self.target.api_key.as_str())];
+        self.http.get(&url, &headers).await
     }
 
     async fn json(&self, path: &str) -> Result<Value, Error> {

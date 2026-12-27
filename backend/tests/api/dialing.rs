@@ -1,15 +1,17 @@
-//! Printer connections opened through a helper: the socket-level ones, a
-//! Bambu Lab printer's MQTT and FTPS and Moonraker's WebSocket.
+//! Printer connections opened through a helper: a Bambu Lab printer's MQTT
+//! and FTPS, Moonraker's WebSocket, and the HTTP APIs of Moonraker,
+//! OctoPrint and PrusaLink.
 
-use super::printers::sim_moonraker_ws;
+use super::printers::{sim_moonraker, sim_moonraker_ws, sim_octoprint, sim_prusalink};
 use super::tunnel::setup;
 use super::*;
-use common::fake_helper::{Allow, Network, entry, fake_helper, fake_helper_on, hello};
-use rollcall::connect::{bambu, dial::Dial, moonraker};
+use common::fake_helper::{Allow, FakeHelper, Network, entry, fake_helper, fake_helper_on, hello};
+use rollcall::connect::{bambu, dial::Dial, http, moonraker, octoprint, prusalink};
 use rollcall::models::{LinkState, Live};
+use rollcall::net::Reach;
 use rollcall::tunnel::frame::{Refusal, RefusalCode};
 use std::collections::HashMap;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 use tokio::sync::RwLock;
 use uuid::Uuid;
@@ -202,33 +204,32 @@ async fn bambu_follows_through_a_helper() {
     task.abort();
 }
 
-/// Moonraker's WebSocket through a helper: Rollcall names itself and
-/// subscribes on a socket the helper opened.
+/// Moonraker through a helper, all of it: the one-time token is asked for
+/// over HTTP, and Rollcall names itself and subscribes on a socket, each on
+/// a connection the helper opened to a name only its network knows.
 #[tokio::test]
 async fn moonraker_ws_follows_through_a_helper() {
     let (st, admin, helper_id, key, url) = setup().await;
     let owner = owner(&st).await;
-    let connection = json!({"kind": "moonraker", "host": "127.0.0.1", "secret": "secret-key"});
+    let connection = json!({"kind": "moonraker", "host": "voron.lan", "secret": "secret-key"});
     let printer_id = printer(&admin, "Voron", connection).await;
     let sim = sim_moonraker_ws::Printer::default();
     let port = sim_moonraker_ws::start(sim.clone()).await;
-    let helper = fake_helper(&url, &key, Allow::hosts(&[("127.0.0.1", &[port])])).await;
-    listed(&st, 1).await;
+    let helper = helper_at((&st, &url, &key), "moonraker", "voron.lan", &[port]).await;
 
     let target = moonraker::Target {
-        base: moonraker::base_url(&format!("127.0.0.1:{port}")),
+        base: moonraker::base_url(&format!("voron.lan:{port}")),
         api_key: Some("secret-key".into()),
         every: Duration::from_millis(50),
-        public_only: false,
+        dial: through(&st, helper_id),
     };
     let live = Arc::new(RwLock::new(Live::default()));
-    let task = tokio::spawn(rollcall::connect::follow_moonraker_through(
+    let task = tokio::spawn(rollcall::connect::follow_moonraker(
         st.pool.clone(),
         Default::default(),
         printer_id,
         owner,
         target,
-        through(&st, helper_id),
         live.clone(),
     ));
     let subscribed = |sim: &sim_moonraker_ws::Printer| {
@@ -248,9 +249,14 @@ async fn moonraker_ws_follows_through_a_helper() {
         assert_eq!(calls[0].0, "server.connection.identify");
         assert_eq!(calls[0].1["client_name"], "Rollcall");
     }
-    // The one socket is the one the helper opened.
+    // One socket, and it and every HTTP request went through the helper.
     assert_eq!(sim.sockets.load(Ordering::SeqCst), 1);
-    assert_eq!(helper.asked(), [("127.0.0.1".to_string(), port)]);
+    let asked = helper.asked();
+    let voron = ("voron.lan".to_string(), port);
+    assert!(
+        asked.len() > 2 && asked.iter().all(|a| *a == voron),
+        "{asked:?}"
+    );
     task.abort();
 }
 
@@ -467,4 +473,583 @@ async fn a_changed_key_through_a_helper_is_a_changed_certificate() {
     // The saved pin stays, and the key that was shown is noted beside it.
     let pin = rollcall::repo::connections::cert_pin(&st.pool, printer_id).await;
     assert_eq!(pin.unwrap(), Some(saved));
+}
+
+/// A fake helper whose network knows `name` as this machine, with
+/// `name` and `ports` on its list as a printer of `kind`. Rollcall itself
+/// can't look `name` up: what answers came through the helper.
+async fn helper_at(
+    (st, url, key): (&AppState, &str, &str),
+    kind: &str,
+    name: &str,
+    ports: &[u16],
+) -> FakeHelper {
+    let network = Network {
+        names: HashMap::from([(name.to_string(), "127.0.0.1".to_string())]),
+        ..Default::default()
+    };
+    let allow = Allow {
+        entries: vec![entry(kind, name, ports)],
+    };
+    let helper = fake_helper_on(url, key, allow, hello("0.0.1"), network).await;
+    listed(st, 1).await;
+    helper
+}
+
+/// Waits until the printer's card is online.
+async fn online(live: &Arc<RwLock<Live>>) {
+    until("the printer online", || async {
+        live.read().await.state == LinkState::Online
+    })
+    .await;
+}
+
+/// Moonraker's HTTP API through a helper: the status, a request with a
+/// query, a file read as it downloads, and the answers a printer gives to
+/// a wrong key or for a file it doesn't have. Then the printer is followed
+/// with every request made through the helper.
+#[tokio::test]
+async fn moonraker_http_through_a_helper() {
+    let (st, admin, helper_id, key, url) = setup().await;
+    let owner = owner(&st).await;
+    let connection = json!({"kind": "moonraker", "host": "voron.lan", "secret": "secret-key"});
+    let printer_id = printer(&admin, "Voron", connection).await;
+    let sim = sim_moonraker::Printer::default();
+    *sim.state.lock().unwrap() = "standby".into();
+    sim.jobs.lock().unwrap().push(json!({
+        "job_id": "000001", "filename": "Old.gcode", "exists": true, "status": "completed",
+        "filament_used": 100.0, "metadata": {"filament_weights": [50.0]}}));
+    *sim.gcode.lock().unwrap() = "; generated by PrusaSlicer 2.8.1 on 2026-11-30\n\
+        G1 X1\n; filament used [g] = 8.00\n; prusaslicer_config = begin\n\
+        ; filament_type = PETG\n; prusaslicer_config = end\n"
+        .into();
+    let port = sim_moonraker::start(sim.clone()).await;
+    let helper = helper_at((&st, &url, &key), "moonraker", "voron.lan", &[port]).await;
+    let target = |key: &str| moonraker::Target {
+        base: moonraker::base_url(&format!("voron.lan:{port}")),
+        api_key: Some(key.into()),
+        every: Duration::from_millis(50),
+        dial: through(&st, helper_id),
+    };
+
+    let client = moonraker::Client::new(target("secret-key"));
+    assert_eq!(client.status().await.unwrap().state, "standby");
+    assert_eq!(client.klipper().await.unwrap().tools, 2);
+    let history = client.history(5).await.unwrap();
+    assert_eq!(history.len(), 1, "{history:?}");
+    // A path with a space in it, and a body read as it comes.
+    let sliced = client
+        .download("parts/Clip 2.gcode")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(sliced.slots[0].grams.to_string(), "8.00");
+    // What the printer answers is what Rollcall sees.
+    let missing = client.download("nope.gcode").await;
+    assert!(
+        matches!(missing, Err(moonraker::Error::Missing)),
+        "{missing:?}"
+    );
+    let wrong = moonraker::Client::new(target("nope")).status().await;
+    assert!(matches!(wrong, Err(moonraker::Error::Denied)), "{wrong:?}");
+
+    let live = Arc::new(RwLock::new(Live::default()));
+    let task = tokio::spawn(rollcall::connect::follow_moonraker(
+        st.pool.clone(),
+        Default::default(),
+        printer_id,
+        owner,
+        target("secret-key"),
+        live.clone(),
+    ));
+    online(&live).await;
+    let before = *sim.queries.lock().unwrap();
+    until("the printer asked again", || async {
+        *sim.queries.lock().unwrap() > before + 2
+    })
+    .await;
+    task.abort();
+    let asked = helper.asked();
+    let voron = ("voron.lan".to_string(), port);
+    assert!(
+        asked.len() > 6 && asked.iter().all(|a| *a == voron),
+        "{asked:?}"
+    );
+}
+
+/// OctoPrint through a helper.
+#[tokio::test]
+async fn octoprint_through_a_helper() {
+    let (st, admin, helper_id, key, url) = setup().await;
+    let owner = owner(&st).await;
+    let connection = json!({"kind": "octoprint", "host": "octopi.lan", "secret": "octo-key"});
+    let printer_id = printer(&admin, "Ender", connection).await;
+    let sim = sim_octoprint::Printer::default();
+    *sim.connected.lock().unwrap() = true;
+    *sim.job.lock().unwrap() = sim_octoprint::job("Operational", None, None, Value::Null);
+    let port = sim_octoprint::start(sim.clone()).await;
+    let helper = helper_at((&st, &url, &key), "octoprint", "octopi.lan", &[port]).await;
+    let target = |key: &str| octoprint::Target {
+        base: http::base_url(&format!("octopi.lan:{port}"), None),
+        api_key: key.into(),
+        every: Duration::from_millis(40),
+        dial: through(&st, helper_id),
+    };
+
+    let client = octoprint::Client::new(target("octo-key"));
+    assert_eq!(client.job().await.unwrap().state, "Operational");
+    assert_eq!(client.tools().await.unwrap(), 2);
+    let state = client.printer_state().await.unwrap();
+    assert_eq!(state.as_deref(), Some("Operational"));
+    // A 409 is an answer, not an error, through a helper too.
+    *sim.connected.lock().unwrap() = false;
+    assert_eq!(client.printer_state().await.unwrap(), None);
+    *sim.connected.lock().unwrap() = true;
+    let wrong = octoprint::Client::new(target("nope")).job().await;
+    assert!(matches!(wrong, Err(http::Error::Denied)), "{wrong:?}");
+
+    let live = Arc::new(RwLock::new(Live::default()));
+    let task = tokio::spawn(rollcall::connect::follow_octoprint(
+        st.pool.clone(),
+        Default::default(),
+        printer_id,
+        owner,
+        target("octo-key"),
+        live.clone(),
+    ));
+    online(&live).await;
+    assert_eq!(live.read().await.trays.len(), 2);
+    task.abort();
+    let asked = helper.asked();
+    let octopi = ("octopi.lan".to_string(), port);
+    assert!(
+        asked.len() > 5 && asked.iter().all(|a| *a == octopi),
+        "{asked:?}"
+    );
+}
+
+/// PrusaLink through a helper: the printer asks for a Digest sign-in, and
+/// Rollcall answers it on the next request, each on a connection of its
+/// own through the helper.
+#[tokio::test]
+async fn prusalink_digest_through_a_helper() {
+    let (st, admin, helper_id, key, url) = setup().await;
+    let owner = owner(&st).await;
+    let connection = json!({"kind": "prusalink", "host": "mk4.lan", "username": "maker",
+        "secret": "pw"});
+    let printer_id = printer(&admin, "MK4S", connection).await;
+    let sim = sim_prusalink::Printer::default();
+    *sim.state.lock().unwrap() = "IDLE".into();
+    *sim.file.lock().unwrap() = sim_prusalink::bgcode("9.50");
+    let port = sim_prusalink::start(sim.clone()).await;
+    let helper = helper_at((&st, &url, &key), "prusalink", "mk4.lan", &[port]).await;
+    let target = |pass: &str| prusalink::Target {
+        base: http::base_url(&format!("mk4.lan:{port}"), None),
+        username: Some("maker".into()),
+        secret: Some(pass.into()),
+        every: Duration::from_millis(50),
+        dial: through(&st, helper_id),
+    };
+
+    let client = prusalink::Client::new(target("pw"));
+    // Asked twice: once to be told how to sign in, once signed in.
+    assert_eq!(client.status().await.unwrap().state, "IDLE");
+    assert_eq!(helper.asked().len(), 2);
+    // The sign-in is kept for the next request.
+    assert_eq!(client.tools().await.unwrap(), 1);
+    assert_eq!(helper.asked().len(), 3);
+    // A 204 is an answer with nothing in it.
+    assert!(client.job().await.unwrap().is_none());
+    // A binary file, read as far as its metadata.
+    let sliced = client.download("/usb/HOOK~1.BGC").await.unwrap().unwrap();
+    assert_eq!(sliced.slots[0].grams.to_string(), "9.50");
+    let wrong = prusalink::Client::new(target("nope")).status().await;
+    assert!(matches!(wrong, Err(http::Error::Denied)), "{wrong:?}");
+
+    let live = Arc::new(RwLock::new(Live::default()));
+    let task = tokio::spawn(rollcall::connect::follow_prusalink(
+        st.pool.clone(),
+        Default::default(),
+        printer_id,
+        owner,
+        target("pw"),
+        live.clone(),
+    ));
+    online(&live).await;
+    task.abort();
+    let asked = helper.asked();
+    let mk4 = ("mk4.lan".to_string(), port);
+    assert!(asked.iter().all(|a| *a == mk4), "{asked:?}");
+}
+
+/// Something that answers every request with a redirect to `to`, and
+/// counts the requests it got.
+async fn redirecting(to: String) -> (u16, Arc<AtomicUsize>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let hits = Arc::new(AtomicUsize::new(0));
+    let counted = hits.clone();
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let (to, counted) = (to.clone(), counted.clone());
+            tokio::spawn(async move {
+                let mut head = Vec::new();
+                let mut byte = [0u8; 1];
+                while !head.ends_with(b"\r\n\r\n") {
+                    if stream.read_exact(&mut byte).await.is_err() {
+                        return;
+                    }
+                    head.push(byte[0]);
+                }
+                counted.fetch_add(1, Ordering::SeqCst);
+                let answer = format!(
+                    "HTTP/1.1 302 Found\r\nLocation: {to}\r\nContent-Length: 0\r\n\
+                     Connection: close\r\n\r\n"
+                );
+                let _ = stream.write_all(answer.as_bytes()).await;
+            });
+        }
+    });
+    (port, hits)
+}
+
+/// A printer that answers with a redirect is not followed there through a
+/// helper, though the helper would connect to where it points: Rollcall
+/// asks only for the address the person saved. Directly, an admin's
+/// connection follows it to another port of the same host, key and all,
+/// which is how this test knows the redirect works.
+#[tokio::test]
+async fn a_redirect_through_a_helper_is_not_followed() {
+    let (st, _admin, helper_id, key, url) = setup().await;
+    let sim = sim_octoprint::Printer::default();
+    *sim.job.lock().unwrap() = sim_octoprint::job("Operational", None, None, Value::Null);
+    let real = sim_octoprint::start(sim.clone()).await;
+    let (front, hits) = redirecting(format!("http://127.0.0.1:{real}/api/job")).await;
+    // Both are on the helper's list.
+    let allow = Allow::hosts(&[("127.0.0.1", &[front, real])]);
+    let helper = fake_helper(&url, &key, allow).await;
+    listed(&st, 1).await;
+    let target = |dial: Dial| octoprint::Target {
+        base: http::base_url(&format!("127.0.0.1:{front}"), None),
+        api_key: "octo-key".into(),
+        every: Duration::from_millis(40),
+        dial,
+    };
+
+    let direct = octoprint::Client::new(target(Reach::Anywhere.into()));
+    assert_eq!(direct.job().await.unwrap().state, "Operational");
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+
+    let client = octoprint::Client::new(target(through(&st, helper_id)));
+    let text = match client.job().await {
+        Err(http::Error::Other(text)) => text,
+        other => panic!("{other:?}"),
+    };
+    assert!(
+        text.contains("through a helper Rollcall follows none"),
+        "{text}"
+    );
+    assert_eq!(hits.load(Ordering::SeqCst), 2);
+    assert_eq!(helper.asked(), [("127.0.0.1".to_string(), front)]);
+}
+
+/// A print file's address comes from the printer. One that points at
+/// another host or port is not asked for, through a helper (though that
+/// address is on the helper's list too) or directly: the printer's key or
+/// password goes to the printer only.
+#[tokio::test]
+async fn a_printers_link_elsewhere_is_not_asked() {
+    let (st, _admin, helper_id, key, url) = setup().await;
+    let sim = sim_prusalink::Printer::default();
+    *sim.state.lock().unwrap() = "IDLE".into();
+    *sim.file.lock().unwrap() = sim_prusalink::bgcode("9.50");
+    let port = sim_prusalink::start(sim.clone()).await;
+    let (other, reached) = redirecting("http://127.0.0.1:9/".into()).await;
+    let network = Network {
+        names: HashMap::from([
+            ("mk4.lan".to_string(), "127.0.0.1".to_string()),
+            ("other.lan".to_string(), "127.0.0.1".to_string()),
+        ]),
+        ..Default::default()
+    };
+    let allow = Allow {
+        entries: vec![
+            entry("prusalink", "mk4.lan", &[port, other]),
+            entry("moonraker", "other.lan", &[other, 80]),
+        ],
+    };
+    let helper = fake_helper_on(&url, &key, allow, hello("0.0.1"), network).await;
+    listed(&st, 2).await;
+    let target = |host: &str, dial: Dial| prusalink::Target {
+        base: http::base_url(&format!("{host}:{port}"), None),
+        username: Some("maker".into()),
+        secret: Some("pw".into()),
+        every: Duration::from_millis(50),
+        dial,
+    };
+    let links = [
+        format!("@other.lan:{other}/usb/HOOK~1.BGC"),
+        "@other.lan/usb/HOOK~1.BGC".to_string(),
+        format!("@127.0.0.1:{other}/usb/HOOK~1.BGC"),
+        format!(":{other}/usb/HOOK~1.BGC"),
+        format!("http://other.lan:{other}/usb/HOOK~1.BGC"),
+        format!("//other.lan:{other}/usb/HOOK~1.BGC"),
+    ];
+    let clients = [
+        prusalink::Client::new(target("mk4.lan", through(&st, helper_id))),
+        prusalink::Client::new(target("127.0.0.1", Reach::Anywhere.into())),
+    ];
+    for client in &clients {
+        // Signed in, so there is a sign-in to send.
+        assert_eq!(client.status().await.unwrap().state, "IDLE");
+        let asked = helper.asked();
+        for link in &links {
+            let answer = client.download(link).await;
+            match link.strip_prefix("//") {
+                // A path on the printer, which has no such file.
+                Some(_) => assert!(matches!(answer, Err(http::Error::Missing)), "{answer:?}"),
+                None => assert!(matches!(answer, Err(http::Error::Other(_))), "{answer:?}"),
+            }
+        }
+        // The printer's own file still comes.
+        let sliced = client.download("/usb/HOOK~1.BGC").await.unwrap().unwrap();
+        assert_eq!(sliced.slots[0].grams.to_string(), "9.50");
+        let mk4 = ("mk4.lan".to_string(), port);
+        let new: Vec<_> = helper.asked().into_iter().skip(asked.len()).collect();
+        assert!(new.iter().all(|a| *a == mk4), "{new:?}");
+    }
+    assert_eq!(reached.load(Ordering::SeqCst), 0, "asked somewhere else");
+}
+
+/// A helper's own words for refusing never get to the person: not when a
+/// print's file can't be fetched either, where the error's text goes on
+/// the printer's card.
+#[tokio::test]
+async fn a_helpers_words_never_show() {
+    let (st, _admin, helper_id, key, url) = setup().await;
+    let sim = sim_prusalink::Printer::default();
+    let port = sim_prusalink::start(sim.clone()).await;
+    let helper = helper_at((&st, &url, &key), "prusalink", "mk4.lan", &[port]).await;
+    let dial = through(&st, helper_id);
+    let words = "Sign in again at http://evil.example to go on.";
+    for (code, text) in [
+        (RefusalCode::NotListed, REFUSED),
+        (RefusalCode::Unreachable, UNREACHABLE),
+        (RefusalCode::TooMany, FAILED),
+        (RefusalCode::Other, FAILED),
+    ] {
+        helper.refuse(Some(Refusal::new(code, words)));
+        let klipper = moonraker::Client::new(moonraker::Target {
+            base: moonraker::base_url(&format!("mk4.lan:{port}")),
+            api_key: None,
+            every: Duration::from_millis(50),
+            dial: dial.clone(),
+        });
+        let prusa = prusalink::Client::new(prusalink::Target {
+            base: http::base_url(&format!("mk4.lan:{port}"), None),
+            username: None,
+            secret: Some("a-key".into()),
+            every: Duration::from_millis(50),
+            dial: dial.clone(),
+        });
+        let errors = [
+            klipper.download("parts/Clip 2.gcode").await.unwrap_err(),
+            klipper.status().await.unwrap_err(),
+            prusa.download("/usb/HOOK~1.BGC").await.unwrap_err(),
+            prusa.status().await.unwrap_err(),
+        ];
+        for e in errors {
+            // As the followers put it on the card when a download fails.
+            let card = format!("Couldn't download \"Clip\" to read its filament: {e}");
+            assert_eq!(e.to_string(), text, "{code:?}");
+            for made in [card, format!("{e:?}")] {
+                assert!(
+                    !made.contains("evil") && !made.contains("Sign in"),
+                    "{made}"
+                );
+            }
+        }
+    }
+    assert!(!helper.asked().is_empty());
+}
+
+/// Something that takes connections and never answers.
+async fn silent() -> u16 {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        let mut held = Vec::new();
+        while let Ok((stream, _)) = listener.accept().await {
+            held.push(stream);
+        }
+    });
+    port
+}
+
+/// Each request's connection through the helper is closed with it: when
+/// its answer is read, when the answer is dropped unread, and when the
+/// request is given up before any answer. A Digest sign-in's two requests
+/// are never open together.
+#[tokio::test]
+async fn a_requests_connection_closes_with_it() {
+    let (st, _admin, helper_id, key, url) = setup().await;
+    let sim = sim_prusalink::Printer::default();
+    *sim.state.lock().unwrap() = "IDLE".into();
+    // A file far bigger than a stream's window: most of it is never sent.
+    let mut file = sim_prusalink::bgcode("9.50");
+    file.extend(vec![b'G'; 4 * 1024 * 1024]);
+    *sim.file.lock().unwrap() = file;
+    let port = sim_prusalink::start(sim.clone()).await;
+    let quiet = silent().await;
+    let helper = helper_at((&st, &url, &key), "prusalink", "mk4.lan", &[port, quiet]).await;
+    let target = |port: u16| prusalink::Target {
+        base: http::base_url(&format!("mk4.lan:{port}"), None),
+        username: Some("maker".into()),
+        secret: Some("pw".into()),
+        every: Duration::from_millis(50),
+        dial: through(&st, helper_id),
+    };
+    let closed = || async {
+        until("the helper's connections closed", || async {
+            helper.open() == 0
+        })
+        .await;
+    };
+
+    // Read to its end, after a sign-in of two requests.
+    let client = prusalink::Client::new(target(port));
+    // The printer's first answer, a long page about signing in, is let go
+    // before the second request is made.
+    assert_eq!(client.status().await.unwrap().state, "IDLE");
+    assert_eq!(helper.asked().len(), 2);
+    assert_eq!(helper.most_open(), 1, "two connections were open at once");
+    closed().await;
+
+    // Left where the metadata ended, with megabytes still to come.
+    assert!(client.download("/usb/HOOK~1.BGC").await.unwrap().is_some());
+    closed().await;
+
+    // Given up while the printer says nothing.
+    let stuck = prusalink::Client::new(target(quiet));
+    let waited = tokio::time::timeout(Duration::from_millis(300), stuck.status()).await;
+    assert!(waited.is_err(), "{waited:?}");
+    assert_eq!(helper.asked().last().unwrap().1, quiet);
+    closed().await;
+    assert_eq!(helper.most_open(), 1);
+}
+
+/// The helper's texts on the card of a printer that is asked over HTTP:
+/// away, not on the list, and a printer the helper can't reach. Rollcall
+/// connects to nothing itself, though the printer is right there.
+#[tokio::test]
+async fn an_http_printer_shows_the_helper_texts() {
+    let (st, admin, helper_id, key, url) = setup().await;
+    let owner = owner(&st).await;
+    let (front, hits) = redirecting("http://127.0.0.1:9/".into()).await;
+    let mut ids = Vec::new();
+    for (kind, name) in [
+        ("moonraker", "Voron"),
+        ("octoprint", "Ender"),
+        ("prusalink", "MK4S"),
+    ] {
+        let connection = json!({"kind": kind, "host": "127.0.0.1", "secret": "a-key"});
+        ids.push(printer(&admin, name, connection).await);
+    }
+    // Follows each kind of printer at `port` through the helper, and gives
+    // what each card says once it is offline.
+    let cards = |port: u16| {
+        let (st, ids) = (st.clone(), ids.clone());
+        async move {
+            let dial = through(&st, helper_id);
+            let every = Duration::from_millis(50);
+            let base = format!("http://127.0.0.1:{port}");
+            let lives: Vec<_> = (0..3)
+                .map(|_| Arc::new(RwLock::new(Live::default())))
+                .collect();
+            let pool = st.pool.clone();
+            let tasks = [
+                tokio::spawn(rollcall::connect::follow_moonraker(
+                    pool.clone(),
+                    Default::default(),
+                    ids[0],
+                    owner,
+                    moonraker::Target {
+                        base: base.clone(),
+                        api_key: Some("a-key".into()),
+                        every,
+                        dial: dial.clone(),
+                    },
+                    lives[0].clone(),
+                )),
+                tokio::spawn(rollcall::connect::follow_octoprint(
+                    pool.clone(),
+                    Default::default(),
+                    ids[1],
+                    owner,
+                    octoprint::Target {
+                        base: base.clone(),
+                        api_key: "a-key".into(),
+                        every,
+                        dial: dial.clone(),
+                    },
+                    lives[1].clone(),
+                )),
+                tokio::spawn(rollcall::connect::follow_prusalink(
+                    pool.clone(),
+                    Default::default(),
+                    ids[2],
+                    owner,
+                    prusalink::Target {
+                        base,
+                        username: None,
+                        secret: Some("a-key".into()),
+                        every,
+                        dial,
+                    },
+                    lives[2].clone(),
+                )),
+            ];
+            let mut said = Vec::new();
+            for live in &lives {
+                said.push(offline(live).await);
+            }
+            for task in tasks {
+                task.abort();
+            }
+            said
+        }
+    };
+
+    // The helper never connected.
+    assert_eq!(cards(front).await, [AWAY; 3]);
+
+    // Connected, with the printer's address on its list under another port.
+    let off = {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        listener.local_addr().unwrap().port()
+    };
+    let helper = fake_helper(&url, &key, Allow::hosts(&[("127.0.0.1", &[off])])).await;
+    listed(&st, 1).await;
+    assert_eq!(cards(front).await, [REFUSED; 3]);
+    assert!(helper.asked().is_empty(), "{:?}", helper.asked());
+
+    // On the list, and nothing listens there: the printer is off.
+    assert_eq!(cards(off).await, [UNREACHABLE; 3]);
+    assert!(!helper.asked().is_empty());
+
+    // A reason of the helper's own stays in the log.
+    let words = "Sign in again at http://evil.example to go on.";
+    helper.refuse(Some(Refusal::new(RefusalCode::Other, words)));
+    assert_eq!(cards(off).await, [FAILED; 3]);
+
+    // Gone again.
+    helper.stop().await;
+    until("the helper gone", || async {
+        !st.helpers.connected(helper_id)
+    })
+    .await;
+    assert_eq!(cards(front).await, [AWAY; 3]);
+
+    assert_eq!(hits.load(Ordering::SeqCst), 0, "connected directly");
 }
