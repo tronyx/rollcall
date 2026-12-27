@@ -5,8 +5,9 @@
 //! [`state`] is what it keeps between starts; [`list`] is the list and the
 //! rules for what may be connected to. [`trust`] is which certificates it
 //! takes as Rollcall's, [`pair`] is how it gets its key, [`link`] holds the
-//! tunnel open, and [`relay`] connects to a printer for it. [`logging`] is
-//! what its log leaves out.
+//! tunnel open, and [`relay`] connects to a printer for it. [`web`] is its
+//! own page, where the customer sets it up. [`logging`] is what its log
+//! leaves out.
 
 pub mod link;
 pub mod list;
@@ -15,6 +16,8 @@ pub mod pair;
 pub mod relay;
 pub mod state;
 pub mod trust;
+pub mod watch;
+pub mod web;
 
 // A tunnel without TLS is for tests on one machine. A build that can be
 // released is never one that has it.

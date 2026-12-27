@@ -1,10 +1,11 @@
 use rollcall_helper::link::{self, LinkStatus, TlsConnector};
 use rollcall_helper::state::Store;
+use rollcall_helper::watch;
+use rollcall_helper::web::{self, Api, Auth, static_files};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
 /// Where the helper keeps its files when `HELPER_DATA` doesn't say.
@@ -27,12 +28,39 @@ fn main() -> ExitCode {
         }
     };
     tracing::info!(version = rollcall_helper::VERSION, "Rollcall Helper");
-    if store.key().is_none() {
-        // Pairing is done in the helper's page, which this version doesn't
-        // have yet.
-        tracing::info!("not paired: nothing to do");
-        return ExitCode::SUCCESS;
-    }
+
+    let port = match std::env::var("HELPER_PORT") {
+        Err(_) => web::DEFAULT_PORT,
+        Ok(port) if port.trim().is_empty() => web::DEFAULT_PORT,
+        Ok(port) => match port.trim().parse::<u16>() {
+            Ok(port) if port > 0 => port,
+            _ => {
+                eprintln!("Rollcall Helper can't start. HELPER_PORT isn't a port: {port}");
+                return ExitCode::FAILURE;
+            }
+        },
+    };
+    let ui = std::env::var_os("HELPER_STATIC")
+        .filter(|dir| !dir.is_empty())
+        .map_or_else(|| PathBuf::from(static_files::DEFAULT_DIR), PathBuf::from);
+    // Logs the setup code while no password is set.
+    let auth = match Auth::new(store.clone()) {
+        Ok(auth) => auth,
+        Err(error) => {
+            eprintln!("Rollcall Helper can't start. {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let tls = match web::tls(&dir) {
+        Ok(tls) => tls,
+        Err(error) => {
+            eprintln!("Rollcall Helper can't start. {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    // How the tunnel is, for the page.
+    let (status, status_out) = tokio::sync::watch::channel(LinkStatus::Connecting);
+    let app = web::app(auth, Api::new(store.clone(), status_out), &ui);
 
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -45,17 +73,33 @@ fn main() -> ExitCode {
         }
     };
     runtime.block_on(async {
+        let listener = match tokio::net::TcpListener::bind(("0.0.0.0", port)).await {
+            Ok(listener) => listener,
+            Err(error) => {
+                eprintln!("Rollcall Helper can't start. Port {port} couldn't be used: {error}");
+                return ExitCode::FAILURE;
+            }
+        };
+        tracing::info!("the helper's page is on https://<this machine>:{port}/");
         let shutdown = CancellationToken::new();
-        let (status, _) = watch::channel(LinkStatus::Connecting);
         let connector = Arc::new(TlsConnector::new(store.clone()));
+        // Listens for printers all the time, paired or not.
+        let watching = tokio::spawn(watch::run(store.clone(), shutdown.clone()));
+        // Not paired, the tunnel waits until the helper is.
         let tunnel = tokio::spawn(link::run(store, connector, status, shutdown.clone()));
+        let page = tokio::spawn(web::serve(listener, tls, app, shutdown.clone()));
         stop_signal().await;
         tracing::info!("stopping");
         shutdown.cancel();
-        // The tunnel says goodbye to Rollcall on its way out.
-        let _ = tokio::time::timeout(STOP_TIMEOUT, tunnel).await;
-    });
-    ExitCode::SUCCESS
+        // The tunnel says goodbye to Rollcall on its way out, and the page
+        // finishes what it was answering (up to `web::DRAIN`).
+        let _ = tokio::join!(
+            tokio::time::timeout(STOP_TIMEOUT, tunnel),
+            tokio::time::timeout(web::DRAIN + Duration::from_secs(1), page),
+            tokio::time::timeout(STOP_TIMEOUT, watching),
+        );
+        ExitCode::SUCCESS
+    })
 }
 
 /// Waits until the helper is told to stop: Ctrl-C, or what Docker sends a

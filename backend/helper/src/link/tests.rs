@@ -23,10 +23,10 @@ type Socket = WebSocketStream<DuplexStream>;
 /// makes, with the moment it was made and the address asked for.
 struct Pipes(mpsc::UnboundedSender<Call>);
 
-struct Call {
+pub(crate) struct Call {
     at: Instant,
     address: Url,
-    io: DuplexStream,
+    pub(crate) io: DuplexStream,
 }
 
 impl Connector for Pipes {
@@ -50,18 +50,18 @@ impl Connector for Pipes {
 }
 
 /// A helper running against a pretend Rollcall.
-struct Helper {
+pub(crate) struct Helper {
     _dir: Dir,
-    store: Arc<Store>,
+    pub(crate) store: Arc<Store>,
     calls: mpsc::UnboundedReceiver<Call>,
-    status: watch::Receiver<LinkStatus>,
+    pub(crate) status: watch::Receiver<LinkStatus>,
     shutdown: CancellationToken,
     task: JoinHandle<()>,
 }
 
 impl Helper {
     /// A helper with `list`, paired or not.
-    fn start(paired: bool, list: Vec<Entry>) -> Helper {
+    pub(crate) fn start(paired: bool, list: Vec<Entry>) -> Helper {
         Helper::start_with(paired, list, false)
     }
 
@@ -102,7 +102,7 @@ impl Helper {
     }
 
     /// The helper's next connection.
-    async fn call(&mut self) -> Call {
+    pub(crate) async fn call(&mut self) -> Call {
         self.calls.recv().await.expect("the helper stopped")
     }
 
@@ -200,7 +200,7 @@ fn split(socket: Socket) -> (Out<DuplexStream>, In<DuplexStream>, Arc<Heard>) {
 }
 
 /// Rollcall's end of a tunnel that is up.
-struct Tunnel {
+pub(crate) struct Tunnel {
     mux: Mux,
     hello: Hello,
     asked: Asked,
@@ -212,7 +212,7 @@ struct Tunnel {
 
 impl Tunnel {
     /// Takes the helper's connection all the way to a tunnel.
-    async fn accept(io: DuplexStream) -> Tunnel {
+    pub(crate) async fn accept(io: DuplexStream) -> Tunnel {
         let (socket, asked) = upgrade(io).await;
         let (mut out, mut inn, heard) = split(socket);
         let hello = mux::accept(&mut out, &mut inn).await.unwrap();
@@ -228,7 +228,7 @@ impl Tunnel {
     }
 
     /// The next list the helper sends.
-    async fn list(&mut self) -> Vec<ListEntry> {
+    pub(crate) async fn list(&mut self) -> Vec<ListEntry> {
         self.lists.changed().await.unwrap();
         self.lists.borrow_and_update().clone()
     }
@@ -346,13 +346,15 @@ async fn list_change_is_sent() {
     tokio::time::sleep(Duration::from_secs(1)).await;
     assert!(!seen.has_changed().unwrap());
 
-    // One taken off.
+    // One taken off: the tunnel starts over (closing what was open to
+    // it), and the new one is sent the shorter list.
     helper
         .store
         .update(|state| state.list.retain(|entry| entry.id != first.id))
         .unwrap();
+    let mut tunnel = Tunnel::accept(helper.call().await.io).await;
     assert_eq!(tunnel.list().await, list::to_wire(&[second]));
-    assert!(connected(&helper.status.borrow()));
+    assert!(connected(&helper.until(connected).await));
 }
 
 #[tokio::test(start_paused = true)]
@@ -428,6 +430,92 @@ async fn a_listed_printer_is_relayed_and_an_unlisted_one_is_not() {
         .open("127.0.0.1", port.wrapping_add(1).max(1))
         .await
     {
+        Err(OpenError::Refused(refusal)) => assert_eq!(refusal.code, RefusalCode::NotListed),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// A pretend printer on this machine that says back whatever it is sent,
+/// on as many connections as it is given: its port.
+async fn echo_printer() -> u16 {
+    let printer = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = printer.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((tcp, _)) = printer.accept().await {
+            tokio::spawn(async move {
+                let (mut read, mut write) = tokio::io::split(tcp);
+                let _ = tokio::io::copy(&mut read, &mut write).await;
+            });
+        }
+    });
+    port
+}
+
+/// Whether `stream` still carries bytes both ways.
+async fn echoes(stream: &mut (impl AsyncReadExt + AsyncWriteExt + Unpin)) -> bool {
+    if stream.write_all(b"ping").await.is_err() {
+        return false;
+    }
+    let mut back = [0u8; 4];
+    matches!(
+        tokio::time::timeout(Duration::from_secs(5), stream.read_exact(&mut back)).await,
+        Ok(Ok(_))
+    ) && &back == b"ping"
+}
+
+#[tokio::test]
+async fn taking_a_printer_off_the_list_closes_what_is_open_to_it() {
+    let (gone_port, kept_port, added_port) = (
+        echo_printer().await,
+        echo_printer().await,
+        echo_printer().await,
+    );
+    let gone = entry(ConnectionKind::Moonraker, "127.0.0.1", &[gone_port]);
+    let kept = entry(ConnectionKind::Moonraker, "127.0.0.1", &[kept_port]);
+    let mut helper = Helper::start_with(true, vec![gone.clone(), kept.clone()], true);
+    let first = helper.call().await;
+    let mut tunnel = Tunnel::accept(first.io).await;
+    assert_eq!(tunnel.list().await.len(), 2);
+    let mut to_gone = tunnel.mux.open("127.0.0.1", gone_port).await.unwrap();
+    let mut to_kept = tunnel.mux.open("127.0.0.1", kept_port).await.unwrap();
+    assert!(echoes(&mut to_gone).await);
+    assert!(echoes(&mut to_kept).await);
+
+    // A printer added: the list is sent, and what is open stays open.
+    let added = entry(ConnectionKind::Moonraker, "127.0.0.1", &[added_port]);
+    helper
+        .store
+        .update(|state| state.list.push(added.clone()))
+        .unwrap();
+    assert_eq!(tunnel.list().await.len(), 3);
+    assert!(echoes(&mut to_kept).await);
+    assert!(echoes(&mut to_gone).await);
+
+    // One taken off: the tunnel is closed at once, and with it every
+    // stream, the one to that printer too.
+    helper
+        .store
+        .update(|state| state.list.retain(|entry| entry.id != gone.id))
+        .unwrap();
+    let mut rest = Vec::new();
+    let closed = tokio::time::timeout(Duration::from_secs(3), to_gone.read_to_end(&mut rest)).await;
+    assert!(
+        closed.is_ok(),
+        "the stream to a printer taken off the list stayed open"
+    );
+    assert!(!echoes(&mut to_gone).await);
+
+    // The helper connects again, no sooner than the first wait, and what
+    // is still listed can be opened again; what was taken off can't.
+    let second = tokio::time::timeout(Duration::from_secs(15), helper.call())
+        .await
+        .expect("connected again");
+    assert!(second.at >= first.at + FIRST_WAIT);
+    let mut tunnel = Tunnel::accept(second.io).await;
+    assert_eq!(tunnel.list().await.len(), 2);
+    let mut again = tunnel.mux.open("127.0.0.1", kept_port).await.unwrap();
+    assert!(echoes(&mut again).await);
+    match tunnel.mux.open("127.0.0.1", gone_port).await {
         Err(OpenError::Refused(refusal)) => assert_eq!(refusal.code, RefusalCode::NotListed),
         other => panic!("{other:?}"),
     }
@@ -741,6 +829,68 @@ async fn a_new_pairing_ends_what_was_said_of_the_old_key() {
     helper.until(refused).await;
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_new_name_reconnects_with_it() {
+    let mut helper = Helper::start(true, Vec::new());
+    let first = helper.call().await;
+    let at = first.at;
+    let mut tunnel = Tunnel::accept(first.io).await;
+    assert_eq!(tunnel.hello.name, "Garage");
+    tunnel.list().await;
+    helper.until(connected).await;
+
+    // Renamed in the page: Rollcall is told at once, with a new hello,
+    // and the connection counts like any other.
+    helper
+        .store
+        .update(|state| state.name = "Workshop".into())
+        .unwrap();
+    let second = helper.call().await;
+    // No sooner than the first wait, and not a minute later because the
+    // tunnel went quiet.
+    let after = second.at - at;
+    assert!(after >= FIRST_WAIT, "{after:?}");
+    assert!(after < FIRST_WAIT + Duration::from_secs(2), "{after:?}");
+    let tunnel = Tunnel::accept(second.io).await;
+    assert_eq!(tunnel.hello.name, "Workshop");
+
+    // A change that isn't the name, the address, the key or the list
+    // doesn't reconnect.
+    helper
+        .store
+        .update(|state| state.password_hash = Some("$argon2id$".into()))
+        .unwrap();
+    assert!(helper.quiet_for(Duration::from_secs(30)).await);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_change_in_the_page_doesnt_cut_short_what_rollcall_said_to_wait() {
+    let mut helper = Helper::start(true, Vec::new());
+    let first = helper.call().await;
+    let at = first.at;
+    refuse(first.io, "429 Too Many Requests", "Retry-After: 120\r\n").await;
+    helper.until(waiting).await;
+
+    // A new name, then a new certificate: neither is a reason to come
+    // back before Rollcall said.
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    helper
+        .store
+        .update(|state| state.name = "Workshop".into())
+        .unwrap();
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    helper
+        .store
+        .update(|state| state.trust_pem = Some("-----BEGIN CERTIFICATE-----".into()))
+        .unwrap();
+    assert!(helper.quiet_for(Duration::from_secs(95)).await);
+    let next = helper.call().await;
+    let after = next.at - at;
+    assert!(after >= Duration::from_secs(120), "{after:?}");
+    // Not the rest of a longer backoff either: when Rollcall's wait ends.
+    assert!(after < Duration::from_secs(122), "{after:?}");
+}
+
 /// A change in the page that could make the next try work is tried
 /// without the rest of the wait, but never closer than 6 seconds to the
 /// try before it.
@@ -1041,6 +1191,7 @@ fn the_tunnel_address_keeps_the_path_and_never_the_key() {
         address: pair::normalise("https://Rollcall.Example.com/base/").unwrap(),
         key: KEY.into(),
         trust: None,
+        name: "Garage".into(),
     };
     assert_eq!(
         target.tunnel(),
@@ -1050,6 +1201,7 @@ fn the_tunnel_address_keeps_the_path_and_never_the_key() {
         address: pair::normalise("https://rollcall.example.com:8443").unwrap(),
         key: KEY.into(),
         trust: None,
+        name: "Garage".into(),
     };
     assert_eq!(
         target.tunnel(),

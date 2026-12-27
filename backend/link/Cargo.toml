@@ -37,6 +37,10 @@ mdns-sd = "0.23"
 # Printer discovery: the serial number in the certificate a Bambu Lab printer
 # shows.
 x509-parser = "0.18"
+# The setup and pairing codes: random letters, and the hash each is kept
+# by.
+rand_core = { version = "0.6", features = ["getrandom"] }
+sha2 = "0.11"
 
 [dev-dependencies]
 # A paused clock, and tests on several threads.

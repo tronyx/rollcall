@@ -211,6 +211,9 @@ struct Target {
     key: String,
     /// The certificate the customer gave, as the connection will read it.
     trust: Option<String>,
+    /// The helper's name, as the hello says it: a new one is said in a
+    /// new tunnel.
+    name: String,
 }
 
 impl Target {
@@ -233,6 +236,7 @@ impl Target {
             address,
             key,
             trust: state.trust_pem,
+            name: state.name,
         })
     }
 
@@ -430,6 +434,8 @@ async fn hold(
             End::Lost { reason, .. } => told_removed && never_reached(reason),
             _ => false,
         };
+        // When Rollcall said to come back (`Retry-After`), if it did.
+        let mut told_until: Option<Instant> = None;
         let wait = match end {
             End::Shutdown => return,
             End::Changed => {
@@ -454,6 +460,7 @@ async fn hold(
                 if held >= STEADY {
                     backoff.reset();
                 }
+                told_until = wait.map(|wait| Instant::now() + wait);
                 let wait = backoff.next().max(wait.unwrap_or_default());
                 tracing::info!(
                     reason,
@@ -469,19 +476,21 @@ async fn hold(
         };
         // Until it is time, or for good. A new pairing ends either. A
         // wait that has an end is also cut short by a new certificate
-        // under Trust: the try that failed may work with it. The helper's
-        // stop is always obeyed.
-        let timer = async {
-            match wait {
-                Some(wait) => tokio::time::sleep(wait).await,
-                None => std::future::pending().await,
-            }
-        };
-        tokio::pin!(timer);
+        // under Trust, or a new name: the try that failed may work with
+        // it. Never before the time Rollcall said, though: only a new
+        // pairing comes sooner than that. The helper's stop is always
+        // obeyed.
+        let mut timer = wait.map(|wait| Box::pin(tokio::time::sleep(wait)));
         loop {
+            let ring = async {
+                match timer.as_mut() {
+                    Some(timer) => timer.as_mut().await,
+                    None => std::future::pending().await,
+                }
+            };
             tokio::select! {
                 () = shutdown.cancelled() => return,
-                () = &mut timer => break,
+                () = ring => break,
                 _ = changes.changed() => {
                     let now = Target::read(&store);
                     let now_same_pairing =
@@ -491,6 +500,15 @@ async fn hold(
                         None => now_same_pairing,
                     };
                     if !same {
+                        if now_same_pairing
+                            && let Some(until) = told_until
+                            && Instant::now() < until
+                        {
+                            if let Some(timer) = timer.as_mut() {
+                                timer.as_mut().reset(until);
+                            }
+                            continue;
+                        }
                         backoff.reset();
                         if !now_same_pairing {
                             told_removed = false;
@@ -544,7 +562,7 @@ async fn session(
 
     let hello = Hello {
         protocol: PROTOCOL,
-        name: store.get().name,
+        name: target.name.clone(),
         platform: crate::platform(),
         version: crate::VERSION.to_owned(),
     };
@@ -602,11 +620,20 @@ async fn session(
             () = shutdown.cancelled() => break End::Shutdown,
             _ = changes.changed() => {
                 // A new certificate alone changes nothing for a tunnel
-                // that is up.
-                if !Target::read(store).is_some_and(|now| now.same_pairing(target)) {
+                // that is up. A new name is said in a new hello.
+                let same = Target::read(store)
+                    .is_some_and(|now| now.same_pairing(target) && now.name == target.name);
+                if !same {
                     break End::Changed;
                 }
                 let now = reach.wire(store);
+                // A printer taken off the list, or moved: streams already
+                // open to it would stay open (a Bambu Lab printer's MQTT
+                // for good). The tunnel starts over, which closes every
+                // stream; Rollcall connects again to what is still listed.
+                if !lost(&sent, &now).is_empty() {
+                    break End::Changed;
+                }
                 if now != sent {
                     lists.set(now.clone());
                     sent = now;
@@ -629,6 +656,27 @@ async fn session(
     let (out, inn) = driver.into_inner();
     close(out, inn).await;
     end
+}
+
+/// What `before` let Rollcall reach that `after` doesn't: each kind,
+/// address and port no longer listed. Only adding to the list leaves it
+/// empty.
+fn lost(before: &[ListEntry], after: &[ListEntry]) -> Vec<(String, String, u16)> {
+    let reach = |list: &[ListEntry]| {
+        list.iter()
+            .flat_map(|entry| {
+                entry
+                    .ports
+                    .iter()
+                    .map(|port| (entry.kind.clone(), entry.host.clone(), *port))
+            })
+            .collect::<Vec<_>>()
+    };
+    let after = reach(after);
+    reach(before)
+        .into_iter()
+        .filter(|was| !after.contains(was))
+        .collect()
 }
 
 /// Connects and asks for the tunnel's WebSocket.
@@ -875,4 +923,4 @@ impl fmt::Debug for Target {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

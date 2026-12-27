@@ -52,6 +52,25 @@ httpdate = "1"
 # The pairing request.
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 
+# The helper's own page: HTTPS on 8443, with a certificate it makes itself
+# (ECDSA P-256), a password and the built page's files.
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json"] }
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio", "service"] }
+tower = { version = "0.5", features = ["util"] }
+# Telling when a response's body has all been handed over.
+http-body = "1"
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }
+argon2 = { version = "0.5", features = ["std"] }
+rand_core = { version = "0.6", features = ["getrandom"] }
+# The certificate's fingerprint, the setup code's hash and the page's
+# inline-script hashes.
+sha2 = "0.11"
+mime_guess = "2"
+regex = "1"
+# Times in the page's API (RFC 3339), and when a suggestion was last seen.
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
+
 [features]
 # Rollcall's own API tests only: a tunnel and a pairing request without TLS,
 # and printers on this machine. A release build with it fails to compile
@@ -61,10 +80,6 @@ test-plain = []
 [dev-dependencies]
 # A paused clock.
 tokio = { version = "1", features = ["test-util", "rt-multi-thread"] }
-# Certificates for a pretend Rollcall.
-rcgen = { version = "0.14", default-features = false, features = ["ring"] }
-# A pretend Rollcall for the pairing request.
-axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json"] }
 # Checking that nothing of the helper's is connected to it. Already in the
 # tree through the libraries that log with it.
 log = "0.4"
