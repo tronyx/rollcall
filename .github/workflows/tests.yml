@@ -16,14 +16,15 @@ on:
     - cron: "0 6 * * 1"
   workflow_dispatch:
 
-# Every job can only read the repository, except the three that need more:
-# docker and publish (push the image to the GitHub Container Registry; docker
-# also uploads its scan to the Security tab), and rebuild-latest (starts a
-# run).
+# Every job can only read the repository, except the ones that need more:
+# docker and publish, and docker-helper and publish-helper for the helper's
+# image (push the image to the GitHub Container Registry; the docker jobs
+# also upload their scans to the Security tab, and publish-helper signs with
+# the run's identity, id-token), and rebuild-latest (starts a run).
 #
 # Actions from anyone but GitHub are pinned to a commit, not a tag, since a
-# tag can be moved to other code: docker and publish hand them the Docker Hub
-# token. The comment after each pin is its version, which Dependabot reads
+# tag can be moved to other code: the docker and publish jobs hand them the
+# Docker Hub token. The comment after each pin is its version, which Dependabot reads
 # and updates along with the commit.
 #
 # Every checkout has persist-credentials: false, so the workflow's token
@@ -75,6 +76,16 @@ jobs:
         with:
           dockerfile: Dockerfile
           config: .hadolint.yaml
+      - name: Lint the helper's Dockerfile
+        uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
+        with:
+          dockerfile: Dockerfile.helper
+          config: .hadolint.yaml
+      # The helper is released with Rollcall and carries its version, and
+      # the npm lock files repeat their package's (see the script for the
+      # files).
+      - name: Check the versions match
+        run: python3 scripts/versions.py
       # Each file in changelog.d/ is one change's lines for the next
       # release (see changelog.d/README.md). Python comes with the runners.
       - name: Check the changelog entries
@@ -231,6 +242,13 @@ jobs:
         env:
           TEST_DATABASE_URL: ${{ matrix.url }}
           OCR_TEST_MODELS: ${{ runner.temp }}/ocr-models
+      # The run above builds the helper with "test-plain", which Rollcall's
+      # tests turn on (backend/Cargo.toml) and Cargo then turns on for the
+      # whole workspace. The image builds it without, so its tests run that
+      # way too, or a test that fails only without the feature would pass.
+      - name: Test the helper on its own
+        if: matrix.db == 'postgres'
+        run: cargo test --locked -p rollcall-helper
       # If a MySQL test fails, this prints the cache sizes, how full they got,
       # and the server's log, to show whether error 1615 is back.
       - name: Show the MySQL server's state
@@ -577,6 +595,167 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  # The Rollcall Helper's image (Dockerfile.helper), built, tested and
+  # scanned like Rollcall's in the docker job above, and pushed by digest
+  # under the same rules for publish-helper to tag and sign.
+  docker-helper:
+    name: Helper image (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    permissions:
+      contents: read
+      packages: write
+      security-events: write
+    env:
+      IMAGE: rollcall-helper:ci
+      # The same pin as the docker job; Dependabot can't update it.
+      TRIVY: aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+      # The same rule as the docker job's.
+      PUBLISH: >-
+        ${{ github.repository == 'tronyx/rollcall'
+        && github.event_name != 'pull_request'
+        && (github.ref_name == 'main' || github.ref_name == 'develop'
+            || (github.event_name == 'push'
+                && startsWith(github.ref, 'refs/heads/preview/'))) }}
+      DOCKERHUB: ${{ secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
+    # Naming the shell adds -o pipefail, which GitHub's default bash lacks.
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The image builds the helper on its own (cargo build -p
+      # rollcall-helper), which leaves out "test-plain": a tunnel and pairing
+      # without TLS, for Rollcall's tests only. This asks Cargo for the same
+      # build's features and fails if that one is among them. Cargo reads
+      # the crates' manifests only; nothing is compiled. The answer is the
+      # same for both architectures, so it's asked once.
+      - name: Check the helper is built without test-plain
+        if: matrix.arch == 'amd64'
+        working-directory: backend
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          features=$(cargo tree --locked -p rollcall-helper -e features,normal,build -i rollcall-helper)
+          echo "$features"
+          if grep -q 'feature "test-plain"' <<<"$features"; then
+            echo "::error::The image's build of rollcall-helper has the test-plain feature"
+            exit 1
+          fi
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - if: env.PUBLISH == 'true' && env.DOCKERHUB == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - if: env.PUBLISH == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      # As in the docker job: loaded into Docker as $IMAGE, and (when
+      # publishing) pushed by digest, with no cache.
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Dockerfile.helper
+          pull: true
+          no-cache: true
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.url=https://rollcallapp.dev
+            org.opencontainers.image.documentation=https://docs.rollcallapp.dev/
+          outputs: |
+            type=docker,name=${{ env.IMAGE }}
+            type=image,"name=${{ env.DOCKERHUB == 'true' && 'tronyx/rollcall-helper,' || '' }}ghcr.io/tronyx/rollcall-helper",push-by-digest=true,name-canonical=true,push=${{ env.PUBLISH }}
+      # Starts the image like a new install, with a new volume, and checks
+      # that it writes its setup code and certificate's fingerprint to the
+      # log, serves its page and API over HTTPS, runs as its own user and
+      # keeps its files in the volume across a restart.
+      - name: Run the image like a user
+        run: |
+          fingerprint() { docker logs helper 2>&1 | grep -oE 'certificate fingerprint ([0-9A-F]{2}:){31}[0-9A-F]{2}' | tail -1; }
+          up() { for _ in $(seq 60); do curl -fsSk https://localhost:8443/api/session && break; sleep 1; done; echo; }
+          docker volume create helper-data
+          docker run -d --name helper -p 8443:8443 -v helper-data:/data "$IMAGE"
+          up
+          log=$(docker logs helper 2>&1)
+          grep -qE 'setup code [2-9A-Z]{4}-[2-9A-Z]{4}-[2-9A-Z]{4}' <<<"$log"
+          first=$(fingerprint)
+          test -n "$first"
+          # Each answer is read whole before it's searched: grep -q stops at
+          # the first match, which could cut curl off mid-answer.
+          body=$(curl -fsSk https://localhost:8443/api/session)
+          grep -q '"setup_needed":true' <<<"$body"
+          test "$(curl -sk -o /dev/null -w '%{http_code}' https://localhost:8443/api/state)" = "401"
+          body=$(curl -fsSk https://localhost:8443/)
+          grep -q '<title>Rollcall Helper</title>' <<<"$body"
+          # Not root: the image's own user, which owns what it wrote.
+          docker exec helper grep -Eq '^Uid:[[:space:]]+10001[[:space:]]+10001[[:space:]]' /proc/1/status
+          for f in state.json tls/cert.pem tls/key.pem; do
+            test "$(docker exec helper stat -c %u:%g "/data/$f")" = 10001:10001
+          done
+          test "$(docker exec helper stat -c %a /data/tls/key.pem)" = 600
+          # Stops cleanly when Docker asks, and keeps its certificate.
+          docker stop helper
+          test "$(docker inspect -f '{{.State.ExitCode}}' helper)" = 0
+          docker start helper
+          up
+          test "$(fingerprint)" = "$first"
+      # The setup code is blanked out: the log of a public repository's run
+      # is public, and the code is a secret wherever it is written.
+      - name: Helper log
+        if: always()
+        run: |
+          docker logs helper 2>&1 | tail -50 \
+            | sed -E 's/(setup code )[2-9A-Z]{4}-[2-9A-Z]{4}-[2-9A-Z]{4}/\1XXXX-XXXX-XXXX/' || true
+      # As in the docker job, filed under a category of its own.
+      - name: Scan for vulnerabilities
+        id: trivy
+        continue-on-error: true
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$RUNNER_TEMP:/out" "$TRIVY" \
+            image --scanners vuln --ignore-unfixed --format json --output /out/trivy.json "$IMAGE"
+          docker run --rm -v "$RUNNER_TEMP:/out" "$TRIVY" convert --scanners vuln --format table /out/trivy.json
+          docker run --rm -v "$RUNNER_TEMP:/out" "$TRIVY" convert --format sarif --output /out/trivy.sarif /out/trivy.json
+      - name: Upload the scan to the Security tab
+        if: github.event_name != 'pull_request' && steps.trivy.outcome == 'success'
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: ${{ runner.temp }}/trivy.sarif
+          category: trivy-helper-${{ matrix.arch }}
+      - name: Fail on fixable critical vulnerabilities
+        if: steps.trivy.outcome == 'success'
+        run: |
+          docker run --rm -v "$RUNNER_TEMP:/out" "$TRIVY" convert --quiet --format table \
+            --severity CRITICAL --exit-code 1 /out/trivy.json
+      - name: Save the pushed digest for the publish-helper job
+        if: env.PUBLISH == 'true'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          test -n "$DIGEST" || { echo "::error::The build reported no digest"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/digests"
+          touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
+      - if: env.PUBLISH == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: helper-digest-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
   # The downloads for installing without Docker (see docs/native-install.md):
   # a static Linux binary for x86_64 and aarch64 (musl, so it runs on any
   # distribution), with the web interface and the install script. Each is
@@ -905,6 +1084,129 @@ jobs:
               --annotation "index:org.opencontainers.image.version=$VERSION" \
               "${digests[@]/#/$repo@sha256:}"
             docker buildx imagetools inspect "$repo:$TAG"
+          done
+
+  # Publishes the tested helper images like publish does Rollcall's, as
+  # ghcr.io/tronyx/rollcall-helper and tronyx/rollcall-helper with the same
+  # tags, then signs each registry's image with cosign. The signature is
+  # keyless: it is made with this run's GitHub identity (id-token: write),
+  # which names this workflow and branch, and is recorded in Sigstore's
+  # public log. Anyone can check it, for example:
+  #
+  #   cosign verify ghcr.io/tronyx/rollcall-helper:develop \
+  #     --certificate-identity https://github.com/tronyx/rollcall/.github/workflows/tests.yml@refs/heads/develop \
+  #     --certificate-oidc-issuer https://token.actions.githubusercontent.com
+  #
+  # The first push makes the GHCR package, which GitHub makes private: make
+  # it public in its settings, and give tronyx/rollcall the Admin role
+  # under Manage Actions access for preview-cleanup.yml. Docker Hub needs
+  # the tronyx/rollcall-helper repository to exist.
+  publish-helper:
+    name: Publish the helper's Docker image
+    needs: [lint, helper-ui, docker-helper, newest]
+    if: >-
+      needs.newest.outputs.current == 'true'
+      && github.repository == 'tronyx/rollcall'
+      && github.event_name != 'pull_request'
+      && (github.ref_name == 'main' || github.ref_name == 'develop'
+          || (github.event_name == 'push'
+              && startsWith(github.ref, 'refs/heads/preview/')))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    concurrency:
+      group: publish-helper-${{ github.ref_name }}
+      cancel-in-progress: false
+    env:
+      DOCKERHUB: ${{ secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: backend/Cargo.toml
+          sparse-checkout-cone-mode: false
+      # Rollcall's version, which the helper's is kept equal to (the lint
+      # job checks it).
+      - name: Read the version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' backend/Cargo.toml | head -n 1)
+          test -n "$version" || { echo "::error::No version in backend/Cargo.toml"; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: helper-digest-*
+          path: ${{ runner.temp }}/digests
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - if: env.DOCKERHUB == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      # The tag is worked out and checked as in publish. Each registry's
+      # index is signed by its digest, which the signature then covers,
+      # rather than by a tag that can be moved.
+      - name: Tag and sign the tested images
+        working-directory: ${{ runner.temp }}/digests
+        env:
+          BRANCH: ${{ github.ref_name }}
+          SOURCE: https://github.com/${{ github.repository }}
+          REVISION: ${{ github.sha }}
+        run: |
+          case "$BRANCH" in
+            main) TAG=latest ;;
+            develop) TAG=develop ;;
+            preview/*)
+              name=${BRANCH#preview/}
+              if [[ ! "$name" =~ ^[A-Za-z0-9._-]+$ ]]; then
+                echo "::error::Preview branch name '$name' may only use letters, digits, '.', '_' and '-'"
+                exit 1
+              fi
+              TAG="preview-$name"
+              if [ "${#TAG}" -gt 128 ]; then
+                echo "::error::Image tag '$TAG' is longer than Docker's 128 characters"
+                exit 1
+              fi
+              ;;
+            *) echo "::error::No image tag for branch '$BRANCH'"; exit 1 ;;
+          esac
+          echo "Tagging $TAG"
+          digests=(*)
+          test "${#digests[@]}" -eq 2 || { echo "::error::Expected 2 digests, got: ${digests[*]}"; exit 1; }
+          repos=(ghcr.io/tronyx/rollcall-helper)
+          if [ "$DOCKERHUB" = true ]; then repos+=(tronyx/rollcall-helper); fi
+          for repo in "${repos[@]}"; do
+            tags=(-t "$repo:$TAG")
+            # A release is also tagged with its version, so it can be pinned.
+            if [ "$TAG" = latest ]; then tags+=(-t "$repo:$VERSION"); fi
+            docker buildx imagetools create "${tags[@]}" \
+              --annotation "index:org.opencontainers.image.title=rollcall-helper" \
+              --annotation "index:org.opencontainers.image.description=Rollcall Helper: reaches the 3D printers on your own network for Rollcall." \
+              --annotation "index:org.opencontainers.image.source=$SOURCE" \
+              --annotation "index:org.opencontainers.image.url=https://rollcallapp.dev" \
+              --annotation "index:org.opencontainers.image.documentation=https://docs.rollcallapp.dev/" \
+              --annotation "index:org.opencontainers.image.revision=$REVISION" \
+              --annotation "index:org.opencontainers.image.licenses=AGPL-3.0-or-later" \
+              --annotation "index:org.opencontainers.image.version=$VERSION" \
+              "${digests[@]/#/$repo@sha256:}"
+            docker buildx imagetools inspect "$repo:$TAG"
+            index=$(docker buildx imagetools inspect "$repo:$TAG" --format '{{json .Manifest}}' | jq -r .digest)
+            [[ "$index" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::No index digest for $repo:$TAG"; exit 1; }
+            echo "Signing $repo@$index"
+            # Once more after a pause if Sigstore doesn't answer, since the
+            # tag already points at the new image.
+            cosign sign --yes "$repo@$index" || { sleep 30; cosign sign --yes "$repo@$index"; }
           done
 
   # Puts the tested native downloads on GitHub Releases, like the image tags:

@@ -60,6 +60,9 @@ hyper-util = { version = "0.1", features = ["tokio", "service"] }
 tower = { version = "0.5", features = ["util"] }
 # Telling when a response's body has all been handed over.
 http-body = "1"
+# The page's socket: IPv6 and IPv4 together. Already in the tree through
+# `rollcall-link`.
+socket2 = { version = "0.6", features = ["all"] }
 rcgen = { version = "0.14", default-features = false, features = ["ring"] }
 argon2 = { version = "0.5", features = ["std"] }
 rand_core = { version = "0.6", features = ["getrandom"] }

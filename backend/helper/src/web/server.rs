@@ -313,6 +313,36 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// The page's socket on `port`, on every address of the machine: one
+/// socket for IPv6 and IPv4 together, or IPv4 alone where the machine has
+/// no IPv6. A port that is taken is an error either way.
+pub fn listen(port: u16) -> std::io::Result<TcpListener> {
+    use socket2::{Domain, Socket, Type};
+    use std::net::{Ipv4Addr, Ipv6Addr};
+    fn bind(domain: Domain, addr: SocketAddr) -> std::io::Result<Socket> {
+        let socket = Socket::new(domain, Type::STREAM, None)?;
+        if domain == Domain::IPV6 {
+            // IPv4 too, through the same socket, whatever the system's
+            // default (Windows' is IPv6 only).
+            socket.set_only_v6(false)?;
+        }
+        // What tokio's own bind does on Unix: the port can be taken again
+        // at once after a restart.
+        #[cfg(unix)]
+        socket.set_reuse_address(true)?;
+        socket.bind(&addr.into())?;
+        socket.listen(1024)?;
+        socket.set_nonblocking(true)?;
+        Ok(socket)
+    }
+    let socket = match bind(Domain::IPV6, (Ipv6Addr::UNSPECIFIED, port).into()) {
+        Ok(socket) => socket,
+        Err(error) if error.kind() == std::io::ErrorKind::AddrInUse => return Err(error),
+        Err(_) => bind(Domain::IPV4, (Ipv4Addr::UNSPECIFIED, port).into())?,
+    };
+    TcpListener::from_std(socket.into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -549,5 +579,19 @@ mod tests {
             assert!(started.elapsed() < Duration::from_secs(10), "{total}");
         }
         assert!(total < 32 << 20, "{total}");
+    }
+
+    /// The page answers on IPv4 and, where the machine has it, IPv6, and a
+    /// taken port is an error rather than a quiet move to IPv4 alone.
+    #[tokio::test]
+    async fn listens_on_ipv4_and_ipv6() {
+        let listener = listen(0).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        if listener.local_addr().unwrap().is_ipv6() {
+            TcpStream::connect(("::1", port)).await.unwrap();
+        }
+        let taken = listen(port).unwrap_err();
+        assert_eq!(taken.kind(), std::io::ErrorKind::AddrInUse, "{taken}");
     }
 }
