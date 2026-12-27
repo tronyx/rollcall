@@ -38,10 +38,13 @@ updates:
       crates:
         update-types: ["minor", "patch"]
 
-  # The frontend's packages. All of them are build tools (devDependencies),
-  # pinned to exact versions so every build is the same.
+  # The npm packages of the frontend and of the helper's page (helper-ui/).
+  # All of them are build tools (devDependencies), pinned to exact versions
+  # so every build is the same. One entry for both folders, so both are
+  # updated on the same day with the same rules: the tools they share should
+  # stay at the same versions.
   - package-ecosystem: npm
-    directory: /frontend
+    directories: ["/frontend", "/helper-ui"]
     target-branch: develop
     schedule:
       interval: monthly

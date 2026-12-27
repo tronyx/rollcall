@@ -1,0 +1,183 @@
+@import 'tailwindcss';
+
+/* The helper's page follows the device's light or dark setting: it has no
+   settings of its own. The names below are Rollcall's (frontend/src/app.css),
+   copied and cut down to what this page uses, so its pages look alike. */
+@custom-variant dark (@media (prefers-color-scheme: dark));
+
+@theme {
+	--font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+	--font-mono: ui-monospace, 'Cascadia Mono', Consolas, 'Liberation Mono', monospace;
+}
+
+/* Names for what a color is for, the same in light and dark: the page, a
+   card on it, something raised on a card such as a field, and three lines
+   (between rows, around a card, around a control). */
+@theme inline {
+	--color-page: var(--surface-page);
+	--color-card: var(--surface-card);
+	--color-raised: var(--surface-raised);
+	--color-line-soft: var(--line-soft);
+	--color-line: var(--line);
+	--color-line-strong: var(--line-strong);
+}
+
+/* Rollcall's own accent, Tailwind's orange. */
+@theme {
+	--color-accent-50: oklch(98% 0.016 73.684);
+	--color-accent-100: oklch(95.4% 0.038 75.164);
+	--color-accent-200: oklch(90.1% 0.076 70.697);
+	--color-accent-300: oklch(83.7% 0.128 66.29);
+	--color-accent-400: oklch(75% 0.183 55.934);
+	--color-accent-500: oklch(70.5% 0.213 47.604);
+	--color-accent-600: oklch(64.6% 0.222 41.116);
+	--color-accent-700: oklch(55.3% 0.195 38.402);
+	--color-accent-800: oklch(47% 0.157 37.304);
+	--color-accent-900: oklch(40.8% 0.123 38.172);
+	--color-accent-950: oklch(26.6% 0.079 36.259);
+}
+
+:root {
+	color-scheme: light dark;
+	--surface-page: var(--color-slate-50);
+	--surface-card: #fff;
+	--surface-raised: var(--color-slate-100);
+	--line-soft: var(--color-slate-100);
+	--line: var(--color-slate-200);
+	/* Around a control: 3:1 against a card. */
+	--line-strong: oklch(64% 0.03 257);
+}
+
+/* Dark pages: neutral greys, and three surfaces a step apart so a card
+   stands off the page and a field off its card. */
+@media (prefers-color-scheme: dark) {
+	:root {
+		--h: 258;
+		--color-slate-50: oklch(98.4% 0.003 var(--h));
+		--color-slate-100: oklch(96.5% 0.004 var(--h));
+		--color-slate-200: oklch(92.5% 0.006 var(--h));
+		--color-slate-300: oklch(86.5% 0.01 var(--h));
+		--color-slate-400: oklch(75% 0.014 var(--h));
+		--color-slate-500: oklch(67% 0.016 var(--h));
+		--color-slate-600: oklch(53% 0.016 var(--h));
+		--color-slate-700: oklch(34.5% 0.015 var(--h));
+		--color-slate-800: oklch(29% 0.014 var(--h));
+		--color-slate-900: oklch(21.5% 0.012 var(--h));
+		--color-slate-950: oklch(13% 0.01 var(--h));
+
+		--surface-page: var(--color-slate-950);
+		--surface-card: var(--color-slate-900);
+		--surface-raised: var(--color-slate-800);
+		--line-soft: oklch(35% 0.014 var(--h));
+		--line: oklch(50% 0.015 var(--h));
+		--line-strong: oklch(58% 0.016 var(--h));
+	}
+}
+
+/* A hand over everything you can click, and the arrow back when it's
+   turned off. */
+@layer base {
+	button,
+	summary,
+	select {
+		cursor: pointer;
+	}
+	:disabled {
+		cursor: not-allowed;
+	}
+}
+
+/* A clear focus ring for keyboard users: the 600 step on light pages and
+   the 400 step on dark ones. */
+:focus-visible {
+	outline: 2px solid var(--color-accent-600);
+	outline-offset: 2px;
+}
+@media (prefers-color-scheme: dark) {
+	:focus-visible {
+		outline-color: var(--color-accent-400);
+	}
+}
+
+/* Fields: an outline you can see against the field and the card. Focused,
+   the ring turns the accent color. */
+input,
+select,
+textarea {
+	--tw-ring-color: var(--color-slate-500);
+	&:focus {
+		--tw-ring-color: var(--color-accent-600);
+	}
+	&:focus-visible {
+		outline-offset: 0;
+	}
+	&::placeholder {
+		color: var(--color-slate-500);
+		opacity: 1;
+	}
+	@media (prefers-color-scheme: dark) {
+		--tw-ring-color: var(--line-strong);
+		&:focus {
+			--tw-ring-color: var(--color-accent-400);
+		}
+		&::placeholder {
+			color: var(--color-slate-400);
+		}
+	}
+}
+
+/* Bigger tap targets on touch screens, and 16px text in fields so iOS
+   doesn't zoom the page each time one is tapped. */
+@media (pointer: coarse) {
+	button,
+	select,
+	input {
+		min-height: 2.75rem;
+	}
+	input,
+	select,
+	textarea {
+		font-size: 16px;
+	}
+}
+
+/* A text field, select or textarea. Says nothing about its width. */
+@utility field {
+	@apply rounded-xl border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-line-strong focus:ring-2 focus:ring-accent-500 dark:bg-raised;
+}
+
+/* The small label over a field. */
+@utility field-label {
+	@apply block text-xs font-medium text-slate-600 dark:text-slate-300;
+}
+
+/* A card on the page: a section of it. */
+@utility card {
+	@apply rounded-2xl bg-card p-4 shadow-sm ring-1 ring-line;
+}
+
+/* The one accent button of a form: Save, Add, Sign in. */
+@utility btn-primary {
+	@apply rounded-xl bg-accent-700 px-4 py-2 text-sm font-semibold text-white shadow-[0_6px_20px_-8px] shadow-accent-500/70 transition hover:bg-accent-800 disabled:opacity-50 disabled:shadow-none;
+}
+
+/* Every other button: an outline that fills when pointed at. */
+@utility btn-outline {
+	@apply rounded-xl px-3 py-1.5 text-sm font-medium ring-1 ring-line-strong hover:bg-slate-50 disabled:opacity-50 dark:hover:bg-slate-800;
+}
+
+/* A text button in the accent color. */
+@utility link-action {
+	@apply text-sm font-semibold text-accent-700 dark:text-accent-400;
+}
+
+/* The small monospace label over a heading, in the accent. */
+@utility eyebrow {
+	@apply font-mono text-xs font-semibold tracking-[0.12em] text-accent-700 uppercase dark:text-accent-400;
+}
+
+/* A screen's heading takes the focus only so a screen reader starts there:
+   it isn't a control, so no ring goes round it. */
+h1[tabindex='-1']:focus-visible {
+	outline: none;
+}
