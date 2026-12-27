@@ -70,7 +70,7 @@ pub fn load_or_make(dir: &Path) -> Result<(Arc<ServerConfig>, String), CertError
         (None, Some(_)) => return Err(half(&cert_path, &key_path, &tls)),
     };
     let print = fingerprint(&cert);
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rollcall_link::tls::provider());
     let config = ServerConfig::builder_with_provider(provider)
         .with_protocol_versions(&[&rustls::version::TLS13])
         .map_err(|error| CertError::Make(error.to_string()))?

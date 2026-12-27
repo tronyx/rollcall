@@ -241,7 +241,6 @@ pub async fn connect(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rustls::crypto::ring;
     use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
     use std::net::Ipv4Addr;
     use tokio::{
@@ -294,7 +293,7 @@ mod tests {
         versions: &[&'static rustls::SupportedProtocolVersion],
     ) -> Server {
         let pin = key_pin(&der).unwrap();
-        let provider = Arc::new(ring::default_provider());
+        let provider = Arc::new(rollcall_link::tls::provider());
         let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key.serialize_der()));
         let key = provider.key_provider.load_private_key(key).unwrap();
         let shown = rustls::sign::CertifiedKey::new(vec![der], key);
@@ -512,7 +511,7 @@ uiaeNyxogMMOiijTPI6rEZOwG0+4XcBarbjHYXpUsfHSsrIBZ6Z5wQnOdyvndT7DJSreiCwTO3+7
         let pin = Pin::new(None);
         let verifier = PinnedKey {
             pin: pin.clone(),
-            algorithms: ring::default_provider().signature_verification_algorithms,
+            algorithms: rollcall_link::tls::provider().signature_verification_algorithms,
         };
         let name = ServerName::try_from("127.0.0.1").unwrap();
         let show = |der: &CertificateDer<'_>| {
