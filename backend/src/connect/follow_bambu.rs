@@ -54,9 +54,15 @@ fn reason(host: &str, e: &io::Error) -> String {
     if tls::is_cert_changed(e) {
         return CERT_CHANGED.into();
     }
-    // The helper it connects through is away, or wouldn't connect.
+    // The helper it connects through is away, or wouldn't connect. A
+    // printer the helper couldn't reach may be one that refuses with LAN
+    // mode off, as below: the helper doesn't say which.
     if let Some(text) = dial::shown(e) {
-        return text.into();
+        return match text {
+            super::HELPER_UNREACHABLE => super::HELPER_UNREACHABLE_BAMBU,
+            text => text,
+        }
+        .into();
     }
     match e.kind() {
         io::ErrorKind::PermissionDenied => {

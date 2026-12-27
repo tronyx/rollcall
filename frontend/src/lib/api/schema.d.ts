@@ -2464,7 +2464,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Set up or change a printer's connection */
+        /**
+         * Set up or change a printer's connection
+         * @description Every save says how the printer is reached, in `helper_id`, which must be there. A helper's id: through that helper. The helper connects to the printer on its own network, so the address is one of that network and isn't held to where your account may connect from Rollcall. Who may: admins; members too on a hosted Rollcall, and elsewhere while an admin has local network addresses on for everyone; a view-only account never. `null`: Rollcall connects to the printer itself, also when the connection went through a helper before; a hosted Rollcall saves no such connection. A save that leaves `helper_id` out is refused. Changing only the helper keeps the saved secret and the certificate a Bambu Lab printer is trusted by; another kind or address forgets both, and another serial number the certificate.
+         */
         put: operations["printer_connections_save"];
         post?: never;
         /** Remove a printer's connection */
@@ -4285,6 +4288,13 @@ export interface components {
         Component: {
             name: string;
             version: string;
+        };
+        /** @description The helper a printer's connection goes through. */
+        ConnectionHelper: {
+            /** Format: uuid */
+            id: string;
+            /** @description The helper's name in Rollcall. */
+            name: string;
         };
         /**
          * @description How Rollcall reaches a printer.
@@ -6943,6 +6953,11 @@ export interface components {
             certificate: string | null;
             enabled: boolean;
             has_secret: boolean;
+            helper: components["schemas"]["ConnectionHelper"] | null;
+            /**
+             * @description The printer's address. With a `helper`, it is an address on the
+             *     helper's network, as the helper's list has it.
+             */
             host: string;
             kind: components["schemas"]["ConnectionKind"];
             live: components["schemas"]["PrinterLive"];
@@ -7299,6 +7314,22 @@ export interface components {
         /** @description `PUT /api/printers/{id}/connection`. */
         SaveConnection: {
             enabled?: boolean;
+            /**
+             * Format: uuid
+             * @description How the printer is reached, which every save says: the helper to
+             *     connect through (`GET /api/helpers`), or `null` for Rollcall to
+             *     connect to the printer itself, also when the connection went
+             *     through a helper before. A save that leaves it out is refused, so
+             *     that one written before there were helpers can't take a helper
+             *     away without meaning to.
+             */
+            helper_id: string | null;
+            /**
+             * @description The printer's address. With a `helper_id`, an address on the
+             *     helper's network, as the helper's list has it: Rollcall doesn't
+             *     check it against where this account may connect, and never connects
+             *     to it itself.
+             */
             host: string;
             kind: components["schemas"]["ConnectionKind"];
             /**
@@ -13544,8 +13575,17 @@ export interface operations {
                     "application/json": components["schemas"]["PrinterConnection"];
                 };
             };
-            /** @description Something in the connection isn't right, or this Rollcall is hosted: there printers connect through a Rollcall helper, and no connection is saved. */
+            /** @description Something in the connection isn't right; `helper_id` is left out; the helper named isn't there (any more) or isn't paired yet; or this Rollcall is hosted and `helper_id` is `null`: there printers connect through a Rollcall helper. */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The address is one your account may not connect to from Rollcall. With a helper: a view-only account, or a member while only admins may use a helper. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13601,7 +13641,7 @@ export interface operations {
                     "application/json": components["schemas"]["PrinterConnection"];
                 };
             };
-            /** @description On a hosted Rollcall, which connects to no printer itself. */
+            /** @description On a hosted Rollcall, for a connection that names no helper: Rollcall connects to no printer itself there. */
             400: {
                 headers: {
                     [name: string]: unknown;

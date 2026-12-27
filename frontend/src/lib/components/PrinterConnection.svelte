@@ -130,7 +130,10 @@
 				serial: form.kind === 'bambu' ? form.serial.trim() || null : null,
 				username: form.kind === 'prusalink' ? form.username.trim() || null : null,
 				secret: form.secret.trim() || null,
-				enabled: form.enabled
+				enabled: form.enabled,
+				// The way the printer is reached is said with every save, and
+				// there is nothing here to choose it by yet: it stays as it is.
+				helper_id: connection?.helper?.id ?? null
 			});
 			editing = false;
 			onchange(c);

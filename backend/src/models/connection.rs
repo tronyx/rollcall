@@ -122,12 +122,26 @@ pub struct Live {
     pub last_seen_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
+/// The helper a printer's connection goes through.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+pub struct ConnectionHelper {
+    pub id: Uuid,
+    /// The helper's name in Rollcall.
+    pub name: String,
+}
+
 /// `GET /api/printer-connections`. The secret is never sent back.
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct PrinterConnection {
     pub printer_id: Uuid,
     pub kind: ConnectionKind,
+    /// The printer's address. With a `helper`, it is an address on the
+    /// helper's network, as the helper's list has it.
     pub host: String,
+    /// The helper the connection goes through: the helper connects to the
+    /// printer, on its own network. None: Rollcall connects to the printer
+    /// itself.
+    pub helper: Option<ConnectionHelper>,
     pub serial: Option<String>,
     pub username: Option<String>,
     pub has_secret: bool,
@@ -158,7 +172,20 @@ pub struct TrustCertificate {
 #[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct SaveConnection {
     pub kind: ConnectionKind,
+    /// The printer's address. With a `helper_id`, an address on the
+    /// helper's network, as the helper's list has it: Rollcall doesn't
+    /// check it against where this account may connect, and never connects
+    /// to it itself.
     pub host: String,
+    /// How the printer is reached, which every save says: the helper to
+    /// connect through (`GET /api/helpers`), or `null` for Rollcall to
+    /// connect to the printer itself, also when the connection went
+    /// through a helper before. A save that leaves it out is refused, so
+    /// that one written before there were helpers can't take a helper
+    /// away without meaning to.
+    #[serde(default, deserialize_with = "said")]
+    #[schema(value_type = Option<Uuid>, required = true)]
+    pub helper_id: Option<Option<Uuid>>,
     pub serial: Option<String>,
     pub username: Option<String>,
     /// The access code, password or API key. Leave it out to keep the one
@@ -170,6 +197,11 @@ pub struct SaveConnection {
 
 fn yes() -> bool {
     true
+}
+
+/// A field that was sent, `null` included: left out, it is None.
+fn said<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<Uuid>>, D::Error> {
+    Option::<Uuid>::deserialize(d).map(Some)
 }
 
 /// The spool in one of a printer's slots.

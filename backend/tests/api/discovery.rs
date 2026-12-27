@@ -119,12 +119,12 @@ async fn printers_already_added_are_marked() {
     for (name, connection) in [
         (
             "P1P",
-            json!({ "kind": "bambu", "host": "192.168.1.77", "serial": SERIAL.to_lowercase(),
+            json!({ "helper_id": null, "kind": "bambu", "host": "192.168.1.77", "serial": SERIAL.to_lowercase(),
                     "secret": "12345678", "enabled": false }),
         ),
         (
             "Ender",
-            json!({ "kind": "octoprint", "host": "192.168.1.60:5000", "secret": "key",
+            json!({ "helper_id": null, "kind": "octoprint", "host": "192.168.1.60:5000", "secret": "key",
                     "enabled": false }),
         ),
     ] {

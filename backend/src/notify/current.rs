@@ -388,17 +388,18 @@ impl Notifier {
     /// Printers out of reach for `OFFLINE_GRACE`, back after that was told,
     /// or reporting an error.
     async fn printers(&self, owner: Uuid, told: &HashSet<String>, now: &mut Now) -> AppResult<()> {
-        // A hosted Rollcall follows no printer itself: one it left offline
-        // for that isn't away, and its owner couldn't do anything about
-        // being told. What was told before (a restore) is cleared, as
-        // nothing here keeps it.
-        if crate::net::hosted() {
-            return Ok(());
-        }
         let Some(printers) = self.printers.get() else {
             return Ok(());
         };
-        let rows = connections::list(&self.pool, owner).await?;
+        let mut rows = connections::list(&self.pool, owner).await?;
+        // A hosted Rollcall follows no printer itself, only through a
+        // helper: one it left offline for having none isn't away, and its
+        // owner couldn't do anything about being told. What was told of it
+        // before (a restore) is cleared, as nothing here keeps it. A
+        // printer that goes through a helper is followed, and told of.
+        if crate::net::hosted() {
+            rows.retain(|r| r.helper_id.is_some());
+        }
         if rows.is_empty() {
             return Ok(());
         }

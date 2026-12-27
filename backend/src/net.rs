@@ -44,9 +44,11 @@ pub const HOSTED_LOCAL_OFF: &str =
     "This Rollcall is hosted, so local network addresses are always off.";
 
 /// Why a hosted Rollcall saves and follows no printer connection of its
-/// own: it isn't on the printer's network.
-pub const HOSTED_PRINTERS: &str =
-    "On a hosted Rollcall, printers connect through a Rollcall helper on your own network.";
+/// own, only one that goes through a helper: it isn't on the printer's
+/// network.
+pub const HOSTED_PRINTERS: &str = "On a hosted Rollcall, printers connect through a Rollcall \
+                                   helper on your own network. Choose the helper in the \
+                                   printer's connection.";
 
 /// Why a hosted Rollcall doesn't look for printers: the network it would
 /// look on is the hosting's.

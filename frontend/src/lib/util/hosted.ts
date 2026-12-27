@@ -11,4 +11,4 @@ export const HOSTED_LOCAL_OFF =
 	'This Rollcall is hosted, so local network addresses are always off.';
 /** In place of a printer's connection form. */
 export const HOSTED_PRINTERS =
-	'On a hosted Rollcall, printers connect through a Rollcall helper on your own network.';
+	"On a hosted Rollcall, printers connect through a Rollcall helper on your own network. Choose the helper in the printer's connection.";

@@ -281,8 +281,12 @@ async fn a_restore_cannot_turn_local_addresses_on_when_hosted() {
 }
 
 /// What a printer's connection says on a hosted Rollcall.
-const PRINTERS: &str =
-    "On a hosted Rollcall, printers connect through a Rollcall helper on your own network.";
+const PRINTERS: &str = "On a hosted Rollcall, printers connect through a Rollcall helper on your \
+                        own network. Choose the helper in the printer's connection.";
+
+/// What a printer's card says while its helper isn't connected.
+const AWAY: &str = "The helper this printer connects through isn't connected. \
+                    Check that it's running on your network.";
 
 /// What looking for printers says on a hosted Rollcall.
 const NO_DISCOVERY: &str = "Looking for printers isn't available on a hosted Rollcall.";
@@ -335,8 +339,10 @@ async fn stored(pool: &Db, printer: uuid::Uuid) -> String {
     format!("{c:?} {slots:?}")
 }
 
+/// A hosted Rollcall follows no printer itself: a connection that names no
+/// helper stays as it is saved, and waits.
 #[tokio::test]
-async fn printers_are_not_followed_when_hosted() {
+async fn hosted_printers_without_a_helper_stay_parked() {
     let pool = test_db().await;
     let state = state(pool.clone());
     let app = signed_in(state.clone()).await;
@@ -393,10 +399,15 @@ async fn printers_are_not_followed_when_hosted() {
     );
 }
 
+/// On a hosted Rollcall a connection is saved only with the helper it
+/// goes through: without one it is refused as before, whatever the
+/// address. With one, an admin and a member may save it, at an address on
+/// the helper's own network, which Rollcall doesn't check or connect to.
 #[tokio::test]
-async fn saving_a_printer_connection_is_refused_when_hosted() {
+async fn saving_a_hosted_connection_needs_a_helper() {
     let pool = test_db().await;
-    let app = app(pool.clone()).await;
+    let st = state(pool.clone());
+    let app = signed_in(st.clone()).await;
     let save = |printer: uuid::Uuid, body: Value| {
         let app = app.clone();
         async move {
@@ -413,8 +424,8 @@ async fn saving_a_printer_connection_is_refused_when_hosted() {
     // A new one, at a public address or a local one, on or off.
     let new = new_printer(&app, "Voron").await;
     for body in [
-        json!({ "kind": "moonraker", "host": "93.184.216.34", "enabled": true }),
-        json!({ "kind": "moonraker", "host": "192.168.1.9", "enabled": false }),
+        json!({ "helper_id": null, "kind": "moonraker", "host": "93.184.216.34", "enabled": true }),
+        json!({ "helper_id": null, "kind": "moonraker", "host": "192.168.1.9", "enabled": false }),
     ] {
         let (status, answer) = save(new, body).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
@@ -444,9 +455,9 @@ async fn saving_a_printer_connection_is_refused_when_hosted() {
     assert!(before.contains(PIN) && before.contains(SEEN), "{before}");
     assert!(before.contains("spool_id"), "{before}");
     for body in [
-        json!({ "kind": "bambu", "host": "93.184.216.34", "serial": "01P00B",
+        json!({ "helper_id": null, "kind": "bambu", "host": "93.184.216.34", "serial": "01P00B",
                 "secret": "87654321", "enabled": true }),
-        json!({ "kind": "moonraker", "host": "192.168.1.50", "enabled": false }),
+        json!({ "helper_id": null, "kind": "moonraker", "host": "192.168.1.50", "enabled": false }),
     ] {
         let (status, answer) = save(old, body).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
@@ -473,6 +484,69 @@ async fn saving_a_printer_connection_is_refused_when_hosted() {
     assert_eq!(list[0]["certificate"], PIN, "{list}");
     assert_eq!(list[0]["new_certificate"], SEEN, "{list}");
     assert_eq!(list[0]["slots"].as_array().unwrap().len(), 1, "{list}");
+    assert_eq!(list[0]["helper"], Value::Null, "{list}");
+
+    // Through a helper it is saved: at a local address, which is the
+    // helper's to reach, and with its certificate kept, as the printer is
+    // the same one.
+    let (helper, _, _) = workshop(&st, &app).await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let through = json!({ "kind": "bambu", "host": "192.168.1.50", "serial": "01S00A",
+                          "helper_id": helper, "enabled": true });
+    let (status, answer) = save(old, through).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(answer["helper"]["id"], json!(helper.to_string()));
+    assert_eq!(answer["helper"]["name"], "Workshop");
+    assert_eq!(answer["certificate"], PIN, "{answer}");
+    assert_eq!(answer["live"]["message"], AWAY, "{answer}");
+    // A helper that isn't there is no helper.
+    let mut gone = json!({ "helper_id": null, "kind": "moonraker", "host": "192.168.1.9" });
+    gone["helper_id"] = json!(uuid::Uuid::new_v4());
+    let (status, answer) = save(new, gone).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+
+    // The certificate it was refused for can be trusted now: the helper
+    // is how this Rollcall sees the printer.
+    let (status, answer) = call(
+        &app,
+        Method::POST,
+        &format!("/printers/{old}/connection/trust-certificate"),
+        Some(json!({ "certificate": SEEN })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(answer["certificate"], SEEN, "{answer}");
+
+    // A member too, on a hosted Rollcall, whatever the switch holds; and a
+    // name that is this machine's is as good as any: the helper looks it up.
+    for on in [false, true] {
+        store_switch(&pool, on).await;
+        let (mel, _) = as_user_in(st.clone(), &format!("mel{on}")).await;
+        let printer = new_printer(&mel, "Voron").await;
+        let host = listener.local_addr().unwrap().to_string();
+        let body = json!({ "kind": "moonraker", "host": host, "helper_id": helper });
+        let uri = format!("/printers/{printer}/connection");
+        let (status, answer) = call(&mel, Method::PUT, &uri, Some(body.clone())).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        assert_eq!(answer["live"]["message"], AWAY, "{answer}");
+        // Without the helper, no.
+        let mut direct = body;
+        direct["helper_id"] = Value::Null;
+        let (status, answer) = call(&mel, Method::PUT, &uri, Some(direct)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+        assert_eq!(answer["error"]["message"], PRINTERS);
+        // A view-only account never.
+        pool.run(
+            rollcall::db::q("UPDATE users SET role = 'viewer' WHERE username = $1")
+                .bind(format!("mel{on}")),
+        )
+        .await
+        .unwrap();
+        let body = json!({ "kind": "moonraker", "host": "192.168.1.9", "helper_id": helper });
+        let (status, answer) = call(&mel, Method::PUT, &uri, Some(body)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+    }
+    assert!(nothing_came(&listener).await, "something connected");
 }
 
 #[tokio::test]
@@ -1464,4 +1538,422 @@ async fn a_helper_reaches_a_local_address_when_hosted() {
     let away = through.tcp("127.0.0.1", port).await.err().unwrap();
     assert!(matches!(away, DialError::HelperAway), "{away:?}");
     assert_eq!(met(), 1, "only the helper connected, once");
+}
+
+/// A paired helper called Workshop (its id and key), and the address of
+/// the tunnel on a real port.
+async fn workshop(st: &AppState, admin: &Router) -> (uuid::Uuid, String, String) {
+    use std::net::SocketAddr;
+    let (status, made) = call(
+        admin,
+        Method::POST,
+        "/helpers",
+        Some(json!({ "name": "Workshop" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    let id: uuid::Uuid = made["id"].as_str().unwrap().parse().unwrap();
+    let body = json!({"code": made["code"], "platform": "linux-x86_64", "version": "0.1.0"});
+    let mut pair = Request::builder()
+        .method(Method::POST)
+        .uri("/helper/pair")
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    let from = SocketAddr::from(([203, 0, 113, 200], 40000));
+    pair.extensions_mut()
+        .insert(axum::extract::ConnectInfo(from));
+    let answer = routes::api(st.clone()).oneshot(pair).await.unwrap();
+    assert_eq!(answer.status(), StatusCode::OK);
+    let paired = answer.into_body().collect().await.unwrap().to_bytes();
+    let paired: Value = serde_json::from_slice(&paired).unwrap();
+    let key = paired["key"].as_str().unwrap().to_string();
+    let tunnel = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!(
+        "ws://127.0.0.1:{}/helper/tunnel",
+        tunnel.local_addr().unwrap().port()
+    );
+    let router = routes::api(st.clone());
+    tokio::spawn(async move {
+        axum::serve(
+            tunnel,
+            router.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .await
+        .unwrap();
+    });
+    (id, key, url)
+}
+
+/// A Moonraker with nothing printing and no history, on a port of this
+/// machine.
+async fn fake_moonraker() -> u16 {
+    use axum::{Json, routing::get};
+    let app = Router::new()
+        .route(
+            "/printer/objects/list",
+            get(|| async {
+                Json(json!({"result": {"objects": ["webhooks", "extruder", "print_stats"]}}))
+            }),
+        )
+        .route(
+            "/printer/objects/query",
+            get(|| async {
+                Json(json!({"result": {"eventtime": 1.0, "status": {
+                    "print_stats": {"state": "standby", "filename": ""},
+                    "virtual_sdcard": {"progress": 0.0}}}}))
+            }),
+        )
+        .route(
+            "/server/history/list",
+            get(|| async { Json(json!({"result": {"count": 0, "jobs": []}})) }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    port
+}
+
+/// Waits until the printer is online.
+async fn online(st: &AppState, printer: uuid::Uuid) {
+    for _ in 0..400 {
+        if st.printers.live(printer).await.state == rollcall::models::LinkState::Online {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    let live = st.printers.live(printer).await;
+    panic!("the printer never came online: {live:?}");
+}
+
+/// On a hosted Rollcall a printer is followed through its helper, all of
+/// it: a Bambu Lab printer's state over MQTT and its print file over FTPS,
+/// data connections too, and a Klipper printer's HTTP API. Rollcall itself
+/// connects to neither: every connection is one the helper opened.
+#[tokio::test]
+async fn a_printer_follows_through_a_helper_when_hosted() {
+    use common::fake_helper::{Allow, Network, entry, fake_helper_on, hello};
+    use rollcall::connect::bambu::{FTPS_PORT, MQTT_PORT};
+    use std::collections::HashMap;
+
+    let pool = test_db().await;
+    let st = state(pool.clone());
+    let admin = signed_in(st.clone()).await;
+    let (helper_id, key, url) = workshop(&st, &admin).await;
+
+    let mut files = HashMap::new();
+    files.insert(
+        "/cache/Benchy.gcode.3mf".to_string(),
+        sim_bambu::three_mf("PETG", "#FF0000", "Bambu PETG HF @BBL X1C", "12.5"),
+    );
+    let sim = sim_bambu::start("01S00A", "12345678", files).await;
+    let moonraker = fake_moonraker().await;
+    // The address the Klipper printer is saved at is one this machine
+    // answers on: were Rollcall to connect itself, it would be seen here.
+    // On the helper's network the printers are somewhere else.
+    let direct = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let saved_port = direct.local_addr().unwrap().port();
+    // The same for the Bambu Lab printer's own port, where it is free.
+    let direct_mqtt = tokio::net::TcpListener::bind(("127.0.0.1", MQTT_PORT))
+        .await
+        .ok();
+    let network = Network {
+        ports: HashMap::from([
+            (MQTT_PORT, sim.mqtt_port),
+            (FTPS_PORT, sim.ftps_port),
+            (saved_port, moonraker),
+        ]),
+        ..Default::default()
+    };
+    let allow = Allow {
+        entries: vec![
+            entry("bambu", "127.0.0.1", &[MQTT_PORT, FTPS_PORT]),
+            entry("moonraker", "127.0.0.1", &[saved_port]),
+        ],
+    };
+    let helper = fake_helper_on(&url, &key, allow, hello("0.0.1"), network).await;
+    until("the helper's list", || async {
+        st.helpers.lists().first().is_some_and(|l| l.2.len() == 2)
+    })
+    .await;
+
+    let x1c = new_printer(&admin, "X1C").await;
+    let voron = new_printer(&admin, "Voron").await;
+    for (printer, body) in [
+        (
+            x1c,
+            json!({ "kind": "bambu", "host": "127.0.0.1", "serial": "01S00A",
+                    "secret": "12345678", "helper_id": helper_id }),
+        ),
+        (
+            voron,
+            json!({ "kind": "moonraker", "host": format!("127.0.0.1:{saved_port}"),
+                    "helper_id": helper_id }),
+        ),
+    ] {
+        let uri = format!("/printers/{printer}/connection");
+        let (status, answer) = call(&admin, Method::PUT, &uri, Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        assert_eq!(answer["helper"]["name"], "Workshop", "{answer}");
+    }
+    online(&st, voron).await;
+    online(&st, x1c).await;
+
+    // A print on the Bambu Lab printer: its grams are in the 3MF, which
+    // comes over FTPS.
+    let send = |v: Value| sim.reports.send(v).unwrap();
+    send(
+        json!({"print": {"command": "push_status", "gcode_state": "IDLE", "mc_percent": 0,
+        "ams": {"ams": [{"id": "0", "tray": [
+            {"id": "2", "tray_type": "PETG", "tray_color": "FF0000FF"}]}], "tray_now": "255"}}}),
+    );
+    send(
+        json!({"print": {"gcode_state": "PREPARE", "subtask_name": "Benchy", "task_id": "0",
+        "gcode_file": "/data/Metadata/plate_1.gcode", "gcode_start_time": "1764500000"}}),
+    );
+    send(json!({"print": {"gcode_state": "RUNNING", "mc_percent": 50, "ams": {"tray_now": "2"}}}));
+    send(json!({"print": {"gcode_state": "FINISH", "mc_percent": 100}}));
+    let mut list = Value::Null;
+    for _ in 0..150 {
+        list = call(&admin, Method::GET, "/prints", None).await.1;
+        if list.as_array().is_some_and(|l| !l.is_empty()) && !list[0]["slots"][0].is_null() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    let print = &list[0];
+    assert_eq!(print["name"], "Benchy", "{list}");
+    assert_eq!(print["slots"][0]["grams"].as_f64(), Some(12.5), "{print}");
+    // Its key was learned, through the helper.
+    let pin = rollcall::repo::connections::cert_pin(&pool, x1c).await;
+    assert_eq!(pin.unwrap(), Some(sim.pin.clone()));
+
+    // The helper opened all of it: MQTT, the FTPS login, data connections
+    // on ports the printer chose, and the Klipper printer's port.
+    let asked = helper.asked();
+    assert!(
+        asked.iter().all(|(host, _)| host == "127.0.0.1"),
+        "{asked:?}"
+    );
+    let ports: Vec<u16> = asked.iter().map(|(_, port)| *port).collect();
+    for port in [MQTT_PORT, FTPS_PORT, saved_port] {
+        assert!(ports.contains(&port), "{port}: {asked:?}");
+    }
+    let known = [MQTT_PORT, FTPS_PORT, saved_port];
+    let data: Vec<u16> = ports
+        .iter()
+        .copied()
+        .filter(|p| !known.contains(p))
+        .collect();
+    assert!(!data.is_empty(), "no data connection: {asked:?}");
+    assert!(data.iter().all(|p| *p >= 1024), "{asked:?}");
+    // And Rollcall itself went nowhere.
+    assert!(nothing_came(&direct).await, "Rollcall connected itself");
+    if let Some(direct_mqtt) = &direct_mqtt {
+        assert!(nothing_came(direct_mqtt).await, "Rollcall connected itself");
+    }
+    for printer in [x1c, voron] {
+        st.printers.stop(printer).await;
+    }
+}
+
+/// A printer that goes through a helper is followed on a hosted Rollcall,
+/// so its owner is told when it is out of reach: here, because its helper
+/// isn't connected. One with no helper beside it still isn't.
+#[tokio::test]
+async fn a_hosted_helper_printer_going_offline_is_told() {
+    let pool = test_db().await;
+    let st = state(pool.clone());
+    st.notify.watch_printers(st.printers.clone());
+    let app = signed_in(st.clone()).await;
+    let me = accounts::find_by_username(&pool, "tester")
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    // A channel at a local address, put in past the check on saving: a
+    // send is refused before it connects and leaves its reason there.
+    let (status, channel) = call(
+        &app,
+        Method::POST,
+        "/notifications/channels",
+        Some(json!({ "kind": "webhook", "name": "Hook", "url": "https://93.184.216.34/hook" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{channel}");
+    let channel: uuid::Uuid = channel["id"].as_str().unwrap().parse().unwrap();
+    pool.run(
+        rollcall::db::q("UPDATE notification_channels SET url = $1 WHERE id = $2")
+            .bind("http://127.0.0.1:9/hook")
+            .bind(channel),
+    )
+    .await
+    .unwrap();
+
+    // Whether anything was sent: a send leaves its refusal with the channel.
+    let sent = || async {
+        let error: Option<String> = pool
+            .scalar(
+                rollcall::db::q("SELECT last_error FROM notification_channels WHERE id = $1")
+                    .bind(channel),
+            )
+            .await
+            .unwrap();
+        error.is_some()
+    };
+    let scan = || async {
+        st.notify.scan(me).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        st.notify.scan(me).await.unwrap();
+        st.notify.scan(me).await.unwrap();
+    };
+    st.notify
+        .set_offline_grace(std::time::Duration::from_millis(1));
+    let offline = |printer: uuid::Uuid, why: &'static str| {
+        let st = st.clone();
+        async move {
+            let live = st.printers.live(printer).await;
+            assert_eq!(live.state, rollcall::models::LinkState::Offline);
+            assert_eq!(live.message.as_deref(), Some(why));
+        }
+    };
+
+    // One with no helper: left offline, and nobody is told.
+    let alone = new_printer(&app, "X1C").await;
+    stored_connection(&pool, alone, "bambu", "93.184.216.34").await;
+    st.printers.reload(alone).await;
+    offline(alone, PRINTERS).await;
+    scan().await;
+    assert!(!sent().await, "something was sent");
+    // Nor does it count as a printer whose state changed.
+    assert!(st.notify.printers_changed().await.is_empty());
+
+    // One through a helper that isn't connected: away, and told.
+    let (helper, _, _) = workshop(&st, &app).await;
+    let through = new_printer(&app, "Voron").await;
+    let (status, answer) = call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{through}/connection"),
+        Some(json!({ "kind": "moonraker", "host": "192.168.1.9", "helper_id": helper })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    offline(through, AWAY).await;
+    // It does: its owner is looked at.
+    assert_eq!(
+        st.notify
+            .printers_changed()
+            .await
+            .into_iter()
+            .collect::<Vec<_>>(),
+        [me]
+    );
+    scan().await;
+    assert!(sent().await, "nothing was sent");
+}
+
+/// Removing a helper turns its printers off where they stand: its tunnel
+/// closes at once, their connections are off and name no helper, and
+/// nothing connects to them. They stay so until someone chooses a helper.
+#[tokio::test]
+async fn removing_a_helper_parks_its_printers_without_dialling() {
+    use common::fake_helper::{Allow, Network, entry, fake_helper_on, hello};
+    use std::collections::HashMap;
+
+    let pool = test_db().await;
+    let st = state(pool.clone());
+    let admin = signed_in(st.clone()).await;
+    let (helper_id, key, url) = workshop(&st, &admin).await;
+
+    // Two printers, saved at addresses of this machine where a connection
+    // from Rollcall itself would be seen.
+    let mut printers = Vec::new();
+    let mut ports = HashMap::new();
+    for name in ["Voron", "Trident"] {
+        let direct = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let saved_port = direct.local_addr().unwrap().port();
+        ports.insert(saved_port, fake_moonraker().await);
+        printers.push((new_printer(&admin, name).await, direct, saved_port));
+    }
+    let listed: Vec<u16> = printers.iter().map(|p| p.2).collect();
+    let allow = Allow {
+        entries: vec![entry("moonraker", "127.0.0.1", &listed)],
+    };
+    let network = Network {
+        ports,
+        ..Default::default()
+    };
+    let helper = fake_helper_on(&url, &key, allow, hello("0.0.1"), network).await;
+    for (printer, _, port) in &printers {
+        let body = json!({ "kind": "moonraker", "host": format!("127.0.0.1:{port}"),
+                           "helper_id": helper_id });
+        let uri = format!("/printers/{printer}/connection");
+        let (status, answer) = call(&admin, Method::PUT, &uri, Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+    }
+    for (printer, _, _) in &printers {
+        online(&st, *printer).await;
+    }
+
+    let removed_at = std::time::Instant::now();
+    let (status, removed) = call(
+        &admin,
+        Method::DELETE,
+        &format!("/helpers/{helper_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{removed}");
+    assert_eq!(
+        removed["disabled"].as_array().unwrap().len(),
+        2,
+        "{removed}"
+    );
+    let (_, closed) = helper.closed().await;
+    assert!(
+        removed_at.elapsed() < std::time::Duration::from_secs(1),
+        "the tunnel took {:?} to close",
+        removed_at.elapsed()
+    );
+    assert_eq!(closed.map(|c| c.0), Some(1008));
+    assert!(!st.helpers.connected(helper_id));
+
+    for (printer, direct, port) in &printers {
+        let c = rollcall::repo::connections::get(&pool, *printer)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!((c.enabled, c.helper_id), (false, None), "{c:?}");
+        let live = st.printers.live(*printer).await;
+        assert_eq!(live.state, rollcall::models::LinkState::Off, "{live:?}");
+        assert!(nothing_came(direct).await, "something connected");
+
+        // Turning it on again takes a helper: the one that is gone is
+        // none, and without one a hosted Rollcall saves nothing.
+        let uri = format!("/printers/{printer}/connection");
+        let host = format!("127.0.0.1:{port}");
+        for (body, text) in [
+            (
+                json!({ "kind": "moonraker", "host": host, "helper_id": helper_id }),
+                None,
+            ),
+            (
+                json!({ "helper_id": null, "kind": "moonraker", "host": host }),
+                Some(PRINTERS),
+            ),
+        ] {
+            let (status, answer) = call(&admin, Method::PUT, &uri, Some(body)).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+            if let Some(text) = text {
+                assert_eq!(answer["error"]["message"], text);
+            }
+        }
+        let c = rollcall::repo::connections::get(&pool, *printer)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!((c.enabled, c.helper_id), (false, None), "{c:?}");
+        assert!(nothing_came(direct).await, "something connected");
+    }
 }

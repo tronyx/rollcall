@@ -6,7 +6,6 @@ use chrono::Duration;
 use rollcall::auth::hash_secret;
 use rollcall::db::{now, q};
 use rollcall::models::{ConnectionKind, SaveConnection};
-use rollcall::repo::connections::HelperChange;
 use rollcall::repo::{connections, helpers};
 use uuid::Uuid;
 
@@ -45,8 +44,10 @@ async fn bambu_printer(app: &Router, name: &str) -> Uuid {
         app,
         Method::PUT,
         &format!("/printers/{id}/connection"),
-        Some(json!({"kind": "bambu", "host": HOST, "serial": "01S00A",
-                    "secret": "12345678", "enabled": false})),
+        Some(
+            json!({"helper_id": null, "kind": "bambu", "host": HOST, "serial": "01S00A",
+                    "secret": "12345678", "enabled": false}),
+        ),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -54,7 +55,7 @@ async fn bambu_printer(app: &Router, name: &str) -> Uuid {
 }
 
 /// Turns the printer's connection on and sends it through `helper`, as
-/// stored (no route does it yet).
+/// stored.
 async fn through(pool: &Db, printer: Uuid, helper: Uuid) {
     pool.run(
         q("UPDATE printer_connections SET enabled = $2, helper_id = $3 WHERE printer_id = $1")
@@ -74,6 +75,15 @@ fn bambu(host: &str) -> SaveConnection {
         username: None,
         secret: None,
         enabled: false,
+        helper_id: Some(None),
+    }
+}
+
+/// [`bambu`], through `helper`.
+fn bambu_through(host: &str, helper: Option<Uuid>) -> SaveConnection {
+    SaveConnection {
+        helper_id: Some(helper),
+        ..bambu(host)
     }
 }
 
@@ -229,7 +239,7 @@ async fn changing_only_the_helper_keeps_the_pin() {
         .owner_id;
 
     for helper in [Some(first), Some(second), None] {
-        connections::save(&pool, me, printer, bambu(HOST), HelperChange::Set(helper))
+        connections::save(&pool, me, printer, bambu_through(HOST, helper))
             .await
             .unwrap();
         let c = connections::get(&pool, printer).await.unwrap().unwrap();
@@ -240,35 +250,33 @@ async fn changing_only_the_helper_keeps_the_pin() {
     // Another address is another printer, through a helper as without one.
     let moved = SaveConnection {
         secret: Some("12345678".into()),
-        ..bambu("192.168.1.51")
+        ..bambu_through("192.168.1.51", Some(first))
     };
-    connections::save(&pool, me, printer, moved, HelperChange::Set(Some(first)))
-        .await
-        .unwrap();
+    connections::save(&pool, me, printer, moved).await.unwrap();
     let c = connections::get(&pool, printer).await.unwrap().unwrap();
     assert_eq!(c.helper_id, Some(first));
     assert_eq!(c.cert_pin, None);
 }
 
-/// Saving a connection through the API, which can't name a helper yet,
-/// leaves the one it has.
+/// A save through the API says how the printer is reached: one that names
+/// a helper goes through it, and one that says `null` connects directly,
+/// whatever the connection did before.
 #[tokio::test]
-async fn saving_through_the_api_keeps_the_helper() {
+async fn saving_through_the_api_names_the_helper() {
     let pool = test_db().await;
     let app = app(pool.clone()).await;
     let helper = paired(&pool, "Workshop", "rch_key").await;
     let printer = bambu_printer(&app, "X1C").await;
-    through(&pool, printer, helper).await;
-    let (status, body) = call(
-        &app,
-        Method::PUT,
-        &format!("/printers/{printer}/connection"),
-        Some(json!({"kind": "bambu", "host": HOST, "serial": "01S00A", "enabled": false})),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    let c = connections::get(&pool, printer).await.unwrap().unwrap();
-    assert_eq!(c.helper_id, Some(helper));
+    let uri = format!("/printers/{printer}/connection");
+    let body = json!({"helper_id": null, "kind": "bambu", "host": HOST, "serial": "01S00A", "enabled": false});
+    let mut named = body.clone();
+    named["helper_id"] = json!(helper);
+    for (body, want) in [(named, Some(helper)), (body, None)] {
+        let (status, body) = call(&app, Method::PUT, &uri, Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let c = connections::get(&pool, printer).await.unwrap().unwrap();
+        assert_eq!(c.helper_id, want);
+    }
 }
 
 #[tokio::test]
@@ -352,30 +360,46 @@ async fn helpers_are_backed_up_without_codes() {
     std::fs::remove_dir_all(backups).ok();
 }
 
-/// Kept, the helper is the one the row has when it is written.
+/// A save that names a helper which was removed meanwhile, or one that
+/// never paired, saves nothing: the connection the removal turned off is
+/// not turned on again, through the helper or without it.
 #[tokio::test]
-async fn keeping_the_helper_changes_nothing_about_it() {
+async fn a_save_cant_name_a_helper_that_isnt_there() {
     let pool = test_db().await;
     let app = app(pool.clone()).await;
     let helper = paired(&pool, "Workshop", "rch_key").await;
+    let waiting = pending(&pool, "Garage", "7KQ2-MX9P-4TRD").await;
     let printer = bambu_printer(&app, "X1C").await;
     let me = connections::get(&pool, printer)
         .await
         .unwrap()
         .unwrap()
         .owner_id;
-    // None before, none after.
-    connections::save(&pool, me, printer, bambu(HOST), HelperChange::Keep)
+    let on = |helper: Uuid| SaveConnection {
+        enabled: true,
+        ..bambu_through(HOST, Some(helper))
+    };
+    connections::save(&pool, me, printer, on(helper))
         .await
         .unwrap();
     let c = connections::get(&pool, printer).await.unwrap().unwrap();
-    assert_eq!(c.helper_id, None);
-    through(&pool, printer, helper).await;
-    connections::save(&pool, me, printer, bambu(HOST), HelperChange::Keep)
-        .await
-        .unwrap();
+    assert_eq!((c.helper_id, c.enabled), (Some(helper), true));
+
+    // One that hasn't paired is no helper yet, and one nobody has never is.
+    for missing in [waiting, Uuid::new_v4()] {
+        let refused = connections::save(&pool, me, printer, on(missing)).await;
+        let text = refused.unwrap_err().to_string();
+        assert!(text.contains(connections::NO_HELPER), "{text}");
+        let c = connections::get(&pool, printer).await.unwrap().unwrap();
+        assert_eq!((c.helper_id, c.enabled), (Some(helper), true));
+    }
+
+    // Removed while a save that names it was on its way.
+    assert_eq!(helpers::remove(&pool, helper).await.unwrap(), vec![printer]);
+    let refused = connections::save(&pool, me, printer, on(helper)).await;
+    assert!(refused.is_err());
     let c = connections::get(&pool, printer).await.unwrap().unwrap();
-    assert_eq!(c.helper_id, Some(helper));
+    assert_eq!((c.helper_id, c.enabled), (None, false));
 }
 
 #[tokio::test]
@@ -447,7 +471,7 @@ async fn a_helper_connection_is_not_dialed_directly() {
         &app,
         Method::PUT,
         &format!("/printers/{printer}/connection"),
-        Some(json!({"kind": "moonraker", "host": format!("127.0.0.1:{port}"), "enabled": false})),
+        Some(json!({"helper_id": null, "kind": "moonraker", "host": format!("127.0.0.1:{port}"), "enabled": false})),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");

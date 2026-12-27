@@ -12,6 +12,15 @@
 //! ([`Dial::control`]). The helper checks its list too; this is so that
 //! Rollcall never asks for more. Until the helper has sent a list it is
 //! asked for nothing, and counts as away.
+//!
+//! One helper carries at most `MAX_STREAMS` (32) open connections, for all
+//! its printers together. A Bambu Lab printer holds one, and two more
+//! while a print's file is read, which at most two printers do at a time;
+//! a Klipper printer holds its socket and one request at a time; a Prusa
+//! or OctoPrint printer one request at a time. Past the limit nothing
+//! waits for room: the connection that didn't fit fails, its printer's
+//! card says the helper has too many connections open
+//! (`HELPER_FULL`), and it is tried again like any lost connection.
 
 use crate::{
     helpers::{Registry, usable},
@@ -111,7 +120,8 @@ impl From<OpenError> for DialError {
 /// helper, if that is why `e` is: the helper is away (also when its tunnel
 /// ended under a connection that was open), the printer isn't on its list,
 /// the helper couldn't reach the printer, or it didn't connect for another
-/// reason. The helper's own words aren't shown: they are in the log.
+/// reason, or it has as many connections open as a helper may have. The
+/// helper's own words aren't shown: they are in the log.
 pub fn shown(e: &io::Error) -> Option<&'static str> {
     let mut next: Option<&(dyn StdError + 'static)> = e.get_ref().map(|inner| inner as _);
     while let Some(err) = next {
@@ -124,7 +134,8 @@ pub fn shown(e: &io::Error) -> Option<&'static str> {
                 DialError::Refused(refusal) => Some(match refusal.code {
                     RefusalCode::NotListed => super::HELPER_REFUSED,
                     RefusalCode::Unreachable => super::HELPER_UNREACHABLE,
-                    RefusalCode::TooMany | RefusalCode::Other => super::HELPER_FAILED,
+                    RefusalCode::TooMany => super::HELPER_FULL,
+                    RefusalCode::Other => super::HELPER_FAILED,
                 }),
                 DialError::Io(inner) => shown(inner),
             };
@@ -158,6 +169,23 @@ fn listed(
         .filter(|entry| kind.is_none_or(|kind| entry.kind == kind.as_str()))
         .map(|entry| entry.host)
         .find(|have| *have == want || (ip.is_some() && have.parse::<IpAddr>().ok() == ip))
+}
+
+/// The ports the helper's list has for the address `host`, of whatever
+/// kind of printer, in order: where a connection through that helper to
+/// that address can go. None of them when the address isn't on the list.
+/// The address is matched as [`Dial::tcp`] matches it.
+pub fn ports_at(list: &[ListEntry], host: &str) -> Vec<u16> {
+    let want = host.trim().trim_matches(['[', ']']).to_ascii_lowercase();
+    let ip = want.parse::<IpAddr>().ok();
+    let mut ports: Vec<u16> = usable(list)
+        .into_iter()
+        .filter(|entry| entry.host == want || (ip.is_some() && entry.host.parse().ok() == ip))
+        .flat_map(|entry| entry.ports)
+        .collect();
+    ports.sort_unstable();
+    ports.dedup();
+    ports
 }
 
 fn not_listed() -> DialError {
@@ -290,7 +318,7 @@ impl Control {
 mod tests {
     use super::*;
     use crate::{
-        connect::{HELPER_AWAY, HELPER_FAILED, HELPER_REFUSED, HELPER_UNREACHABLE},
+        connect::{HELPER_AWAY, HELPER_FAILED, HELPER_FULL, HELPER_REFUSED, HELPER_UNREACHABLE},
         helpers::{Place, Tunnels},
         tunnel::{
             frame::Hello,
@@ -389,6 +417,36 @@ mod tests {
             serial: None,
             model: None,
             ports: ports.to_vec(),
+        }
+    }
+
+    /// What a list has for an address is every port of every entry for
+    /// it, however the address is written, and nothing of another one.
+    #[test]
+    fn the_ports_at_an_address_are_those_the_list_has_for_it() {
+        let list = [
+            entry("bambu", "192.168.1.50", &[8883, 990]),
+            entry("moonraker", "192.168.1.50", &[7125, 990]),
+            entry("moonraker", "Voron.LAN", &[80]),
+            entry("octoprint", "FE80::0001", &[5000]),
+            // Not usable: no kind Rollcall knows, and no address.
+            entry("laser", "192.168.1.60", &[1]),
+            entry("moonraker", "voron.lan/x", &[2]),
+        ];
+        assert_eq!(ports_at(&list, "192.168.1.50"), [990, 7125, 8883]);
+        assert_eq!(ports_at(&list, " voron.lan "), [80]);
+        assert_eq!(ports_at(&list, "VORON.lan"), [80]);
+        assert_eq!(ports_at(&list, "[fe80::1]"), [5000]);
+        assert_eq!(ports_at(&list, "fe80::1"), [5000]);
+        for absent in [
+            "192.168.1.5",
+            "192.168.1.60",
+            "voron.lan.",
+            "voron",
+            "localhost",
+            "",
+        ] {
+            assert_eq!(ports_at(&list, absent), [] as [u16; 0], "{absent}");
         }
     }
 
@@ -647,7 +705,7 @@ mod tests {
             // Not on the helper's own list, which is the one that counts.
             (RefusalCode::NotListed, HELPER_REFUSED),
             (RefusalCode::Unreachable, HELPER_UNREACHABLE),
-            (RefusalCode::TooMany, HELPER_FAILED),
+            (RefusalCode::TooMany, HELPER_FULL),
             (RefusalCode::Other, HELPER_FAILED),
         ] {
             // Words a helper could send to be shown: they never are.
@@ -683,7 +741,7 @@ mod tests {
 
         // Too many streams in this tunnel, found on Rollcall's side.
         let too_many = DialError::from(OpenError::TooMany);
-        assert_eq!(shown(&io::Error::from(too_many)), Some(HELPER_FAILED));
+        assert_eq!(shown(&io::Error::from(too_many)), Some(HELPER_FULL));
     }
 
     /// A helper that just connected hasn't said what it serves: until its

@@ -829,7 +829,7 @@ async fn roles_decide_who_can_change_things() {
         (
             Method::PUT,
             format!("/printers/{nil}/connection"),
-            json!({ "kind": "moonraker", "host": "printer.local" }),
+            json!({ "helper_id": null, "kind": "moonraker", "host": "printer.local" }),
         ),
         (
             Method::POST,

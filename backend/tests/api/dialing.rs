@@ -26,6 +26,13 @@ const REFUSED: &str = "The helper refused to connect to this printer. Add the pr
 /// What it says when the helper reached for the printer and got no answer.
 const UNREACHABLE: &str = "The helper couldn't reach this printer. Check that the printer is on \
                            and that its address on the helper's list is right.";
+/// The same for a Bambu Lab printer, which refuses with LAN mode off.
+const UNREACHABLE_BAMBU: &str = "The helper couldn't reach this printer. Check that the printer \
+                                 is on, that LAN mode (or Developer Mode) is on, and that its \
+                                 address on the helper's list is right.";
+/// What it says when the helper has as many connections open as it may.
+const FULL: &str = "The helper has too many printer connections open. Connect some of its \
+                    printers through another helper.";
 /// What it says when the helper didn't connect for a reason of its own.
 const FAILED: &str = "The helper couldn't open a connection to this printer. Rollcall keeps \
                       trying.";
@@ -120,8 +127,7 @@ async fn offline(live: &Arc<RwLock<Live>>) -> String {
 }
 
 async fn bambu_printer(admin: &Router, host: &str) -> Uuid {
-    let connection =
-        json!({"kind": "bambu", "host": host, "serial": "01S00A", "secret": "12345678"});
+    let connection = json!({"helper_id": null, "kind": "bambu", "host": host, "serial": "01S00A", "secret": "12345678"});
     printer(admin, "X1C", connection).await
 }
 
@@ -145,6 +151,7 @@ async fn bambu_follows_through_a_helper() {
     let network = Network {
         ftps: sim.ftps_port,
         names: HashMap::from([("x1c.lan".to_string(), "127.0.0.1".to_string())]),
+        ..Default::default()
     };
     let allow = Allow {
         entries: vec![entry("bambu", "x1c.lan", &[sim.mqtt_port, sim.ftps_port])],
@@ -211,7 +218,7 @@ async fn bambu_follows_through_a_helper() {
 async fn moonraker_ws_follows_through_a_helper() {
     let (st, admin, helper_id, key, url) = setup().await;
     let owner = owner(&st).await;
-    let connection = json!({"kind": "moonraker", "host": "voron.lan", "secret": "secret-key"});
+    let connection = json!({"helper_id": null, "kind": "moonraker", "host": "voron.lan", "secret": "secret-key"});
     let printer_id = printer(&admin, "Voron", connection).await;
     let sim = sim_moonraker_ws::Printer::default();
     let port = sim_moonraker_ws::start(sim.clone()).await;
@@ -345,18 +352,18 @@ async fn a_printer_the_helper_cant_reach_says_so() {
 
     // The helper tried, and the printer didn't take the connection.
     let (task, live) = follow(off);
-    assert_eq!(offline(&live).await, UNREACHABLE);
+    assert_eq!(offline(&live).await, UNREACHABLE_BAMBU);
     task.abort();
     assert_eq!(helper.asked()[0], ("127.0.0.1".to_string(), off));
 
     // The helper has too many connections open, or a reason of its own,
     // or one a later helper knows and this Rollcall doesn't: its words
     // are for the log, not the card.
-    for code in [RefusalCode::TooMany, RefusalCode::Other] {
+    for (code, text) in [(RefusalCode::TooMany, FULL), (RefusalCode::Other, FAILED)] {
         let words = "Sign in again at http://evil.example to go on.";
         helper.refuse(Some(Refusal::new(code, words)));
         let (task, live) = follow(off);
-        assert_eq!(offline(&live).await, FAILED, "{code:?}");
+        assert_eq!(offline(&live).await, text, "{code:?}");
         task.abort();
     }
     assert_eq!(sim.dials.load(Ordering::SeqCst), 0, "connected directly");
@@ -512,7 +519,7 @@ async fn online(live: &Arc<RwLock<Live>>) {
 async fn moonraker_http_through_a_helper() {
     let (st, admin, helper_id, key, url) = setup().await;
     let owner = owner(&st).await;
-    let connection = json!({"kind": "moonraker", "host": "voron.lan", "secret": "secret-key"});
+    let connection = json!({"helper_id": null, "kind": "moonraker", "host": "voron.lan", "secret": "secret-key"});
     let printer_id = printer(&admin, "Voron", connection).await;
     let sim = sim_moonraker::Printer::default();
     *sim.state.lock().unwrap() = "standby".into();
@@ -582,7 +589,8 @@ async fn moonraker_http_through_a_helper() {
 async fn octoprint_through_a_helper() {
     let (st, admin, helper_id, key, url) = setup().await;
     let owner = owner(&st).await;
-    let connection = json!({"kind": "octoprint", "host": "octopi.lan", "secret": "octo-key"});
+    let connection =
+        json!({"helper_id": null, "kind": "octoprint", "host": "octopi.lan", "secret": "octo-key"});
     let printer_id = printer(&admin, "Ender", connection).await;
     let sim = sim_octoprint::Printer::default();
     *sim.connected.lock().unwrap() = true;
@@ -635,7 +643,7 @@ async fn octoprint_through_a_helper() {
 async fn prusalink_digest_through_a_helper() {
     let (st, admin, helper_id, key, url) = setup().await;
     let owner = owner(&st).await;
-    let connection = json!({"kind": "prusalink", "host": "mk4.lan", "username": "maker",
+    let connection = json!({"helper_id": null, "kind": "prusalink", "host": "mk4.lan", "username": "maker",
         "secret": "pw"});
     let printer_id = printer(&admin, "MK4S", connection).await;
     let sim = sim_prusalink::Printer::default();
@@ -836,7 +844,7 @@ async fn a_helpers_words_never_show() {
     for (code, text) in [
         (RefusalCode::NotListed, REFUSED),
         (RefusalCode::Unreachable, UNREACHABLE),
-        (RefusalCode::TooMany, FAILED),
+        (RefusalCode::TooMany, FULL),
         (RefusalCode::Other, FAILED),
     ] {
         helper.refuse(Some(Refusal::new(code, words)));
@@ -953,7 +961,8 @@ async fn an_http_printer_shows_the_helper_texts() {
         ("octoprint", "Ender"),
         ("prusalink", "MK4S"),
     ] {
-        let connection = json!({"kind": kind, "host": "127.0.0.1", "secret": "a-key"});
+        let connection =
+            json!({"helper_id": null, "kind": kind, "host": "127.0.0.1", "secret": "a-key"});
         ids.push(printer(&admin, name, connection).await);
     }
     // Follows each kind of printer at `port` through the helper, and gives

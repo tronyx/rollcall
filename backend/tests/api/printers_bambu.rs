@@ -33,7 +33,7 @@ async fn prints_from_a_bambu_printer() {
         &app,
         Method::PUT,
         &format!("/printers/{printer_id}/connection"),
-        Some(json!({"kind": "bambu", "host": "127.0.0.1", "serial": "01S00A"})),
+        Some(json!({"helper_id": null, "kind": "bambu", "host": "127.0.0.1", "serial": "01S00A"})),
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
@@ -44,7 +44,7 @@ async fn prints_from_a_bambu_printer() {
         Method::PUT,
         &format!("/printers/{printer_id}/connection"),
         Some(
-            json!({"kind": "bambu", "host": "127.0.0.1", "serial": "01S00A",
+            json!({"helper_id": null, "kind": "bambu", "host": "127.0.0.1", "serial": "01S00A",
                     "secret": "12345678", "enabled": false}),
         ),
     )
@@ -530,7 +530,7 @@ async fn a_bambu_print_with_a_skipped_object() {
         Method::PUT,
         &format!("/printers/{printer_id}/connection"),
         Some(
-            json!({"kind": "bambu", "host": "127.0.0.1", "serial": "01S00A",
+            json!({"helper_id": null, "kind": "bambu", "host": "127.0.0.1", "serial": "01S00A",
                     "secret": "12345678", "enabled": false}),
         ),
     )
@@ -776,7 +776,7 @@ async fn bambu_rfid_tags_pick_the_spool() {
         Method::PUT,
         &format!("/printers/{printer_id}/connection"),
         Some(
-            json!({"kind": "bambu", "host": "127.0.0.1", "serial": "01P00A",
+            json!({"helper_id": null, "kind": "bambu", "host": "127.0.0.1", "serial": "01P00A",
                     "secret": "12345678", "enabled": false}),
         ),
     )
@@ -1077,7 +1077,7 @@ async fn bambu_ams_estimates_grams_and_notes_humidity() {
         Method::PUT,
         &format!("/printers/{printer_id}/connection"),
         Some(
-            json!({"kind": "bambu", "host": "127.0.0.1", "serial": "01P00C",
+            json!({"helper_id": null, "kind": "bambu", "host": "127.0.0.1", "serial": "01P00C",
                     "secret": "12345678", "enabled": false}),
         ),
     )
@@ -1259,7 +1259,7 @@ async fn printer_faults_are_told_once_each() {
         Method::PUT,
         &format!("/printers/{pid}/connection"),
         Some(
-            json!({ "kind": "bambu", "host": "192.0.2.1", "serial": "01X", "secret": "12345678" }),
+            json!({ "helper_id": null, "kind": "bambu", "host": "192.0.2.1", "serial": "01X", "secret": "12345678" }),
         ),
     )
     .await;

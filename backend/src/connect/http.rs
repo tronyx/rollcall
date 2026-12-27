@@ -1300,7 +1300,7 @@ pub(crate) mod tests {
         let texts = [
             (RefusalCode::NotListed, crate::connect::HELPER_REFUSED),
             (RefusalCode::Unreachable, crate::connect::HELPER_UNREACHABLE),
-            (RefusalCode::TooMany, crate::connect::HELPER_FAILED),
+            (RefusalCode::TooMany, crate::connect::HELPER_FULL),
             (RefusalCode::Other, crate::connect::HELPER_FAILED),
         ];
         for (code, text) in texts {

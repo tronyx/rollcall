@@ -813,7 +813,9 @@ async fn printers_that_go_away_are_told() {
         &app,
         Method::PUT,
         &format!("/printers/{pid}/connection"),
-        Some(json!({ "kind": "moonraker", "host": "192.0.2.1", "enabled": true })),
+        Some(
+            json!({ "helper_id": null, "kind": "moonraker", "host": "192.0.2.1", "enabled": true }),
+        ),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");

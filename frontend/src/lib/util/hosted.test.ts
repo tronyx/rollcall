@@ -10,7 +10,7 @@ describe('what a hosted Rollcall says', () => {
 			'This Rollcall is hosted, so local network addresses are always off.'
 		);
 		expect(HOSTED_PRINTERS).toBe(
-			'On a hosted Rollcall, printers connect through a Rollcall helper on your own network.'
+			"On a hosted Rollcall, printers connect through a Rollcall helper on your own network. Choose the helper in the printer's connection."
 		);
 	});
 });

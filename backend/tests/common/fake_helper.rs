@@ -67,6 +67,9 @@ pub(crate) struct Network {
     pub(crate) ftps: u16,
     /// Names that only this network knows, each with its address here.
     pub(crate) names: HashMap<String, String>,
+    /// Ports that are somewhere else here: a simulated printer listens
+    /// where it finds room, not on the port Rollcall asks for.
+    pub(crate) ports: HashMap<u16, u16>,
 }
 
 impl Default for Network {
@@ -74,6 +77,7 @@ impl Default for Network {
         Self {
             ftps: FTPS,
             names: HashMap::new(),
+            ports: HashMap::new(),
         }
     }
 }
@@ -340,7 +344,8 @@ pub(crate) async fn fake_helper_on(
                 }
                 // The address is looked up here, on the helper's network.
                 let at = network.names.get(&host).unwrap_or(&host);
-                let io = TcpStream::connect((at.as_str(), port))
+                let to = network.ports.get(&port).copied().unwrap_or(port);
+                let io = TcpStream::connect((at.as_str(), to))
                     .await
                     .map_err(|e| Refusal::unreachable(e.to_string()))?;
                 let open = (port == network.ftps).then(|| {
