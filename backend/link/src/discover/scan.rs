@@ -8,7 +8,7 @@
 //! where that is checked: [`scan`] asks whatever it is given.
 
 use super::{Found, MAX_FOUND, Report, clean, default_port, is_lan_host, merge};
-use crate::{connect::tls, models::ConnectionKind, net::Reach};
+use crate::{ConnectionKind, tls};
 use std::{
     net::{IpAddr, Ipv4Addr},
     sync::Arc,
@@ -135,8 +135,7 @@ async fn ask_all(hosts: Vec<Ipv4Addr>, ports: &[(u16, Speaks)], limit: Duration)
     let deadline = tokio::time::Instant::now() + limit;
     // No redirects, so nothing is asked but the addresses given, and no
     // proxy, which couldn't reach them.
-    let Ok(client) = Reach::Anywhere
-        .client(reqwest::Client::builder())
+    let Ok(client) = reqwest::Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         // Answers are small, so nothing is gained by unpacking a packed one,

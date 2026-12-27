@@ -199,10 +199,10 @@ jobs:
           sha256sum -c SHA256SUMS
       - name: Format
         if: matrix.db == 'postgres'
-        run: cargo fmt --check
+        run: cargo fmt --all --check
       - name: Clippy
         if: matrix.db == 'postgres'
-        run: cargo clippy --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
       # Each test makes its own database, about 250 of 80-odd tables, and
       # MySQL's defaults cache 2,000 table definitions and 4,000 open tables.
       # Once they're full, statements are re-prepared as tables are evicted,
@@ -222,10 +222,12 @@ jobs:
       # The unit tests (and the OCR ones) don't touch a database, so they
       # run once, with PostgreSQL; the others run only the API tests and
       # the hosted ones (the API with ROLLCALL_HOSTED on, a test program of
-      # its own because the setting is one for the whole process).
+      # its own because the setting is one for the whole process). The
+      # PostgreSQL run takes the workspace's other crates with it (the
+      # tunnel and discovery, in backend/link).
       - name: Test
         id: tests
-        run: cargo test --locked ${{ matrix.db != 'postgres' && '--test api --test hosted' || '' }}
+        run: cargo test --locked ${{ matrix.db != 'postgres' && '--test api --test hosted' || '--workspace' }}
         env:
           TEST_DATABASE_URL: ${{ matrix.url }}
           OCR_TEST_MODELS: ${{ runner.temp }}/ocr-models

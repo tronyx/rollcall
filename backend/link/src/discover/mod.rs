@@ -8,16 +8,13 @@ pub mod mdns;
 pub mod scan;
 pub mod ssdp;
 
-use crate::models::ConnectionKind;
-use std::{
-    net::{IpAddr, Ipv4Addr},
-    time::Duration,
-};
+use crate::ConnectionKind;
+use std::{net::IpAddr, time::Duration};
 
 /// No home has this many printers: past it, something is flooding the network.
-const MAX_FOUND: usize = 256;
+pub const MAX_FOUND: usize = 256;
 /// The longest name, model or serial number kept, in characters.
-const MAX_TEXT: usize = 64;
+pub const MAX_TEXT: usize = 64;
 
 /// How long announcements and mDNS answers are waited for.
 pub const LISTEN: Duration = Duration::from_secs(6);
@@ -44,115 +41,6 @@ pub struct Report {
     pub notes: Vec<String>,
 }
 
-/// Where printers are looked for: the network, or for tests a fixed answer.
-///
-/// One search runs at a time, a listen or a scan ([`Discovery::turn`]):
-/// listening holds UDP ports and an mDNS daemon, a scan opens up to 64
-/// connections at once, and a second search beside either would only add
-/// to that for the same answer.
-pub struct Discovery {
-    source: Source,
-    looking: tokio::sync::Mutex<()>,
-}
-
-enum Source {
-    Network,
-    Fixed(Report),
-    /// The report, once the signal is given.
-    Waiting(Report, std::sync::Arc<tokio::sync::Notify>),
-}
-
-/// The one search that may run. Dropping it lets the next one start.
-pub struct Turn<'a>(#[allow(dead_code)] tokio::sync::MutexGuard<'a, ()>);
-
-impl Discovery {
-    /// Looks on the network this machine is on.
-    pub fn network() -> Self {
-        Self::from(Source::Network)
-    }
-
-    /// Finds `report` whatever is asked, for tests: nothing is sent or
-    /// listened for.
-    pub fn fixed(report: Report) -> Self {
-        Self::from(Source::Fixed(report))
-    }
-
-    /// Like [`Discovery::fixed`], but each search waits for `signal`
-    /// before it answers, for tests of a search that is still running.
-    pub fn fixed_after(report: Report, signal: std::sync::Arc<tokio::sync::Notify>) -> Self {
-        Self::from(Source::Waiting(report, signal))
-    }
-
-    fn from(source: Source) -> Self {
-        Self {
-            source,
-            looking: tokio::sync::Mutex::new(()),
-        }
-    }
-
-    /// What announces itself within [`LISTEN`]: Bambu Lab printers
-    /// ([`ssdp`]) and Klipper, OctoPrint and PrusaLink over mDNS ([`mdns`]),
-    /// both at once. A source that couldn't be used is a note, and the
-    /// other's printers are still returned. `None`, and nothing listened
-    /// for, while another search is running.
-    ///
-    /// On a hosted Rollcall ([`crate::net::hosted`]) nothing is listened
-    /// for and nothing is found: the network is the hosting's.
-    pub async fn listen(&self) -> Option<Report> {
-        let _turn = self.turn()?;
-        if crate::net::hosted() {
-            return Some(Report::default());
-        }
-        Some(match &self.source {
-            Source::Fixed(report) => report.clone(),
-            Source::Waiting(report, signal) => {
-                signal.notified().await;
-                report.clone()
-            }
-            Source::Network => {
-                let (heard, answered) = tokio::join!(ssdp::listen(LISTEN), mdns::browse(LISTEN));
-                let Report {
-                    mut found,
-                    mut notes,
-                } = heard;
-                match answered {
-                    Ok(more) => found.extend(more),
-                    Err(why) => notes.push(why),
-                }
-                let mut found = merge(found);
-                found.truncate(MAX_FOUND);
-                Report { found, notes }
-            }
-        })
-    }
-
-    /// The turn to search, or `None` while a listen or a scan is running.
-    pub fn turn(&self) -> Option<Turn<'_>> {
-        self.looking.try_lock().ok().map(Turn)
-    }
-
-    /// What answers at `hosts` on a printer's ports ([`scan::PORTS`]),
-    /// within [`SCAN_LIMIT`]. `None`, and nothing asked, while another
-    /// search is running. Give it what [`scan::parse_range`] returned: the
-    /// addresses aren't checked here.
-    ///
-    /// On a hosted Rollcall nothing is asked and nothing is found.
-    pub async fn scan(&self, hosts: Vec<Ipv4Addr>) -> Option<Report> {
-        let _turn = self.turn()?;
-        if crate::net::hosted() {
-            return Some(Report::default());
-        }
-        Some(match &self.source {
-            Source::Fixed(report) => report.clone(),
-            Source::Waiting(report, signal) => {
-                signal.notified().await;
-                report.clone()
-            }
-            Source::Network => scan::scan(hosts, &scan::PORTS, SCAN_LIMIT).await,
-        })
-    }
-}
-
 /// An address a printer on a home or office network has: 10.0.0.0/8,
 /// 172.16.0.0/12 or 192.168.0.0/16 (RFC 1918), and nothing else. Every
 /// address an announcement or an mDNS answer names must pass. So must the
@@ -163,7 +51,7 @@ impl Discovery {
 /// This is a list of what is believed, not of what is refused, so this
 /// machine (loopback), link-local addresses (169.254.169.254 is a cloud's
 /// metadata service), carrier NAT and the reserved ranges are all out,
-/// though [`crate::net::is_private_ip`] calls them private. IPv4 only: the
+/// though Rollcall's `net::is_private_ip` calls them private. IPv4 only: the
 /// address goes in a form as it is, and an IPv6 link-local one means
 /// nothing without the interface it was heard on.
 pub fn is_lan_host(ip: IpAddr) -> bool {
@@ -185,23 +73,32 @@ pub fn default_port(kind: ConnectionKind) -> Option<u16> {
 
 /// Text a device sent, made safe to show: no control characters, none
 /// that turn the direction of the text around it or that can't be seen,
-/// and not longer than a name is.
-pub(crate) fn clean(text: &str) -> Option<String> {
+/// and not longer than a name is. `None` when nothing is left.
+pub fn clean(text: &str) -> Option<String> {
+    let text = clean_to(text, MAX_TEXT);
+    (!text.is_empty()).then_some(text)
+}
+
+/// [`clean`] with the limit as a parameter, and an empty text when nothing
+/// is left: the one definition of which characters are taken out, for what
+/// a printer announces and for what comes through a helper's tunnel
+/// ([`crate::tunnel::frame`]).
+pub fn clean_to(text: &str, limit: usize) -> String {
     // Marks and overrides for the direction of text, and characters of no
     // width: a name with them can show as another, or reorder what is
     // shown beside it. The joiners that scripts and emoji need stay.
     let hidden = |c: &char| {
         matches!(c,
-            '\u{061C}' | '\u{200B}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}'
-            | '\u{2060}'..='\u{2069}' | '\u{FEFF}')
+            '\u{00AD}' | '\u{061C}' | '\u{180E}' | '\u{200B}' | '\u{200E}' | '\u{200F}'
+            | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{FEFF}'
+            | '\u{FFF9}'..='\u{FFFB}')
     };
     let text: String = text
         .chars()
         .filter(|c| !c.is_control() && !hidden(c))
-        .take(MAX_TEXT)
+        .take(limit)
         .collect();
-    let text = text.trim();
-    (!text.is_empty()).then(|| text.to_string())
+    text.trim().to_string()
 }
 
 /// Merges duplicates: the same kind at the same host; keeps the first non-empty name/model/serial.
@@ -247,26 +144,6 @@ fn same_printer(a: &Found, b: &Found) -> bool {
 mod tests {
     use super::*;
 
-    #[tokio::test]
-    async fn one_search_at_a_time() {
-        let report = Report {
-            found: vec![bambu("192.168.1.50", None, None)],
-            notes: vec!["a note".into()],
-        };
-        let discovery = Discovery::fixed(report.clone());
-        let hosts = || vec![Ipv4Addr::new(192, 168, 1, 50)];
-        assert_eq!(discovery.listen().await, Some(report.clone()));
-        assert_eq!(discovery.scan(hosts()).await, Some(report.clone()));
-
-        let turn = discovery.turn().unwrap();
-        assert!(discovery.turn().is_none());
-        assert_eq!(discovery.scan(hosts()).await, None);
-        assert_eq!(discovery.listen().await, None);
-        drop(turn);
-        assert_eq!(discovery.scan(hosts()).await, Some(report.clone()));
-        assert_eq!(discovery.listen().await, Some(report));
-    }
-
     fn bambu(host: &str, serial: Option<&str>, name: Option<&str>) -> Found {
         Found {
             kind: ConnectionKind::Bambu,
@@ -275,6 +152,33 @@ mod tests {
             serial: serial.map(Into::into),
             model: None,
         }
+    }
+
+    #[test]
+    fn hidden_characters_are_dropped_and_joiners_kept() {
+        let hidden = [
+            '\u{00AD}', '\u{061C}', '\u{180E}', '\u{200B}', '\u{200E}', '\u{200F}',
+        ]
+        .into_iter()
+        .chain('\u{202A}'..='\u{202E}')
+        .chain('\u{2060}'..='\u{206F}')
+        .chain(['\u{FEFF}'])
+        .chain('\u{FFF9}'..='\u{FFFB}');
+        for c in hidden {
+            let text = format!("a{c}b");
+            assert_eq!(clean_to(&text, 8), "ab", "U+{:04X}", c as u32);
+            assert_eq!(clean(&text).as_deref(), Some("ab"), "U+{:04X}", c as u32);
+        }
+        // The joiners that scripts and emoji need stay.
+        for c in ['\u{200C}', '\u{200D}'] {
+            let text = format!("a{c}b");
+            assert_eq!(clean_to(&text, 8), text, "U+{:04X}", c as u32);
+            assert_eq!(clean(&text), Some(text), "U+{:04X}", c as u32);
+        }
+        // Control characters go, the limit counts characters, and nothing
+        // left is none.
+        assert_eq!(clean_to("a\u{7}b\ncdef ", 4), "abcd");
+        assert_eq!(clean("\u{200B} \u{FEFF}"), None);
     }
 
     #[test]

@@ -240,39 +240,22 @@ const DATA: u8 = 7;
 const WINDOW: u8 = 8;
 const CLOSE: u8 = 9;
 
-/// A character that shows as nothing but changes how what is around it
-/// reads: zero-width characters and the marks that turn text's direction.
-fn hidden(c: char) -> bool {
-    matches!(
-        c,
-        '\u{AD}'
-            | '\u{61C}'
-            | '\u{180E}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2060}'..='\u{206F}'
-            | '\u{FEFF}'
-            | '\u{FFF9}'..='\u{FFFB}'
-    )
-}
-
 /// Text made safe to show: no control or hidden characters, no more than
 /// `limit` characters, no space around it. What printer discovery does to
-/// the text a device sends, with the limit as a parameter and the hidden
-/// characters taken out as well.
+/// the text a device sends ([`crate::discover::clean`]), with the limit as
+/// a parameter: which characters are taken out is said there, once.
 fn clean(text: &str, limit: usize) -> String {
-    let text: String = text
-        .chars()
-        .filter(|c| !c.is_control() && !hidden(*c))
-        .take(limit)
-        .collect();
-    text.trim().to_string()
+    crate::discover::clean_to(text, limit)
 }
 
 /// Whether a stream can be opened to this address: something, no longer than
-/// [`MAX_HOST`], and nothing [`Frame::encode`] would have to change.
+/// [`MAX_HOST`], nothing [`Frame::encode`] would have to change, and printable
+/// ASCII alone: the joiners that a name may keep, like every other character
+/// that can look like another or like nothing, are never part of an address.
 pub fn valid_host(host: &str) -> bool {
-    !host.is_empty() && clean(host, MAX_HOST) == host
+    !host.is_empty()
+        && host.bytes().all(|b| (b' '..=b'~').contains(&b))
+        && clean(host, MAX_HOST) == host
 }
 
 /// Whether an address can be in a list: exactly when a stream can be opened
@@ -769,8 +752,22 @@ mod tests {
             panic!("not a refusal");
         };
         assert_eq!(reason, "evilgnp.exe!");
+        // The joiners that scripts and emoji need stay, as they do in what
+        // a printer announces: one rule for both.
+        let frame = Frame::Refused {
+            id: 1,
+            code: RefusalCode::Other,
+            reason: "a\u{200D}b\u{200C}c".into(),
+        };
+        let Ok(Frame::Refused { reason, .. }) = Frame::decode(&frame.encode()) else {
+            panic!("not a refusal");
+        };
+        assert_eq!(reason, "a\u{200D}b\u{200C}c");
         // And never in an address.
         assert!(!valid_host("printer\u{200B}.local"));
+        assert!(!valid_host("printer\u{200C}.local"));
+        assert!(!valid_host("printer\u{200D}.local"));
+        assert!(!valid_host("b\u{FC}cher.local"));
         assert!(!valid_host(" printer.local"));
         assert!(valid_host("printer.local:7125"));
     }
@@ -844,10 +841,12 @@ mod tests {
         // 64 entries of the longest text there can be don't fit in 64 KiB:
         // the list is cut to what does, never sent too long.
         let wide = "\u{1F600}".repeat(MAX_TEXT);
+        // An address is ASCII, so its longest is its most bytes.
+        let host = "a".repeat(MAX_HOST);
         let entries: Vec<ListEntry> = (0..MAX_LIST + 10)
             .map(|_| ListEntry {
                 kind: wide.clone(),
-                host: wide.clone(),
+                host: host.clone(),
                 name: Some(wide.clone()),
                 serial: Some(wide.clone()),
                 model: Some(wide.clone()),

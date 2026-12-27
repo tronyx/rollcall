@@ -3,7 +3,7 @@
 //! on some firmware sent to the SSDP multicast group on port 1990).
 
 use super::{Found, MAX_FOUND, MAX_TEXT, Report, clean, is_lan_host, merge};
-use crate::models::ConnectionKind;
+use crate::ConnectionKind;
 use socket2::{Domain, Protocol, Socket, Type};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::time::Duration;

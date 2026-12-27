@@ -153,7 +153,7 @@ fn with_port(host: &str, port: u16) -> String {
 /// has anyway. An entry of a kind Rollcall doesn't know is none.
 ///
 /// The list came from another machine. The tunnel cleaned its texts and
-/// [`crate::helpers::usable`] checked the kind and the address; the texts
+/// [`rollcall_link::addr::usable`] checked the kind and the address; the texts
 /// are cleaned here once more, as what a printer announces is, so nothing
 /// that is shown or filled into a form rests on that having happened.
 fn listed(entry: &ListEntry) -> Vec<Found> {

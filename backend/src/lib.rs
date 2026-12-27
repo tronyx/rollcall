@@ -32,9 +32,12 @@ pub mod scraper;
 pub mod secrets;
 pub mod site;
 pub mod spoolman;
-pub mod tunnel;
 pub mod update;
 pub mod web;
+
+/// The tunnel between Rollcall and a home helper, from the `rollcall-link`
+/// crate, which the helper program shares.
+pub use rollcall_link::tunnel;
 
 use db::Db;
 use std::{path::PathBuf, sync::Arc};
