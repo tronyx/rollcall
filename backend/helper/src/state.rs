@@ -1,0 +1,521 @@
+//! What the helper keeps between starts, in its data folder: `state.json`
+//! (Rollcall's address, the helper's name, its list, what discovery
+//! suggests, an extra certificate to trust, the page's password hash) and
+//! `key` (the key Rollcall gave it when it was paired).
+//!
+//! Every write goes to a new file that then takes the old one's place, so a
+//! stop in the middle leaves the old file whole. A `state.json` that can't
+//! be read is an error that names the file: the helper never starts over
+//! with an empty list on its own.
+
+use crate::list::{Entry, Suggestion};
+use serde::{Deserialize, Serialize};
+use std::fmt;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+/// The state file's name in the data folder.
+pub const STATE_FILE: &str = "state.json";
+/// The key file's name in the data folder.
+pub const KEY_FILE: &str = "key";
+
+/// What `state.json` holds.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct State {
+    /// Rollcall's address, once the customer typed it.
+    #[serde(default)]
+    pub address: Option<String>,
+    /// The helper's name, as its page shows it and as it tells Rollcall.
+    #[serde(default)]
+    pub name: String,
+    /// The approved printers.
+    #[serde(default)]
+    pub list: Vec<Entry>,
+    /// What discovery found that the customer hasn't decided on.
+    #[serde(default)]
+    pub suggestions: Vec<Suggestion>,
+    /// A certificate the customer gave, trusted for Rollcall besides the
+    /// public ones.
+    #[serde(default)]
+    pub trust_pem: Option<String>,
+    /// The page's password, hashed.
+    #[serde(default)]
+    pub password_hash: Option<String>,
+    /// The code that lets the password be set, hashed; gone once used.
+    #[serde(default)]
+    pub setup_code_hash: Option<String>,
+}
+
+/// Why the helper's files couldn't be read or written.
+#[derive(Debug, thiserror::Error)]
+pub enum StateError {
+    #[error("{} couldn't be {action}: {source}", path.display())]
+    Io {
+        path: PathBuf,
+        action: &'static str,
+        source: io::Error,
+    },
+    #[error(
+        "{} isn't a state file this helper can read ({reason}). The helper doesn't replace it on its own: put the right file back, or delete it to set the helper up again.",
+        path.display()
+    )]
+    Corrupt { path: PathBuf, reason: String },
+    #[error(
+        "{} isn't a key this helper can read. Delete it and pair the helper again.",
+        path.display()
+    )]
+    BadKey { path: PathBuf },
+}
+
+/// The helper's data folder, and what is in it.
+pub struct Store {
+    dir: PathBuf,
+    state: Mutex<State>,
+    key: Mutex<Option<String>>,
+}
+
+impl Store {
+    /// Reads the data folder, making it when it isn't there. No
+    /// `state.json` is a helper that was never set up; no `key` is one
+    /// that isn't paired.
+    pub fn open(dir: &Path) -> Result<Store, StateError> {
+        std::fs::create_dir_all(dir).map_err(io(dir, "made"))?;
+        sweep(dir);
+        let path = dir.join(STATE_FILE);
+        let mut state = match read(&path)? {
+            None => State::default(),
+            // Where the file stops being a state, and not what it says
+            // there: that can be a secret.
+            Some(bytes) => {
+                serde_json::from_slice::<State>(&bytes).map_err(|error| StateError::Corrupt {
+                    path,
+                    reason: format!("line {}, column {}", error.line(), error.column()),
+                })?
+            }
+        };
+        if state.name.is_empty() {
+            state.name = default_name();
+        }
+        let path = dir.join(KEY_FILE);
+        let key = match read(&path)? {
+            None => None,
+            Some(bytes) => Some(String::from_utf8(bytes).map_err(|_| StateError::BadKey { path })?),
+        };
+        let key = key
+            .map(|key| key.trim().to_owned())
+            .filter(|key| !key.is_empty());
+        Ok(Store {
+            dir: dir.to_owned(),
+            state: Mutex::new(state),
+            key: Mutex::new(key),
+        })
+    }
+
+    /// The state as it is now.
+    pub fn get(&self) -> State {
+        lock(&self.state).clone()
+    }
+
+    /// Changes the state and writes it. When the write fails, the state
+    /// stays as it was.
+    pub fn update(&self, f: impl FnOnce(&mut State)) -> Result<(), StateError> {
+        // Held through the write, so two changes can't pass each other on
+        // the way to the file.
+        let mut state = lock(&self.state);
+        let mut next = state.clone();
+        f(&mut next);
+        let path = self.dir.join(STATE_FILE);
+        let text = serde_json::to_vec_pretty(&next).map_err(|error| StateError::Io {
+            path: path.clone(),
+            action: "written",
+            source: error.into(),
+        })?;
+        write_atomic(&path, &text)?;
+        *state = next;
+        Ok(())
+    }
+
+    /// The key Rollcall gave this helper, or none when it isn't paired.
+    pub fn key(&self) -> Option<String> {
+        lock(&self.key).clone()
+    }
+
+    /// Keeps the key, readable by the helper's own user only, or removes
+    /// it.
+    pub fn set_key(&self, key: Option<&str>) -> Result<(), StateError> {
+        let mut kept = lock(&self.key);
+        let path = self.dir.join(KEY_FILE);
+        match key {
+            Some(key) => write_atomic(&path, key.as_bytes())?,
+            None => match std::fs::remove_file(&path) {
+                // Synced, so a power cut doesn't bring the key back.
+                Ok(()) => sync_dir(&self.dir),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(io(&path, "removed")(error)),
+            },
+        }
+        *kept = key.map(str::to_owned);
+        Ok(())
+    }
+}
+
+impl fmt::Debug for State {
+    /// Without the hashes and the certificate: a state can end up in a log.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let set = |value: &Option<String>| if value.is_some() { "set" } else { "none" };
+        f.debug_struct("State")
+            .field("address", &self.address)
+            .field("name", &self.name)
+            .field("list", &self.list)
+            .field("suggestions", &self.suggestions)
+            .field("trust_pem", &set(&self.trust_pem))
+            .field("password_hash", &set(&self.password_hash))
+            .field("setup_code_hash", &set(&self.setup_code_hash))
+            .finish()
+    }
+}
+
+/// The name a helper has before the customer gives it one: the machine's
+/// (in Docker, the container's).
+fn default_name() -> String {
+    std::env::var("HOSTNAME")
+        .ok()
+        .or_else(|| std::fs::read_to_string("/etc/hostname").ok())
+        .as_deref()
+        .and_then(rollcall_link::discover::clean)
+        .unwrap_or_else(|| "Rollcall Helper".to_owned())
+}
+
+/// A lock that a panic elsewhere doesn't take away: what it guards is
+/// only ever changed whole.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn io(path: &Path, action: &'static str) -> impl FnOnce(io::Error) -> StateError {
+    let path = path.to_owned();
+    move |source| StateError::Io {
+        path,
+        action,
+        source,
+    }
+}
+
+/// What is in the file, or none when there is no such file.
+fn read(path: &Path) -> Result<Option<Vec<u8>>, StateError> {
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(io(path, "read")(error)),
+    }
+}
+
+/// The name of the file a write to `name` is made in first.
+fn temp_name(name: &str) -> String {
+    format!(".{name}.{}.tmp", uuid::Uuid::new_v4())
+}
+
+/// Removes the files a write left when the helper was stopped in the
+/// middle of it: one of them can hold a key. Only files with the names
+/// [`write_atomic`] gives; one that can't be removed is left.
+fn sweep(dir: &Path) {
+    let Ok(files) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for file in files.flatten() {
+        let name = file.file_name();
+        let name = name.to_string_lossy();
+        let ours = [STATE_FILE, KEY_FILE].iter().any(|of| {
+            name.strip_prefix(&format!(".{of}."))
+                .and_then(|rest| rest.strip_suffix(".tmp"))
+                .is_some_and(|id| uuid::Uuid::try_parse(id).is_ok())
+        });
+        if ours && file.file_type().is_ok_and(|kind| kind.is_file()) {
+            let _ = std::fs::remove_file(file.path());
+        }
+    }
+    sync_dir(dir);
+}
+
+/// Has the system keep a folder's names (a new file, one renamed, one
+/// removed) through a power cut, where it can: Windows has no such call
+/// for a folder. It is a help, not a promise, so a failure is let go.
+fn sync_dir(dir: &Path) {
+    #[cfg(unix)]
+    let _ = std::fs::File::open(dir).and_then(|dir| dir.sync_all());
+    #[cfg(not(unix))]
+    let _ = dir;
+}
+
+/// Writes `bytes` to a new file beside `path`, for the helper's own user
+/// only, and then puts it in `path`'s place: whoever reads `path` finds
+/// the old file or the new one, never half of one.
+fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), StateError> {
+    use std::io::Write;
+
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let temp = path.with_file_name(temp_name(&name));
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let written = options
+        .open(&temp)
+        .and_then(|mut file| {
+            file.write_all(bytes)?;
+            file.sync_all()
+        })
+        .and_then(|()| std::fs::rename(&temp, path));
+    if let Err(error) = written {
+        let _ = std::fs::remove_file(&temp);
+        return Err(io(path, "written")(error));
+    }
+    if let Some(dir) = path.parent() {
+        sync_dir(dir);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rollcall_link::ConnectionKind;
+    use rollcall_link::discover::Found;
+    use uuid::Uuid;
+
+    /// A folder of the test's own, removed when the test ends.
+    struct Dir(PathBuf);
+
+    impl Dir {
+        fn new() -> Dir {
+            Dir(std::env::temp_dir().join(format!("rc-helper-{}", Uuid::new_v4())))
+        }
+    }
+
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    const KEY: &str = "rch_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    fn full() -> State {
+        let entry = Entry::by_hand(
+            ConnectionKind::Moonraker,
+            "192.168.1.50",
+            7125,
+            Some("Voron".into()),
+        )
+        .unwrap();
+        State {
+            address: Some("https://rollcall.example.com".into()),
+            name: "Garage".into(),
+            suggestions: vec![Suggestion {
+                found: Found {
+                    kind: ConnectionKind::Bambu,
+                    host: "192.168.1.61".into(),
+                    name: Some("Workshop P1P".into()),
+                    serial: Some("01P00A123456789".into()),
+                    model: Some("P1P".into()),
+                },
+                moves: Some(entry.id),
+            }],
+            list: vec![entry],
+            trust_pem: Some("-----BEGIN CERTIFICATE-----\n".into()),
+            password_hash: Some("$argon2id$v=19$hash".into()),
+            setup_code_hash: Some("$argon2id$v=19$code".into()),
+        }
+    }
+
+    #[test]
+    fn state_survives_restart_and_corruption_is_loud() {
+        let dir = Dir::new();
+        // A new folder: never set up, not paired, and it is made.
+        let store = Store::open(&dir.0).unwrap();
+        assert_eq!(store.key(), None);
+        let fresh = store.get();
+        assert!(!fresh.name.is_empty());
+        assert_eq!(
+            State {
+                name: String::new(),
+                ..fresh
+            },
+            State::default()
+        );
+
+        let state = full();
+        store.update(|s| *s = state.clone()).unwrap();
+        store.set_key(Some(KEY)).unwrap();
+        assert_eq!(store.get(), state);
+        assert_eq!(store.key().as_deref(), Some(KEY));
+        drop(store);
+
+        // A restart reads the same back, and no temporary file is left.
+        let store = Store::open(&dir.0).unwrap();
+        assert_eq!(store.get(), state);
+        assert_eq!(store.key().as_deref(), Some(KEY));
+        let mut names: Vec<_> = std::fs::read_dir(&dir.0)
+            .unwrap()
+            .map(|file| file.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        assert_eq!(names, [KEY_FILE, STATE_FILE]);
+
+        // The key file gone (a volume that lost it): not paired, and the
+        // rest is kept.
+        std::fs::remove_file(dir.0.join(KEY_FILE)).unwrap();
+        let store = Store::open(&dir.0).unwrap();
+        assert_eq!(store.key(), None);
+        assert_eq!(store.get(), state);
+        // Unpairing where there is no key is no error.
+        store.set_key(None).unwrap();
+        store.set_key(Some(KEY)).unwrap();
+        store.set_key(None).unwrap();
+        assert_eq!(store.key(), None);
+        assert!(!dir.0.join(KEY_FILE).exists());
+        drop(store);
+
+        // A state file that isn't one stops the start, names the file, and
+        // is left as it was.
+        let path = dir.0.join(STATE_FILE);
+        for garbage in ["not json {", "", "[1, 2]", r#"{"list": "none"}"#] {
+            std::fs::write(&path, garbage).unwrap();
+            let Err(error) = Store::open(&dir.0) else {
+                panic!("opened {garbage:?}");
+            };
+            match &error {
+                StateError::Corrupt { path: named, .. } => assert_eq!(named, &path),
+                other => panic!("{garbage:?}: {other:?}"),
+            }
+            assert!(
+                error.to_string().contains(&path.display().to_string()),
+                "{error}"
+            );
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), garbage);
+        }
+    }
+
+    #[test]
+    fn a_start_removes_what_a_stopped_write_left() {
+        let dir = Dir::new();
+        let store = Store::open(&dir.0).unwrap();
+        store.update(|s| s.name = "Garage".into()).unwrap();
+        store.set_key(Some(KEY)).unwrap();
+        drop(store);
+        // A stop between writing a new file and putting it in place.
+        let stale = [
+            format!(".{KEY_FILE}.{}.tmp", Uuid::new_v4()),
+            format!(".{STATE_FILE}.{}.tmp", Uuid::new_v4()),
+        ];
+        // Not the helper's own to remove.
+        let others = ["notes.tmp", ".key.backup", "key.tmp", ".other.1.tmp"];
+        for name in stale.iter().map(String::as_str).chain(others) {
+            std::fs::write(dir.0.join(name), KEY).unwrap();
+        }
+        std::fs::create_dir(dir.0.join(".key.folder.tmp")).unwrap();
+
+        let store = Store::open(&dir.0).unwrap();
+        for name in &stale {
+            assert!(!dir.0.join(name).exists(), "{name}");
+        }
+        for name in others {
+            assert!(dir.0.join(name).exists(), "{name}");
+        }
+        assert!(dir.0.join(".key.folder.tmp").is_dir());
+        assert_eq!(store.key().as_deref(), Some(KEY));
+        assert_eq!(store.get().name, "Garage");
+    }
+
+    #[test]
+    fn a_key_file_that_is_no_key_says_so() {
+        let dir = Dir::new();
+        let store = Store::open(&dir.0).unwrap();
+        store.update(|s| s.name = "Garage".into()).unwrap();
+        drop(store);
+        let path = dir.0.join(KEY_FILE);
+        std::fs::write(&path, [0xff, 0xfe, 0x00, 0x80]).unwrap();
+        let Err(error) = Store::open(&dir.0) else {
+            panic!("opened");
+        };
+        match &error {
+            StateError::BadKey { path: named } => assert_eq!(named, &path),
+            other => panic!("{other:?}"),
+        }
+        let said = error.to_string();
+        assert!(said.contains(&path.display().to_string()), "{said}");
+        assert!(said.contains("pair the helper again"), "{said}");
+        assert!(!said.contains("state file"), "{said}");
+        // Left as it was, and so is the state.
+        assert_eq!(std::fs::read(&path).unwrap(), [0xff, 0xfe, 0x00, 0x80]);
+        std::fs::remove_file(&path).unwrap();
+        let store = Store::open(&dir.0).unwrap();
+        assert_eq!(store.key(), None);
+        assert_eq!(store.get().name, "Garage");
+        // An empty key file is no key.
+        std::fs::write(&path, " \n").unwrap();
+        assert_eq!(Store::open(&dir.0).unwrap().key(), None);
+    }
+
+    #[test]
+    fn an_older_state_file_is_read() {
+        let dir = Dir::new();
+        std::fs::create_dir_all(&dir.0).unwrap();
+        std::fs::write(
+            dir.0.join(STATE_FILE),
+            r#"{"name": "Garage", "list": [{"id": "018f4c1e-0000-7000-8000-000000000001",
+                "kind": "bambu", "host": "192.168.1.9", "ports": [8883, 990]}]}"#,
+        )
+        .unwrap();
+        let state = Store::open(&dir.0).unwrap().get();
+        assert_eq!(state.name, "Garage");
+        assert_eq!(state.list.len(), 1);
+        assert_eq!(state.list[0].ports, vec![8883, 990]);
+        assert_eq!(state.list[0].serial, None);
+        assert_eq!(state.address, None);
+        assert_eq!(state.password_hash, None);
+    }
+
+    #[test]
+    fn a_failed_write_changes_nothing() {
+        let dir = Dir::new();
+        let store = Store::open(&dir.0).unwrap();
+        let before = store.get();
+        // The folder gone from under the helper.
+        std::fs::remove_dir_all(&dir.0).unwrap();
+        let error = store.update(|s| s.name = "Other".into()).unwrap_err();
+        assert!(matches!(error, StateError::Io { .. }), "{error}");
+        assert_eq!(store.get(), before);
+        assert!(store.set_key(Some(KEY)).is_err());
+        assert_eq!(store.key(), None);
+    }
+
+    #[test]
+    fn debug_shows_no_secret() {
+        let shown = format!("{:?}", full());
+        assert!(shown.contains("Garage"), "{shown}");
+        assert!(!shown.contains("argon2id"), "{shown}");
+        assert!(!shown.contains("BEGIN CERTIFICATE"), "{shown}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn files_are_for_the_helper_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = Dir::new();
+        let store = Store::open(&dir.0).unwrap();
+        store.update(|s| s.name = "Garage".into()).unwrap();
+        store.set_key(Some(KEY)).unwrap();
+        for file in [KEY_FILE, STATE_FILE] {
+            let mode = std::fs::metadata(dir.0.join(file))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o600, "{file}");
+        }
+    }
+}

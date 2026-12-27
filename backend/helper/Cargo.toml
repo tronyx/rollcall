@@ -1,0 +1,28 @@
+[package]
+name = "rollcall-helper"
+version = "0.9.3"
+edition = "2024"
+rust-version = "1.94"
+description = "Rollcall Helper: reaches the printers on your own network for a Rollcall somewhere else"
+license = "AGPL-3.0-or-later"
+homepage = "https://rollcallapp.dev"
+repository = "https://github.com/tronyx/rollcall"
+publish = false
+
+[lib]
+name = "rollcall_helper"
+
+[[bin]]
+name = "rollcall-helper"
+path = "src/main.rs"
+
+# Every version here is the one in ../Cargo.toml, so the workspace's lock
+# holds one of each.
+[dependencies]
+# The tunnel's frames, printer discovery and what an address is. Without
+# "openapi": the helper describes no API.
+rollcall-link = { path = "../link" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4", "serde"] }
+thiserror = "2"

@@ -22,7 +22,7 @@ pub const LISTEN: Duration = Duration::from_secs(6);
 pub const SCAN_LIMIT: Duration = Duration::from_secs(20);
 
 /// A printer found on the network.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Found {
     pub kind: ConnectionKind,
     /// What goes in the form's address field: an IP, or ip:port when not the kind's default port.
