@@ -289,10 +289,34 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  # The Rollcall Helper's own page (helper-ui/), which the helper serves:
+  # its own packages and lock file, tested like the frontend.
+  helper-ui:
+    name: Helper page (SvelteKit)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: helper-ui
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: helper-ui/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
+
   # Known vulnerabilities in what Rollcall is built from: the crates in
   # backend/Cargo.lock, checked against the RustSec advisory database, and
-  # the npm packages in frontend/package-lock.json. Trivy, in the docker job,
-  # only knows the image's Debian packages.
+  # the npm packages in frontend/package-lock.json and
+  # helper-ui/package-lock.json. Trivy, in the docker job, only knows the
+  # image's Debian packages.
   #
   # It fails on a finding, on a pull request as on the Monday run (which
   # emails whoever last changed the schedule above), so a change that brings
@@ -332,6 +356,10 @@ jobs:
       - name: Audit the npm packages
         if: ${{ !cancelled() }}
         working-directory: frontend
+        run: npm audit --audit-level=high
+      - name: Audit the helper page's npm packages
+        if: ${{ !cancelled() }}
+        working-directory: helper-ui
         run: npm audit --audit-level=high
 
   docker:
