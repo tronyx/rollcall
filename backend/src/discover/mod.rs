@@ -183,12 +183,21 @@ pub fn default_port(kind: ConnectionKind) -> Option<u16> {
     }
 }
 
-/// Text a device sent, made safe to show: no control characters, and not
-/// longer than a name is.
+/// Text a device sent, made safe to show: no control characters, none
+/// that turn the direction of the text around it or that can't be seen,
+/// and not longer than a name is.
 pub(crate) fn clean(text: &str) -> Option<String> {
+    // Marks and overrides for the direction of text, and characters of no
+    // width: a name with them can show as another, or reorder what is
+    // shown beside it. The joiners that scripts and emoji need stay.
+    let hidden = |c: &char| {
+        matches!(c,
+            '\u{061C}' | '\u{200B}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2069}' | '\u{FEFF}')
+    };
     let text: String = text
         .chars()
-        .filter(|c| !c.is_control())
+        .filter(|c| !c.is_control() && !hidden(c))
         .take(MAX_TEXT)
         .collect();
     let text = text.trim();

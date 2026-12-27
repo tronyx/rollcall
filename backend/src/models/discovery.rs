@@ -1,12 +1,14 @@
-use super::ConnectionKind;
+use super::{ConnectionHelper, ConnectionKind};
 use serde::{Deserialize, Serialize};
 
-/// A printer found on the local network, to fill in a connection with.
+/// A printer found, to fill in a connection with: on the network Rollcall
+/// is on, or on a helper's list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 pub struct FoundPrinter {
     pub kind: ConnectionKind,
     /// What goes in the connection's address: an IP address, with the port
-    /// when it isn't the one this kind of printer usually has.
+    /// when it isn't the one this kind of printer usually has. With a
+    /// `helper`, an address on the helper's network, which may be a name.
     pub host: String,
     /// What the printer calls itself, when it says.
     pub name: Option<String>,
@@ -14,8 +16,14 @@ pub struct FoundPrinter {
     pub serial: Option<String>,
     pub model: Option<String>,
     /// One of your printers already has a connection to it: one at this
-    /// address, or for a Bambu Lab printer one with this serial number.
+    /// address that goes the same way (through this `helper`, or from
+    /// Rollcall itself), or for a Bambu Lab printer one with this serial
+    /// number.
     pub set_up: bool,
+    /// The helper whose list the printer is on: a connection to it goes
+    /// through that helper (`helper_id` when saving). None for a printer
+    /// Rollcall found on its own network.
+    pub helper: Option<ConnectionHelper>,
 }
 
 /// What a search for printers found.

@@ -30,7 +30,7 @@ Any variable can instead be read from a file: set `NAME_FILE` to the file's path
 | `METRICS_TOKEN` | unset | Turns on the Prometheus endpoint at `/metrics`, for requests that send this token. See [metrics](metrics-and-webhooks.md#-metrics) |
 | `EXCHANGE_RATES_URL` | `https://api.frankfurter.dev/v1/latest` | Where Rollcall fetches the daily [exchange rates](settings.md#-exchange-rates) from: an `http://` or `https://` address that answers like Frankfurter's v1 does. Anything else stops Rollcall at start-up. Turn the fetch off under **Settings › Exchange rates** |
 | `UPDATE_CHECK` | `true` | Once a day, ask GitHub whether a newer build of the image or download is out, and tell admins at the top of each page. **Settings › About Rollcall** shows the result and checks again on request. It sends no data about your install, only the build's commit. `false` turns it off. Builds you make yourself never check |
-| `ROLLCALL_HOSTED` | `false` | `true` when a hosting service runs this Rollcall for other people. Rollcall then connects only to internet addresses, for every account, and doesn't connect to printers or look for them. Nothing in Rollcall can change it. See [a hosted Rollcall](#-a-hosted-rollcall) |
+| `ROLLCALL_HOSTED` | `false` | `true` when a hosting service runs this Rollcall for other people. Rollcall then connects only to internet addresses, for every account, and doesn't connect to printers itself or look for them; printers there connect through a [helper](prints.md#-printers-through-a-helper). Nothing in Rollcall can change it. See [a hosted Rollcall](#-a-hosted-rollcall) |
 | `PUID`, `PGID` | `10001` | The user and group IDs the image runs Rollcall as. See [Docker](docker.md#-the-container) |
 | `RUST_LOG` | unset | Log levels in [`tracing`'s own form](https://docs.rs/tracing-subscriber/latest/tracing_subscriber/filter/struct.EnvFilter.html), such as `rollcall=debug,sqlx=info`. Set, it decides the level instead of `LOG_LEVEL`, and **Settings › Logging** can't change it |
 | `SCRAPER_TIMEOUT_SECS` | `12` | How long the link parser waits for a page. A value that isn't a whole number is ignored, with a warning in the log, and the default is used |
@@ -113,8 +113,8 @@ The hosting service sets it, in the environment. No page, API call or restored b
 What is off:
 
 - **Local network addresses.** **Let everyone connect to addresses on the local network** isn't shown in **Settings › Accounts** and counts as off, also after a restore of a backup that had it on.
-- **Printer connections.** Rollcall follows no printer itself. A connection saved before stays saved, with its slots and its certificate key, but isn't followed; you can still remove it. Saving a connection and trusting a new certificate are refused. A hosted Rollcall can't follow printers yet, and it doesn't send the **Printer offline, and back** and **Printer error** notifications.
-- **Finding printers.** **Find printers** and **Scan an address range** aren't there.
+- **Printer connections.** Rollcall follows no printer itself. Printers connect through a [helper](prints.md#-printers-through-a-helper) on your own network, for admins and members; Rollcall follows those, and tells you when one goes offline. A connection without a helper stays saved, with its slots and its certificate key, but isn't followed, and its card says "On a hosted Rollcall, printers connect through a Rollcall helper on your own network. Choose the helper in the printer's connection." You can remove it, or choose a helper for it. Saving a connection without a helper, and trusting a new certificate for one, are refused. There is no **Directly** in the connection form.
+- **Finding printers.** Rollcall listens for no printers, and **Scan an address range** isn't there. Once a helper is paired, **Find printers** shows the printers on the lists of the helpers that are connected.
 
 What connects to internet addresses only:
 
@@ -130,7 +130,7 @@ The setting is not a firewall: it goes by the kind of address, so it can't tell 
 
 What the setting leaves alone is what the hosting service sets itself or what is fixed: the database, Rollcall's own health check, the filament catalogs, the OCR models, the exchange rates, `ANTHROPIC_BASE_URL`, Etsy and the update check.
 
-You can set it on a Rollcall you host yourself for the same protection, for example one that is open to people you don't know. It then can't reach anything on your network, your printers included.
+You can set it on a Rollcall you host yourself for the same protection, for example one that is open to people you don't know. It then can't reach anything on your network itself, your printers included; those connect through a helper.
 
 ## 💾 The database
 

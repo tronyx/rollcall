@@ -78,6 +78,7 @@ async fn admins_see_found_printers() {
                 "serial": SERIAL,
                 "model": "C11",
                 "set_up": false,
+                "helper": null,
             },
             {
                 "kind": "octoprint",
@@ -86,6 +87,7 @@ async fn admins_see_found_printers() {
                 "serial": null,
                 "model": null,
                 "set_up": false,
+                "helper": null,
             },
         ],
         "notes": [],
@@ -429,4 +431,222 @@ async fn a_second_search_waits_its_turn() {
     assert_eq!(status, StatusCode::OK, "{body}");
     let (status, body) = scan().await;
     assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+/// A Rollcall that finds [`both`] on its own network, with an admin
+/// signed in and a paired helper called Workshop: its id, its key and the
+/// address of the tunnel.
+async fn with_helper() -> (AppState, Router, uuid::Uuid, String, String) {
+    let st = finding(test_db().await, both());
+    let admin = signed_in(st.clone()).await;
+    let nobody = routes::api(st.clone());
+    let (id, key) = super::helpers::paired_helper(&admin, &nobody, "Workshop").await;
+    let url = super::tunnel::serve(st.clone()).await;
+    (st, admin, id.parse().unwrap(), key, url)
+}
+
+/// What a helper has on its list is found too, each printer with the
+/// helper it is reached through, after what Rollcall heard itself. Every
+/// text a helper sends is cleaned. Who is shown a helper's printers is who
+/// may use a helper.
+#[tokio::test]
+async fn found_printers_include_the_helpers_lists() {
+    use common::fake_helper::{Allow, entry, fake_helper};
+    use rollcall::tunnel::frame::ListEntry;
+
+    let (st, admin, helper, key, url) = with_helper().await;
+    let sam = with_role(st.clone(), "sam", Role::Member).await;
+    let vic = with_role(st.clone(), "vic", Role::Viewer).await;
+
+    // A paired helper that isn't connected has no list: it is said so.
+    let (status, body) = call(&admin, Method::GET, "/printer-discovery", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["printers"].as_array().unwrap().len(), 2, "{body}");
+    assert_eq!(
+        body["notes"],
+        json!([
+            "Workshop isn't connected, so its printers aren't listed. Start the helper on your \
+             network."
+        ])
+    );
+
+    let allow = Allow {
+        entries: vec![
+            ListEntry {
+                name: Some(format!(" Vor\u{7}on\n{} ", "x".repeat(200))),
+                model: Some("\u{1b}[31mTrident".into()),
+                ..entry("moonraker", "Voron.LAN", &[7125])
+            },
+            ListEntry {
+                serial: Some(format!("{SERIAL}\r\n")),
+                ..entry("bambu", "192.168.1.50", &[8883, 990])
+            },
+            // Not on the port its kind of printer usually has, and twice.
+            entry("octoprint", "192.168.7.80", &[5000, 5001]),
+            entry("prusalink", "fe80::1", &[8080]),
+            // Nothing Rollcall could connect a printer with.
+            entry("telnet", "192.168.7.81", &[23]),
+            entry("moonraker", "192.168.7.82/admin", &[7125]),
+        ],
+    };
+    let _helper = fake_helper(&url, &key, allow).await;
+    until("the helper's list", || async {
+        st.helpers.lists().first().is_some_and(|l| !l.2.is_empty())
+    })
+    .await;
+
+    let through = json!({ "id": helper, "name": "Workshop" });
+    let (status, body) = call(&admin, Method::GET, "/printer-discovery", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["notes"], json!([]));
+    let found = body["printers"].as_array().unwrap();
+    // What Rollcall heard itself comes first, and names no helper.
+    assert_eq!(found[0]["host"], "192.168.1.50");
+    assert_eq!(found[1]["host"], "192.168.1.60:5000");
+    assert!(found[..2].iter().all(|p| p["helper"].is_null()), "{body}");
+    let name = found[2]["name"].as_str().unwrap();
+    assert_eq!(
+        json!(found[2..]),
+        json!([
+            { "kind": "moonraker", "host": "voron.lan", "name": name, "serial": null,
+              "model": "[31mTrident", "set_up": false, "helper": through },
+            { "kind": "bambu", "host": "192.168.1.50", "name": null, "serial": SERIAL,
+              "model": null, "set_up": false, "helper": through },
+            { "kind": "octoprint", "host": "192.168.7.80:5000", "name": null, "serial": null,
+              "model": null, "set_up": false, "helper": through },
+            { "kind": "octoprint", "host": "192.168.7.80:5001", "name": null, "serial": null,
+              "model": null, "set_up": false, "helper": through },
+            { "kind": "prusalink", "host": "[fe80::1]:8080", "name": null, "serial": null,
+              "model": null, "set_up": false, "helper": through },
+        ]),
+        "{body}"
+    );
+    assert!(
+        name.starts_with("Voron") && name.chars().count() <= 64,
+        "{name}"
+    );
+    assert!(!name.chars().any(char::is_control), "{name:?}");
+
+    // A scan asks Rollcall's own network only: no helper is asked to look.
+    let (status, body) = call(
+        &admin,
+        Method::POST,
+        "/printer-discovery/scan",
+        scan_of("192.168.1.0/24"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["printers"].as_array().unwrap().len(), 2, "{body}");
+    assert!(
+        body["printers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|p| p["helper"].is_null()),
+        "{body}"
+    );
+
+    // Local network addresses are off for everyone else on a new install:
+    // a member is shown neither half, and a view-only account never.
+    let (status, body) = call(&sam, Method::GET, "/printer-discovery", None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(body["error"]["code"], "forbidden");
+    let (status, body) = call(&vic, Method::GET, "/printer-discovery", None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(body["error"]["code"], "view_only");
+
+    rollcall::repo::accounts::set_local_network_for_all(&st.pool, true)
+        .await
+        .unwrap();
+    let (status, body) = call(&sam, Method::GET, "/printer-discovery", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["printers"].as_array().unwrap().len(), 7, "{body}");
+    let (status, body) = call(&vic, Method::GET, "/printer-discovery", None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+}
+
+/// A printer on a helper's list is already added when one of your
+/// printers connects to that address through that helper. The same
+/// address on Rollcall's own network is another device.
+#[tokio::test]
+async fn a_helpers_printer_is_marked_by_its_helper_too() {
+    use common::fake_helper::{Allow, entry, fake_helper};
+
+    let (st, admin, helper, key, url) = with_helper().await;
+    let allow = Allow {
+        entries: vec![
+            entry("octoprint", "192.168.1.60", &[5000]),
+            entry("moonraker", "192.168.1.9", &[7125]),
+        ],
+    };
+    let _helper = fake_helper(&url, &key, allow).await;
+    until("the helper's list", || async {
+        st.helpers.lists().first().is_some_and(|l| l.2.len() == 2)
+    })
+    .await;
+    let set_up = |body: &Value| -> Vec<(String, bool, bool)> {
+        let all = body["printers"].as_array().unwrap().iter();
+        all.map(|p| {
+            (
+                p["host"].as_str().unwrap().to_string(),
+                p["helper"].is_object(),
+                p["set_up"].as_bool().unwrap(),
+            )
+        })
+        .collect()
+    };
+    let connect = |name: &'static str, body: Value| {
+        let admin = admin.clone();
+        async move {
+            let (status, printer) = call(
+                &admin,
+                Method::POST,
+                "/printers",
+                Some(json!({"name": name})),
+            )
+            .await;
+            assert_eq!(status, StatusCode::CREATED, "{printer}");
+            let uri = format!("/printers/{}/connection", printer["id"].as_str().unwrap());
+            let (status, saved) = call(&admin, Method::PUT, &uri, Some(body)).await;
+            assert_eq!(status, StatusCode::OK, "{saved}");
+        }
+    };
+
+    // Through the helper: only the helper's printer at that address.
+    connect(
+        "Voron",
+        json!({"kind": "moonraker", "host": "192.168.1.9:7125", "helper_id": helper,
+               "enabled": false}),
+    )
+    .await;
+    let (_, body) = call(&admin, Method::GET, "/printer-discovery", None).await;
+    assert_eq!(
+        set_up(&body),
+        [
+            ("192.168.1.50".to_string(), false, false),
+            ("192.168.1.60:5000".to_string(), false, false),
+            ("192.168.1.60:5000".to_string(), true, false),
+            ("192.168.1.9".to_string(), true, true),
+        ],
+        "{body}"
+    );
+
+    // From Rollcall itself: only the one it heard itself.
+    connect(
+        "Ender",
+        json!({"kind": "octoprint", "host": "192.168.1.60:5000", "helper_id": null,
+               "secret": "key", "enabled": false}),
+    )
+    .await;
+    let (_, body) = call(&admin, Method::GET, "/printer-discovery", None).await;
+    assert_eq!(
+        set_up(&body),
+        [
+            ("192.168.1.50".to_string(), false, false),
+            ("192.168.1.60:5000".to_string(), false, true),
+            ("192.168.1.60:5000".to_string(), true, false),
+            ("192.168.1.9".to_string(), true, true),
+        ],
+        "{body}"
+    );
 }

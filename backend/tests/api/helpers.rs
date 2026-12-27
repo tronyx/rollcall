@@ -76,6 +76,7 @@ fn bambu(host: &str) -> SaveConnection {
         secret: None,
         enabled: false,
         helper_id: Some(None),
+        direct: false,
     }
 }
 
@@ -238,10 +239,14 @@ async fn changing_only_the_helper_keeps_the_pin() {
         .unwrap()
         .owner_id;
 
-    for helper in [Some(first), Some(second), None] {
-        connections::save(&pool, me, printer, bambu_through(HOST, helper))
-            .await
-            .unwrap();
+    // The printer's connection is a direct one so far. Between a helper
+    // and none the access code is entered again; the key stays even so.
+    for (helper, crosses) in [(Some(first), true), (Some(second), false), (None, true)] {
+        let save = SaveConnection {
+            secret: crosses.then(|| "12345678".into()),
+            ..bambu_through(HOST, helper)
+        };
+        connections::save(&pool, me, printer, save).await.unwrap();
         let c = connections::get(&pool, printer).await.unwrap().unwrap();
         assert_eq!(c.helper_id, helper);
         assert_eq!(c.cert_pin.as_deref(), Some(PIN), "{helper:?}");
@@ -268,7 +273,9 @@ async fn saving_through_the_api_names_the_helper() {
     let helper = paired(&pool, "Workshop", "rch_key").await;
     let printer = bambu_printer(&app, "X1C").await;
     let uri = format!("/printers/{printer}/connection");
-    let body = json!({"helper_id": null, "kind": "bambu", "host": HOST, "serial": "01S00A", "enabled": false});
+    // Each save crosses between a helper and none, so each brings the code.
+    let body = json!({"helper_id": null, "kind": "bambu", "host": HOST, "serial": "01S00A",
+                      "secret": "12345678", "enabled": false});
     let mut named = body.clone();
     named["helper_id"] = json!(helper);
     for (body, want) in [(named, Some(helper)), (body, None)] {
@@ -329,6 +336,8 @@ async fn helpers_are_backed_up_without_codes() {
     assert!(h.paired);
     let c = connections::get(&pool, printer).await.unwrap().unwrap();
     assert_eq!(c.helper_id, Some(helper));
+    // It hadn't lost its helper when the backup was made.
+    assert!(!c.helper_removed, "{c:?}");
 
     // The one that was waiting had only a code, which a backup doesn't
     // hold, so it could never be paired: it is gone, like the one added
@@ -356,6 +365,28 @@ async fn helpers_are_backed_up_without_codes() {
     .await
     .unwrap();
     assert_eq!(again, None);
+
+    // That a printer lost its helper is in a backup too: a restore doesn't
+    // make it a connection that never had one.
+    assert_eq!(helpers::remove(&pool, helper).await.unwrap(), vec![printer]);
+    let (status, file) = call(&app, Method::POST, "/admin/backups", None).await;
+    assert_eq!(status, StatusCode::CREATED, "{file}");
+    let name = file["name"].as_str().unwrap();
+    pool.run(
+        q("UPDATE printer_connections SET helper_removed = $2 WHERE printer_id = $1")
+            .bind(printer)
+            .bind(false),
+    )
+    .await
+    .unwrap();
+    let uri = format!("/admin/backups/{name}/restore");
+    let (status, r) = call(&app, Method::POST, &uri, None).await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    let c = connections::get(&pool, printer).await.unwrap().unwrap();
+    assert_eq!(
+        (c.enabled, c.helper_id, c.helper_removed),
+        (false, None, true)
+    );
     std::fs::remove_dir_all(uploads).ok();
     std::fs::remove_dir_all(backups).ok();
 }
@@ -375,8 +406,10 @@ async fn a_save_cant_name_a_helper_that_isnt_there() {
         .unwrap()
         .unwrap()
         .owner_id;
+    // The first save takes a direct connection to a helper, with its code.
     let on = |helper: Uuid| SaveConnection {
         enabled: true,
+        secret: Some("12345678".into()),
         ..bambu_through(HOST, Some(helper))
     };
     connections::save(&pool, me, printer, on(helper))

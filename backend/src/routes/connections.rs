@@ -5,7 +5,7 @@ use crate::{
     error::{AppError, AppResult},
     models::{
         ConnectionHelper, ConnectionKind, PrinterConnection, PrinterSlot, SaveConnection, SetSlot,
-        TrustCertificate,
+        TrustCertificate, trim_opt,
     },
     repo::{connections, helpers},
 };
@@ -65,6 +65,7 @@ async fn view_with(
             .helper_id
             .zip(helper)
             .map(|(id, name)| ConnectionHelper { id, name }),
+        helper_removed: c.helper_removed,
         host: c.host,
         serial: c.serial,
         username: c.username,
@@ -116,11 +117,24 @@ async fn list(
                    through a helper before; a hosted Rollcall saves no such connection. A save \
                    that leaves `helper_id` out is refused. Changing only the helper keeps the \
                    saved secret and the certificate a Bambu Lab printer is trusted by; another \
-                   kind or address forgets both, and another serial number the certificate.",
+                   kind or address forgets both, and another serial number the certificate. \
+                   A save that moves the connection between a helper and Rollcall itself, \
+                   either way, forgets the saved secret, also at the same address: send \
+                   `secret` with it, or get the `400` of a new connection without one. A \
+                   connection whose helper was removed counts as a helper's. \
+                   A connection whose helper was removed (`helper_removed`) is off and names no \
+                   helper. For it `helper_id: null` alone is what it was left with, not a \
+                   choice: to turn it on, name a helper, or send `helper_id: null` with \
+                   `direct: true` for Rollcall to connect to the printer itself. Either clears \
+                   `helper_removed`. A save that leaves it off needs neither. \
+                   An account that may no longer use a helper can still turn its connection \
+                   through one off: a save that names the helper the connection has, with \
+                   `enabled: false` and nothing else changed, is not held to who may use a \
+                   helper.",
     responses(
         (status = 200, body = PrinterConnection),
-        (status = 400, description = "Something in the connection isn't right; `helper_id` is left out; the helper named isn't there (any more) or isn't paired yet; or this Rollcall is hosted and `helper_id` is `null`: there printers connect through a Rollcall helper.", body = crate::openapi::ApiError),
-        (status = 403, description = "The address is one your account may not connect to from Rollcall. With a helper: a view-only account, or a member while only admins may use a helper.", body = crate::openapi::ApiError),
+        (status = 400, description = "Something in the connection isn't right; `helper_id` is left out; a helper is named together with `direct: true`; the helper named isn't there (any more) or isn't paired yet; the connection's helper was removed and the save turns it on without naming a helper or saying `direct: true`; or this Rollcall is hosted and `helper_id` is `null`: there printers connect through a Rollcall helper.", body = crate::openapi::ApiError),
+        (status = 403, description = "The address is one your account may not connect to from Rollcall. A member while only admins may use a helper gets 403 for a save with a helper, unless it only turns the connection off; a view-only account can't save at all.", body = crate::openapi::ApiError),
     ),
 )]
 async fn save(
@@ -132,16 +146,17 @@ async fn save(
 ) -> AppResult<Json<PrinterConnection>> {
     // Said or refused: a save from before there were helpers doesn't
     // get to mean "directly".
-    let Some(helper) = body.helper_id else {
-        return Err(AppError::BadRequest(connections::NO_WAY.into()));
-    };
-    if helper.is_some() {
+    let helper = connections::way(&body)?;
+    if let Some(helper) = helper {
         // The address is on the helper's network, not Rollcall's: it isn't
         // checked against where this account may connect from here, and
         // nothing here ever connects to it. What is checked is whether
         // the account may use a helper at all. The helper itself is
-        // looked at as the connection is written.
-        super::helpers::check_may_use(&s, &me, rights).await?;
+        // looked at as the connection is written. An account that lost
+        // that right may still turn off the connection it has.
+        if !only_turns_off(&s, &me, id, helper, &body).await? {
+            super::helpers::check_may_use(&s, &me, rights).await?;
+        }
     } else {
         // A hosted Rollcall connects to no printer itself, so without a
         // helper it takes no connection, whatever the address. Those it
@@ -158,6 +173,33 @@ async fn save(
         .await?
         .ok_or(AppError::NotFound("printer connection"))?;
     Ok(Json(view(&s, c).await?))
+}
+
+/// Whether saving `body` does nothing but turn off the connection `me`'s
+/// printer already has through `helper`: the same helper, kind, address,
+/// serial number and user name, no new secret, and off. Such a save
+/// reaches for nothing, so it isn't held to who may use a helper: an
+/// account that lost the right would otherwise be left with a printer it
+/// can remove but not switch off.
+async fn only_turns_off(
+    s: &AppState,
+    me: &crate::models::User,
+    printer: Uuid,
+    helper: Uuid,
+    body: &SaveConnection,
+) -> AppResult<bool> {
+    if body.enabled || trim_opt(body.secret.clone()).is_some() {
+        return Ok(false);
+    }
+    let Some(have) = connections::get(&s.pool, printer).await? else {
+        return Ok(false);
+    };
+    Ok(have.owner_id == me.id
+        && have.helper_id == Some(helper)
+        && have.kind() == Some(body.kind)
+        && have.host.trim() == body.host.trim()
+        && have.serial == trim_opt(body.serial.clone())
+        && have.username == trim_opt(body.username.clone()))
 }
 
 /// `POST /api/printers/{id}/connection/trust-certificate` with

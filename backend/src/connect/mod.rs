@@ -112,6 +112,11 @@ const LOCAL_OFF: &str = "An admin has turned off local network addresses for non
 /// through a helper: such an account never uses one.
 const VIEW_ONLY: &str = "A view-only account can't connect printers through a helper.";
 
+/// What a printer says when the helper it connected through was removed
+/// and nobody has said since how it is reached.
+const LOST_HELPER: &str = "The helper this printer connected through was removed. Choose how \
+                           Rollcall reaches the printer in its connection.";
+
 /// What a printer says when its owner's access couldn't be read.
 const UNCHECKED: &str = "Rollcall couldn't check whether this account may connect to this \
                          address. Save the connection again, or restart Rollcall.";
@@ -318,6 +323,13 @@ impl Connections {
         // is tried in its place.
         if let Some(helper) = row.helper_id {
             return self.start_through(row, helper, live).await;
+        }
+        // One that lost its helper names none, like a direct connection,
+        // and is none: its address was the helper's to reach. Saving turns
+        // it off and keeps it off until a way is chosen; should a row be
+        // on all the same (a backup written by hand), it waits here.
+        if row.helper_removed {
+            return self.park(row.printer_id, live, LOST_HELPER).await;
         }
         // A hosted Rollcall isn't on the printer's network: it follows no
         // printer itself, at a public address either. The connection stays
@@ -608,6 +620,7 @@ mod tests {
                 cert_pin: None,
                 cert_seen: None,
                 helper_id: None,
+                helper_removed: false,
             })
         };
         assert_eq!(at("bambu", " 192.168.1.50 "), "192.168.1.50");

@@ -249,7 +249,10 @@ pub async fn seen(
 
 /// Removes a helper. The connections that went through it are turned off
 /// and left without a helper, all in one step with the removal: none of
-/// them goes on to reach its printer another way. Returns those printers.
+/// them goes on to reach its printer another way. Each is marked as having
+/// lost its helper (`helper_removed`), which a connection that never had
+/// one isn't: it stays off until a save says how its printer is reached
+/// now. Returns those printers.
 pub async fn remove(pool: &Db, id: Uuid) -> AppResult<Vec<Uuid>> {
     // It reads and then writes: on SQLite it holds the write lock from the
     // start. On PostgreSQL and MySQL the helper's row is locked first: a
@@ -281,12 +284,13 @@ pub async fn remove(pool: &Db, id: Uuid) -> AppResult<Vec<Uuid>> {
         .await?;
     tx.run(
         q(
-            "UPDATE printer_connections SET enabled = $2, helper_id = NULL, updated_at = $3 \
-           WHERE helper_id = $1",
+            "UPDATE printer_connections SET enabled = $2, helper_id = NULL, \
+           helper_removed = $4, updated_at = $3 WHERE helper_id = $1",
         )
         .bind(id)
         .bind(false)
-        .bind(now()),
+        .bind(now())
+        .bind(true),
     )
     .await?;
     tx.run(q("DELETE FROM helpers WHERE id = $1").bind(id))
