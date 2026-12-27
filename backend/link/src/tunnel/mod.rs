@@ -17,3 +17,8 @@ pub mod mux;
 /// What a helper is told, in the WebSocket close (code 1002), when it speaks
 /// a protocol version this server doesn't.
 pub const NEEDS_UPDATE: &str = "This helper needs an update.";
+
+/// What a helper is told, in the WebSocket close (code 1008), when it was
+/// removed from Rollcall: its key is gone, and connecting again is answered
+/// with 401.
+pub const REMOVED: &str = "This helper was removed from Rollcall.";
