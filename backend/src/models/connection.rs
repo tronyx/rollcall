@@ -147,6 +147,9 @@ pub struct PrinterConnection {
     /// and a save turns it on again only when it names a helper or says
     /// `direct: true`.
     pub helper_removed: bool,
+    /// While its helper was removed: whether the connection was on before.
+    /// The form uses it to tick Connected.
+    pub enabled_before_removal: bool,
     pub serial: Option<String>,
     pub username: Option<String>,
     pub has_secret: bool,

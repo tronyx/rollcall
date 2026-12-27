@@ -358,6 +358,7 @@ mod tests {
             cert_seen: None,
             helper_id: None,
             helper_removed: false,
+            enabled_before_removal: false,
         }
     }
 

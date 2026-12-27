@@ -621,6 +621,7 @@ mod tests {
                 cert_seen: None,
                 helper_id: None,
                 helper_removed: false,
+                enabled_before_removal: false,
             })
         };
         assert_eq!(at("bambu", " 192.168.1.50 "), "192.168.1.50");

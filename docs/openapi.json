@@ -8354,6 +8354,10 @@
           "enabled": {
             "type": "boolean"
           },
+          "enabled_before_removal": {
+            "description": "While its helper was removed: whether the connection was on before.\nThe form uses it to tick Connected.",
+            "type": "boolean"
+          },
           "has_secret": {
             "type": "boolean"
           },
@@ -8416,6 +8420,7 @@
         "required": [
           "certificate",
           "enabled",
+          "enabled_before_removal",
           "has_secret",
           "helper",
           "helper_removed",

@@ -367,15 +367,25 @@ async fn helpers_are_backed_up_without_codes() {
     assert_eq!(again, None);
 
     // That a printer lost its helper is in a backup too: a restore doesn't
-    // make it a connection that never had one.
+    // make it a connection that never had one. So is whether it was on.
+    pool.run(
+        q("UPDATE printer_connections SET enabled = $2 WHERE printer_id = $1")
+            .bind(printer)
+            .bind(true),
+    )
+    .await
+    .unwrap();
     assert_eq!(helpers::remove(&pool, helper).await.unwrap(), vec![printer]);
     let (status, file) = call(&app, Method::POST, "/admin/backups", None).await;
     assert_eq!(status, StatusCode::CREATED, "{file}");
     let name = file["name"].as_str().unwrap();
     pool.run(
-        q("UPDATE printer_connections SET helper_removed = $2 WHERE printer_id = $1")
-            .bind(printer)
-            .bind(false),
+        q(
+            "UPDATE printer_connections SET helper_removed = $2, enabled_before_removal = $2 \
+           WHERE printer_id = $1",
+        )
+        .bind(printer)
+        .bind(false),
     )
     .await
     .unwrap();
@@ -387,6 +397,7 @@ async fn helpers_are_backed_up_without_codes() {
         (c.enabled, c.helper_id, c.helper_removed),
         (false, None, true)
     );
+    assert!(c.enabled_before_removal, "{c:?}");
     std::fs::remove_dir_all(uploads).ok();
     std::fs::remove_dir_all(backups).ok();
 }

@@ -580,6 +580,14 @@ describe('PrinterConnection choosing how the printer is reached', () => {
 			code().required && code().placeholder !== KEPT && !!screen.queryByLabelText('Access code *');
 		const keeps = () =>
 			!code().required && code().placeholder === KEPT && !screen.queryByLabelText('Access code *');
+		const WHY =
+			'Moving between a helper and Directly forgets the saved one, because the same address can be another device on the other network. Enter it again.';
+		/** The field says why the saved code is asked for again. */
+		const saysWhy = () => {
+			const why = screen.queryByText(WHY);
+			return !!why && code().getAttribute('aria-describedby') === why.id;
+		};
+		const saysNothing = () => !screen.queryByText(WHY) && !code().hasAttribute('aria-describedby');
 		/** The same printer as the saved connection's, on Workshop's list. */
 		const sameAddress: FoundPrinter = {
 			...listedBambu,
@@ -598,6 +606,64 @@ describe('PrinterConnection choosing how the printer is reached', () => {
 				'192.168.1.50'
 			);
 			expect(asksAnew()).toBe(true);
+			expect(saysWhy()).toBe(true);
+		});
+
+		it('says why only while the way crosses between Directly and a helper', async () => {
+			const asked = serving([workshop, garage]);
+			await open(connection({ helper: { id: 'h1', name: 'Workshop' } }), asked);
+			expect(saysNothing()).toBe(true);
+
+			// From one helper to another nothing is forgotten.
+			await fireEvent.click(way('Garage (not connected)'));
+			await waitFor(() => expect(chosen()).toEqual(['Garage (not connected)']));
+			expect(saysNothing()).toBe(true);
+
+			await fireEvent.click(way('Directly'));
+			await waitFor(() => expect(saysWhy()).toBe(true));
+
+			await fireEvent.click(way('Workshop'));
+			await waitFor(() => expect(saysNothing()).toBe(true));
+		});
+
+		it('stops saying why once a secret is typed', async () => {
+			const asked = serving([workshop]);
+			await open(connection({ helper: { id: 'h1', name: 'Workshop' } }), asked);
+			await fireEvent.click(way('Directly'));
+			await waitFor(() => expect(saysWhy()).toBe(true));
+
+			await fireEvent.input(code(), { target: { value: '12345678' } });
+			await waitFor(() => expect(saysNothing()).toBe(true));
+			// Emptied again, it is asked for again, with the reason.
+			await fireEvent.input(code(), { target: { value: ' ' } });
+			await waitFor(() => expect(saysWhy()).toBe(true));
+		});
+
+		it('says to enter it again only if the printer needs one, where the key is optional', async () => {
+			const asked = serving([workshop]);
+			const klipper = connection({
+				kind: 'moonraker',
+				host: 'voron.lan',
+				serial: null,
+				helper: { id: 'h1', name: 'Workshop' }
+			});
+			await open(klipper, asked);
+			await fireEvent.click(way('Directly'));
+
+			const key = screen.getByLabelText('API key') as HTMLInputElement;
+			const why = await screen.findByText(
+				'Moving between a helper and Directly forgets the saved one, because the same address can be another device on the other network. Enter it again if the printer needs one.'
+			);
+			expect(key.getAttribute('aria-describedby')).toBe(why.id);
+			expect(screen.queryByText(WHY)).toBeNull();
+		});
+
+		it('says nothing of a secret when none was saved', async () => {
+			const asked = serving([workshop]);
+			await open(connection({ has_secret: false }), asked);
+			await fireEvent.click(way('Workshop'));
+			await waitFor(() => expect(chosen()).toEqual(['Workshop']));
+			expect(saysNothing()).toBe(true);
 		});
 
 		it('asks for it again when a helper connection goes direct, not for another helper', async () => {
@@ -706,7 +772,8 @@ describe('PrinterConnection choosing how the printer is reached', () => {
 
 	describe('for a printer whose helper was removed', () => {
 		const QUESTION = 'How should Rollcall reach this printer?';
-		const lost = () =>
+		/** It was on when its helper was removed, unless `wasOn` says otherwise. */
+		const lost = (wasOn = true) =>
 			connection({
 				kind: 'moonraker',
 				host: 'voron.lan',
@@ -714,8 +781,9 @@ describe('PrinterConnection choosing how the printer is reached', () => {
 				enabled: false,
 				has_secret: false,
 				helper: null,
-				helper_removed: true
-			} as unknown as Partial<PrinterConnectionType>);
+				helper_removed: true,
+				enabled_before_removal: wasOn
+			});
 
 		it('says on the card that it has to be chosen', () => {
 			serving([]);
@@ -770,7 +838,7 @@ describe('PrinterConnection choosing how the printer is reached', () => {
 			await fireEvent.input(address, { target: { value: '192.168.1.60' } });
 			await submit('Save');
 			await waitFor(() => expect(onchange).toHaveBeenCalled());
-			// Choosing the way is what turns it on again: no second step.
+			// It was on: choosing the way is what turns it on again, no second step.
 			expect(put(asked)[0]).toMatchObject({
 				host: '192.168.1.60',
 				helper_id: null,
@@ -794,13 +862,25 @@ describe('PrinterConnection choosing how the printer is reached', () => {
 			});
 		});
 
-		it('opens with Connected ticked, though the connection was turned off', async () => {
-			const asked = serving([workshop]);
-			await open(lost(), asked);
+		const connected = () => screen.getByRole('checkbox', { name: /Connected/ }) as HTMLInputElement;
 
-			expect(
-				(screen.getByRole('checkbox', { name: /Connected/ }) as HTMLInputElement).checked
-			).toBe(true);
+		it('opens with Connected ticked when it was on before its helper was removed', async () => {
+			const asked = serving([workshop]);
+			await open(lost(true), asked);
+
+			expect(connected().checked).toBe(true);
+		});
+
+		it('opens with Connected unticked when its owner had turned it off before', async () => {
+			const asked = serving([workshop]);
+			const onchange = await open(lost(false), asked);
+
+			expect(connected().checked).toBe(false);
+			// Choosing a way doesn't turn on what its owner had turned off.
+			await fireEvent.click(way('Workshop'));
+			await submit('Save');
+			await waitFor(() => expect(onchange).toHaveBeenCalled());
+			expect(put(asked)[0]).toMatchObject({ helper_id: 'h1', enabled: false });
 		});
 	});
 });

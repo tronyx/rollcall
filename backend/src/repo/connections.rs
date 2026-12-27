@@ -32,6 +32,9 @@ pub struct Stored {
     /// how the printer is reached now. It is off, and stays off until one
     /// does.
     pub helper_removed: bool,
+    /// While it has lost its helper: whether it was on when the helper was
+    /// removed. False otherwise.
+    pub enabled_before_removal: bool,
 }
 
 impl Stored {
@@ -81,7 +84,7 @@ pub fn way(input: &SaveConnection) -> AppResult<Option<Uuid>> {
 
 const COLUMNS: &str = "c.printer_id, p.owner_id, c.kind, c.host, c.serial, c.username, \
                        c.secret, c.enabled, c.cert_pin, c.cert_seen, c.helper_id, \
-                       c.helper_removed";
+                       c.helper_removed, c.enabled_before_removal";
 
 pub async fn list(pool: &Db, me: Uuid) -> AppResult<Vec<Stored>> {
     let rows: Vec<Stored> = pool
@@ -164,7 +167,9 @@ pub async fn own_printer(pool: &Db, me: Uuid, printer_id: Uuid) -> AppResult<()>
 /// and not yet a choice. It is turned on only by a save that names a
 /// helper, or that says `direct` with no helper ([`CHOOSE_A_WAY`]). Such
 /// a save is the choice, and the connection is one like any other after
-/// it. A save that leaves it off may leave the choice for later.
+/// it. A save that leaves it off may leave the choice for later. Whether
+/// it was on when the helper went (`enabled_before_removal`) is kept until
+/// the choice, and forgotten with it.
 pub async fn save(pool: &Db, me: Uuid, printer_id: Uuid, input: SaveConnection) -> AppResult<()> {
     let helper_id = way(&input)?;
     // Whether this save says how the printer is reached, beyond repeating
@@ -212,7 +217,8 @@ pub async fn save(pool: &Db, me: Uuid, printer_id: Uuid, input: SaveConnection) 
     // the way to the printer, not the printer: another helper, or none,
     // keeps the key, so changing the way there is no way to have another
     // key learned. The secret's side is asked again of the row too, before
-    // the helper's columns are set.
+    // the helper's columns are set. What was remembered of a connection
+    // that lost its helper (whether it was on) goes with the choice of a way.
     let keeps_pin = same_printer && existing.as_ref().is_some_and(|e| e.serial == serial);
     // As it is stored: encrypted when `SECRET_KEY` is set.
     let secret = crate::secrets::seal_opt(secret);
@@ -296,7 +302,8 @@ pub async fn save(pool: &Db, me: Uuid, printer_id: Uuid, input: SaveConnection) 
                 kind = $2, host = $3, serial = $4, username = $5,
                 secret = CASE WHEN $9 AND (helper_id IS NOT NULL OR helper_removed) = $13
                               THEN COALESCE($6, secret) ELSE $6 END,
-                enabled = $7, updated_at = $8, helper_id = $11, helper_removed = $12
+                enabled = $7, updated_at = $8, helper_id = $11, helper_removed = $12,
+                enabled_before_removal = $12 AND enabled_before_removal
             WHERE printer_id = $1
             "#)
             .bind(printer_id)

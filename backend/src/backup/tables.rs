@@ -789,7 +789,8 @@ pub const TABLES: &[Table] = &[
     // printer is held to is in: it's the hash of a public key, no secret,
     // and a restore that forgot it would trust whatever answers next. That
     // it lost its helper is in too: a restore that forgot it would let the
-    // connection be turned on again as a direct one, unchosen.
+    // connection be turned on again as a direct one, unchosen. Whether it
+    // was on before goes with that.
     Table {
         name: "printer_connections",
         columns: &[
@@ -804,6 +805,7 @@ pub const TABLES: &[Table] = &[
             ("cert_seen", Kind::Text),
             ("helper_id", Kind::Uuid),
             ("helper_removed", Kind::Bool),
+            ("enabled_before_removal", Kind::Bool),
         ],
     },
     Table {
