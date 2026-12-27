@@ -58,6 +58,10 @@ struct Tunnel {
     end: oneshot::Sender<Why>,
 }
 
+/// The connected helpers, as whoever opens connections through them holds
+/// them.
+pub type Registry = Arc<Tunnels>;
+
 /// The open tunnels, one for each connected helper.
 pub struct Tunnels {
     open: Mutex<HashMap<Uuid, Tunnel>>,

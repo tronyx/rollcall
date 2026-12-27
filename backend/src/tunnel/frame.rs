@@ -12,7 +12,7 @@
 //! | 3    | List    | helper  | count `u8`, then that many entries (below)       |
 //! | 4    | Open    | server  | id `u32`, port `u16`, host (text)                |
 //! | 5    | Opened  | helper  | id `u32`                                         |
-//! | 6    | Refused | helper  | id `u32`, reason (text)                          |
+//! | 6    | Refused | helper  | id `u32`, code `u8` (below), reason (text)       |
 //! | 7    | Data    | both    | id `u32`, then the bytes, to the end of the frame |
 //! | 8    | Window  | both    | id `u32`, credit `u32`                           |
 //! | 9    | Close   | both    | id `u32`                                         |
@@ -20,6 +20,12 @@
 //! A list entry is kind, host, name, serial, model (texts; an empty name,
 //! serial or model means there is none), a port count `u8`, and that many
 //! ports (`u16` each).
+//!
+//! A refusal's code says what kind of reason it is, for the server to act
+//! on; the text is for the log. 1: the address isn't on the helper's list.
+//! 2: the printer couldn't be reached. 3: the helper has too many
+//! connections open. 0: anything else. A code this version doesn't know is
+//! read as 0, so a later helper can say more without a new protocol.
 //!
 //! The first three bytes of `Hello` and of `Welcome` (the type and the
 //! protocol) are the same in every protocol version, whatever follows them
@@ -57,6 +63,79 @@ pub const MAX_HOST: usize = 253;
 pub const MAX_REASON: usize = 256;
 /// The most ports one list entry names.
 pub const MAX_PORTS: usize = 8;
+
+/// What kind of reason a helper has for refusing a stream.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RefusalCode {
+    /// None of the others.
+    Other,
+    /// The address isn't on the helper's list.
+    NotListed,
+    /// The printer didn't answer, or didn't take the connection.
+    Unreachable,
+    /// The helper has as many connections open as it may.
+    TooMany,
+}
+
+impl RefusalCode {
+    /// The code's byte in a frame.
+    pub fn byte(self) -> u8 {
+        match self {
+            Self::Other => 0,
+            Self::NotListed => 1,
+            Self::Unreachable => 2,
+            Self::TooMany => 3,
+        }
+    }
+
+    /// The code a byte means. One that isn't known is [`RefusalCode::Other`].
+    pub fn of(byte: u8) -> Self {
+        match byte {
+            1 => Self::NotListed,
+            2 => Self::Unreachable,
+            3 => Self::TooMany,
+            _ => Self::Other,
+        }
+    }
+}
+
+/// Why a stream wasn't opened: the kind of reason, and the reason in words,
+/// for a log.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    pub code: RefusalCode,
+    pub reason: String,
+}
+
+impl Refusal {
+    pub fn new(code: RefusalCode, reason: impl Into<String>) -> Self {
+        Self {
+            code,
+            reason: reason.into(),
+        }
+    }
+
+    /// The address isn't on the helper's list.
+    pub fn not_listed(reason: impl Into<String>) -> Self {
+        Self::new(RefusalCode::NotListed, reason)
+    }
+
+    /// The printer couldn't be reached.
+    pub fn unreachable(reason: impl Into<String>) -> Self {
+        Self::new(RefusalCode::Unreachable, reason)
+    }
+
+    /// Any other reason.
+    pub fn other(reason: impl Into<String>) -> Self {
+        Self::new(RefusalCode::Other, reason)
+    }
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.reason)
+    }
+}
 
 /// The first frame: who the helper is.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -100,7 +179,11 @@ pub enum Frame {
     /// Helper to server: the stream is connected.
     Opened { id: u32 },
     /// Helper to server: the stream wasn't connected, and why.
-    Refused { id: u32, reason: String },
+    Refused {
+        id: u32,
+        code: RefusalCode,
+        reason: String,
+    },
     /// Bytes of a stream.
     Data { id: u32, bytes: Vec<u8> },
     /// The receiver of a stream has read `credit` bytes: that many more may be sent.
@@ -358,9 +441,10 @@ impl Frame {
                 out.push(OPENED);
                 out.extend_from_slice(&id.to_be_bytes());
             }
-            Self::Refused { id, reason } => {
+            Self::Refused { id, code, reason } => {
                 out.push(REFUSED);
                 out.extend_from_slice(&id.to_be_bytes());
+                out.push(code.byte());
                 put_text(&mut out, reason, MAX_REASON);
             }
             Self::Data { id, bytes } => {
@@ -426,6 +510,7 @@ impl Frame {
             OPENED => Frame::Opened { id: r.u32()? },
             REFUSED => Frame::Refused {
                 id: r.u32()?,
+                code: RefusalCode::of(r.u8()?),
                 reason: r.text(MAX_REASON)?,
             },
             DATA => {
@@ -492,7 +577,23 @@ mod tests {
             Frame::Opened { id: 7 },
             Frame::Refused {
                 id: u32::MAX,
+                code: RefusalCode::NotListed,
                 reason: "That printer isn't on this helper's list.".into(),
+            },
+            Frame::Refused {
+                id: 8,
+                code: RefusalCode::Unreachable,
+                reason: "connection refused".into(),
+            },
+            Frame::Refused {
+                id: 9,
+                code: RefusalCode::TooMany,
+                reason: String::new(),
+            },
+            Frame::Refused {
+                id: 10,
+                code: RefusalCode::Other,
+                reason: "no".into(),
             },
             Frame::Data {
                 id: 7,
@@ -576,6 +677,7 @@ mod tests {
         // Text that isn't UTF-8.
         let mut bad = Frame::Refused {
             id: 1,
+            code: RefusalCode::Other,
             reason: "no".into(),
         }
         .encode();
@@ -645,6 +747,7 @@ mod tests {
         let Ok(Frame::Refused { reason, .. }) = Frame::decode(
             &Frame::Refused {
                 id: 1,
+                code: RefusalCode::Other,
                 reason: "n".repeat(5000),
             }
             .encode(),
@@ -659,6 +762,7 @@ mod tests {
         // A name that would read backwards, or hide what it is.
         let frame = Frame::Refused {
             id: 1,
+            code: RefusalCode::Other,
             reason: "evil\u{202E}gnp.exe\u{200B}\u{FEFF}\u{2066}!".into(),
         };
         let Ok(Frame::Refused { reason, .. }) = Frame::decode(&frame.encode()) else {
@@ -780,6 +884,40 @@ mod tests {
         fn below(&mut self, n: usize) -> usize {
             (self.next() % n as u64) as usize
         }
+    }
+
+    /// A refusal's code is the byte after the id. A code a later helper
+    /// might send is read as "other", not as a broken frame.
+    #[test]
+    fn a_refusal_carries_its_code() {
+        let frame = |code| Frame::Refused {
+            id: 7,
+            code,
+            reason: "no".into(),
+        };
+        for (code, byte) in [
+            (RefusalCode::Other, 0),
+            (RefusalCode::NotListed, 1),
+            (RefusalCode::Unreachable, 2),
+            (RefusalCode::TooMany, 3),
+        ] {
+            let bytes = frame(code).encode();
+            assert_eq!(bytes, vec![6, 0, 0, 0, 7, byte, 0, 2, b'n', b'o']);
+            assert_eq!(Frame::decode(&bytes), Ok(frame(code)));
+            assert_eq!((code.byte(), RefusalCode::of(byte)), (byte, code));
+        }
+        for unknown in [4, 5, 99, 255] {
+            let bytes = vec![6, 0, 0, 0, 7, unknown, 0, 2, b'n', b'o'];
+            assert_eq!(Frame::decode(&bytes), Ok(frame(RefusalCode::Other)));
+        }
+        // The code can't be left out: this is the layout before it was there.
+        let old = vec![6, 0, 0, 0, 7, 0, 2, b'n', b'o'];
+        assert!(Frame::decode(&old).is_err());
+        // Nor the reason.
+        assert_eq!(
+            Frame::decode(&[6, 0, 0, 0, 7, 1]),
+            Err(FrameError::Truncated)
+        );
     }
 
     /// Whatever decodes, encodes back to something that decodes to the same.

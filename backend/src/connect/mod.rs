@@ -12,9 +12,11 @@
 //! its kind; `follow_*` is what one kind does while it's connected; `log`
 //! is what they share when a print ends; the rest (`bambu`, `mqtt`, `ftps`,
 //! `threemf`, `moonraker`, `moonraker_ws`, `ws`, `prusalink`, `octoprint`,
-//! `http`, `tls`) speaks to the printers.
+//! `http`, `tls`) speaks to the printers, and `dial` opens their connections:
+//! from Rollcall itself, or through a helper on the printer's network.
 
 pub mod bambu;
+pub mod dial;
 mod follow_bambu;
 mod follow_moonraker;
 mod follow_octoprint;
@@ -45,6 +47,8 @@ pub use follow_bambu::follow as follow_bambu;
 #[doc(hidden)]
 pub use follow_moonraker::follow as follow_moonraker;
 #[doc(hidden)]
+pub use follow_moonraker::follow_through as follow_moonraker_through;
+#[doc(hidden)]
 pub use follow_octoprint::follow as follow_octoprint;
 #[doc(hidden)]
 pub use follow_prusalink::follow as follow_prusalink;
@@ -64,6 +68,20 @@ struct Running {
 /// What a printer says while the helper it connects through isn't there.
 pub const HELPER_AWAY: &str = "The helper this printer connects through isn't connected. \
                                Check that it's running on your network.";
+
+/// What a printer says when the helper reached for it and got no answer.
+pub const HELPER_UNREACHABLE: &str = "The helper couldn't reach this printer. Check that the \
+                                      printer is on and that its address on the helper's list \
+                                      is right.";
+
+/// What a printer says when the helper didn't open the connection for a
+/// reason of its own.
+pub const HELPER_FAILED: &str = "The helper couldn't open a connection to this printer. \
+                                 Rollcall keeps trying.";
+
+/// What a printer says when it isn't on its helper's list.
+pub const HELPER_REFUSED: &str = "The helper refused to connect to this printer. Add the \
+                                  printer to the helper's list on the helper's page.";
 
 /// The running connections, one per printer.
 pub struct Connections {
@@ -212,7 +230,7 @@ impl Connections {
                 self.events.clone(),
                 row.clone(),
                 live.clone(),
-                reach,
+                dial::Dial::Direct(reach),
             )),
             Some(ConnectionKind::Moonraker) => self.events.spawn(follow_moonraker::run(
                 self.pool.clone(),

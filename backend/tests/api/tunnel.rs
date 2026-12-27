@@ -17,7 +17,7 @@ use uuid::Uuid;
 const SOON: Duration = Duration::from_secs(1);
 
 /// The API on a real port: the address of its tunnel.
-async fn serve(st: AppState) -> String {
+pub(crate) async fn serve(st: AppState) -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let router = routes::api(st);
@@ -34,7 +34,7 @@ async fn serve(st: AppState) -> String {
 
 /// A Rollcall with an admin signed in, a paired helper called Workshop
 /// (its id and key) and the address of the tunnel.
-async fn setup() -> (AppState, Router, Uuid, String, String) {
+pub(crate) async fn setup() -> (AppState, Router, Uuid, String, String) {
     let st = state(test_db().await);
     let admin = signed_in(st.clone()).await;
     let nobody = routes::api(st.clone());
@@ -44,7 +44,7 @@ async fn setup() -> (AppState, Router, Uuid, String, String) {
 }
 
 /// Waits until `done` says so, for at most [`SOON`].
-async fn soon(what: &str, done: impl Fn() -> bool) {
+pub(crate) async fn soon(what: &str, done: impl Fn() -> bool) {
     let until = tokio::time::Instant::now() + SOON;
     while !done() {
         assert!(
@@ -771,7 +771,12 @@ async fn a_stream_reaches_what_the_helper_lists() {
     let other = if port == 65535 { port - 1 } else { port + 1 };
     for (host, port) in [("127.0.0.1", other), ("localhost", port)] {
         let refused = mux.open(host, port).await.unwrap_err();
-        assert!(matches!(refused, OpenError::Refused(_)), "{refused:?}");
+        // For not being on its list, which is what it says.
+        let not_listed = rollcall::tunnel::frame::RefusalCode::NotListed;
+        assert!(
+            matches!(&refused, OpenError::Refused(r) if r.code == not_listed),
+            "{refused:?}"
+        );
     }
 
     // With the tunnel, its streams go.

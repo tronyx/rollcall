@@ -7,7 +7,8 @@
 //! (`printer_config`) still encrypt the connection without checking the
 //! certificate; the access code or API key is what keeps others out.
 
-use crate::net::Reach;
+use super::dial::Dial;
+use crate::tunnel::mux::BoxIo;
 use rustls::{
     CertificateError, ClientConfig, DigitallySignedStruct, OtherError, SignatureScheme,
     client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
@@ -21,7 +22,7 @@ use std::{
     fmt, io,
     sync::{Arc, Mutex},
 };
-use tokio::net::TcpStream;
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio_rustls::{TlsConnector, client::TlsStream};
 
 #[derive(Debug)]
@@ -281,25 +282,24 @@ fn config(
     Arc::new(config)
 }
 
-/// Connects to `host:port` and starts TLS, within `reach` (see
-/// `Reach::tcp_connect`).
+/// Connects to `host:port` the way `dial` says (see `Dial::tcp`) and
+/// starts TLS.
 pub async fn connect(
     config: &Arc<ClientConfig>,
     host: &str,
     port: u16,
-    reach: Reach,
-) -> io::Result<TlsStream<TcpStream>> {
-    let tcp = reach.tcp_connect(host, port).await?;
-    tcp.set_nodelay(true)?;
+    dial: &Dial,
+) -> io::Result<TlsStream<BoxIo>> {
+    let tcp = dial.tcp(host, port).await?;
     wrap(config, host, tcp).await
 }
 
 /// Starts TLS on a connection that's already open.
-pub async fn wrap(
+pub async fn wrap<S: AsyncRead + AsyncWrite + Unpin>(
     config: &Arc<ClientConfig>,
     host: &str,
-    tcp: TcpStream,
-) -> io::Result<TlsStream<TcpStream>> {
+    tcp: S,
+) -> io::Result<TlsStream<S>> {
     let name = ServerName::try_from(host.to_string())
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
     TlsConnector::from(config.clone()).connect(name, tcp).await
@@ -312,7 +312,7 @@ mod tests {
     use std::net::Ipv4Addr;
     use tokio::{
         io::{AsyncReadExt, AsyncWriteExt},
-        net::TcpListener,
+        net::{TcpListener, TcpStream},
         task::JoinHandle,
     };
 

@@ -418,7 +418,7 @@ fn target(sim: &sim_bambu::Printer) -> rollcall::connect::bambu::Target {
         access_code: "12345678".into(),
         mqtt_port: sim.mqtt_port,
         ftps_port: sim.ftps_port,
-        reach: rollcall::net::Reach::Anywhere,
+        dial: rollcall::net::Reach::Anywhere.into(),
     }
 }
 

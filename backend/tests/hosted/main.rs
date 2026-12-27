@@ -1362,3 +1362,106 @@ async fn no_reach_goes_past_public_when_hosted() {
     }
     assert!(nothing_came(&listener).await, "something connected");
 }
+
+/// A helper is how a hosted Rollcall gets to a printer on a local network
+/// address: the helper connects, on its own network, and Rollcall itself
+/// still connects to no such address. Without the helper nothing does.
+#[tokio::test]
+async fn a_helper_reaches_a_local_address_when_hosted() {
+    use common::fake_helper::{Allow, fake_helper};
+    use rollcall::connect::dial::{Dial, DialError};
+    use std::net::SocketAddr;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let pool = test_db().await;
+    let st = state(pool.clone());
+    let admin = signed_in(st.clone()).await;
+    // A paired helper, and the tunnel on a real port.
+    let (status, made) = call(
+        &admin,
+        Method::POST,
+        "/helpers",
+        Some(json!({ "name": "Workshop" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    let id: uuid::Uuid = made["id"].as_str().unwrap().parse().unwrap();
+    let body = json!({"code": made["code"], "platform": "linux-x86_64", "version": "0.1.0"});
+    let mut pair = Request::builder()
+        .method(Method::POST)
+        .uri("/helper/pair")
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    let from = SocketAddr::from(([203, 0, 113, 200], 40000));
+    pair.extensions_mut()
+        .insert(axum::extract::ConnectInfo(from));
+    let answer = routes::api(st.clone()).oneshot(pair).await.unwrap();
+    assert_eq!(answer.status(), StatusCode::OK);
+    let paired = answer.into_body().collect().await.unwrap().to_bytes();
+    let paired: Value = serde_json::from_slice(&paired).unwrap();
+    let key = paired["key"].as_str().unwrap();
+    let tunnel = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!(
+        "ws://127.0.0.1:{}/helper/tunnel",
+        tunnel.local_addr().unwrap().port()
+    );
+    let router = routes::api(st.clone());
+    tokio::spawn(async move {
+        axum::serve(
+            tunnel,
+            router.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .await
+        .unwrap();
+    });
+
+    // A printer on the helper's network.
+    let printer = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = printer.local_addr().unwrap().port();
+    let met = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = met.clone();
+    tokio::spawn(async move {
+        while let Ok((mut io, _)) = printer.accept().await {
+            count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let _ = io.write_all(b"hi").await;
+        }
+    });
+    let met = || met.load(std::sync::atomic::Ordering::SeqCst);
+
+    let through = Dial::Helper {
+        id,
+        registry: st.helpers.clone(),
+    };
+    // No helper connected: nothing, and nothing directly either.
+    let away = through.tcp("127.0.0.1", port).await.err().unwrap();
+    assert!(matches!(away, DialError::HelperAway), "{away:?}");
+    for reach in [Reach::Anywhere, Reach::Network, Reach::Public] {
+        match Dial::from(reach).tcp("127.0.0.1", port).await {
+            Err(DialError::Io(e)) => assert!(e.to_string().contains(HOSTED), "{reach:?}: {e}"),
+            _ => panic!("{reach:?} wasn't refused as a hosted Rollcall refuses"),
+        }
+    }
+    assert_eq!(met(), 0);
+
+    let helper = fake_helper(&url, key, Allow::hosts(&[("127.0.0.1", &[port])])).await;
+    until("the helper's list", || async {
+        st.helpers.lists().first().is_some_and(|l| !l.2.is_empty())
+    })
+    .await;
+    let mut io = through.tcp("127.0.0.1", port).await.unwrap();
+    let mut hi = [0u8; 2];
+    io.read_exact(&mut hi).await.unwrap();
+    assert_eq!(&hi, b"hi");
+    assert_eq!(helper.asked(), [("127.0.0.1".to_string(), port)]);
+    // Only what is on the helper's list, on a hosted Rollcall too.
+    let unlisted = through.tcp("localhost", port).await.err().unwrap();
+    assert!(matches!(unlisted, DialError::Refused(_)), "{unlisted:?}");
+    assert_eq!(helper.asked().len(), 1);
+
+    helper.stop().await;
+    until("the helper gone", || async { !st.helpers.connected(id) }).await;
+    let away = through.tcp("127.0.0.1", port).await.err().unwrap();
+    assert!(matches!(away, DialError::HelperAway), "{away:?}");
+    assert_eq!(met(), 1, "only the helper connected, once");
+}

@@ -16,6 +16,7 @@ mod auth;
 mod backups;
 mod bambu_pinning;
 mod care;
+mod dialing;
 mod discovery;
 mod dryers;
 mod equipment;

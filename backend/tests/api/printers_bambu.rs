@@ -85,7 +85,7 @@ async fn prints_from_a_bambu_printer() {
             access_code: "12345678".into(),
             mqtt_port: sim.mqtt_port,
             ftps_port: sim.ftps_port,
-            reach: rollcall::net::Reach::Anywhere,
+            dial: rollcall::net::Reach::Anywhere.into(),
         },
         live.clone(),
     ));
@@ -171,7 +171,7 @@ async fn prints_from_a_bambu_printer() {
             access_code: "12345678".into(),
             mqtt_port: sim.mqtt_port,
             ftps_port: sim.ftps_port,
-            reach: rollcall::net::Reach::Anywhere,
+            dial: rollcall::net::Reach::Anywhere.into(),
         },
         live.clone(),
     ));
@@ -561,7 +561,7 @@ async fn a_bambu_print_with_a_skipped_object() {
             access_code: "12345678".into(),
             mqtt_port: sim.mqtt_port,
             ftps_port: sim.ftps_port,
-            reach: rollcall::net::Reach::Anywhere,
+            dial: rollcall::net::Reach::Anywhere.into(),
         },
         live,
     ));
@@ -619,7 +619,7 @@ async fn a_bambu_print_with_a_skipped_object() {
             access_code: "12345678".into(),
             mqtt_port: sim.mqtt_port,
             ftps_port: sim.ftps_port,
-            reach: rollcall::net::Reach::Anywhere,
+            dial: rollcall::net::Reach::Anywhere.into(),
         },
         Arc::new(tokio::sync::RwLock::new(rollcall::models::Live::default())),
     ));
@@ -803,7 +803,7 @@ async fn bambu_rfid_tags_pick_the_spool() {
             access_code: "12345678".into(),
             mqtt_port: sim.mqtt_port,
             ftps_port: sim.ftps_port,
-            reach: rollcall::net::Reach::Anywhere,
+            dial: rollcall::net::Reach::Anywhere.into(),
         },
         live.clone(),
     ));
@@ -967,7 +967,7 @@ async fn finds_a_bambu_print_file_under_another_name() {
         access_code: "12345678".into(),
         mqtt_port: sim.mqtt_port,
         ftps_port: sim.ftps_port,
-        reach: rollcall::net::Reach::Anywhere,
+        dial: rollcall::net::Reach::Anywhere.into(),
     };
     let config = rollcall::connect::tls::printer_config();
     let grams = |p: Option<rollcall::gcode::SlicedPrint>| {
@@ -1028,7 +1028,7 @@ async fn finds_a_bambu_print_file_in_internal_storage() {
         access_code: "12345678".into(),
         mqtt_port: sim.mqtt_port,
         ftps_port: sim.ftps_port,
-        reach: rollcall::net::Reach::Anywhere,
+        dial: rollcall::net::Reach::Anywhere.into(),
     };
     let print = fetch_print(
         rollcall::connect::tls::printer_config(),
@@ -1106,7 +1106,7 @@ async fn bambu_ams_estimates_grams_and_notes_humidity() {
             access_code: "12345678".into(),
             mqtt_port: sim.mqtt_port,
             ftps_port: sim.ftps_port,
-            reach: rollcall::net::Reach::Anywhere,
+            dial: rollcall::net::Reach::Anywhere.into(),
         },
         live.clone(),
     ));

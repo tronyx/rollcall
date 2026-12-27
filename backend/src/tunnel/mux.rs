@@ -49,8 +49,8 @@ use tokio::sync::{oneshot, watch};
 use tokio::task::{AbortHandle, JoinSet};
 
 use super::frame::{
-    Frame, Hello, INITIAL_CREDIT, ListEntry, MAX_DATA, MAX_STREAMS, PROTOCOL, protocol_of,
-    valid_host,
+    Frame, Hello, INITIAL_CREDIT, ListEntry, MAX_DATA, MAX_STREAMS, PROTOCOL, Refusal, RefusalCode,
+    protocol_of, valid_host,
 };
 
 /// How long [`Mux::open`] waits for the helper to say the stream is open.
@@ -85,13 +85,14 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send> Io for T {}
 /// What the helper's connect function returns.
 pub type BoxIo = Box<dyn Io>;
 
-type Dial = Pin<Box<dyn Future<Output = Result<BoxIo, String>> + Send>>;
+type Dial = Pin<Box<dyn Future<Output = Result<BoxIo, Refusal>> + Send>>;
 
 /// Why a stream wasn't opened.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OpenError {
-    /// The helper wouldn't, or couldn't, connect; its reason.
-    Refused(String),
+    /// The helper wouldn't, or couldn't, connect: the kind of reason, and
+    /// its reason in words.
+    Refused(Refusal),
     /// The tunnel is over.
     Gone,
     /// This tunnel already has as many streams as it may.
@@ -361,11 +362,23 @@ impl Drop for ShutOnDrop {
     }
 }
 
+/// What a stream's reads and writes fail with once the whole tunnel is
+/// over: inside an [`io::Error`] of the kind `ConnectionAborted`, so the
+/// one who held the stream can tell the tunnel ending from the printer
+/// hanging up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TunnelEnded;
+
+impl fmt::Display for TunnelEnded {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("the helper's connection ended")
+    }
+}
+
+impl std::error::Error for TunnelEnded {}
+
 fn gone() -> io::Error {
-    io::Error::new(
-        io::ErrorKind::ConnectionAborted,
-        "the helper's connection ended",
-    )
+    io::Error::new(io::ErrorKind::ConnectionAborted, TunnelEnded)
 }
 
 fn closed() -> io::Error {
@@ -394,6 +407,25 @@ pub struct Stream {
     id: u32,
 }
 
+/// Says whether a stream is still open, for someone who doesn't hold the
+/// stream itself (see [`Stream::watch`]).
+#[derive(Clone)]
+pub struct Open {
+    shared: Lock,
+    id: u32,
+}
+
+impl Open {
+    /// Whether the stream is open right now: the tunnel is there, neither
+    /// end has closed the stream, and it hasn't been dropped. A stream's
+    /// number is never used again in a tunnel, so this is never another
+    /// stream's answer.
+    pub fn is_open(&self) -> bool {
+        let s = lock(&self.shared);
+        !s.gone && s.streams.get(&self.id).is_some_and(Slot::live)
+    }
+}
+
 impl fmt::Debug for Stream {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Stream").field("id", &self.id).finish()
@@ -401,6 +433,15 @@ impl fmt::Debug for Stream {
 }
 
 impl Stream {
+    /// Something to ask later whether this stream is still open, after the
+    /// stream itself has been handed on.
+    pub fn watch(&self) -> Open {
+        Open {
+            shared: self.shared.clone(),
+            id: self.id,
+        }
+    }
+
     /// Closes the stream from this end, once.
     fn finish(&self) {
         let mut s = lock(&self.shared);
@@ -464,12 +505,13 @@ impl Stream {
     }
 
     /// Helper: the connection wasn't made.
-    fn refuse(self, reason: String) {
+    fn refuse(self, refusal: Refusal) {
         let mut s = lock(&self.shared);
         if s.streams.remove(&self.id).is_some_and(|slot| slot.live()) {
             s.send(Frame::Refused {
                 id: self.id,
-                reason,
+                code: refusal.code,
+                reason: refusal.reason,
             });
         }
         // Dropping `self` now finds no slot and says nothing more.
@@ -641,7 +683,7 @@ impl Mux {
         S: Sink<Vec<u8>> + Unpin,
         R: Messages<Item = Result<Vec<u8>, E>> + Unpin,
         F: Fn(String, u16) -> Fut + Send + 'static,
-        Fut: Future<Output = Result<BoxIo, String>> + Send + 'static,
+        Fut: Future<Output = Result<BoxIo, Refusal>> + Send + 'static,
     {
         Driver {
             sink,
@@ -661,9 +703,9 @@ impl Mux {
     /// connected to on this side.
     pub async fn open(&self, host: &str, port: u16) -> Result<Stream, OpenError> {
         if !valid_host(host) {
-            return Err(OpenError::Refused(
-                "That address isn't one a helper can connect to.".to_string(),
-            ));
+            return Err(OpenError::Refused(Refusal::other(
+                "That address isn't one a helper can connect to.",
+            )));
         }
         let (answer, answered) = oneshot::channel();
         // From here the stream closes itself if this future is dropped.
@@ -704,6 +746,15 @@ impl Mux {
     /// kind or an address means is for the caller to check.
     pub fn list(&self) -> watch::Receiver<Vec<ListEntry>> {
         self.list.clone()
+    }
+
+    /// Whether the helper has sent a list yet. Until it has, what it serves
+    /// isn't known: an empty [`Mux::list`] then doesn't mean it serves
+    /// nothing.
+    pub fn has_list(&self) -> bool {
+        // This receiver is only ever cloned, never read, so it has "changed"
+        // once anything was sent.
+        self.list.has_changed().unwrap_or(true)
     }
 
     /// What the helper said about itself when it connected.
@@ -932,9 +983,9 @@ where
                 };
                 if let Some(answer) = slot.opening.take() {
                     s.streams.remove(&id);
-                    let _ = answer.send(Err(OpenError::Refused(
-                        "The helper closed the connection before it opened.".to_string(),
-                    )));
+                    let _ = answer.send(Err(OpenError::Refused(Refusal::other(
+                        "The helper closed the connection before it opened.",
+                    ))));
                 } else if slot.dialing || slot.closing {
                     // Nobody is reading or writing it: nothing to keep.
                     wake(&mut slot.reader);
@@ -960,13 +1011,13 @@ where
                     let _ = answer.send(Ok(()));
                 }
             }
-            (Frame::Refused { id, reason }, Role::Server { .. }) => {
+            (Frame::Refused { id, code, reason }, Role::Server { .. }) => {
                 if s.streams
                     .get(&id)
                     .is_some_and(|slot| slot.opening.is_some())
                     && let Some(answer) = s.streams.remove(&id).and_then(|slot| slot.opening)
                 {
-                    let _ = answer.send(Err(OpenError::Refused(reason)));
+                    let _ = answer.send(Err(OpenError::Refused(Refusal { code, reason })));
                 }
             }
             (Frame::List { entries }, Role::Server { list }) => {
@@ -976,6 +1027,7 @@ where
                 if helper.last_id.is_some_and(|last| id <= last) {
                     s.send(Frame::Refused {
                         id,
+                        code: RefusalCode::Other,
                         reason: "That connection's number was already used.".to_string(),
                     });
                     return Ok(());
@@ -984,6 +1036,7 @@ where
                 if !s.has_room() {
                     s.send(Frame::Refused {
                         id,
+                        code: RefusalCode::TooMany,
                         reason: TOO_MANY.to_string(),
                     });
                     return Ok(());
@@ -1080,7 +1133,7 @@ fn next_frame(s: &mut Shared) -> Option<Frame> {
 async fn serve(stream: Stream, dial: Dial) -> u32 {
     let id = stream.id;
     match dial.await {
-        Err(reason) => stream.refuse(reason),
+        Err(refusal) => stream.refuse(refusal),
         Ok(io) => {
             if stream.accept() {
                 relay(stream, io).await;
@@ -1292,7 +1345,7 @@ mod tests {
 
     /// What the helper dialled: the address, and the printer's end of it.
     type Dialled = (String, u16, DuplexStream);
-    type Dial = Pin<Box<dyn Future<Output = Result<BoxIo, String>> + Send>>;
+    type Dial = Pin<Box<dyn Future<Output = Result<BoxIo, Refusal>> + Send>>;
 
     struct Rig {
         mux: Mux,
@@ -1321,7 +1374,7 @@ mod tests {
     }
 
     /// The same, but `refuse` may answer a dial with a reason not to.
-    fn rig_refusing(refuse: impl Fn(&str, u16) -> Option<String> + Send + 'static) -> Rig {
+    fn rig_refusing(refuse: impl Fn(&str, u16) -> Option<Refusal> + Send + 'static) -> Rig {
         let (to_helper, from_server) = pipe(4);
         let (to_server, from_helper) = pipe(4);
         let (dialled, printers) = mpsc::unbounded_channel();
@@ -1341,7 +1394,7 @@ mod tests {
     /// the helper's writes at once.
     fn dialer(
         dialled: mpsc::UnboundedSender<Dialled>,
-        refuse: impl Fn(&str, u16) -> Option<String> + Send + 'static,
+        refuse: impl Fn(&str, u16) -> Option<Refusal> + Send + 'static,
     ) -> impl Fn(String, u16) -> Dial + Send + 'static {
         move |host, port| {
             let refused = refuse(&host, port);
@@ -1353,7 +1406,7 @@ mod tests {
                 let (near, far) = tokio::io::duplex(1024);
                 dialled
                     .send((host, port, far))
-                    .map_err(|_| "the test ended".to_string())?;
+                    .map_err(|_| Refusal::other("the test ended"))?;
                 Ok(Box::new(near) as BoxIo)
             })
         }
@@ -1467,14 +1520,27 @@ mod tests {
 
     #[tokio::test]
     async fn a_refused_open_says_why() {
-        let mut rig = rig_refusing(|_, port| {
-            (port == 22).then(|| "That printer isn't on this helper's list.".to_string())
+        let mut rig = rig_refusing(|_, port| match port {
+            22 => Some(Refusal::not_listed(
+                "That printer isn't on this helper's list.",
+            )),
+            23 => Some(Refusal::unreachable("connection refused")),
+            24 => Some(Refusal::other("no")),
+            _ => None,
         });
-        let refused = rig.mux.open("192.168.1.20", 22).await.unwrap_err();
-        assert_eq!(
-            refused,
-            OpenError::Refused("That printer isn't on this helper's list.".into())
-        );
+        // The kind of reason arrives with the words.
+        for (port, code, reason) in [
+            (
+                22,
+                RefusalCode::NotListed,
+                "That printer isn't on this helper's list.",
+            ),
+            (23, RefusalCode::Unreachable, "connection refused"),
+            (24, RefusalCode::Other, "no"),
+        ] {
+            let refused = rig.mux.open("192.168.1.20", port).await.unwrap_err();
+            assert_eq!(refused, OpenError::Refused(Refusal::new(code, reason)));
+        }
         // An address no helper could be sent is refused before it goes anywhere.
         for bad in ["", "a\nb", &"h".repeat(MAX_HOST + 1)] {
             assert!(matches!(
@@ -1713,7 +1779,7 @@ mod tests {
         for _ in 0..MAX_STREAMS + 1 {
             match next(&mut from_helper).await {
                 Frame::Opened { id } => opened.push(id),
-                Frame::Refused { id, reason } => refused.push((id, reason)),
+                Frame::Refused { id, code, reason } => refused.push((id, code, reason)),
                 other => panic!("an unexpected {other:?}"),
             }
         }
@@ -1721,7 +1787,11 @@ mod tests {
         assert_eq!(opened, (1..=MAX_STREAMS as u32).collect::<Vec<_>>());
         assert_eq!(
             refused,
-            vec![(MAX_STREAMS as u32 + 1, TOO_MANY.to_string())]
+            vec![(
+                MAX_STREAMS as u32 + 1,
+                RefusalCode::TooMany,
+                TOO_MANY.to_string()
+            )]
         );
 
         // Closing one makes room; an id used before is refused.
@@ -1779,6 +1849,7 @@ mod tests {
             Frame::Opened { id },
             Frame::Refused {
                 id,
+                code: RefusalCode::Other,
                 reason: "late".into(),
             },
             Frame::Close { id },
@@ -2004,7 +2075,7 @@ mod tests {
             async move {
                 let _guard = Dropped(started.clone());
                 let _ = started.send("started");
-                std::future::pending::<Result<BoxIo, String>>().await
+                std::future::pending::<Result<BoxIo, Refusal>>().await
             }
         }));
         send(&mut to_helper, open_frame(1)).await;
@@ -2251,6 +2322,7 @@ mod tests {
             &mut raw.to_server,
             Frame::Refused {
                 id,
+                code: RefusalCode::Other,
                 reason: "too late".into(),
             },
         )
@@ -2286,6 +2358,7 @@ mod tests {
             Frame::Opened { id: 2 },
             Frame::Refused {
                 id: 2,
+                code: RefusalCode::Other,
                 reason: "no".into(),
             },
             Frame::Close { id: 2 },
@@ -2368,7 +2441,7 @@ mod tests {
         let (mut to_helper, from_server) = pipe(64);
         let (to_server, _from_helper) = pipe(1);
         let helper = tokio::spawn(Mux::helper(to_server, from_server, |_, _| async {
-            Err::<BoxIo, _>("no".to_string())
+            Err::<BoxIo, _>(Refusal::other("no"))
         }));
         for id in 1..=QUEUE_LIMIT as u32 + 100 {
             if to_helper.send(open_frame(id).encode()).await.is_err() {

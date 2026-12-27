@@ -3,7 +3,7 @@
 //! Rollcall asks for when its list allows it, over plain TCP.
 
 use futures_util::{SinkExt, Stream, StreamExt, stream::SplitStream};
-use rollcall::tunnel::frame::{Hello, ListEntry};
+use rollcall::tunnel::frame::{Hello, ListEntry, Refusal};
 use rollcall::tunnel::mux::{BoxIo, Ended, Lists, Mux, greet};
 use std::collections::HashMap;
 use std::pin::Pin;
@@ -46,11 +46,35 @@ impl Allow {
     /// port from 1024 up while a connection to its FTPS port is open
     /// (`ftps_open`): the data connections of a file transfer.
     pub(crate) fn permits(&self, host: &str, port: u16, ftps_open: bool) -> bool {
+        self.permits_at(host, port, FTPS, ftps_open)
+    }
+
+    /// [`Allow::permits`], for printers whose FTPS port is `ftps`: a
+    /// simulated one listens where it finds room.
+    pub(crate) fn permits_at(&self, host: &str, port: u16, ftps: u16, ftps_open: bool) -> bool {
         self.entries.iter().any(|e| {
             e.host == host
                 && (e.ports.contains(&port)
-                    || (ftps_open && port >= 1024 && e.ports.contains(&FTPS)))
+                    || (ftps_open && port >= 1024 && e.ports.contains(&ftps)))
         })
+    }
+}
+
+/// What a fake helper's own network looks like.
+#[derive(Clone)]
+pub(crate) struct Network {
+    /// The FTPS port of the printers on it.
+    pub(crate) ftps: u16,
+    /// Names that only this network knows, each with its address here.
+    pub(crate) names: HashMap<String, String>,
+}
+
+impl Default for Network {
+    fn default() -> Self {
+        Self {
+            ftps: FTPS,
+            names: HashMap::new(),
+        }
     }
 }
 
@@ -89,6 +113,8 @@ pub(crate) struct FakeHelper {
     lists: Lists,
     allow: Arc<Mutex<Allow>>,
     closed: Closed,
+    asked: Arc<Mutex<Vec<(String, u16)>>>,
+    refusing: Arc<Mutex<Option<Refusal>>>,
 }
 
 impl FakeHelper {
@@ -105,6 +131,17 @@ impl FakeHelper {
     pub(crate) fn set_list(&self, allow: Allow) {
         self.lists.set(allow.entries.clone());
         *self.allow.lock().unwrap() = allow;
+    }
+
+    /// Everything Rollcall asked this helper to connect to, refused or not.
+    pub(crate) fn asked(&self) -> Vec<(String, u16)> {
+        self.asked.lock().unwrap().clone()
+    }
+
+    /// From now on the helper refuses whatever it is asked for with this,
+    /// though it is on its list; with none, it goes by its list again.
+    pub(crate) fn refuse(&self, with: Option<Refusal>) {
+        *self.refusing.lock().unwrap() = with;
     }
 
     /// Waits until Rollcall has ended the tunnel: how the tunnel ended,
@@ -217,6 +254,18 @@ pub(crate) async fn fake_helper(url: &str, key: &str, allow: Allow) -> FakeHelpe
 
 /// [`fake_helper`], saying `hello` about itself.
 pub(crate) async fn fake_helper_as(url: &str, key: &str, allow: Allow, hello: Hello) -> FakeHelper {
+    fake_helper_on(url, key, allow, hello, Network::default()).await
+}
+
+/// [`fake_helper_as`], on a network of its own: `network` says where the
+/// names it knows are, and which port its printers' FTPS is on.
+pub(crate) async fn fake_helper_on(
+    url: &str,
+    key: &str,
+    allow: Allow,
+    hello: Hello,
+    network: Network,
+) -> FakeHelper {
     let socket = match dial(url, Some(key)).await {
         Ok(socket) => socket,
         Err(status) => panic!("the tunnel answered {status}"),
@@ -236,19 +285,36 @@ pub(crate) async fn fake_helper_as(url: &str, key: &str, allow: Allow, hello: He
 
     let allow = Arc::new(Mutex::new(allow));
     let ftps = FtpsOpen::default();
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let refusing = Arc::new(Mutex::new(None::<Refusal>));
+    let network = Arc::new(network);
     let driver = Mux::helper(sink, stream, {
-        let allow = allow.clone();
+        let (allow, asked, refusing) = (allow.clone(), asked.clone(), refusing.clone());
         move |host: String, port: u16| {
-            let (allow, ftps) = (allow.clone(), ftps.clone());
+            let (allow, ftps, network) = (allow.clone(), ftps.clone(), network.clone());
+            asked.lock().unwrap().push((host.clone(), port));
+            let refusing = refusing.lock().unwrap().clone();
             async move {
-                let ftps_open = ftps.lock().unwrap().get(&host).is_some_and(|n| *n > 0);
-                if !allow.lock().unwrap().permits(&host, port, ftps_open) {
-                    return Err("This printer isn't on the helper's list.".to_string());
+                if let Some(refusal) = refusing {
+                    return Err(refusal);
                 }
-                let io = TcpStream::connect((host.as_str(), port))
+                let ftps_open = ftps.lock().unwrap().get(&host).is_some_and(|n| *n > 0);
+                let permitted =
+                    allow
+                        .lock()
+                        .unwrap()
+                        .permits_at(&host, port, network.ftps, ftps_open);
+                if !permitted {
+                    return Err(Refusal::not_listed(
+                        "This printer isn't on the helper's list.",
+                    ));
+                }
+                // The address is looked up here, on the helper's network.
+                let at = network.names.get(&host).unwrap_or(&host);
+                let io = TcpStream::connect((at.as_str(), port))
                     .await
-                    .map_err(|e| e.to_string())?;
-                let open = (port == FTPS).then(|| {
+                    .map_err(|e| Refusal::unreachable(e.to_string()))?;
+                let open = (port == network.ftps).then(|| {
                     *ftps.lock().unwrap().entry(host.clone()).or_default() += 1;
                     (ftps, host)
                 });
@@ -271,5 +337,7 @@ pub(crate) async fn fake_helper_as(url: &str, key: &str, allow: Allow, hello: He
         lists,
         allow,
         closed,
+        asked,
+        refusing,
     }
 }

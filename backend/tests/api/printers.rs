@@ -1132,7 +1132,7 @@ async fn prints_from_octoprint() {
 /// A Moonraker with a WebSocket, written by hand: the HTTP API Rollcall
 /// reads the history from, and `/websocket` with the JSON-RPC calls it
 /// makes there.
-mod sim_moonraker_ws {
+pub(crate) mod sim_moonraker_ws {
     use serde_json::{Value, json};
     use std::sync::{
         Arc, Mutex,

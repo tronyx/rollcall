@@ -1614,7 +1614,7 @@ async fn bambu_connections_keep_to_the_owners_reach() {
         access_code: "12345678".into(),
         mqtt_port: sim.mqtt_port,
         ftps_port: sim.ftps_port,
-        reach,
+        dial: reach.into(),
     };
     let config = rollcall::connect::tls::printer_config();
 
