@@ -114,10 +114,11 @@ jobs:
                 ids+=$'\n'"$(children "ghcr.io/tronyx/$package:$tag")"
               done
             done
-            for id in $(sort -u <<<"$ids"); do
+            while read -r id; do
+              [ -n "$id" ] || continue
               echo "Deleting $package version $id from GHCR"
               api -X DELETE "$pkg/$id"
-            done
+            done < <(sort -u <<<"$ids")
           }
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           (delete_tag rollcall)
