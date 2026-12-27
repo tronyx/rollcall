@@ -2337,6 +2337,7 @@ dependencies = [
  "regex",
  "reqwest",
  "ring",
+ "rollcall-helper",
  "rollcall-link",
  "rten",
  "rust_decimal",

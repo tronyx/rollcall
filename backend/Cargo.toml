@@ -128,6 +128,10 @@ x509-parser = "0.18"
 # The helper's end of the tunnel's WebSocket in tests. Already built for
 # axum's own WebSockets: this adds only the client's handshake.
 tokio-tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
+# The helper program's own library, against this Rollcall. "test-plain" is
+# its tunnel and pairing without TLS, for tests on one machine: it is in no
+# build but the tests' (a release build with it doesn't compile).
+rollcall-helper = { path = "helper", features = ["test-plain"] }
 
 # Reading a label (OCR) runs two neural networks in rten, and decoding a
 # photo is a tight loop too. Unoptimized, as in a debug build and the tests,

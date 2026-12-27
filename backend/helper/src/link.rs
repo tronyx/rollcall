@@ -266,6 +266,8 @@ enum End {
         wait: Option<Duration>,
         /// How long the tunnel was up, if it got that far.
         held: Duration,
+        /// Rollcall closed the tunnel saying this helper was removed.
+        removed: bool,
     },
 }
 
@@ -275,6 +277,7 @@ impl End {
             reason,
             wait: None,
             held: Duration::ZERO,
+            removed: false,
         }
     }
 }
@@ -379,6 +382,12 @@ async fn hold(
     // tries are closer than the first wait: each counts toward the 10 a
     // minute Rollcall takes from one helper.
     let mut tried: Option<Instant> = None;
+    // Whether Rollcall closed the last tunnel saying this helper was
+    // removed. The next try that reaches Rollcall tells: a 401 there is
+    // what was to come, whatever it holds. Tries that never got as far
+    // as Rollcall tell nothing, and it stays; any other answer from
+    // Rollcall, or a new pairing, and it is over.
+    let mut told_removed = false;
     loop {
         if let Some(tried) = tried {
             tokio::select! {
@@ -410,6 +419,17 @@ async fn hold(
             reach,
         )
         .await;
+        let end = match end {
+            // A 401 that doesn't read as Rollcall's own, and still the
+            // one that was to come.
+            End::Lost { reason, .. } if told_removed && reason == reason::REFUSED => End::Removed,
+            end => end,
+        };
+        told_removed = match &end {
+            End::Lost { removed: true, .. } => true,
+            End::Lost { reason, .. } => told_removed && never_reached(reason),
+            _ => false,
+        };
         let wait = match end {
             End::Shutdown => return,
             End::Changed => {
@@ -428,7 +448,9 @@ async fn hold(
                 status.send_replace(LinkStatus::NeedsUpdate);
                 None
             }
-            End::Lost { reason, wait, held } => {
+            End::Lost {
+                reason, wait, held, ..
+            } => {
                 if held >= STEADY {
                     backoff.reset();
                 }
@@ -462,18 +484,37 @@ async fn hold(
                 () = &mut timer => break,
                 _ = changes.changed() => {
                     let now = Target::read(&store);
+                    let now_same_pairing =
+                        now.as_ref().is_some_and(|now| now.same_pairing(&target));
                     let same = match wait {
                         Some(_) => now.as_ref() == Some(&target),
-                        None => now.is_some_and(|now| now.same_pairing(&target)),
+                        None => now_same_pairing,
                     };
                     if !same {
                         backoff.reset();
+                        if !now_same_pairing {
+                            told_removed = false;
+                        }
                         break;
                     }
                 }
             }
         }
     }
+}
+
+/// Whether a try that ended for `reason` never got an answer from
+/// Rollcall itself: no connection, no TLS, or a proxy in front of it
+/// answering for it while it is down.
+fn never_reached(reason: &str) -> bool {
+    [
+        reason::UNREACHABLE,
+        reason::CERTIFICATE,
+        reason::TRUST,
+        reason::NOT_HTTPS,
+        reason::NOT_ANSWERING,
+    ]
+    .contains(&reason)
 }
 
 /// One tunnel, from connecting to its end.
@@ -577,6 +618,7 @@ async fn session(
                         reason: reason::QUIET,
                         wait: None,
                         held: since.elapsed(),
+                        removed: false,
                     };
                 }
             }
@@ -640,6 +682,7 @@ async fn dial(connector: &dyn Connector, target: &Target) -> Result<WebSocketStr
                 reason: reason::BUSY,
                 wait: retry_after(answer.headers()),
                 held: Duration::ZERO,
+                removed: false,
             },
             // What a proxy in front of Rollcall says while Rollcall
             // restarts or is down.
@@ -647,6 +690,7 @@ async fn dial(connector: &dyn Connector, target: &Target) -> Result<WebSocketStr
                 reason: reason::NOT_ANSWERING,
                 wait: retry_after(answer.headers()),
                 held: Duration::ZERO,
+                removed: false,
             },
             _ => End::lost(reason::NOT_ROLLCALL),
         }),
@@ -726,6 +770,7 @@ impl Heard {
         let closed = self.closed();
         let code = closed.as_ref().map(|(code, _)| *code);
         tracing::info!(code, "the connection to Rollcall ended");
+        let mut removed = false;
         let reason = match closed {
             Some((1002, said)) if said == rollcall_link::tunnel::NEEDS_UPDATE => {
                 return End::NeedsUpdate;
@@ -734,13 +779,17 @@ impl Heard {
             Some((1012, _)) => reason::RESTORED,
             // Removed, or connected again from elsewhere: the next try
             // tells which (401 is removed).
-            Some((1008, _)) => reason::REPLACED,
+            Some((1008, said)) => {
+                removed = said == rollcall_link::tunnel::REMOVED;
+                reason::REPLACED
+            }
             _ => reason::LOST,
         };
         End::Lost {
             reason,
             wait: None,
             held,
+            removed,
         }
     }
 }

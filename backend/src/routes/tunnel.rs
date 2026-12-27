@@ -20,7 +20,7 @@ use crate::{
     repo::helpers,
     site::Caller,
     tunnel::{
-        NEEDS_UPDATE,
+        NEEDS_UPDATE, REMOVED,
         frame::{Hello, MAX_FRAME},
         mux::{Ended, Handshake, Mux, accept},
     },
@@ -218,9 +218,7 @@ impl End {
     /// The WebSocket close code and text the helper gets.
     fn close(&self) -> (u16, &'static str) {
         match self {
-            Self::Ours(Why::Removed) | Self::NoKey => {
-                (CLOSE_POLICY, "This helper was removed from Rollcall.")
-            }
+            Self::Ours(Why::Removed) | Self::NoKey => (CLOSE_POLICY, REMOVED),
             Self::Ours(Why::Replaced) => (
                 CLOSE_POLICY,
                 "This helper connected to Rollcall again, from here or somewhere else.",

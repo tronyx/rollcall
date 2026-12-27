@@ -41,6 +41,7 @@ mod printers_bambu;
 mod prints;
 mod queue;
 mod rates;
+mod real_helper;
 mod retention;
 mod security;
 mod sharing;

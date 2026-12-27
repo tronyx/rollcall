@@ -593,7 +593,7 @@ async fn a_removed_helper_stops_and_keeps_its_list() {
     // Removed in Rollcall: the tunnel is closed with 1008, and the key is
     // no longer known.
     let call = helper.call().await;
-    welcome_then_close(call.io, 1008, "This helper was removed from Rollcall.").await;
+    welcome_then_close(call.io, 1008, rollcall_link::tunnel::REMOVED).await;
     let status = helper.until(waiting).await;
     assert!(matches!(status, LinkStatus::Waiting { reason, .. } if reason == reason::REPLACED));
     let call = helper.call().await;
@@ -661,6 +661,84 @@ async fn a_401_that_is_not_rollcalls_is_tried_again() {
     // Rollcall's own is still the end of it.
     refuse(helper.call().await.io, "401 Unauthorized", "").await;
     helper.until(|s| *s == LinkStatus::Removed).await;
+}
+
+/// Rollcall said "removed" as it closed the tunnel, so the 401 that comes
+/// next is taken as its own whatever it holds: a proxy in front of
+/// Rollcall can put a body of its own on it.
+#[tokio::test(start_paused = true)]
+async fn a_401_after_rollcall_said_removed_is_removed_whatever_it_holds() {
+    for body in ["", "<html>Sign in</html>"] {
+        let mut helper = Helper::start(true, Vec::new());
+        let call = helper.call().await;
+        welcome_then_close(call.io, 1008, rollcall_link::tunnel::REMOVED).await;
+        helper.until(waiting).await;
+        refuse_with(helper.call().await.io, "401 Unauthorized", "", body).await;
+        helper.until(|s| *s == LinkStatus::Removed).await;
+        assert!(helper.quiet_for(Duration::from_secs(3600)).await, "{body}");
+    }
+
+    // Closed with 1008 for another reason, such a 401 is still only a
+    // refusal: the helper goes on trying.
+    let mut helper = Helper::start(true, Vec::new());
+    let call = helper.call().await;
+    let replaced = "This helper connected to Rollcall again, from here or somewhere else.";
+    welcome_then_close(call.io, 1008, replaced).await;
+    helper.until(waiting).await;
+    refuse_with(helper.call().await.io, "401 Unauthorized", "", "").await;
+    let refused = |s: &LinkStatus| matches!(s, LinkStatus::Waiting { reason, .. } if reason == reason::REFUSED);
+    helper.until(refused).await;
+
+    // An answer from Rollcall that isn't a 401, and the word is gone
+    // by: such a 401 after it is only a refusal again.
+    let mut helper = Helper::start(true, Vec::new());
+    let call = helper.call().await;
+    welcome_then_close(call.io, 1008, rollcall_link::tunnel::REMOVED).await;
+    helper.until(waiting).await;
+    refuse(helper.call().await.io, "429 Too Many Requests", "").await;
+    refuse_with(helper.call().await.io, "401 Unauthorized", "", "").await;
+    helper.until(refused).await;
+}
+
+/// Tries that never reached Rollcall between its "removed" and the 401
+/// change nothing: no connection, a proxy answering for a Rollcall that
+/// is down, a wait that ran out.
+#[tokio::test(start_paused = true)]
+async fn removed_is_remembered_across_tries_that_never_reached_rollcall() {
+    let mut helper = Helper::start(true, Vec::new());
+    let call = helper.call().await;
+    welcome_then_close(call.io, 1008, rollcall_link::tunnel::REMOVED).await;
+    helper.until(waiting).await;
+    // The proxy says Rollcall is down, twice.
+    for status in ["502 Bad Gateway", "503 Service Unavailable"] {
+        refuse(helper.call().await.io, status, "").await;
+    }
+    // Something takes the connection and never answers.
+    let silent = helper.call().await;
+    let next = helper.call().await;
+    drop(silent);
+    // A change in the page that is no new pairing.
+    helper
+        .store
+        .update(|state| state.name = "Workshop".into())
+        .unwrap();
+    refuse_with(next.io, "401 Unauthorized", "", "<html>Sign in</html>").await;
+    helper.until(|s| *s == LinkStatus::Removed).await;
+    assert!(helper.quiet_for(Duration::from_secs(3600)).await);
+}
+
+/// Paired again while it waits, the helper has a new key: what Rollcall
+/// said of the old one is over.
+#[tokio::test(start_paused = true)]
+async fn a_new_pairing_ends_what_was_said_of_the_old_key() {
+    let mut helper = Helper::start(true, Vec::new());
+    let call = helper.call().await;
+    welcome_then_close(call.io, 1008, rollcall_link::tunnel::REMOVED).await;
+    helper.until(waiting).await;
+    helper.store.set_key(Some(OTHER_KEY)).unwrap();
+    refuse_with(helper.call().await.io, "401 Unauthorized", "", "").await;
+    let refused = |s: &LinkStatus| matches!(s, LinkStatus::Waiting { reason, .. } if reason == reason::REFUSED);
+    helper.until(refused).await;
 }
 
 /// A change in the page that could make the next try work is tried
