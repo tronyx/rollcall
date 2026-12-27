@@ -6,13 +6,18 @@
 //! and a different key stops the handshake before the access code is sent. The other printers
 //! (`printer_config`) still encrypt the connection without checking the
 //! certificate; the access code or API key is what keeps others out.
+//!
+//! The config that checks nothing and the handshake itself (`printer_config`,
+//! `wrap`) are in the `rollcall-link` crate, which the helper program shares.
 
 use super::dial::Dial;
 use crate::tunnel::mux::BoxIo;
+use rollcall_link::tls::config;
+pub use rollcall_link::tls::{printer_config, wrap};
 use rustls::{
     CertificateError, ClientConfig, DigitallySignedStruct, OtherError, SignatureScheme,
     client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
-    crypto::{CryptoProvider, WebPkiSupportedAlgorithms, ring},
+    crypto::WebPkiSupportedAlgorithms,
     pki_types::{CertificateDer, ServerName, UnixTime},
     server::ParsedCertificate,
 };
@@ -22,46 +27,7 @@ use std::{
     fmt, io,
     sync::{Arc, Mutex},
 };
-use tokio::io::{AsyncRead, AsyncWrite};
-use tokio_rustls::{TlsConnector, client::TlsStream};
-
-#[derive(Debug)]
-struct AnyCert(WebPkiSupportedAlgorithms);
-
-impl ServerCertVerifier for AnyCert {
-    fn verify_server_cert(
-        &self,
-        _end_entity: &CertificateDer<'_>,
-        _intermediates: &[CertificateDer<'_>],
-        _server_name: &ServerName<'_>,
-        _ocsp: &[u8],
-        _now: UnixTime,
-    ) -> Result<ServerCertVerified, rustls::Error> {
-        Ok(ServerCertVerified::assertion())
-    }
-
-    fn verify_tls12_signature(
-        &self,
-        message: &[u8],
-        cert: &CertificateDer<'_>,
-        dss: &DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls12_signature(message, cert, dss, &self.0)
-    }
-
-    fn verify_tls13_signature(
-        &self,
-        message: &[u8],
-        cert: &CertificateDer<'_>,
-        dss: &DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls13_signature(message, cert, dss, &self.0)
-    }
-
-    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        self.0.supported_schemes()
-    }
-}
+use tokio_rustls::client::TlsStream;
 
 /// The pin of a certificate's key: the SHA-256 of its public key
 /// (SubjectPublicKeyInfo, DER), in lower-case hex. A renewed certificate for
@@ -245,14 +211,6 @@ impl ServerCertVerifier for PinnedKey {
     }
 }
 
-/// A client config for printers that checks nothing about the certificate.
-/// Keep one per printer: FTPS data connections must resume the control
-/// connection's TLS session, which rustls does from the config's session
-/// cache.
-pub fn printer_config() -> Arc<ClientConfig> {
-    config(|algorithms| Arc::new(AnyCert(algorithms)))
-}
-
 /// A client config for one Bambu Lab printer, which accepts only the key
 /// `pin` expects. With no key expected yet it accepts the first one that
 /// signs its handshake and expects it from then on, so every later
@@ -268,20 +226,6 @@ pub fn pinned_config(pin: &Pin) -> Arc<ClientConfig> {
     })
 }
 
-fn config(
-    verifier: impl FnOnce(WebPkiSupportedAlgorithms) -> Arc<dyn ServerCertVerifier>,
-) -> Arc<ClientConfig> {
-    let provider: Arc<CryptoProvider> = Arc::new(ring::default_provider());
-    let algorithms = provider.signature_verification_algorithms;
-    let config = ClientConfig::builder_with_provider(provider)
-        .with_safe_default_protocol_versions()
-        .expect("ring supports the default TLS versions")
-        .dangerous()
-        .with_custom_certificate_verifier(verifier(algorithms))
-        .with_no_client_auth();
-    Arc::new(config)
-}
-
 /// Connects to `host:port` the way `dial` says (see `Dial::tcp`) and
 /// starts TLS.
 pub async fn connect(
@@ -294,20 +238,10 @@ pub async fn connect(
     wrap(config, host, tcp).await
 }
 
-/// Starts TLS on a connection that's already open.
-pub async fn wrap<S: AsyncRead + AsyncWrite + Unpin>(
-    config: &Arc<ClientConfig>,
-    host: &str,
-    tcp: S,
-) -> io::Result<TlsStream<S>> {
-    let name = ServerName::try_from(host.to_string())
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
-    TlsConnector::from(config.clone()).connect(name, tcp).await
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rustls::crypto::ring;
     use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
     use std::net::Ipv4Addr;
     use tokio::{

@@ -2,7 +2,7 @@
 //! when asked over mDNS who offers their service on the local network.
 
 use super::{Found, MAX_FOUND, clean, default_port, is_lan_host, merge};
-use crate::models::ConnectionKind;
+use crate::ConnectionKind;
 use futures_util::StreamExt;
 use mdns_sd::{ServiceDaemon, ServiceEvent};
 use std::net::{IpAddr, Ipv4Addr};

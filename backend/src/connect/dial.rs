@@ -23,7 +23,7 @@
 //! (`HELPER_FULL`), and it is tried again like any lost connection.
 
 use crate::{
-    helpers::{Registry, usable},
+    helpers::Registry,
     models::ConnectionKind,
     net::Reach,
     tunnel::{
@@ -31,6 +31,7 @@ use crate::{
         mux::{self, BoxIo, Mux, OpenError, TunnelEnded},
     },
 };
+use rollcall_link::addr::usable;
 use std::{error::Error as StdError, fmt, io, net::IpAddr};
 use uuid::Uuid;
 

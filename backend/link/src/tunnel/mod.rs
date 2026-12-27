@@ -7,8 +7,9 @@
 //! streams over the one message channel ([`mux`]). The WebSocket, the helper's
 //! key and the list of who may dial what are not here.
 //!
-//! Nothing in this module uses anything else of Rollcall's (no `crate::`
-//! paths outside `tunnel`), so the helper program can share it as it is.
+//! Nothing in this module uses anything of Rollcall's: it is in this crate
+//! so that Rollcall and the helper program share it as it is. The one thing
+//! it takes from beside it is how text is cleaned ([`crate::discover::clean`]).
 
 pub mod frame;
 pub mod mux;

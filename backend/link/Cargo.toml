@@ -1,0 +1,45 @@
+[package]
+name = "rollcall-link"
+version = "0.9.3"
+edition = "2024"
+rust-version = "1.94"
+description = "What Rollcall and its home helper share: the tunnel between them and printer discovery"
+license = "AGPL-3.0-or-later"
+homepage = "https://rollcallapp.dev"
+repository = "https://github.com/tronyx/rollcall"
+publish = false
+
+[features]
+# `ConnectionKind` in an OpenAPI description. Rollcall turns it on; the
+# helper doesn't, and so builds no utoipa.
+openapi = ["dep:utoipa"]
+
+# Every version here is the one in ../Cargo.toml, so the workspace's lock
+# holds one of each.
+[dependencies]
+tokio = { version = "1", features = ["macros", "rt", "net", "io-util", "time", "sync"] }
+futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+utoipa = { version = "6", optional = true }
+
+# What answers on a printer's HTTP port (discovery's scan).
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip", "brotli"] }
+# TLS to a printer on the local network.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+# Printer discovery: a UDP port shared with other listeners (SO_REUSEADDR),
+# for Bambu Lab announcements; already in the tree through tokio.
+socket2 = { version = "0.6", features = ["all"] }
+# Printer discovery: hearing what Klipper, OctoPrint and PrusaLink announce
+# about themselves on the local network (mDNS).
+mdns-sd = "0.23"
+# Printer discovery: the serial number in the certificate a Bambu Lab printer
+# shows.
+x509-parser = "0.18"
+
+[dev-dependencies]
+# A paused clock, and tests on several threads.
+tokio = { version = "1", features = ["test-util", "rt-multi-thread"] }
+# A simulated Bambu Lab printer's TLS certificate in tests.
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }
