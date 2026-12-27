@@ -3,9 +3,9 @@
 //! Rollcall asks for when its list allows it, over plain TCP.
 
 use futures_util::{SinkExt, Stream, StreamExt, stream::SplitStream};
-use rollcall::tunnel::frame::{Hello, ListEntry};
+use rollcall::tunnel::frame::{Frame, Hello, ListEntry, Refusal};
 use rollcall::tunnel::mux::{BoxIo, Ended, Lists, Mux, greet};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
@@ -22,6 +22,17 @@ use tokio_tungstenite::tungstenite::{
 pub(crate) const FTPS: u16 = 990;
 
 pub(crate) type Socket = WebSocketStream<TcpStream>;
+
+/// A port on this machine where nothing listens, for as long as the socket
+/// is kept: it is bound and never listens, so a connection to it is refused
+/// and no other test can be given the port meanwhile. Keep the socket to
+/// the end of the test.
+pub(crate) fn closed_port() -> (tokio::net::TcpSocket, u16) {
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let port = socket.local_addr().unwrap().port();
+    (socket, port)
+}
 
 /// What a fake helper may connect to: the printers on its list, each an
 /// address with its ports.
@@ -46,11 +57,39 @@ impl Allow {
     /// port from 1024 up while a connection to its FTPS port is open
     /// (`ftps_open`): the data connections of a file transfer.
     pub(crate) fn permits(&self, host: &str, port: u16, ftps_open: bool) -> bool {
+        self.permits_at(host, port, FTPS, ftps_open)
+    }
+
+    /// [`Allow::permits`], for printers whose FTPS port is `ftps`: a
+    /// simulated one listens where it finds room.
+    pub(crate) fn permits_at(&self, host: &str, port: u16, ftps: u16, ftps_open: bool) -> bool {
         self.entries.iter().any(|e| {
             e.host == host
                 && (e.ports.contains(&port)
-                    || (ftps_open && port >= 1024 && e.ports.contains(&FTPS)))
+                    || (ftps_open && port >= 1024 && e.ports.contains(&ftps)))
         })
+    }
+}
+
+/// What a fake helper's own network looks like.
+#[derive(Clone)]
+pub(crate) struct Network {
+    /// The FTPS port of the printers on it.
+    pub(crate) ftps: u16,
+    /// Names that only this network knows, each with its address here.
+    pub(crate) names: HashMap<String, String>,
+    /// Ports that are somewhere else here: a simulated printer listens
+    /// where it finds room, not on the port Rollcall asks for.
+    pub(crate) ports: HashMap<u16, u16>,
+}
+
+impl Default for Network {
+    fn default() -> Self {
+        Self {
+            ftps: FTPS,
+            names: HashMap::new(),
+            ports: HashMap::new(),
+        }
     }
 }
 
@@ -89,9 +128,30 @@ pub(crate) struct FakeHelper {
     lists: Lists,
     allow: Arc<Mutex<Allow>>,
     closed: Closed,
+    asked: Arc<Mutex<Vec<(String, u16)>>>,
+    refusing: Arc<Mutex<Option<Refusal>>>,
+    streams: Streams,
+    wire: Wire,
 }
 
 impl FakeHelper {
+    /// How many connections to printers the helper has open now. A
+    /// connection is closed some time after its stream is: the helper
+    /// first passes on what was still to go. Wait for this; don't compare
+    /// it with what Rollcall does next.
+    pub(crate) fn open(&self) -> usize {
+        *self.streams.0.lock().unwrap()
+    }
+
+    /// The most streams the tunnel had open at the same time, going by the
+    /// frames in the order they crossed it: an `Open` Rollcall sent opens
+    /// one, and a `Close` from either end, or the helper's refusal, closes
+    /// it. This is what the tunnel's limit on streams counts, and it
+    /// doesn't depend on how fast the helper's own tasks run.
+    pub(crate) fn most_open(&self) -> usize {
+        self.wire.0.lock().unwrap().1
+    }
+
     /// Goes away as a helper whose computer was turned off does: the
     /// connection drops, with no goodbye.
     pub(crate) async fn stop(mut self) {
@@ -105,6 +165,17 @@ impl FakeHelper {
     pub(crate) fn set_list(&self, allow: Allow) {
         self.lists.set(allow.entries.clone());
         *self.allow.lock().unwrap() = allow;
+    }
+
+    /// Everything Rollcall asked this helper to connect to, refused or not.
+    pub(crate) fn asked(&self) -> Vec<(String, u16)> {
+        self.asked.lock().unwrap().clone()
+    }
+
+    /// From now on the helper refuses whatever it is asked for with this,
+    /// though it is on its list; with none, it goes by its list again.
+    pub(crate) fn refuse(&self, with: Option<Refusal>) {
+        *self.refusing.lock().unwrap() = with;
     }
 
     /// Waits until Rollcall has ended the tunnel: how the tunnel ended,
@@ -138,11 +209,34 @@ pub(crate) async fn dial(url: &str, key: Option<&str>) -> Result<Socket, StatusC
     }
 }
 
+/// The streams open in a tunnel, by the frames that crossed it, and the
+/// most there were at once.
+#[derive(Clone, Default)]
+struct Wire(Arc<Mutex<(BTreeSet<u32>, usize)>>);
+
+impl Wire {
+    /// Takes note of a frame, in the order it was received or sent.
+    fn saw(&self, bytes: &[u8]) {
+        let mut wire = self.0.lock().unwrap();
+        match Frame::decode(bytes) {
+            Ok(Frame::Open { id, .. }) => {
+                wire.0.insert(id);
+                wire.1 = wire.1.max(wire.0.len());
+            }
+            Ok(Frame::Close { id } | Frame::Refused { id, .. }) => {
+                wire.0.remove(&id);
+            }
+            _ => {}
+        }
+    }
+}
+
 /// The binary messages of a tunnel's WebSocket, as the mux reads them. It
 /// keeps how the socket was closed.
 struct Frames {
     socket: SplitStream<Socket>,
     closed: Closed,
+    wire: Wire,
 }
 
 impl Stream for Frames {
@@ -151,7 +245,10 @@ impl Stream for Frames {
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         loop {
             match std::task::ready!(self.socket.poll_next_unpin(cx)) {
-                Some(Ok(Message::Binary(bytes))) => return Poll::Ready(Some(Ok(bytes.to_vec()))),
+                Some(Ok(Message::Binary(bytes))) => {
+                    self.wire.saw(&bytes);
+                    return Poll::Ready(Some(Ok(bytes.to_vec())));
+                }
                 Some(Ok(Message::Close(frame))) => {
                     *self.closed.lock().unwrap() =
                         frame.map(|f| (u16::from(f.code), f.reason.to_string()));
@@ -169,10 +266,22 @@ impl Stream for Frames {
 struct Counted {
     io: TcpStream,
     open: Option<(FtpsOpen, String)>,
+    streams: Streams,
+}
+
+/// How many connections a fake helper has open now.
+#[derive(Clone, Default)]
+struct Streams(Arc<Mutex<usize>>);
+
+impl Streams {
+    fn opened(&self) {
+        *self.0.lock().unwrap() += 1;
+    }
 }
 
 impl Drop for Counted {
     fn drop(&mut self) {
+        *self.streams.0.lock().unwrap() -= 1;
         if let Some((open, host)) = self.open.take()
             && let Some(n) = open.lock().unwrap().get_mut(&host)
         {
@@ -217,18 +326,34 @@ pub(crate) async fn fake_helper(url: &str, key: &str, allow: Allow) -> FakeHelpe
 
 /// [`fake_helper`], saying `hello` about itself.
 pub(crate) async fn fake_helper_as(url: &str, key: &str, allow: Allow, hello: Hello) -> FakeHelper {
+    fake_helper_on(url, key, allow, hello, Network::default()).await
+}
+
+/// [`fake_helper_as`], on a network of its own: `network` says where the
+/// names it knows are, and which port its printers' FTPS is on.
+pub(crate) async fn fake_helper_on(
+    url: &str,
+    key: &str,
+    allow: Allow,
+    hello: Hello,
+    network: Network,
+) -> FakeHelper {
     let socket = match dial(url, Some(key)).await {
         Ok(socket) => socket,
         Err(status) => panic!("the tunnel answered {status}"),
     };
     let closed = Closed::default();
     let (sink, stream) = socket.split();
-    let mut sink = sink.with(|bytes: Vec<u8>| {
+    let wire = Wire::default();
+    let sent = wire.clone();
+    let mut sink = sink.with(move |bytes: Vec<u8>| {
+        sent.saw(&bytes);
         std::future::ready(Ok::<_, tungstenite::Error>(Message::Binary(bytes.into())))
     });
     let mut stream = Frames {
         socket: stream,
         closed: closed.clone(),
+        wire: wire.clone(),
     };
     greet(&mut sink, &mut stream, hello)
         .await
@@ -236,23 +361,45 @@ pub(crate) async fn fake_helper_as(url: &str, key: &str, allow: Allow, hello: He
 
     let allow = Arc::new(Mutex::new(allow));
     let ftps = FtpsOpen::default();
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let refusing = Arc::new(Mutex::new(None::<Refusal>));
+    let network = Arc::new(network);
+    let streams = Streams::default();
+    let counted = streams.clone();
     let driver = Mux::helper(sink, stream, {
-        let allow = allow.clone();
+        let (allow, asked, refusing) = (allow.clone(), asked.clone(), refusing.clone());
         move |host: String, port: u16| {
-            let (allow, ftps) = (allow.clone(), ftps.clone());
+            let (allow, ftps, network) = (allow.clone(), ftps.clone(), network.clone());
+            let streams = counted.clone();
+            asked.lock().unwrap().push((host.clone(), port));
+            let refusing = refusing.lock().unwrap().clone();
             async move {
-                let ftps_open = ftps.lock().unwrap().get(&host).is_some_and(|n| *n > 0);
-                if !allow.lock().unwrap().permits(&host, port, ftps_open) {
-                    return Err("This printer isn't on the helper's list.".to_string());
+                if let Some(refusal) = refusing {
+                    return Err(refusal);
                 }
-                let io = TcpStream::connect((host.as_str(), port))
+                let ftps_open = ftps.lock().unwrap().get(&host).is_some_and(|n| *n > 0);
+                let permitted =
+                    allow
+                        .lock()
+                        .unwrap()
+                        .permits_at(&host, port, network.ftps, ftps_open);
+                if !permitted {
+                    return Err(Refusal::not_listed(
+                        "This printer isn't on the helper's list.",
+                    ));
+                }
+                // The address is looked up here, on the helper's network.
+                let at = network.names.get(&host).unwrap_or(&host);
+                let to = network.ports.get(&port).copied().unwrap_or(port);
+                let io = TcpStream::connect((at.as_str(), to))
                     .await
-                    .map_err(|e| e.to_string())?;
-                let open = (port == FTPS).then(|| {
+                    .map_err(|e| Refusal::unreachable(e.to_string()))?;
+                let open = (port == network.ftps).then(|| {
                     *ftps.lock().unwrap().entry(host.clone()).or_default() += 1;
                     (ftps, host)
                 });
-                Ok(Box::new(Counted { io, open }) as BoxIo)
+                streams.opened();
+                Ok(Box::new(Counted { io, open, streams }) as BoxIo)
             }
         }
     });
@@ -271,5 +418,9 @@ pub(crate) async fn fake_helper_as(url: &str, key: &str, allow: Allow, hello: He
         lists,
         allow,
         closed,
+        asked,
+        refusing,
+        streams,
+        wire,
     }
 }

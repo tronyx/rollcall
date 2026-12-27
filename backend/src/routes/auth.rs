@@ -578,6 +578,9 @@ async fn update_user(
     };
     let user = accounts::set_role(&s.pool, id, change).await?;
     tracing::info!(username = %user.username, role = user.role.as_str(), "account role changed");
+    // What the account may reach goes by its role, and its printers'
+    // connections check that when they start.
+    s.printers.restart_owned(id).await;
     Ok(Json(user))
 }
 

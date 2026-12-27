@@ -3,7 +3,10 @@
 //! The job says how far the print got, and the print file's metadata has
 //! the slicer's grams per tool.
 
-use super::http::{self, Error};
+use super::{
+    dial::Dial,
+    http::{self, Error, Http},
+};
 use crate::{
     gcode::{SlicedPrint, SlotUsage, hex_color, split_values},
     models::{Live, Tray},
@@ -29,8 +32,9 @@ pub struct Target {
     pub username: Option<String>,
     pub secret: Option<String>,
     pub every: Duration,
-    /// Refuse local network addresses and redirects.
-    pub public_only: bool,
+    /// How its connections are opened: from Rollcall, as far as the
+    /// printer's owner may connect, or through a helper.
+    pub dial: Dial,
 }
 
 /// What the printer is doing now.
@@ -264,25 +268,18 @@ fn md5_hex(s: &str) -> String {
 
 /// Talks to one PrusaLink.
 pub struct Client {
-    http: reqwest::Client,
+    http: Http,
     target: Target,
     challenge: Mutex<Option<Challenge>>,
 }
 
 impl Client {
-    /// For tests, which point it at a simulated printer: without
-    /// `public_only` it is an admin's reach. (On a hosted Rollcall every
-    /// reach is public addresses only: `Reach::effective`.)
-    #[doc(hidden)]
+    /// Asks the way `target.dial` says: directly, with a client made for
+    /// how far the printer's owner may connect (see `http::client_within`),
+    /// or through a helper.
     pub fn new(target: Target) -> Self {
-        Self::with_http(target.clone(), http::client(target.public_only))
-    }
-
-    /// With a client made for how far the printer's owner may connect
-    /// (see `http::client_within`).
-    pub fn with_http(target: Target, http: reqwest::Client) -> Self {
         Self {
-            http,
+            http: Http::through(&target.dial, &target.base),
             target,
             challenge: Mutex::new(None),
         }
@@ -293,26 +290,27 @@ impl Client {
         self.target.every
     }
 
-    fn request(&self, path: &str) -> reqwest::RequestBuilder {
-        let mut req = self.http.get(format!("{}{path}", self.target.base));
-        match (&self.target.username, &self.target.secret) {
+    /// One GET, with the sign-in the printer last asked for or the key.
+    async fn request(&self, path: &str) -> Result<reqwest::Response, Error> {
+        let header = match (&self.target.username, &self.target.secret) {
             (Some(user), pass) => {
-                if let Some(c) = self.challenge.lock().unwrap().as_mut() {
-                    req = req.header(
-                        "Authorization",
-                        c.header(user, pass.as_deref().unwrap_or_default(), path),
-                    );
-                }
+                let mut challenge = self.challenge.lock().unwrap();
+                let pass = pass.as_deref().unwrap_or_default();
+                challenge
+                    .as_mut()
+                    .map(|c| ("Authorization", c.header(user, pass, path)))
             }
-            (None, Some(key)) => req = req.header("X-Api-Key", key),
-            (None, None) => {}
-        }
-        req
+            (None, Some(key)) => Some(("X-Api-Key", key.clone())),
+            (None, None) => None,
+        };
+        let headers: Vec<_> = header.iter().map(|(name, v)| (*name, v.as_str())).collect();
+        let url = format!("{}{path}", self.target.base);
+        self.http.get(&url, &headers).await
     }
 
     /// A GET, signing in again when the printer asks.
     async fn get(&self, path: &str) -> Result<reqwest::Response, Error> {
-        let res = self.request(path).send().await?;
+        let res = self.request(path).await?;
         if res.status().as_u16() == 401 && self.target.username.is_some() {
             let challenge = res
                 .headers()
@@ -321,8 +319,11 @@ impl Client {
                 .filter_map(|v| v.to_str().ok())
                 .find_map(Challenge::parse);
             if let Some(c) = challenge {
+                // The first answer's connection is closed before the next
+                // is opened.
+                drop(res);
                 *self.challenge.lock().unwrap() = Some(c);
-                return Ok(self.request(path).send().await?.error_for_status()?);
+                return Ok(self.request(path).await?.error_for_status()?);
             }
         }
         Ok(res.error_for_status()?)
@@ -365,8 +366,15 @@ impl Client {
         })
     }
 
-    /// Reads the grams from the print file itself.
+    /// Reads the grams from the print file itself. `path` is the printer's
+    /// word for where the file is: only a path on the printer itself is
+    /// asked for.
     pub async fn download(&self, path: &str) -> Result<Option<SlicedPrint>, Error> {
+        if !path.starts_with('/') {
+            return Err(Error::Other(
+                "the printer gave a file address that isn't a path on it".into(),
+            ));
+        }
         http::read_print(self.get(path).await?).await
     }
 }

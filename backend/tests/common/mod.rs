@@ -338,6 +338,7 @@ pub(crate) fn test_scraper() -> ScraperService {
 }
 
 pub(crate) fn state(pool: Db) -> AppState {
+    let helpers = rollcall::helpers::Tunnels::new();
     AppState {
         pool: pool.clone(),
         scraper: Arc::new(test_scraper()),
@@ -346,14 +347,18 @@ pub(crate) fn state(pool: Db) -> AppState {
         library: Arc::new(test_upload_dir().join("library")),
         catalog: test_catalog(),
         events: Default::default(),
-        printers: rollcall::connect::Connections::new(pool.clone(), Default::default()),
+        printers: rollcall::connect::Connections::new(
+            pool.clone(),
+            Default::default(),
+            helpers.clone(),
+        ),
         notify: rollcall::notify::Notifier::new(pool.clone(), Some("http://rollcall.test".into())),
         logging: rollcall::logging::Logging::detached(Default::default()),
         setup_code: None,
         rates: rollcall::repo::rates::Fetcher::new("http://127.0.0.1:9/no-rates-in-tests"),
         // Tests find nothing, and never listen on or ask the network.
         discovery: Arc::new(rollcall::discover::Discovery::fixed(Default::default())),
-        helpers: rollcall::helpers::Tunnels::new(),
+        helpers,
     }
 }
 

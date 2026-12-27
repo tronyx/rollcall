@@ -4,8 +4,11 @@
 //! session: the printer answers `522 SSL connection failed: session reuse
 //! required` otherwise.
 
-use super::tls;
-use crate::net::Reach;
+use super::{
+    dial::{Control, Dial},
+    tls,
+};
+use crate::tunnel::mux::BoxIo;
 use rustls::{
     ClientConfig, NamedGroup,
     client::{ClientSessionStore, Resumption, Tls12ClientSessionValue, Tls13ClientSessionValue},
@@ -19,7 +22,6 @@ use std::{
 };
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
-    net::TcpStream,
     time::timeout,
 };
 use tokio_rustls::client::TlsStream;
@@ -31,7 +33,10 @@ const MAX_FILE: usize = 256 * 1024 * 1024;
 const STEP: Duration = Duration::from_secs(20);
 
 pub struct Ftps {
-    control: BufReader<TlsStream<TcpStream>>,
+    control: BufReader<TlsStream<BoxIo>>,
+    /// Opens the data connections beside the control connection: to the
+    /// same address, the same way.
+    beside: Control,
     /// This login's TLS settings, with `session` as their session store.
     config: Arc<ClientConfig>,
     session: Arc<ControlSession>,
@@ -48,9 +53,9 @@ struct Login {
     port: u16,
     user: String,
     password: String,
-    /// How far the connections may go; the data connections' address is
-    /// checked too.
-    reach: Reach,
+    /// How the connections are opened; the data connections go the same
+    /// way, and where they go is checked too.
+    dial: Dial,
 }
 
 /// One FTPS login's TLS session store. It keeps only what the control
@@ -173,11 +178,13 @@ fn list_names(bytes: &[u8]) -> Vec<String> {
 /// The port from a `227 Entering Passive Mode (h1,h2,h3,h4,p1,p2)` reply.
 fn passive_port(reply: &str) -> Option<u16> {
     let inner = reply.split('(').nth(1)?.split(')').next()?;
-    let n: Vec<u16> = inner
+    // Six numbers, each a byte: a part that isn't one is no port.
+    let n: Vec<u8> = inner
         .split(',')
-        .filter_map(|x| x.trim().parse().ok())
-        .collect();
-    (n.len() == 6).then(|| n[4] * 256 + n[5])
+        .map(|x| x.trim().parse())
+        .collect::<Result<_, _>>()
+        .ok()?;
+    (n.len() == 6).then(|| u16::from(n[4]) * 256 + u16::from(n[5]))
 }
 
 impl Ftps {
@@ -187,7 +194,7 @@ impl Ftps {
         port: u16,
         user: &str,
         password: &str,
-        reach: Reach,
+        dial: &Dial,
     ) -> io::Result<Self> {
         Self::open(Login {
             config,
@@ -195,7 +202,7 @@ impl Ftps {
             port,
             user: user.to_string(),
             password: password.to_string(),
-            reach,
+            dial: dial.clone(),
         })
         .await
     }
@@ -205,9 +212,14 @@ impl Ftps {
         let mut config = (*login.config).clone();
         config.resumption = Resumption::store(session.clone());
         let config = Arc::new(config);
-        let stream = step(tls::connect(&config, &login.host, login.port, login.reach)).await?;
+        let (stream, beside) = step(async {
+            let (tcp, beside) = login.dial.control(&login.host, login.port).await?;
+            Ok((tls::wrap(&config, &login.host, tcp).await?, beside))
+        })
+        .await?;
         let mut c = Self {
             control: BufReader::new(stream),
+            beside,
             config,
             session,
             login: login.clone(),
@@ -344,7 +356,7 @@ impl Ftps {
         let (_, text) = self.expect(&[227]).await?;
         let port = passive_port(&text).ok_or_else(|| err("bad PASV reply"))?;
         // The printer's own address, whatever PASV says: it may be behind NAT.
-        let tcp = step(self.login.reach.tcp_connect(&self.login.host, port)).await?;
+        let tcp = step(async { Ok(self.beside.data(port).await?) }).await?;
         let w = self.control.get_mut();
         step(async {
             w.write_all(cmd.as_bytes()).await?;
@@ -425,5 +437,22 @@ mod tests {
             Some(50000)
         );
         assert_eq!(super::passive_port("227 nope"), None);
+        assert_eq!(
+            super::passive_port("227 Entering Passive Mode (10,0,0,9,255,255)"),
+            Some(65535)
+        );
+        // Numbers that aren't bytes, too few of them or too many: no port,
+        // and nothing overflows.
+        for bad in [
+            "(1,1,1,1,300,0)",
+            "(1,1,1,1,255,256)",
+            "(1,1,1,1,65535,65535)",
+            "(1,1,1,1,-1,0)",
+            "(1,1,1,1,4)",
+            "(1,1,1,1,4,5,6)",
+            "(1,1,1,x,4,5)",
+        ] {
+            assert_eq!(super::passive_port(&format!("227 {bad}")), None, "{bad}");
+        }
     }
 }

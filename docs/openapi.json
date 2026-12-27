@@ -1518,6 +1518,24 @@
         ],
         "type": "object"
       },
+      "ConnectionHelper": {
+        "description": "The helper a printer's connection goes through.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "description": "The helper's name in Rollcall.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
       "ConnectionKind": {
         "description": "How Rollcall reaches a printer.",
         "enum": [
@@ -8327,7 +8345,19 @@
           "has_secret": {
             "type": "boolean"
           },
+          "helper": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ConnectionHelper",
+                "description": "The helper the connection goes through: the helper connects to the\nprinter, on its own network. None: Rollcall connects to the printer\nitself."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "host": {
+            "description": "The printer's address. With a `helper`, it is an address on the\nhelper's network, as the helper's list has it.",
             "type": "string"
           },
           "kind": {
@@ -8371,6 +8401,7 @@
           "certificate",
           "enabled",
           "has_secret",
+          "helper",
           "host",
           "kind",
           "live",
@@ -9209,7 +9240,16 @@
           "enabled": {
             "type": "boolean"
           },
+          "helper_id": {
+            "description": "How the printer is reached, which every save says: the helper to\nconnect through (`GET /api/helpers`), or `null` for Rollcall to\nconnect to the printer itself, also when the connection went\nthrough a helper before. A save that leaves it out is refused, so\nthat one written before there were helpers can't take a helper\naway without meaning to.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "host": {
+            "description": "The printer's address. With a `helper_id`, an address on the\nhelper's network, as the helper's list has it: Rollcall doesn't\ncheck it against where this account may connect, and never connects\nto it itself.",
             "type": "string"
           },
           "kind": {
@@ -9237,7 +9277,8 @@
         },
         "required": [
           "kind",
-          "host"
+          "host",
+          "helper_id"
         ],
         "type": "object"
       },
@@ -21975,6 +22016,7 @@
         ]
       },
       "put": {
+        "description": "Every save says how the printer is reached, in `helper_id`, which must be there. A helper's id: through that helper. The helper connects to the printer on its own network, so the address is one of that network and isn't held to where your account may connect from Rollcall. Who may: admins; members too on a hosted Rollcall, and elsewhere while an admin has local network addresses on for everyone; a view-only account never. `null`: Rollcall connects to the printer itself, also when the connection went through a helper before; a hosted Rollcall saves no such connection. A save that leaves `helper_id` out is refused. Changing only the helper keeps the saved secret and the certificate a Bambu Lab printer is trusted by; another kind or address forgets both, and another serial number the certificate.",
         "operationId": "printer_connections_save",
         "parameters": [
           {
@@ -22016,7 +22058,17 @@
                 }
               }
             },
-            "description": "Something in the connection isn't right, or this Rollcall is hosted: there printers connect through a Rollcall helper, and no connection is saved."
+            "description": "Something in the connection isn't right; `helper_id` is left out; the helper named isn't there (any more) or isn't paired yet; or this Rollcall is hosted and `helper_id` is `null`: there printers connect through a Rollcall helper."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The address is one your account may not connect to from Rollcall. With a helper: a view-only account, or a member while only admins may use a helper."
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -22084,7 +22136,7 @@
                 }
               }
             },
-            "description": "On a hosted Rollcall, which connects to no printer itself."
+            "description": "On a hosted Rollcall, for a connection that names no helper: Rollcall connects to no printer itself there."
           },
           "403": {
             "content": {

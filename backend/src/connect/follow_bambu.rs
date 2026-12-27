@@ -5,6 +5,7 @@
 
 use super::{
     bambu,
+    dial::{self, Dial},
     log::{LOG_WAIT, announce, announce_slots, job_done, part_of, retried, without_skipped},
     supervisor::{Link, supervise},
     tls,
@@ -15,7 +16,6 @@ use crate::{
     gcode::SlicedPrint,
     logging::mask,
     models::{LinkState, Live},
-    net::Reach,
     repo::{connections, connections::Stored, prints},
 };
 use std::{
@@ -53,6 +53,16 @@ const FILE_CERT_CHANGED: &str = "The printer's file server showed a different ce
 fn reason(host: &str, e: &io::Error) -> String {
     if tls::is_cert_changed(e) {
         return CERT_CHANGED.into();
+    }
+    // The helper it connects through is away, or wouldn't connect. A
+    // printer the helper couldn't reach may be one that refuses with LAN
+    // mode off, as below: the helper doesn't say which.
+    if let Some(text) = dial::shown(e) {
+        return match text {
+            super::HELPER_UNREACHABLE => super::HELPER_UNREACHABLE_BAMBU,
+            text => text,
+        }
+        .into();
     }
     match e.kind() {
         io::ErrorKind::PermissionDenied => {
@@ -229,14 +239,15 @@ async fn needing_grams(
     }
 }
 
-/// `reach`: how far the owner may connect. Short of an admin's, every
-/// connection checks where it goes.
+/// `dial`: how the printer's connections are opened. Directly, that is as
+/// far as the owner may connect: short of an admin's, every connection
+/// checks where it goes.
 pub(super) async fn run(
     pool: Db,
     events: Events,
     row: Stored,
     live: Arc<RwLock<Live>>,
-    reach: Reach,
+    dial: Dial,
 ) {
     let target = bambu::Target {
         host: row.host.clone(),
@@ -244,7 +255,7 @@ pub(super) async fn run(
         access_code: row.secret.clone().unwrap_or_default(),
         mqtt_port: bambu::MQTT_PORT,
         ftps_port: bambu::FTPS_PORT,
-        reach,
+        dial,
     };
     follow(pool, events, row.printer_id, row.owner_id, target, live).await
 }

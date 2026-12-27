@@ -54,9 +54,15 @@ struct Tunnel {
     mux: Mux,
     /// The printers on the helper's list, as last checked.
     list: Vec<ListEntry>,
+    /// Whether the helper has sent a list yet, an empty one too.
+    listed: bool,
     /// Tells the tunnel's task to end it, and why.
     end: oneshot::Sender<Why>,
 }
+
+/// The connected helpers, as whoever opens connections through them holds
+/// them.
+pub type Registry = Arc<Tunnels>;
 
 /// The open tunnels, one for each connected helper.
 pub struct Tunnels {
@@ -166,6 +172,16 @@ impl Tunnels {
             .map(|t| t.mux.clone())
     }
 
+    /// `helper`'s tunnel with its number, while it is connected. No two
+    /// tunnels have the same number: another number is another tunnel,
+    /// and whatever was open in the one before is over.
+    pub fn tunnel(&self, helper: Uuid) -> Option<(u64, Mux)> {
+        self.open()
+            .get(&helper)
+            .filter(|t| !t.mux.is_gone())
+            .map(|t| (t.serial, t.mux.clone()))
+    }
+
     /// The printers each connected helper has on its list: the helper, its
     /// name, and the entries that are usable (see [`usable`]).
     pub fn lists(&self) -> Vec<(Uuid, String, Vec<ListEntry>)> {
@@ -179,9 +195,11 @@ impl Tunnels {
         lists
     }
 
-    /// Changes whenever a helper connects or goes, and whenever a
-    /// connected helper's list changes: what a printer's connection that
-    /// waits for its helper watches.
+    /// Changes whenever a helper connects or goes, when a connected helper
+    /// sends its first list, and whenever its list changes after that:
+    /// what a printer's connection that waits for its helper watches. A
+    /// helper may send lists as fast as it likes, so whoever watches this
+    /// must do little for each change, or not look at every one.
     pub fn changed(&self) -> watch::Receiver<u64> {
         self.changed.subscribe()
     }
@@ -207,6 +225,7 @@ impl Tunnels {
                 name: name.to_string(),
                 mux,
                 list: Vec::new(),
+                listed: false,
                 end,
             };
             (serial, open.insert(helper, tunnel))
@@ -301,7 +320,9 @@ impl Tunnel {
 impl Place {
     /// Keeps the helper's list, as it just sent it: the entries that are
     /// usable. False when that is the list it had already, or when this
-    /// tunnel isn't the helper's any more, and nothing changed.
+    /// tunnel isn't the helper's any more, and nothing changed. Its first
+    /// list is a change even when it is empty: until then nobody knew
+    /// what the helper serves, and now it is known to serve nothing.
     pub fn listed(&self, entries: &[ListEntry]) -> bool {
         let list = usable(entries);
         {
@@ -309,10 +330,11 @@ impl Place {
             let Some(tunnel) = open.get_mut(&self.helper) else {
                 return false;
             };
-            if tunnel.serial != self.serial || tunnel.list == list {
+            if tunnel.serial != self.serial || (tunnel.listed && tunnel.list == list) {
                 return false;
             }
             tunnel.list = list;
+            tunnel.listed = true;
         }
         self.tunnels.wake();
         true

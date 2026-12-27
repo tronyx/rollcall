@@ -2325,6 +2325,8 @@ dependencies = [
  "futures-util",
  "http-body",
  "http-body-util",
+ "hyper",
+ "hyper-util",
  "image",
  "lettre",
  "md-5",

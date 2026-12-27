@@ -314,6 +314,46 @@ describe('PrinterConnection with a trusted certificate', () => {
 	});
 });
 
+describe('PrinterConnection saving', () => {
+	beforeEach(() => {
+		hosting.hosted = false;
+	});
+
+	/** Opens the form, saves it as it is, and gives what the server was sent. */
+	async function saved(c: PrinterConnectionType | null, open: string, submit: string) {
+		const asked = fakeServer(() => c ?? connection());
+		const onchange = vi.fn();
+		render(PrinterConnection, { printer, connection: c, spools: [], onchange });
+		await fireEvent.click(screen.getByRole('button', { name: open }));
+		// Sent as it stands: what the fields hold isn't what's looked at here.
+		await fireEvent.submit(screen.getByRole('button', { name: submit }).closest('form')!);
+		await waitFor(() => expect(onchange).toHaveBeenCalled());
+		const put = asked.filter((a) => a.method === 'PUT');
+		expect(put).toHaveLength(1);
+		expect(put[0].path).toBe('/printers/p1/connection');
+		return put[0].body as Record<string, unknown>;
+	}
+
+	it("sends back the helper a connection goes through, so that editing doesn't drop it", async () => {
+		const through = connection({
+			helper: { id: 'h1', name: 'Workshop' }
+		} as unknown as Partial<PrinterConnectionType>);
+		const body = await saved(through, 'Edit', 'Save');
+		expect(body.helper_id).toBe('h1');
+	});
+
+	it('says no helper for a connection without one', async () => {
+		const direct = connection({ helper: null } as unknown as Partial<PrinterConnectionType>);
+		const body = await saved(direct, 'Edit', 'Save');
+		expect(body).toHaveProperty('helper_id', null);
+	});
+
+	it('says no helper for a new connection', async () => {
+		const body = await saved(null, '+ Connect this printer', 'Connect');
+		expect(body).toHaveProperty('helper_id', null);
+	});
+});
+
 describe('PrinterConnection on a hosted Rollcall', () => {
 	beforeEach(() => {
 		hosting.hosted = true;

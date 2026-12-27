@@ -4,8 +4,11 @@
 //! where it can, which lets a Klipper macro tell it which spool is on a tool
 //! (see [`SET_SPOOL`]).
 
-use super::ws::{Incoming, OpenError, Socket};
-use crate::{logging::mask, net::Reach};
+use super::{
+    dial::Dial,
+    ws::{Incoming, OpenError, Socket},
+};
+use crate::logging::mask;
 use serde_json::{Value, json};
 use std::{collections::VecDeque, time::Duration};
 
@@ -68,7 +71,7 @@ pub struct Feed {
 impl Feed {
     /// Opens the socket of the Moonraker at `base` (`http://host:port`),
     /// with a oneshot token when it wants a key, and says who's calling.
-    pub async fn open(reach: Reach, base: &str, token: Option<&str>) -> Result<Self, String> {
+    pub async fn open(dial: &Dial, base: &str, token: Option<&str>) -> Result<Self, String> {
         let url = url::Url::parse(base).map_err(|e| e.to_string())?;
         let host = url.host_str().ok_or("no host in the address")?;
         let port = url.port_or_known_default().unwrap_or(80);
@@ -79,7 +82,7 @@ impl Feed {
             ),
             None => "/websocket".to_string(),
         };
-        let socket = Socket::open(reach, host, port, &path)
+        let socket = Socket::open(dial, host, port, &path)
             .await
             .map_err(|e| match e {
                 OpenError::Refused(status) => {

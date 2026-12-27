@@ -6,6 +6,7 @@ use super::*;
 async fn photos() {
     let pool = test_db().await;
     let dir = test_upload_dir();
+    let helpers = rollcall::helpers::Tunnels::new();
     let app = signed_in(AppState {
         pool: pool.clone(),
         scraper: Arc::new(test_scraper()),
@@ -14,13 +15,17 @@ async fn photos() {
         library: Arc::new(test_upload_dir().join("library")),
         catalog: test_catalog(),
         events: Default::default(),
-        printers: rollcall::connect::Connections::new(pool.clone(), Default::default()),
+        printers: rollcall::connect::Connections::new(
+            pool.clone(),
+            Default::default(),
+            helpers.clone(),
+        ),
         notify: rollcall::notify::Notifier::new(pool.clone(), Some("http://rollcall.test".into())),
         logging: rollcall::logging::Logging::detached(Default::default()),
         setup_code: None,
         rates: rollcall::repo::rates::Fetcher::new("http://127.0.0.1:9/no-rates-in-tests"),
         discovery: Arc::new(rollcall::discover::Discovery::fixed(Default::default())),
-        helpers: rollcall::helpers::Tunnels::new(),
+        helpers,
     })
     .await;
     let files = || std::fs::read_dir(&dir).unwrap().count();

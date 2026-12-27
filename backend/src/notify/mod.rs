@@ -384,13 +384,9 @@ impl Notifier {
 
     /// The accounts with a printer that went out of reach, has been away
     /// long enough to tell, came back, or reports an error, since the last
-    /// look.
-    async fn printers_changed(&self) -> HashSet<Uuid> {
-        // A hosted Rollcall follows no printer, so none goes away or
-        // comes back (see `current::printers`).
-        if crate::net::hosted() {
-            return HashSet::new();
-        }
+    /// look. Public for tests.
+    #[doc(hidden)]
+    pub async fn printers_changed(&self) -> HashSet<Uuid> {
         let Some(printers) = self.printers.get() else {
             return HashSet::new();
         };
@@ -401,6 +397,12 @@ impl Notifier {
                 return HashSet::new();
             }
         };
+        // A hosted Rollcall follows only the printers that go through a
+        // helper, so only those go away or come back (see
+        // `current::printers`).
+        if crate::net::hosted() {
+            rows.retain(|r| r.helper_id.is_some());
+        }
         rows.sort_by_key(|r| r.printer_id);
         let mut looks: HashMap<Uuid, std::collections::hash_map::DefaultHasher> = HashMap::new();
         for r in rows {

@@ -1,7 +1,7 @@
 //! Printer connections and the spool in each printer slot.
 
 use crate::{
-    db::{Db, now, q, upsert},
+    db::{Db, for_update, now, q, upsert},
     error::{AppError, AppResult},
     models::{ConnectionKind, PrinterSlot, SaveConnection, SpoolStatus, trim_opt},
     repo::spools,
@@ -46,14 +46,13 @@ impl Stored {
     }
 }
 
-/// What saving a connection does to the helper it goes through.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HelperChange {
-    /// Leaves it as it is stored. A new connection has none.
-    Keep,
-    /// Through this helper or, with None, straight to the printer.
-    Set(Option<Uuid>),
-}
+/// What saving says of a helper that isn't there, or that hasn't been
+/// paired: it was removed, perhaps while the form that names it was open.
+pub const NO_HELPER: &str = "That helper isn't in Rollcall. Choose another helper for this \
+                             printer.";
+
+/// What saving says when it isn't said how the printer is reached.
+pub const NO_WAY: &str = "Choose a helper, or none.";
 
 const COLUMNS: &str = "c.printer_id, p.owner_id, c.kind, c.host, c.serial, c.username, \
                        c.secret, c.enabled, c.cert_pin, c.cert_seen, c.helper_id";
@@ -123,20 +122,18 @@ pub async fn own_printer(pool: &Db, me: Uuid, printer_id: Uuid) -> AppResult<()>
     }
 }
 
-/// Saves `me`'s printer's connection. `helper` says whether the helper it
-/// goes through changes.
-pub async fn save(
-    pool: &Db,
-    me: Uuid,
-    printer_id: Uuid,
-    input: SaveConnection,
-    helper: HelperChange,
-) -> AppResult<()> {
-    // Kept, the row keeps the helper it has when it is written, not one
-    // read before.
-    let (sets_helper, helper_id) = match helper {
-        HelperChange::Keep => (false, None),
-        HelperChange::Set(id) => (true, id),
+/// Saves `me`'s printer's connection. Every save says how the printer is
+/// reached: through the helper `input.helper_id` names, or, with `null`,
+/// from Rollcall itself. One that doesn't say is refused ([`NO_WAY`]).
+/// Nothing is left as it was stored, so a connection that a helper's
+/// removal turned off is never turned on again by a save that didn't
+/// choose its way anew, and no save takes a helper away without saying
+/// so. A helper that isn't there, or isn't paired, is refused
+/// ([`NO_HELPER`]) and nothing is saved. The saved secret stays with the
+/// printer when only the way to it changes, as its certificate does.
+pub async fn save(pool: &Db, me: Uuid, printer_id: Uuid, input: SaveConnection) -> AppResult<()> {
+    let Some(helper_id) = input.helper_id else {
+        return Err(AppError::BadRequest(NO_WAY.into()));
     };
     own_printer(pool, me, printer_id).await?;
     let host = input.host.trim().to_string();
@@ -201,8 +198,27 @@ pub async fn save(
             }
         }
     }
+    // The helper is looked at and the connection written in one step. The
+    // helper's row is held meanwhile, as removing a helper holds it: a
+    // removal waits for this save and then turns its connection off, or
+    // this save waits for the removal and then finds no helper.
+    let mut tx = pool.begin_write().await?;
+    if let Some(helper) = helper_id {
+        let paired: Option<Uuid> = tx
+            .scalar_opt(
+                q(format!(
+                    "SELECT id FROM helpers WHERE id = $1 AND key_hash IS NOT NULL{}",
+                    for_update(tx.backend())
+                ))
+                .bind(helper),
+            )
+            .await?;
+        if paired.is_none() {
+            return Err(AppError::BadRequest(NO_HELPER.into()));
+        }
+    }
     if existing.is_some() {
-        pool.run(
+        tx.run(
             q(r#"
             UPDATE printer_connections
             SET cert_pin = CASE WHEN $10 AND kind = $2 AND lower(trim(host)) = lower($3)
@@ -213,8 +229,7 @@ pub async fn save(
                                  THEN cert_seen ELSE NULL END,
                 kind = $2, host = $3, serial = $4, username = $5,
                 secret = CASE WHEN $9 THEN COALESCE($6, secret) ELSE $6 END,
-                enabled = $7, updated_at = $8,
-                helper_id = CASE WHEN $12 THEN $11 ELSE helper_id END
+                enabled = $7, updated_at = $8, helper_id = $11
             WHERE printer_id = $1
             "#)
             .bind(printer_id)
@@ -227,12 +242,11 @@ pub async fn save(
             .bind(now())
             .bind(same_printer)
             .bind(keeps_pin)
-            .bind(helper_id)
-            .bind(sets_helper),
+            .bind(helper_id),
         )
         .await?;
     } else {
-        pool.run(
+        tx.run(
             q(r#"
             INSERT INTO printer_connections
                 (printer_id, kind, host, serial, username, secret, enabled, job_logged, updated_at,
@@ -251,6 +265,7 @@ pub async fn save(
         )
         .await?;
     }
+    tx.commit().await?;
     Ok(())
 }
 
