@@ -50,6 +50,8 @@ You don't have to look up a printer's address. On **Printers and equipment**, se
 
 **Use this printer** fills in the kind of printer, its address and, for a Bambu Lab printer, its serial number. That is all it does. You still enter the access code, password or API key, and nothing is saved until you choose **Connect**. A printer you already connected shows **Already added**.
 
+Once you have a [helper](#-printers-through-a-helper), **Find printers** also lists the printers on the list of each helper that is connected, after the ones Rollcall hears itself, each with its helper's name. **Use this printer** then fills in the helper too. A helper that shows no printers is named with what to do: start it when it isn't connected, or add printers to its list when that is empty.
+
 When a printer isn't listed, choose **Scan an address range** and enter the addresses to try:
 
 - a network, as `192.168.1.0/24`. A `/24` is the largest, and scans 254 addresses.
@@ -68,7 +70,7 @@ Things to know:
 - Rollcall talks to Klipper, OctoPrint and Prusa printers over plain HTTP only. One that announces itself on port 443, as OctoPrint behind an HTTPS proxy does, is listed as `address:443`, and Rollcall can't connect to it there. Type the address and port where it answers over plain HTTP instead, such as `192.168.1.80:5000`.
 - Nothing on the network proves which device is the printer, so one serial number at two addresses shows as two entries. Pick the address you know.
 - A found printer is only an address to fill in. Rollcall connects when you save the form, with the code, password or key you enter.
-- [A hosted Rollcall](configuration.md#-a-hosted-rollcall) doesn't look for printers and doesn't connect to them itself, since its server isn't on your network. The connection form isn't shown there.
+- [A hosted Rollcall](configuration.md#-a-hosted-rollcall) doesn't look for printers and doesn't connect to them itself, since its server isn't on your network. Once it has a [helper](#-printers-through-a-helper), **Find printers** there shows the helpers' lists, and nothing is scanned. While it has none, the connection form isn't shown, and the printer's card says where an admin adds a helper.
 
 ### 🔌 Straight from a Bambu Lab printer
 
@@ -215,6 +217,9 @@ Things to know:
 - PrusaLink signs in with HTTP Digest over plain HTTP, as the printer's own web page does. Keep the printer on a network you trust.
 - The password is one of Rollcall's [saved passwords and tokens](configuration.md#-saved-passwords-and-tokens): kept encrypted, and in backups that way, so a restore on a server with the same key brings it back. Without that key, or with encryption turned off, enter it again after restoring.
 - With the slicer script set up too, leave `--printed` out of its line, or the print is logged twice.
+- A link the printer hands Rollcall, such as the one to a print's file, must be at the printer's saved address. Rollcall doesn't follow one that leads somewhere else, so a printer can't send its password or API key to another address.
+- When the printer answers with a redirect, Rollcall follows it only on the same host, such as from `http` to `https` or to another port. A redirect to another host is not followed: save the address the printer really is at. The same goes for Klipper and OctoPrint printers.
+- A known limit: a printer that signs in with a user name and password, behind a redirect to another port or to `https`, reads as a wrong password, because the sign-in doesn't go along with the redirect. Save the address and port the printer answers at without a redirect.
 
 ### 🔌 Straight from OctoPrint
 
@@ -235,6 +240,47 @@ Things to know:
 - Rollcall reads OctoPrint's job and printer state, and nothing else. It never starts, pauses or stops a print.
 - The key is one of Rollcall's [saved passwords and tokens](configuration.md#-saved-passwords-and-tokens): kept encrypted, and in backups that way, so a restore on a server with the same key brings it back. Without that key, or with encryption turned off, enter it again after restoring. Enter it again too when you change the address.
 - With the slicer script set up too, leave `--printed` out of its line, or the print is logged twice.
+
+### 🏠 Printers through a helper
+
+A helper is a small program on your own network. It connects out to Rollcall and keeps that connection open, and Rollcall reaches the printers on that network through it. That is how a Rollcall that isn't on the printers' network follows them: [a hosted Rollcall](configuration.md#-a-hosted-rollcall), or your own server in another place. Helpers belong to the whole Rollcall, not to one account.
+
+The helper program itself isn't out yet. What is described here is in Rollcall already, and works once there is a helper program to pair.
+
+To pair a helper, as an admin:
+
+1. Open **Settings › Apps and printers**. Under **Helpers**, enter a name, such as where the helper runs, and choose **Add a helper**.
+2. Rollcall shows **Rollcall's address** and a **Pairing code**. Enter both in the helper program. The code works once, for 10 minutes, and isn't shown again. When it runs out, add the helper again for a new one.
+3. The helper trades the code for a key of its own and connects with it. The list shows the helper as **Connected**, with what it runs on, its version and when it was last seen.
+
+Each helper keeps its own list of the printers it serves: the kind of each printer, its address and its ports. You keep that list on the helper. Rollcall reads it and can't add to it or change it.
+
+What Rollcall asks of a helper, and what it can't:
+
+- Rollcall asks a helper to open a connection to a port of an address on the helper's list, and nothing else. It can't ask a helper to scan your network, or to reach any other device. The helper checks every request against its list too.
+- A Bambu Lab printer sends a print's file over a second connection, on a port the printer picks. For that, a helper also connects to ports from 1024 up on the address of a Bambu Lab printer on its list, and only while the connection to that printer's file server (port 990) is open through the same helper.
+- A connection through a helper is never made another way. While the helper isn't connected, or refuses, the printer waits and its card says why; Rollcall doesn't try the printer directly. It is followed again as soon as the helper is back.
+- Rollcall follows no redirect from a printer through a helper. Put the address and port the printer really answers at on the helper's list.
+- One helper carries at most 32 open connections, for all its printers together. A Bambu Lab printer holds one, and two more while a print's file is read. A Klipper printer holds up to two, and a Prusa or OctoPrint printer one at a time.
+- A helper's key opens that helper's own connection to Rollcall and nothing else. It isn't an API token, and Rollcall keeps only its SHA-256.
+
+To connect a printer through a helper, open its connection form. Once there is a helper, the form has a **Connect through** choice: **Directly**, or one of your helpers. With a helper, the kind of printer and its address come from that helper's list, so you choose the printer with [Find printers](#-finding-printers) instead of typing an address. You still enter the access code, password or API key. An address from a helper's list is never used for a direct connection: with **Directly** the address is the one you type. Changing only how the printer is reached keeps its saved access code, password or API key, and the [certificate key](#-bambu-lab-certificates) of a Bambu Lab printer.
+
+Who may use helpers:
+
+- Admins add, rename and remove helpers.
+- Admins connect printers through a helper. Members do too on a hosted Rollcall. On your own server, Members do while an admin has [local network addresses](accounts.md#-accounts-and-signing-in) on for everyone, since a helper reaches addresses on a local network. These accounts also see the list of helpers.
+- A view-only account never uses a helper, and isn't shown them.
+- When an account may no longer use a helper, because the setting was turned off or its role changed, its printers that connect through one stop being followed and say so on their cards. The account can still turn such a connection off. Turning it on again, or changing it, needs the right.
+
+When an admin removes a helper, Rollcall asks first: "Remove this helper? Printers that connect through it are turned off until you choose another way to reach them." The helper's key stops working and its connection is closed at once. Every printer connection that went through it is turned off, and none goes on to connect another way. Such a printer's card says "The helper this printer connected through was removed. Choose how Rollcall reaches the printer in its connection.", and its form opens with nothing chosen and asks "How should Rollcall reach this printer?". Choose another helper, or **Directly**, and save. Rollcall doesn't turn the connection on before that.
+
+Things to know:
+
+- A helper has one connection to Rollcall: a second one with the same key takes the place of the first. If someone else may have a helper's key, remove the helper and add it again, which ends the old key.
+- Backups hold the helpers, with the SHA-256 of each key and not the key. After a restore, a helper the backup has connects again by itself. Pairing codes aren't in a backup.
+- Behind a reverse proxy, the proxy has to pass WebSocket upgrades on for `/api/helper/tunnel`: see [reverse proxy](reverse-proxy.md#-what-rollcall-needs-from-the-proxy).
+- What a printer's card says while its helper can't be used is under [a printer that connects through a helper](troubleshooting.md#-a-printer-that-connects-through-a-helper-wont-connect).
 
 ### Set up the slicer script once
 

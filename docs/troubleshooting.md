@@ -82,7 +82,7 @@ A hosting service runs this Rollcall with `ROLLCALL_HOSTED=true`, so its server 
 
 - **"This Rollcall is hosted, so it connects only to internet addresses, not to local network ones."**: a notification channel, the mail server, the MQTT broker, the backup storage or the model server has a local address, or a name that leads to one. Use an address that is reachable from the internet.
 - **"This Rollcall is hosted, so local network addresses are always off."**: this is in **Settings › Accounts** in place of the switch. Nobody can turn it on, admins included.
-- **"On a hosted Rollcall, printers connect through a Rollcall helper on your own network."**: a hosted Rollcall doesn't connect to printers itself, and can't follow them yet. A connection saved before stays, and you can remove it. Log prints with the [slicer script](prints.md#set-up-the-slicer-script-once) instead, and mark each one **Printed it**, or add `--printed` to the script's line.
+- **"On a hosted Rollcall, printers connect through a Rollcall helper on your own network. Choose the helper in the printer's connection."**: a hosted Rollcall doesn't connect to printers itself. A connection without a helper stays saved and waits with this on its card, and saving one is refused with it. Edit the connection and choose a helper under **Connect through**, or remove it; see [printers through a helper](prints.md#-printers-through-a-helper). While there is no helper, an admin adds one under **Settings › Apps and printers**. The helper program isn't out yet. Until it is, log prints with the [slicer script](prints.md#set-up-the-slicer-script-once), and mark each one **Printed it**, or add `--printed` to the script's line.
 
 ## 🧾 The slicer script doesn't run
 
@@ -122,6 +122,7 @@ The printer card on **Printers and equipment** says why:
 - **Print history is off**: add a `[history]` section to `moonraker.conf` and restart Moonraker.
 - **Couldn't find the filament used**: the slicer didn't write the grams into the G-code. OrcaSlicer, PrusaSlicer and SuperSlicer write them by default; other slicers may not.
 - **Prints show up late, or the card lags a few seconds behind**: Rollcall couldn't open Moonraker's WebSocket and is asking every few seconds instead. Prints are still logged. If Rollcall reaches Moonraker through a reverse proxy, let it pass WebSocket upgrades on `/websocket`, or use Moonraker's own port, 7125.
+- **Lost the connection, with "the printer answered with a redirect that Rollcall doesn't follow"**: the printer's saved address sends Rollcall on to another host. Rollcall follows a redirect only on the same host, such as from `http` to `https` or to another port, so the printer's API key isn't sent anywhere else. Save the address the printer really is at.
 - **The `rollcall_set_spool` macro does nothing**: it needs the WebSocket (see above), and Klipper must be running when Rollcall connects. Klipper's log says `Remote method 'rollcall_set_spool' not registered` when Rollcall isn't connected as an agent, for example because another program already holds that place. When the macro names a label code no spool of yours has, the printer's card says so.
 
 ## 🔌 A Prusa printer won't connect
@@ -132,6 +133,9 @@ The printer card on **Printers and equipment** says why:
 - **Can't reach the printer**: check that PrusaLink is turned on, that the IP address is right, and that Rollcall's server is on the same network.
 - **PrusaLink is too old**: Rollcall uses PrusaLink's `/api/v1` API. Update the printer's firmware, or PrusaLink on a Raspberry Pi.
 - **Couldn't find the filament used**: the print file doesn't say how much filament it needs. Slice it with PrusaSlicer.
+- **Lost the connection, with "the printer answered with a redirect that Rollcall doesn't follow"**: the printer's saved address sends Rollcall on to another host. Rollcall follows a redirect only on the same host, such as from `http` to `https` or to another port, so the printer's password or API key isn't sent anywhere else. Save the address the printer really is at.
+- **Refused the password, though it is right**: a known limit. When the printer signs in with a user name and password and its saved address redirects to another port or to `https`, the sign-in doesn't go along with the redirect, so the printer refuses it. Save the address and port the printer answers at without a redirect.
+- **Couldn't download "…", with "the printer gave an address that isn't its own, which isn't asked"**: the printer's link to the print's file leads somewhere other than its saved address. Rollcall asks only the saved address, so a printer can't send its password or API key to another one. If you see this with a real printer, please [open an issue](https://github.com/tronyx/rollcall/issues/new/choose) with what the card says.
 
 ## 🔌 OctoPrint won't connect
 
@@ -141,6 +145,23 @@ The printer card on **Printers and equipment** says why:
 - **Can't reach OctoPrint** or **answers, but not like OctoPrint**: check the address and the port. OctoPi answers on port 80; OctoPrint started by itself listens on 5000, so use an address like `192.168.1.80:5000`.
 - **Every print waits with a needs grams tag**: Rollcall turns OctoPrint's filament length into grams with the spool picked for each tool. Pick a spool for every tool the print uses under **Spools in the printer**, and check that its filament has a density. Prints from the printer's SD card, and files OctoPrint hasn't finished analysing, have no length at all.
 - **The card says OctoPrint has no printer**: OctoPrint runs but has no serial connection to the printer. Choose **Connect** in OctoPrint.
+- **Lost the connection, with "the printer answered with a redirect that Rollcall doesn't follow"**: the printer's saved address sends Rollcall on to another host. Rollcall follows a redirect only on the same host, such as from `http` to `https` or to another port, so the printer's API key isn't sent anywhere else. Save the address the printer really is at.
+
+## 🏠 A printer that connects through a helper won't connect
+
+The printer card on **Printers and equipment** says why. See [printers through a helper](prints.md#-printers-through-a-helper) for how helpers work.
+
+- **"The helper this printer connects through isn't connected. Check that it's running on your network."**: the helper program isn't running, or can't get to Rollcall. **Settings › Apps and printers** shows each helper as **Connected** or **Not connected**, with when it was last seen. The printer waits, and is followed again as soon as the helper is back. If Rollcall is behind a reverse proxy, the proxy has to pass WebSocket upgrades on for `/api/helper/tunnel`: see [reverse proxy](reverse-proxy.md#-what-rollcall-needs-from-the-proxy). A helper that has only just connected says this for a moment too, until it has sent its list.
+- **"The helper refused to connect to this printer. Add the printer to the helper's list on the helper's page."**: the printer's address, or its port, isn't on the helper's list. Rollcall can't put it there. Add it on the helper, with the address and port the connection has.
+- **"The helper couldn't reach this printer. Check that the printer is on and that its address on the helper's list is right."**: the helper tried, and the printer didn't answer. For a Bambu Lab printer the card says "The helper couldn't reach this printer. Check that the printer is on, that LAN mode (or Developer Mode) is on, and that its address on the helper's list is right."
+- **"The helper has too many printer connections open. Connect some of its printers through another helper."**: one helper carries at most 32 connections at a time, for all its printers together. Rollcall tries again by itself, so this can pass when another printer's file has been read.
+- **"The helper couldn't open a connection to this printer. Rollcall keeps trying."**: the helper didn't open the connection for a reason of its own, which Rollcall isn't told.
+- **"An admin has turned off local network addresses for non-admins."** on the card, or **"Only an admin can connect printers through a helper while local network addresses are off for everyone else."** when you save: on your own server, a Member uses a helper only while **Let everyone connect to addresses on the local network** is on in **Settings › Accounts**. Ask an admin to turn it on, or to set up the printer. You can still turn the connection off. A hosted Rollcall doesn't have this rule.
+- **"A view-only account can't connect printers through a helper."**: the account that owns the printer is view only now. Its printers that connect through a helper aren't followed until an admin changes its role.
+- **"The helper this printer connected through was removed. Choose how Rollcall reaches the printer in its connection."**: an admin removed the helper, which turned this connection off. Edit the connection, choose another helper or **Directly** under **Connect through**, and save. Turning it on without choosing is refused with "This printer's helper was removed. Choose how Rollcall reaches it before you turn it on: through a helper, or directly."
+- **"That helper isn't in Rollcall. Choose another helper for this printer."** when you save: the helper was removed while the form was open, or isn't paired yet.
+- **Lost the connection, with "the printer answered with a redirect, and through a helper Rollcall follows none"**: put the address and port the printer really answers at on the helper's list, and choose it again with **Find printers**.
+- **The helper program says "That pairing code isn't right, or it has run out. Make a new one in Rollcall under Settings › Apps and printers."**: the code was mistyped, used before, or is older than 10 minutes. Add the helper again for a new code. After 5 wrong codes from one address in 10 minutes, Rollcall answers no more from it until the time is up.
 
 ## 📦 "That doesn't fit in the storage this server gives each account"
 
