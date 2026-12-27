@@ -239,10 +239,14 @@ async fn changing_only_the_helper_keeps_the_pin() {
         .unwrap()
         .owner_id;
 
-    for helper in [Some(first), Some(second), None] {
-        connections::save(&pool, me, printer, bambu_through(HOST, helper))
-            .await
-            .unwrap();
+    // The printer's connection is a direct one so far. Between a helper
+    // and none the access code is entered again; the key stays even so.
+    for (helper, crosses) in [(Some(first), true), (Some(second), false), (None, true)] {
+        let save = SaveConnection {
+            secret: crosses.then(|| "12345678".into()),
+            ..bambu_through(HOST, helper)
+        };
+        connections::save(&pool, me, printer, save).await.unwrap();
         let c = connections::get(&pool, printer).await.unwrap().unwrap();
         assert_eq!(c.helper_id, helper);
         assert_eq!(c.cert_pin.as_deref(), Some(PIN), "{helper:?}");
@@ -269,7 +273,9 @@ async fn saving_through_the_api_names_the_helper() {
     let helper = paired(&pool, "Workshop", "rch_key").await;
     let printer = bambu_printer(&app, "X1C").await;
     let uri = format!("/printers/{printer}/connection");
-    let body = json!({"helper_id": null, "kind": "bambu", "host": HOST, "serial": "01S00A", "enabled": false});
+    // Each save crosses between a helper and none, so each brings the code.
+    let body = json!({"helper_id": null, "kind": "bambu", "host": HOST, "serial": "01S00A",
+                      "secret": "12345678", "enabled": false});
     let mut named = body.clone();
     named["helper_id"] = json!(helper);
     for (body, want) in [(named, Some(helper)), (body, None)] {
@@ -400,8 +406,10 @@ async fn a_save_cant_name_a_helper_that_isnt_there() {
         .unwrap()
         .unwrap()
         .owner_id;
+    // The first save takes a direct connection to a helper, with its code.
     let on = |helper: Uuid| SaveConnection {
         enabled: true,
+        secret: Some("12345678".into()),
         ..bambu_through(HOST, Some(helper))
     };
     connections::save(&pool, me, printer, on(helper))

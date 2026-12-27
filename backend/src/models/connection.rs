@@ -201,7 +201,9 @@ pub struct SaveConnection {
     pub serial: Option<String>,
     pub username: Option<String>,
     /// The access code, password or API key. Leave it out to keep the one
-    /// saved before.
+    /// saved before. That one is kept only while the kind and the address
+    /// stay the same and the connection stays with a helper, or stays
+    /// without one.
     pub secret: Option<String>,
     #[serde(default = "yes")]
     pub enabled: bool,

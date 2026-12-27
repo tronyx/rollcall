@@ -156,7 +156,8 @@ pub async fn own_printer(pool: &Db, me: Uuid, printer_id: Uuid) -> AppResult<()>
 /// choose its way anew, and no save takes a helper away without saying
 /// so. A helper that isn't there, or isn't paired, is refused
 /// ([`NO_HELPER`]) and nothing is saved. The saved secret stays with the
-/// printer when only the way to it changes, as its certificate does.
+/// printer from one helper to another, as its certificate does. It
+/// doesn't cross between a helper and Rollcall itself: see `same_side`.
 ///
 /// A connection that lost its helper (`helper_removed`) names none, like
 /// one that never had one, so for it "no helper" is what it was left with
@@ -186,7 +187,21 @@ pub async fn save(pool: &Db, me: Uuid, printer_id: Uuid, input: SaveConnection) 
     let same_printer = existing
         .as_ref()
         .is_some_and(|e| e.kind() == Some(input.kind) && e.host.trim().eq_ignore_ascii_case(&host));
-    let keeps_secret = same_printer && existing.as_ref().is_some_and(Stored::has_secret);
+    // It was also entered for one side: a helper's network, or Rollcall's
+    // own. The same address can be another machine from the other side, so
+    // a save that crosses between a helper and Rollcall itself, either
+    // way, forgets the secret unless it brings one. Another helper is the
+    // same side. A connection that lost its helper names none but was a
+    // helper's, and still is, after a save that leaves it off, until a way
+    // is chosen: Rollcall connects to none of those itself.
+    let was_through_helper = existing
+        .as_ref()
+        .is_some_and(|e| e.helper_id.is_some() || e.helper_removed);
+    let through_helper =
+        helper_id.is_some() || (!chosen && existing.as_ref().is_some_and(|e| e.helper_removed));
+    let same_side = existing.is_some() && was_through_helper == through_helper;
+    let keeps_secret =
+        same_printer && same_side && existing.as_ref().is_some_and(Stored::has_secret);
     // The pinned key belongs to one printer too, and that is its serial
     // number as well: another printer at the same address has another key.
     // The serial is compared as written. The statement below asks again of
@@ -196,7 +211,8 @@ pub async fn save(pool: &Db, me: Uuid, printer_id: Uuid, input: SaveConnection) 
     // reads columns set earlier in the same statement. The helper is only
     // the way to the printer, not the printer: another helper, or none,
     // keeps the key, so changing the way there is no way to have another
-    // key learned.
+    // key learned. The secret's side is asked again of the row too, before
+    // the helper's columns are set.
     let keeps_pin = same_printer && existing.as_ref().is_some_and(|e| e.serial == serial);
     // As it is stored: encrypted when `SECRET_KEY` is set.
     let secret = crate::secrets::seal_opt(secret);
@@ -278,7 +294,8 @@ pub async fn save(pool: &Db, me: Uuid, printer_id: Uuid, input: SaveConnection) 
                                       AND COALESCE(serial, '') = COALESCE($4, '')
                                  THEN cert_seen ELSE NULL END,
                 kind = $2, host = $3, serial = $4, username = $5,
-                secret = CASE WHEN $9 THEN COALESCE($6, secret) ELSE $6 END,
+                secret = CASE WHEN $9 AND (helper_id IS NOT NULL OR helper_removed) = $13
+                              THEN COALESCE($6, secret) ELSE $6 END,
                 enabled = $7, updated_at = $8, helper_id = $11, helper_removed = $12
             WHERE printer_id = $1
             "#)
@@ -290,10 +307,11 @@ pub async fn save(pool: &Db, me: Uuid, printer_id: Uuid, input: SaveConnection) 
             .bind(&secret)
             .bind(input.enabled)
             .bind(now())
-            .bind(same_printer)
+            .bind(same_printer && same_side)
             .bind(keeps_pin)
             .bind(helper_id)
-            .bind(lost_helper && !chosen),
+            .bind(lost_helper && !chosen)
+            .bind(helper_id.is_some() || (lost_helper && !chosen)),
         )
         .await?;
     } else {

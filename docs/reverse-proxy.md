@@ -300,7 +300,7 @@ location /rollcall/ {
 
 Write `proxy_pass` without a path after the port, so nginx passes `/rollcall/` on unchanged. For the [Spoolman API](printers.md#-spoolman-api)'s WebSocket, add a `location /rollcall/spoolman/` block like the one above with the two `Upgrade` and `Connection` lines from the [nginx](#-nginx) example, and the same `map`. A helper's connection is at `/rollcall/api/helper/tunnel` then: give it a block of its own in the same way, and in Apache a `ProxyPass` line with `upgrade=websocket` before the `/rollcall/` lines.
 
-**Nginx Proxy Manager**: in the proxy host for `example.com`, add the block above under **Advanced › Custom Nginx Configuration**, with the container name or address in `proxy_pass`. A **Custom location** there replaces the path, so use the Advanced box instead. The `map` can't go in that box, so on a sub-path the Spoolman WebSocket doesn't pass through: point the printer at Rollcall directly, or give Rollcall its own name.
+**Nginx Proxy Manager**: in the proxy host for `example.com`, add the block above under **Advanced › Custom Nginx Configuration**, with the container name or address in `proxy_pass`. A **Custom location** there replaces the path, so use the Advanced box instead. The `map` can't go in that box, so on a sub-path neither the Spoolman WebSocket nor a helper's connection passes through: point the printer at Rollcall directly, or give Rollcall its own name.
 
 **Apache**:
 

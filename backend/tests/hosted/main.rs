@@ -488,11 +488,20 @@ async fn saving_a_hosted_connection_needs_a_helper() {
 
     // Through a helper it is saved: at a local address, which is the
     // helper's to reach, and with its certificate kept, as the printer is
-    // the same one.
+    // the same one. Its access code was saved for a direct connection, so
+    // it is entered again.
     let (helper, _, _) = workshop(&st, &app).await;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let through = json!({ "kind": "bambu", "host": "192.168.1.50", "serial": "01S00A",
-                          "helper_id": helper, "enabled": true });
+    let mut through = json!({ "kind": "bambu", "host": "192.168.1.50", "serial": "01S00A",
+                              "helper_id": helper, "enabled": true });
+    let (status, answer) = save(old, through.clone()).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+    assert_eq!(
+        answer["error"]["message"],
+        "a Bambu Lab printer needs its LAN access code"
+    );
+    assert_eq!(stored(&pool, old).await, before);
+    through["secret"] = json!("12345678");
     let (status, answer) = save(old, through).await;
     assert_eq!(status, StatusCode::OK, "{answer}");
     assert_eq!(answer["helper"]["id"], json!(helper.to_string()));

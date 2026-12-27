@@ -337,22 +337,173 @@ async fn a_save_says_how_the_printer_is_reached() {
     assert_eq!(offline(&st, printer).await, AWAY);
     assert!(nothing_came(&listener).await, "Rollcall connected itself");
 
-    // Said, it is saved: `null` is Rollcall itself. The secret stays with
-    // the printer, which is the same one by another way.
+    // Said, it is saved: `null` is Rollcall itself. The secret the helper
+    // sent isn't Rollcall's to send: Moonraker's key is optional, so the
+    // save goes through and the key is forgotten.
     let mut direct = unsaid.clone();
     direct["helper_id"] = Value::Null;
     direct["enabled"] = json!(false);
     let (status, body) = save(&admin, printer, direct).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["helper"], Value::Null);
-    assert_eq!(body["has_secret"], true, "{body}");
+    assert_eq!(body["has_secret"], false, "{body}");
     let mut back = unsaid;
     back["helper_id"] = json!(helper);
     back["enabled"] = json!(false);
     let (status, body) = save(&admin, printer, back).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["has_secret"], true, "{body}");
+    assert_eq!(body["has_secret"], false, "{body}");
     st.printers.stop(printer).await;
+}
+
+const NEEDS_PASSWORD: &str = "a Prusa printer needs its PrusaLink password or API key";
+
+/// The secret as it is stored, unsealed.
+async fn stored_secret(st: &AppState, printer: Uuid) -> Option<String> {
+    let c = connections::get(&st.pool, printer).await.unwrap().unwrap();
+    c.secret
+}
+
+/// A saved secret was entered for one way to the printer: the helper's
+/// network, or Rollcall's own. A save that moves the connection from one
+/// to the other, at the same address, forgets it: the address may be
+/// another machine from there. Such a save needs the secret anew, as a
+/// new connection does.
+#[tokio::test]
+async fn crossing_between_a_helper_and_direct_forgets_the_secret() {
+    let (st, admin, helper, _, _) = setup().await;
+    let host = "192.168.1.70";
+    let printer = new_printer(&admin, "Prusa").await;
+    let through = json!({"kind": "prusalink", "host": host, "username": "maker",
+                         "helper_id": helper, "enabled": false});
+    let direct = json!({"kind": "prusalink", "host": host, "username": "maker",
+                        "helper_id": null, "enabled": false});
+    let with = |mut body: Value, secret: &str| {
+        body["secret"] = json!(secret);
+        body
+    };
+
+    let (status, body) = save(&admin, printer, with(through.clone(), "helper-side")).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // The same way again keeps it.
+    let (status, body) = save(&admin, printer, through.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        stored_secret(&st, printer).await.as_deref(),
+        Some("helper-side")
+    );
+
+    // Helper to direct: refused without the secret, and nothing changes.
+    let (status, body) = save(&admin, printer, direct.clone()).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["error"]["message"], NEEDS_PASSWORD);
+    let c = connections::get(&st.pool, printer).await.unwrap().unwrap();
+    assert_eq!(c.helper_id, Some(helper));
+    assert_eq!(
+        stored_secret(&st, printer).await.as_deref(),
+        Some("helper-side")
+    );
+    // With one, it is saved, and that one is the secret.
+    let (status, body) = save(&admin, printer, with(direct.clone(), "direct-side")).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["helper"], Value::Null);
+    assert_eq!(
+        stored_secret(&st, printer).await.as_deref(),
+        Some("direct-side")
+    );
+    // Direct again keeps it.
+    let (status, body) = save(&admin, printer, direct).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        stored_secret(&st, printer).await.as_deref(),
+        Some("direct-side")
+    );
+
+    // Direct to a helper: the same.
+    let (status, body) = save(&admin, printer, through.clone()).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["error"]["message"], NEEDS_PASSWORD);
+    let c = connections::get(&st.pool, printer).await.unwrap().unwrap();
+    assert_eq!(c.helper_id, None);
+    assert_eq!(
+        stored_secret(&st, printer).await.as_deref(),
+        Some("direct-side")
+    );
+    let (status, body) = save(&admin, printer, with(through, "helper-again")).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["helper"]["id"], helper.to_string());
+    assert_eq!(
+        stored_secret(&st, printer).await.as_deref(),
+        Some("helper-again")
+    );
+}
+
+/// Another helper is another way on the same side: the secret stays, as
+/// it does for a connection whose helper was removed and that goes on
+/// through another. Directly, that connection needs it anew: it was a
+/// helper's.
+#[tokio::test]
+async fn another_helper_keeps_the_secret() {
+    let (st, admin, helper, _, _) = setup().await;
+    let nobody = routes::api(st.clone());
+    let (second, _) = super::helpers::paired_helper(&admin, &nobody, "Garage").await;
+    let (third, _) = super::helpers::paired_helper(&admin, &nobody, "Shed").await;
+    let host = "192.168.1.70";
+    let printer = new_printer(&admin, "Prusa").await;
+    let through = |helper: Value| {
+        json!({"kind": "prusalink", "host": host, "username": "maker",
+               "helper_id": helper, "enabled": false})
+    };
+    let mut first = through(json!(helper));
+    first["secret"] = json!("helper-side");
+    let (status, body) = save(&admin, printer, first).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let (status, body) = save(&admin, printer, through(json!(second))).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["helper"]["id"], second.to_string());
+    assert_eq!(body["has_secret"], true, "{body}");
+    assert_eq!(
+        stored_secret(&st, printer).await.as_deref(),
+        Some("helper-side")
+    );
+
+    // Its helper removed, the connection names none, and was a helper's.
+    let (status, removed) = call(&admin, Method::DELETE, &format!("/helpers/{second}"), None).await;
+    assert_eq!(status, StatusCode::OK, "{removed}");
+    let mut direct = through(Value::Null);
+    direct["direct"] = json!(true);
+    let (status, body) = save(&admin, printer, direct.clone()).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["error"]["message"], NEEDS_PASSWORD);
+    // Left off without a choice, it is still a helper's, and keeps it.
+    let (status, body) = save(&admin, printer, through(Value::Null)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["helper_removed"], true, "{body}");
+    assert_eq!(
+        stored_secret(&st, printer).await.as_deref(),
+        Some("helper-side")
+    );
+    // Through another helper it goes on with it.
+    let (status, body) = save(&admin, printer, through(json!(third))).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["helper_removed"], false, "{body}");
+    assert_eq!(
+        stored_secret(&st, printer).await.as_deref(),
+        Some("helper-side")
+    );
+
+    // Removed again and chosen directly, with the secret entered anew.
+    let (status, removed) = call(&admin, Method::DELETE, &format!("/helpers/{third}"), None).await;
+    assert_eq!(status, StatusCode::OK, "{removed}");
+    direct["secret"] = json!("direct-side");
+    let (status, body) = save(&admin, printer, direct).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["helper_removed"], false, "{body}");
+    assert_eq!(
+        stored_secret(&st, printer).await.as_deref(),
+        Some("direct-side")
+    );
 }
 
 /// A form that was open while its helper was removed still names it. Its
@@ -1108,4 +1259,37 @@ async fn a_printer_that_lost_its_helper_is_never_followed_directly() {
          the printer in its connection."
     );
     assert!(nothing_came(&direct).await, "something connected");
+}
+
+/// A view-only account changes nothing, its own helper connection
+/// included: turning it off is refused like any other save. Its helper
+/// printers wait by themselves, so nothing is reached meanwhile.
+#[tokio::test]
+async fn a_view_only_account_cant_turn_its_helper_printer_off() {
+    let (st, _admin, helper, _, _) = setup().await;
+    accounts::set_local_network_for_all(&st.pool, true)
+        .await
+        .unwrap();
+    let (vic, vic_id) = as_role(&st, "vic", Role::Member).await;
+    let printer = new_printer(&vic, "Voron").await;
+    let (status, saved) = save(&vic, printer, klipper(helper)).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let on = json!({"kind": "moonraker", "host": "192.168.1.9", "helper_id": helper});
+    let (status, saved) = save(&vic, printer, on).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    st.pool
+        .run(
+            q("UPDATE users SET role = $2 WHERE id = $1")
+                .bind(vic_id)
+                .bind(Role::Viewer),
+        )
+        .await
+        .unwrap();
+
+    // The very save a member who lost the right may still make.
+    let (status, answer) = save(&vic, printer, klipper(helper)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+    assert_eq!(answer["error"]["code"], "view_only", "{answer}");
+    let row = connections::get(&st.pool, printer).await.unwrap().unwrap();
+    assert_eq!((row.enabled, row.helper_id), (true, Some(helper)));
 }

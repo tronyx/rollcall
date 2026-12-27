@@ -5,7 +5,7 @@
 
 ### Changed
 
-- **API**: saving a printer's connection (`PUT /api/printers/{id}/connection`) must now say how the printer is reached. Send `"helper_id": null` for Rollcall to connect to the printer itself, or a helper's id to go through that helper. A save without `helper_id` gets `400` with "Choose a helper, or none.", so a script written before there were helpers can't take a printer off its helper by accident. If you save connections from a script, add `"helper_id": null` to what it sends. Changing only how the printer is reached keeps its saved access code, password or API key.
+- **API**: saving a printer's connection (`PUT /api/printers/{id}/connection`) must now say how the printer is reached. Send `"helper_id": null` for Rollcall to connect to the printer itself, or a helper's id to go through that helper. A save without `helper_id` gets `400` with "Choose a helper, or none.", so a script written before there were helpers can't take a printer off its helper by accident. If you save connections from a script, add `"helper_id": null` to what it sends. Changing from one helper to another keeps its saved access code, password or API key. Moving a connection between a helper and a direct connection, either way, forgets the saved one, also at the same address: send `secret` with that save.
 - **Accounts**: changing an account's role now starts that account's printer connections again, so what the account may connect to holds from that moment, not from the next restart. A view-only account's printers that connect through a helper stop being followed, and say so on their cards.
 
 ### Security

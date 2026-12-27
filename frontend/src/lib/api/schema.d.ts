@@ -2466,7 +2466,7 @@ export interface paths {
         get?: never;
         /**
          * Set up or change a printer's connection
-         * @description Every save says how the printer is reached, in `helper_id`, which must be there. A helper's id: through that helper. The helper connects to the printer on its own network, so the address is one of that network and isn't held to where your account may connect from Rollcall. Who may: admins; members too on a hosted Rollcall, and elsewhere while an admin has local network addresses on for everyone; a view-only account never. `null`: Rollcall connects to the printer itself, also when the connection went through a helper before; a hosted Rollcall saves no such connection. A save that leaves `helper_id` out is refused. Changing only the helper keeps the saved secret and the certificate a Bambu Lab printer is trusted by; another kind or address forgets both, and another serial number the certificate. A connection whose helper was removed (`helper_removed`) is off and names no helper. For it `helper_id: null` alone is what it was left with, not a choice: to turn it on, name a helper, or send `helper_id: null` with `direct: true` for Rollcall to connect to the printer itself. Either clears `helper_removed`. A save that leaves it off needs neither. An account that may no longer use a helper can still turn its connection through one off: a save that names the helper the connection has, with `enabled: false` and nothing else changed, is not held to who may use a helper.
+         * @description Every save says how the printer is reached, in `helper_id`, which must be there. A helper's id: through that helper. The helper connects to the printer on its own network, so the address is one of that network and isn't held to where your account may connect from Rollcall. Who may: admins; members too on a hosted Rollcall, and elsewhere while an admin has local network addresses on for everyone; a view-only account never. `null`: Rollcall connects to the printer itself, also when the connection went through a helper before; a hosted Rollcall saves no such connection. A save that leaves `helper_id` out is refused. Changing only the helper keeps the saved secret and the certificate a Bambu Lab printer is trusted by; another kind or address forgets both, and another serial number the certificate. A save that moves the connection between a helper and Rollcall itself, either way, forgets the saved secret, also at the same address: send `secret` with it, or get the `400` of a new connection without one. A connection whose helper was removed counts as a helper's. A connection whose helper was removed (`helper_removed`) is off and names no helper. For it `helper_id: null` alone is what it was left with, not a choice: to turn it on, name a helper, or send `helper_id: null` with `direct: true` for Rollcall to connect to the printer itself. Either clears `helper_removed`. A save that leaves it off needs neither. An account that may no longer use a helper can still turn its connection through one off: a save that names the helper the connection has, with `enabled: false` and nothing else changed, is not held to who may use a helper.
          */
         put: operations["printer_connections_save"];
         post?: never;
@@ -7356,7 +7356,9 @@ export interface components {
             kind: components["schemas"]["ConnectionKind"];
             /**
              * @description The access code, password or API key. Leave it out to keep the one
-             *     saved before.
+             *     saved before. That one is kept only while the kind and the address
+             *     stay the same and the connection stays with a helper, or stays
+             *     without one.
              */
             secret?: string | null;
             serial?: string | null;
@@ -13606,7 +13608,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description The address is one your account may not connect to from Rollcall. With a helper: a view-only account, or a member while only admins may use a helper, unless the save only turns the connection off. */
+            /** @description The address is one your account may not connect to from Rollcall. A member while only admins may use a helper gets 403 for a save with a helper, unless it only turns the connection off; a view-only account can't save at all. */
             403: {
                 headers: {
                     [name: string]: unknown;

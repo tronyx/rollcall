@@ -199,8 +199,9 @@
 	 * Between helpers, and from nothing chosen to a helper, it stays.
 	 *
 	 * The kind and the serial number are the printer's, so they come back
-	 * with its address. A secret typed meanwhile was for the other printer:
-	 * it isn't left in the form to be sent to this one.
+	 * with its address. A secret typed meanwhile was for the printer at the
+	 * address that goes: whenever the swap empties or changes the address,
+	 * it isn't left in the form to be sent to another one.
 	 */
 	function chooseWay(way: string) {
 		const wasDirect = form.way === DIRECT;
@@ -211,13 +212,13 @@
 			if (direct) helperPrinter = leaving;
 			else directPrinter = leaving;
 			if (back?.host.trim()) {
-				if (back.host.trim() !== leaving.host.trim()) form.secret = '';
 				form.host = back.host;
 				form.kind = back.kind;
 				form.serial = back.serial;
 			} else {
 				form.host = '';
 			}
+			if (form.host.trim() !== leaving.host.trim()) form.secret = '';
 		}
 		form.way = way;
 	}
@@ -230,11 +231,22 @@
 		return !connection && helperChoices.length === 1 ? helperChoices[0].id : UNCHOSEN;
 	}
 	/**
+	 * The side the connection is on stays as it was saved: a helper's network,
+	 * or Rollcall's own. Another helper is the same side. A connection whose
+	 * helper was removed was a helper's, and still is while nothing is chosen.
+	 */
+	const sameSide = $derived(
+		(!!connection?.helper || lostHelper) === (through || (lostHelper && form.way === UNCHOSEN))
+	);
+	/**
 	 * A secret saved for the kind of printer picked now, at the address it was
-	 * saved for. The server keeps it only then: it isn't sent to a new address.
+	 * saved for, on the side it was saved for. The server keeps it only then:
+	 * it isn't sent to a new address, nor to the same address from the other
+	 * side, where it must be entered again.
 	 */
 	const keepsSecret = $derived(
 		!!connection?.has_secret &&
+			sameSide &&
 			connection.kind === form.kind &&
 			connection.host.trim().toLowerCase() === form.host.trim().toLowerCase()
 	);
@@ -256,7 +268,10 @@
 			// changes nothing must send what is stored.
 			username: connection?.kind === 'prusalink' ? (connection.username ?? '') : 'maker',
 			secret: '',
-			enabled: connection?.enabled ?? true,
+			// A printer that lost its helper was turned off by that, not by
+			// its owner: choosing how it is reached is what turns it on again.
+			// Nothing is sent before a way is chosen.
+			enabled: lostHelper ? true : (connection?.enabled ?? true),
 			way: firstWay()
 		};
 		directPrinter = null;

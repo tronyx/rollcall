@@ -118,6 +118,10 @@ async fn list(
                    that leaves `helper_id` out is refused. Changing only the helper keeps the \
                    saved secret and the certificate a Bambu Lab printer is trusted by; another \
                    kind or address forgets both, and another serial number the certificate. \
+                   A save that moves the connection between a helper and Rollcall itself, \
+                   either way, forgets the saved secret, also at the same address: send \
+                   `secret` with it, or get the `400` of a new connection without one. A \
+                   connection whose helper was removed counts as a helper's. \
                    A connection whose helper was removed (`helper_removed`) is off and names no \
                    helper. For it `helper_id: null` alone is what it was left with, not a \
                    choice: to turn it on, name a helper, or send `helper_id: null` with \
@@ -130,7 +134,7 @@ async fn list(
     responses(
         (status = 200, body = PrinterConnection),
         (status = 400, description = "Something in the connection isn't right; `helper_id` is left out; a helper is named together with `direct: true`; the helper named isn't there (any more) or isn't paired yet; the connection's helper was removed and the save turns it on without naming a helper or saying `direct: true`; or this Rollcall is hosted and `helper_id` is `null`: there printers connect through a Rollcall helper.", body = crate::openapi::ApiError),
-        (status = 403, description = "The address is one your account may not connect to from Rollcall. With a helper: a view-only account, or a member while only admins may use a helper, unless the save only turns the connection off.", body = crate::openapi::ApiError),
+        (status = 403, description = "The address is one your account may not connect to from Rollcall. A member while only admins may use a helper gets 403 for a save with a helper, unless it only turns the connection off; a view-only account can't save at all.", body = crate::openapi::ApiError),
     ),
 )]
 async fn save(

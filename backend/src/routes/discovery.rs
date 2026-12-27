@@ -266,17 +266,22 @@ async fn listen(
         return Ok(Json(found));
     }
     check_may_look(&s, &me, rights).await?;
-    // Elsewhere whoever may look may use a helper, by the same switch. It
-    // is asked all the same, so the two rules can't drift apart unseen.
-    // Only a refusal leaves the helpers' half out: anything else that goes
-    // wrong is not an answer.
+    let report = s.discovery.listen().await.ok_or_else(busy)?;
+    let mut found = result(&s, &me, report).await?;
+    // The helpers' half is read after the listen, so it is as the helpers
+    // stand when the answer goes out, not six seconds before.
+    //
+    // Elsewhere than hosted, whoever may look may use a helper, by the same
+    // switch. It is asked all the same, so the two rules can't drift apart
+    // unseen. Only a refusal leaves the helpers' half out, which takes the
+    // switch being turned off between the two checks: then a member is
+    // refused one way and an admin's narrower token the other. Anything
+    // else that goes wrong is not an answer.
     let helpers = match super::helpers::check_may_use(&s, &me, rights).await {
         Ok(()) => from_helpers(&s, &me).await?,
         Err(AppError::Forbidden(_) | AppError::Denied { .. }) => None,
         Err(e) => return Err(e),
     };
-    let report = s.discovery.listen().await.ok_or_else(busy)?;
-    let mut found = result(&s, &me, report).await?;
     if let Some(helpers) = helpers {
         found.printers.extend(helpers.printers);
         found.notes.extend(helpers.notes);

@@ -551,6 +551,101 @@ describe('PrinterConnection choosing how the printer is reached', () => {
 		expect((screen.getByLabelText('Serial number *') as HTMLInputElement).value).toBe('');
 	});
 
+	it("doesn't carry a code typed for a helper's printer over to Directly", async () => {
+		const asked = serving([workshop], [listedBambu]);
+		const onchange = await open(null, asked);
+		await pick();
+		await waitFor(() => expect(chosen()).toEqual(['Workshop']));
+		const code = screen.getByLabelText('Access code *') as HTMLInputElement;
+		await fireEvent.input(code, { target: { value: '12345678' } });
+
+		// Directly for the first time: nothing to put back, and the address goes.
+		await fireEvent.click(way('Directly'));
+		await waitFor(() => expect(code.value).toBe(''));
+		// A code typed there stays while the address does.
+		await fireEvent.input(screen.getByLabelText('IP address *'), {
+			target: { value: '192.168.1.50' }
+		});
+		await fireEvent.input(code, { target: { value: '87654321' } });
+		await submit('Connect');
+		await waitFor(() => expect(onchange).toHaveBeenCalled());
+		expect(put(asked)[0]).toMatchObject({ host: '192.168.1.50', secret: '87654321' });
+	});
+
+	describe('with a saved secret', () => {
+		const KEPT = 'Saved; leave empty to keep it';
+		const code = () => screen.getByLabelText(/^Access code/) as HTMLInputElement;
+		/** The field asks for the code anew: marked, required, and without the saved one's hint. */
+		const asksAnew = () =>
+			code().required && code().placeholder !== KEPT && !!screen.queryByLabelText('Access code *');
+		const keeps = () =>
+			!code().required && code().placeholder === KEPT && !screen.queryByLabelText('Access code *');
+		/** The same printer as the saved connection's, on Workshop's list. */
+		const sameAddress: FoundPrinter = {
+			...listedBambu,
+			host: '192.168.1.50',
+			serial: '01P00A123456789'
+		};
+
+		it('asks for it again when a direct connection goes through a helper', async () => {
+			const asked = serving([workshop], [sameAddress]);
+			await open(connection(), asked);
+			expect(keeps()).toBe(true);
+
+			await pick();
+			await waitFor(() => expect(chosen()).toEqual(['Workshop']));
+			expect((screen.getByLabelText('IP address *') as HTMLInputElement).value).toBe(
+				'192.168.1.50'
+			);
+			expect(asksAnew()).toBe(true);
+		});
+
+		it('asks for it again when a helper connection goes direct, not for another helper', async () => {
+			const asked = serving([workshop, garage]);
+			await open(connection({ helper: { id: 'h1', name: 'Workshop' } }), asked);
+			expect(chosen()).toEqual(['Workshop']);
+			expect(keeps()).toBe(true);
+
+			// Another helper is the same side: the address stays, and the code.
+			await fireEvent.click(way('Garage (not connected)'));
+			await waitFor(() => expect(chosen()).toEqual(['Garage (not connected)']));
+			expect(keeps()).toBe(true);
+
+			// Directly, the same address typed again is still another side.
+			await fireEvent.click(way('Directly'));
+			await fireEvent.input(screen.getByLabelText('IP address *'), {
+				target: { value: '192.168.1.50' }
+			});
+			await waitFor(() => expect(asksAnew()).toBe(true));
+
+			// And back through the helper it was saved for, it is kept.
+			await fireEvent.click(way('Workshop'));
+			await waitFor(() => expect(keeps()).toBe(true));
+		});
+
+		it("counts a connection whose helper was removed as a helper's", async () => {
+			const asked = serving([workshop]);
+			const lost = connection({
+				enabled: false,
+				helper: null,
+				helper_removed: true
+			} as unknown as Partial<PrinterConnectionType>);
+			await open(lost, asked);
+			expect(chosen()).toEqual([]);
+			expect(keeps()).toBe(true);
+
+			await fireEvent.click(way('Workshop'));
+			await waitFor(() => expect(chosen()).toEqual(['Workshop']));
+			expect(keeps()).toBe(true);
+
+			await fireEvent.click(way('Directly'));
+			await fireEvent.input(screen.getByLabelText('IP address *'), {
+				target: { value: '192.168.1.50' }
+			});
+			await waitFor(() => expect(asksAnew()).toBe(true));
+		});
+	});
+
 	it("asks for the printer from the helper's list before it saves through a helper", async () => {
 		const asked = serving([workshop]);
 		await open(null, asked);
@@ -675,10 +770,12 @@ describe('PrinterConnection choosing how the printer is reached', () => {
 			await fireEvent.input(address, { target: { value: '192.168.1.60' } });
 			await submit('Save');
 			await waitFor(() => expect(onchange).toHaveBeenCalled());
+			// Choosing the way is what turns it on again: no second step.
 			expect(put(asked)[0]).toMatchObject({
 				host: '192.168.1.60',
 				helper_id: null,
-				direct: true
+				direct: true,
+				enabled: true
 			});
 		});
 
@@ -689,7 +786,21 @@ describe('PrinterConnection choosing how the printer is reached', () => {
 			await submit('Save');
 
 			await waitFor(() => expect(onchange).toHaveBeenCalled());
-			expect(put(asked)[0]).toMatchObject({ host: 'voron.lan', helper_id: 'h1', direct: false });
+			expect(put(asked)[0]).toMatchObject({
+				host: 'voron.lan',
+				helper_id: 'h1',
+				direct: false,
+				enabled: true
+			});
+		});
+
+		it('opens with Connected ticked, though the connection was turned off', async () => {
+			const asked = serving([workshop]);
+			await open(lost(), asked);
+
+			expect(
+				(screen.getByRole('checkbox', { name: /Connected/ }) as HTMLInputElement).checked
+			).toBe(true);
 		});
 	});
 });
