@@ -66,6 +66,7 @@ async fn view_with(
             .zip(helper)
             .map(|(id, name)| ConnectionHelper { id, name }),
         helper_removed: c.helper_removed,
+        enabled_before_removal: c.enabled_before_removal,
         host: c.host,
         serial: c.serial,
         username: c.username,

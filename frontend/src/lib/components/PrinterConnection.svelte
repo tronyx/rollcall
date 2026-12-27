@@ -250,6 +250,11 @@
 			connection.kind === form.kind &&
 			connection.host.trim().toLowerCase() === form.host.trim().toLowerCase()
 	);
+	/**
+	 * The saved secret is forgotten because the way crosses between a helper
+	 * and Directly: the form says why it asks again, until one is typed.
+	 */
+	const forgetsSecret = $derived(!!connection?.has_secret && !sameSide && !form.secret.trim());
 	let busy = $state(false);
 	let error = $state<string | null>(null);
 	let confirmRemove = $state(false);
@@ -268,10 +273,11 @@
 			// changes nothing must send what is stored.
 			username: connection?.kind === 'prusalink' ? (connection.username ?? '') : 'maker',
 			secret: '',
-			// A printer that lost its helper was turned off by that, not by
-			// its owner: choosing how it is reached is what turns it on again.
-			// Nothing is sent before a way is chosen.
-			enabled: lostHelper ? true : (connection?.enabled ?? true),
+			// A printer that lost its helper was turned off by that: if it was
+			// on before, choosing how it is reached is what turns it on again.
+			// One its owner had turned off stays off. Nothing is sent before a
+			// way is chosen.
+			enabled: lostHelper ? !!connection?.enabled_before_removal : (connection?.enabled ?? true),
 			way: firstWay()
 		};
 		directPrinter = null;
@@ -681,6 +687,7 @@
 					id="{uid}-conn-bambu-code"
 					type="password"
 					data-secret
+					aria-describedby={forgetsSecret ? `${uid}-secret-again` : undefined}
 					autocomplete="off"
 					bind:value={form.secret}
 					placeholder={keepsSecret ? 'Saved; leave empty to keep it' : '12345678'}
@@ -731,6 +738,7 @@
 					id="{uid}-conn-prusa-password"
 					type="password"
 					data-secret
+					aria-describedby={forgetsSecret ? `${uid}-secret-again` : undefined}
 					autocomplete="off"
 					bind:value={form.secret}
 					placeholder={keepsSecret ? 'Saved; leave empty to keep it' : ''}
@@ -772,6 +780,7 @@
 					id="{uid}-conn-octoprint-key"
 					type="password"
 					data-secret
+					aria-describedby={forgetsSecret ? `${uid}-secret-again` : undefined}
 					autocomplete="off"
 					bind:value={form.secret}
 					placeholder={keepsSecret ? 'Saved; leave empty to keep it' : ''}
@@ -811,12 +820,21 @@
 					id="{uid}-conn-klipper-key"
 					type="password"
 					data-secret
+					aria-describedby={forgetsSecret ? `${uid}-secret-again` : undefined}
 					autocomplete="off"
 					bind:value={form.secret}
 					placeholder={keepsSecret ? 'Saved; leave empty to keep it' : 'Optional'}
 					class="field w-full mt-1"
 				/>
 			</div>
+		{/if}
+		{#if forgetsSecret}
+			<p id="{uid}-secret-again" class="text-xs text-slate-500 sm:col-span-3 dark:text-slate-400">
+				Moving between a helper and Directly forgets the saved one, because the same address can be
+				another device on the other network.
+				<!-- Moonraker's API key is optional. -->
+				{form.kind === 'moonraker' ? 'Enter it again if the printer needs one.' : 'Enter it again.'}
+			</p>
 		{/if}
 		<span class="flex items-center gap-1 sm:col-span-3">
 			<label class="flex items-center gap-2 text-sm">

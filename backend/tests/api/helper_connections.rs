@@ -1136,6 +1136,52 @@ async fn a_printer_whose_helper_was_removed_must_choose_a_way() {
     );
 }
 
+/// Removing a helper turns its printers off, and remembers of each whether
+/// it was on: the form ticks Connected from that. It is forgotten by the
+/// save that chooses a way, and kept by one that leaves the choice open.
+#[tokio::test]
+async fn removal_remembers_whether_a_connection_was_on() {
+    let (st, admin, helper, _, _) = setup().await;
+    let (_closed, port) = common::fake_helper::closed_port();
+    let host = format!("127.0.0.1:{port}");
+    let on = new_printer(&admin, "Voron").await;
+    let off = new_printer(&admin, "Trident").await;
+    for (printer, enabled) in [(on, true), (off, false)] {
+        let body = json!({"kind": "moonraker", "host": host, "helper_id": helper,
+                          "enabled": enabled});
+        let (status, saved) = save(&admin, printer, body).await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        assert_eq!(saved["enabled_before_removal"], false, "{saved}");
+    }
+
+    let (status, removed) = call(&admin, Method::DELETE, &format!("/helpers/{helper}"), None).await;
+    assert_eq!(status, StatusCode::OK, "{removed}");
+    for (printer, was_on) in [(on, true), (off, false)] {
+        let shown = shown_connection(&admin, printer).await;
+        assert_eq!(shown["helper_removed"], true, "{shown}");
+        assert_eq!(shown["enabled"], false, "{shown}");
+        assert_eq!(shown["enabled_before_removal"], was_on, "{shown}");
+    }
+
+    // Saved while it stays off, with no way chosen: still remembered.
+    let body = json!({"kind": "moonraker", "host": host, "helper_id": null, "enabled": false});
+    let (status, saved) = save(&admin, on, body).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["helper_removed"], true, "{saved}");
+    assert_eq!(saved["enabled_before_removal"], true, "{saved}");
+
+    // A way is chosen: it is a connection like any other, with nothing to
+    // remember, also when the save leaves it off.
+    let body = json!({"kind": "moonraker", "host": host, "helper_id": null, "direct": true,
+                      "enabled": false});
+    let (status, saved) = save(&admin, on, body).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["helper_removed"], false, "{saved}");
+    assert_eq!(saved["enabled_before_removal"], false, "{saved}");
+    let row = connections::get(&st.pool, on).await.unwrap().unwrap();
+    assert!(!row.enabled_before_removal, "{row:?}");
+}
+
 /// A direct connection chosen for a printer that lost its helper is held
 /// to where the account may connect from Rollcall, like any other.
 #[tokio::test]

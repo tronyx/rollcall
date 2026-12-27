@@ -6959,6 +6959,11 @@ export interface components {
              */
             certificate: string | null;
             enabled: boolean;
+            /**
+             * @description While its helper was removed: whether the connection was on before.
+             *     The form uses it to tick Connected.
+             */
+            enabled_before_removal: boolean;
             has_secret: boolean;
             helper: components["schemas"]["ConnectionHelper"] | null;
             /**

@@ -495,6 +495,64 @@ async fn an_older_backup_brings_its_channel_address() {
     std::fs::remove_dir_all(backups).ok();
 }
 
+/// A backup from before Rollcall remembered whether a connection was on
+/// when its helper was removed has no such column: it restores as "wasn't
+/// on", so the form opens with Connected unticked.
+#[tokio::test]
+async fn an_older_backup_remembers_no_connection_as_on() {
+    use rollcall::db::q;
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    let backups = test_upload_dir();
+    st.backups = Arc::new(backups.clone());
+    st.uploads = Arc::new(test_upload_dir());
+    let app = signed_in(st).await;
+    let (_, printer) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({"name": "Voron"})),
+    )
+    .await;
+    let id: uuid::Uuid = printer["id"].as_str().unwrap().parse().unwrap();
+    let body = json!({"helper_id": null, "kind": "moonraker", "host": "voron.lan",
+                      "enabled": false});
+    let uri = format!("/printers/{id}/connection");
+    let (status, saved) = call(&app, Method::PUT, &uri, Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    // As a helper's removal leaves a connection that was on.
+    pool.run(
+        q("UPDATE printer_connections SET helper_removed = $2, \
+           enabled_before_removal = $2 WHERE printer_id = $1")
+        .bind(id)
+        .bind(true),
+    )
+    .await
+    .unwrap();
+    let (status, file) = call(&app, Method::POST, "/admin/backups", None).await;
+    assert_eq!(status, StatusCode::CREATED, "{file}");
+    let zip = std::fs::read(backups.join(file["name"].as_str().unwrap())).unwrap();
+
+    // Made the way an older version made it: without the column.
+    let files = edit_data(&zip, |text| {
+        assert!(text.contains(r#""enabled_before_removal":true"#), "{text}");
+        text.replace(r#","enabled_before_removal":true"#, "")
+            .replace(r#""enabled_before_removal":true,"#, "")
+    });
+    let (status, answer) = restore_upload(&app, &files).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let c = rollcall::repo::connections::get(&pool, id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (c.helper_removed, c.enabled_before_removal),
+        (true, false),
+        "{c:?}"
+    );
+    std::fs::remove_dir_all(backups).ok();
+}
+
 /// Restores `files` as a backup upload: the status and the answer.
 async fn restore_upload(app: &Router, files: &[(String, Vec<u8>)]) -> (StatusCode, String) {
     let req = Request::builder()
