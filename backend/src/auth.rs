@@ -94,26 +94,9 @@ pub async fn helper_key(
     crate::repo::helpers::by_key(pool, &hash_secret(key)).await
 }
 
-/// The longest pairing code looked at, as typed: a code is 14 characters,
-/// and people add spaces.
-const MAX_PAIRING_CODE: usize = 64;
-
-/// The SHA-256 a helper's pairing code ([`new_setup_code`]) is kept and
-/// found by. The code is taken as people type it: any case, with or
-/// without its dashes and spaces. None for what can't be a code, which is
-/// never looked up.
-pub fn pairing_code_hash(typed: &str) -> Option<Vec<u8>> {
-    if typed.len() > MAX_PAIRING_CODE {
-        return None;
-    }
-    let plain: Vec<u8> = typed
-        .bytes()
-        .filter(|b| !matches!(b, b' ' | b'-'))
-        .map(|b| b.to_ascii_uppercase())
-        .collect();
-    let code = plain.len() == 12 && plain.iter().all(|b| SETUP_LETTERS.contains(b));
-    code.then(|| Sha256::digest(&plain).to_vec())
-}
+/// A helper's pairing code and Rollcall's first-account setup code: one
+/// shape, and one hash, shared with the helper ([`rollcall_link::code`]).
+pub use rollcall_link::code::{new_setup_code, pairing_code_hash};
 
 pub fn check_username(username: &str) -> AppResult<String> {
     let u = username.trim();
@@ -140,27 +123,6 @@ pub fn check_password(password: &str) -> AppResult<()> {
         )));
     }
     Ok(())
-}
-
-/// Letters and digits that can't be mistaken for one another (no 0, O, 1
-/// or I): 32 of them, so each random byte picks one evenly.
-const SETUP_LETTERS: &[u8; 32] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
-
-/// A code for creating the first account, such as `7KQ2-MX9P-4TRD`: 60
-/// random bits, written to the log at start-up while there is no account,
-/// so only someone who can read the log can claim a new install.
-pub fn new_setup_code() -> String {
-    let mut bytes = [0u8; 12];
-    OsRng.fill_bytes(&mut bytes);
-    let letters: Vec<char> = bytes
-        .iter()
-        .map(|b| char::from(SETUP_LETTERS[usize::from(b % 32)]))
-        .collect();
-    letters
-        .chunks(4)
-        .map(|c| c.iter().collect::<String>())
-        .collect::<Vec<_>>()
-        .join("-")
 }
 
 /// Whether `typed` is the setup code, ignoring case, spaces and dashes.
@@ -663,35 +625,6 @@ mod tests {
             String::new(),
         ] {
             assert!(!helper_key_shaped(&not_one), "{not_one}");
-        }
-    }
-
-    #[test]
-    fn a_pairing_code_is_hashed_as_it_is_typed() {
-        let code = new_setup_code();
-        let hash = pairing_code_hash(&code).unwrap();
-        assert_eq!(hash.len(), 32);
-        for typed in [
-            code.to_lowercase(),
-            code.replace('-', ""),
-            code.replace('-', " "),
-            format!("  {code} "),
-        ] {
-            assert_eq!(pairing_code_hash(&typed).as_ref(), Some(&hash), "{typed}");
-        }
-        assert_ne!(pairing_code_hash(&new_setup_code()), Some(hash));
-        // What can't be a code isn't hashed at all.
-        for not_one in [
-            String::new(),
-            "----".into(),
-            code[..code.len() - 1].to_string(),
-            format!("{code}2"),
-            // 0, O, 1 and I are in no code.
-            "0000-0000-0000".into(),
-            "AAAA-BBBB-CCC\u{e9}".into(),
-            format!("{code}{}", " ".repeat(MAX_PAIRING_CODE)),
-        ] {
-            assert_eq!(pairing_code_hash(&not_one), None, "{not_one}");
         }
     }
 

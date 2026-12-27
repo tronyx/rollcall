@@ -98,7 +98,7 @@ impl Store {
     /// that isn't paired.
     pub fn open(dir: &Path) -> Result<Store, StateError> {
         std::fs::create_dir_all(dir).map_err(io(dir, "made"))?;
-        sweep(dir);
+        sweep(dir, &[STATE_FILE, KEY_FILE]);
         let path = dir.join(STATE_FILE);
         let mut state = match read(&path)? {
             None => State::default(),
@@ -263,15 +263,15 @@ fn temp_name(name: &str) -> String {
 
 /// Removes the files a write left when the helper was stopped in the
 /// middle of it: one of them can hold a key. Only files with the names
-/// [`write_atomic`] gives; one that can't be removed is left.
-fn sweep(dir: &Path) {
+/// [`write_atomic`] gives to `names`; one that can't be removed is left.
+pub(crate) fn sweep(dir: &Path, names: &[&str]) {
     let Ok(files) = std::fs::read_dir(dir) else {
         return;
     };
     for file in files.flatten() {
         let name = file.file_name();
         let name = name.to_string_lossy();
-        let ours = [STATE_FILE, KEY_FILE].iter().any(|of| {
+        let ours = names.iter().any(|of| {
             name.strip_prefix(&format!(".{of}."))
                 .and_then(|rest| rest.strip_suffix(".tmp"))
                 .is_some_and(|id| uuid::Uuid::try_parse(id).is_ok())
@@ -296,7 +296,7 @@ fn sync_dir(dir: &Path) {
 /// Writes `bytes` to a new file beside `path`, for the helper's own user
 /// only, and then puts it in `path`'s place: whoever reads `path` finds
 /// the old file or the new one, never half of one.
-fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), StateError> {
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), StateError> {
     use std::io::Write;
 
     let name = path.file_name().unwrap_or_default().to_string_lossy();
