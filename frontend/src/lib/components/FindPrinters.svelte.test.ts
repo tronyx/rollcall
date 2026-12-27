@@ -8,6 +8,7 @@ import type {
 	PrinterConnection as PrinterConnectionType
 } from '#lib/api/types.ts';
 import { fakeServer, refusal } from '#lib/testing/server.ts';
+import { hosting } from '#lib/state/hosting.svelte.ts';
 import FindPrinters from './FindPrinters.svelte';
 import PrinterConnection from './PrinterConnection.svelte';
 
@@ -21,7 +22,8 @@ const bambu: FoundPrinter = {
 	name: 'Workshop X1C',
 	serial: '01P00A123456789',
 	model: 'X1 Carbon',
-	set_up: false
+	set_up: false,
+	helper: null
 };
 const voron: FoundPrinter = {
 	kind: 'moonraker',
@@ -29,7 +31,8 @@ const voron: FoundPrinter = {
 	name: 'voron',
 	serial: null,
 	model: 'Voron 2.4',
-	set_up: false
+	set_up: false,
+	helper: null
 };
 
 function found(printers: FoundPrinter[], notes: string[] = []): DiscoveryResult {
@@ -93,6 +96,56 @@ describe('FindPrinters', () => {
 		render(FindPrinters, { onpick: () => {} });
 		await find();
 		expect(await screen.findAllByRole('listitem')).toHaveLength(2);
+	});
+
+	it('says which helper a printer is reached through', async () => {
+		const through = { id: 'h1', name: 'Workshop' };
+		fakeServer(() =>
+			found([
+				voron,
+				{ ...voron, host: 'voron.lan', helper: through },
+				{ ...bambu, name: null, model: null, host: '10.0.0.7', helper: through }
+			])
+		);
+		render(FindPrinters, { onpick: () => {} });
+		await find();
+
+		const rows = (await screen.findAllByRole('listitem')).map((li) => li.textContent);
+		expect(rows[0]).toContain('Snapmaker U1 · Voron 2.4 · 192.168.1.60:7125');
+		expect(rows[0]).not.toContain('Workshop');
+		expect(rows[1]).toContain('Snapmaker U1 · Voron 2.4 · voron.lan · through Workshop');
+		// With neither a name nor a model, the address is the heading.
+		expect(rows[2]).toContain('10.0.0.7');
+		expect(rows[2]).toContain('Bambu Lab · through Workshop');
+	});
+
+	describe('on a hosted Rollcall', () => {
+		afterEach(() => {
+			hosting.hosted = false;
+		});
+
+		it("lists the helpers' printers, and scans nothing", async () => {
+			hosting.hosted = true;
+			fakeServer(() => found([{ ...voron, helper: { id: 'h1', name: 'Workshop' } }]));
+			render(FindPrinters, { onpick: () => {} });
+
+			expect(screen.queryByRole('button', { name: 'Scan an address range' })).toBeNull();
+			await find();
+			expect(await screen.findByText('voron')).toBeTruthy();
+		});
+
+		it("says where printers come from when the helpers' lists are empty", async () => {
+			hosting.hosted = true;
+			const away =
+				"Workshop isn't connected, so its printers aren't listed. Start the helper on your network.";
+			fakeServer(() => found([], [away]));
+			render(FindPrinters, { onpick: () => {} });
+			await find();
+
+			expect(await screen.findByText(away)).toBeTruthy();
+			expect(screen.getByText('No printers are on your helpers’ lists.')).toBeTruthy();
+			expect(screen.queryByText(/Docker/)).toBeNull();
+		});
 	});
 
 	it('hands the printer you pick to the form', async () => {
@@ -284,7 +337,8 @@ describe('PrinterConnection with a found printer', () => {
 		name: 'mk4',
 		serial: null,
 		model: 'MK4',
-		set_up: false
+		set_up: false,
+		helper: null
 	};
 	const octo: FoundPrinter = {
 		kind: 'octoprint',
@@ -292,7 +346,8 @@ describe('PrinterConnection with a found printer', () => {
 		name: 'octopi',
 		serial: null,
 		model: null,
-		set_up: false
+		set_up: false,
+		helper: null
 	};
 
 	async function openForm(connection: PrinterConnectionType | null = null) {
@@ -431,10 +486,11 @@ describe('PrinterConnection with a found printer', () => {
 	it('drops the search that is running when the form is closed', async () => {
 		const signals = hangingServer();
 		await openForm();
-		await waitFor(() => expect(signals).toHaveLength(1));
+		// The form asked for the helpers first; the search is the last request.
+		await waitFor(() => expect(signals).toHaveLength(2));
 
 		await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-		expect(signals[0].aborted).toBe(true);
+		expect(signals[1].aborted).toBe(true);
 		expect(screen.queryByRole('button', { name: 'Looking for printers…' })).toBeNull();
 	});
 
@@ -467,7 +523,8 @@ describe('PrinterConnection with a found printer', () => {
 		expect(enter.defaultPrevented).toBe(true);
 		expect(await screen.findByText('voron')).toBeTruthy();
 		expect(submitted).not.toHaveBeenCalled();
-		expect(asked.map((a) => a.method)).toEqual(['GET', 'POST']);
+		const searches = asked.filter((a) => a.path !== '/helpers');
+		expect(searches.map((a) => a.method)).toEqual(['GET', 'POST']);
 		expect(asked.some((a) => a.method === 'PUT')).toBe(false);
 	});
 });

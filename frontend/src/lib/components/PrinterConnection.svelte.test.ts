@@ -1,7 +1,12 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Printer, PrinterConnection as PrinterConnectionType } from '#lib/api/types.ts';
+import type {
+	FoundPrinter,
+	Helper,
+	Printer,
+	PrinterConnection as PrinterConnectionType
+} from '#lib/api/types.ts';
 import { fakeServer, refusal } from '#lib/testing/server.ts';
 import { hosting } from '#lib/state/hosting.svelte.ts';
 import { HOSTED_PRINTERS } from '#lib/util/hosted.ts';
@@ -314,6 +319,381 @@ describe('PrinterConnection with a trusted certificate', () => {
 	});
 });
 
+/** A helper as the server lists it. */
+function helper(id: string, name: string, over: Partial<Helper> = {}): Helper {
+	return {
+		id,
+		name,
+		paired: true,
+		connected: true,
+		platform: 'linux-x86_64',
+		version: '0.1.0',
+		protocol: 1,
+		created_at: '2026-12-01T10:00:00Z',
+		last_seen_at: '2026-12-26T10:00:00Z',
+		...over
+	} as Helper;
+}
+const workshop = helper('h1', 'Workshop');
+const garage = helper('h2', 'Garage', { connected: false });
+/** Added, and its pairing code not entered yet: nothing connects through it. */
+const waiting = helper('h3', 'Shed', { paired: false, connected: false });
+
+/** A Klipper printer on Workshop's list. */
+const listed: FoundPrinter = {
+	kind: 'moonraker',
+	host: 'voron.lan',
+	name: 'Voron',
+	serial: null,
+	model: null,
+	set_up: false,
+	helper: { id: 'h1', name: 'Workshop' }
+};
+/** A Bambu Lab printer on Workshop's list. */
+const listedBambu: FoundPrinter = {
+	kind: 'bambu',
+	host: '10.0.0.7',
+	name: 'X1C',
+	serial: '01S00C987654321',
+	model: 'X1 Carbon',
+	set_up: false,
+	helper: { id: 'h1', name: 'Workshop' }
+};
+
+describe('PrinterConnection choosing how the printer is reached', () => {
+	beforeEach(() => {
+		hosting.hosted = false;
+	});
+
+	/** A Rollcall with these helpers, where Find printers finds `found`. */
+	function serving(helpers: Helper[] | null, found: FoundPrinter[] = [], saved = connection()) {
+		return fakeServer(({ method, path }) => {
+			if (path === '/helpers') return helpers ?? refusal(403, 'forbidden', 'Not for you.');
+			if (path === '/printer-discovery') return { printers: found, notes: [] };
+			return method === 'PUT' ? saved : null;
+		});
+	}
+
+	/** Opens the form, once the helpers are here. */
+	async function open(c: PrinterConnectionType | null, asked: { path: string }[]) {
+		const onchange = vi.fn();
+		render(PrinterConnection, { printer, connection: c, spools: [], onchange });
+		// A printer's card asks for no helpers until its form is opened.
+		expect(asked).toEqual([]);
+		await fireEvent.click(
+			screen.getByRole('button', { name: c ? 'Edit' : '+ Connect this printer' })
+		);
+		await waitFor(() => expect(asked.some((a) => a.path === '/helpers')).toBe(true));
+		// The answer is in the form a moment after it was asked for.
+		await new Promise((r) => setTimeout(r, 0));
+		return onchange;
+	}
+	const ways = () => screen.getByRole('radiogroup', { name: 'Connect through' });
+	const way = (name: string) => within(ways()).getByRole('radio', { name }) as HTMLInputElement;
+	const chosen = () =>
+		(within(ways()).getAllByRole('radio') as HTMLInputElement[])
+			.filter((r) => r.checked)
+			.map((r) => r.closest('label')!.textContent!.trim());
+	const submit = (name: string) =>
+		fireEvent.submit(screen.getByRole('button', { name }).closest('form')!);
+	const put = (asked: { method: string; body: unknown }[]) =>
+		asked.filter((a) => a.method === 'PUT').map((a) => a.body as Record<string, unknown>);
+	async function pick(at = 0) {
+		await fireEvent.click(screen.getByRole('button', { name: 'Find printers' }));
+		const buttons = await screen.findAllByRole('button', { name: 'Use this printer' });
+		await fireEvent.click(buttons[at]);
+	}
+
+	it('offers Directly and each paired helper, with Directly chosen for a new printer', async () => {
+		const asked = serving([workshop, garage, waiting]);
+		await open(null, asked);
+
+		await waitFor(() =>
+			expect(
+				within(ways())
+					.getAllByRole('radio')
+					.map((r) => r.closest('label')!.textContent!.trim())
+			).toEqual(['Directly', 'Workshop', 'Garage (not connected)'])
+		);
+		expect(chosen()).toEqual(['Directly']);
+		expect(screen.getByRole('button', { name: 'Help: Connect through' })).toBeTruthy();
+	});
+
+	it('has nothing to choose without a helper, and saves a direct connection', async () => {
+		const asked = serving([]);
+		const onchange = await open(null, asked);
+
+		expect(screen.queryByRole('radiogroup', { name: 'Connect through' })).toBeNull();
+		await submit('Connect');
+		await waitFor(() => expect(onchange).toHaveBeenCalled());
+		expect(put(asked)).toHaveLength(1);
+		expect(put(asked)[0]).toMatchObject({ helper_id: null, direct: true });
+	});
+
+	it("fills the kind, address, serial number and helper from a helper's printer", async () => {
+		const asked = serving([workshop, garage], [listed, listedBambu]);
+		const onchange = await open(null, asked);
+		await pick(1);
+
+		await waitFor(() => expect(chosen()).toEqual(['Workshop']));
+		expect((screen.getByRole('radio', { name: /Bambu Lab/ }) as HTMLInputElement).checked).toBe(
+			true
+		);
+		const address = screen.getByLabelText('IP address *') as HTMLInputElement;
+		expect(address.value).toBe('10.0.0.7');
+		// The address is the helper's list's, not one to type.
+		expect(address.readOnly).toBe(true);
+		// Nor is the kind, and the group says why.
+		const kinds = screen.getByRole('radiogroup', { name: 'Kind of printer' });
+		const why = document.getElementById(kinds.getAttribute('aria-describedby')!);
+		expect(why?.textContent).toContain('come from the helper’s list');
+		expect((screen.getByLabelText('Serial number *') as HTMLInputElement).value).toBe(
+			'01S00C987654321'
+		);
+		const code = screen.getByLabelText('Access code *') as HTMLInputElement;
+		await waitFor(() => expect(document.activeElement).toBe(code));
+
+		await fireEvent.input(code, { target: { value: '12345678' } });
+		await submit('Connect');
+		await waitFor(() => expect(onchange).toHaveBeenCalled());
+		expect(put(asked)).toEqual([
+			{
+				kind: 'bambu',
+				host: '10.0.0.7',
+				serial: '01S00C987654321',
+				username: null,
+				secret: '12345678',
+				enabled: true,
+				helper_id: 'h1',
+				direct: false
+			}
+		]);
+	});
+
+	it("never puts a helper's address into a direct connection: Directly empties it", async () => {
+		const asked = serving([workshop], [listed]);
+		const onchange = await open(null, asked);
+		await pick();
+		await waitFor(() => expect(chosen()).toEqual(['Workshop']));
+		expect((screen.getByLabelText('Address *') as HTMLInputElement).value).toBe('voron.lan');
+
+		await fireEvent.click(way('Directly'));
+		const address = screen.getByLabelText('Address *') as HTMLInputElement;
+		await waitFor(() => expect(address.value).toBe(''));
+		expect(address.readOnly).toBe(false);
+		expect(chosen()).toEqual(['Directly']);
+
+		// What is typed then is an address like any other: the server checks it.
+		await fireEvent.input(address, { target: { value: '192.168.1.60' } });
+		await submit('Connect');
+		await waitFor(() => expect(onchange).toHaveBeenCalled());
+		expect(put(asked)[0]).toMatchObject({ host: '192.168.1.60', helper_id: null, direct: true });
+	});
+
+	it("puts a helper's address back when a helper is chosen again", async () => {
+		// As when the arrow keys pass through Directly on the way to another helper.
+		const asked = serving([workshop, garage], [listed]);
+		await open(null, asked);
+		await pick();
+		await waitFor(() => expect(chosen()).toEqual(['Workshop']));
+		const address = screen.getByLabelText('Address *') as HTMLInputElement;
+
+		await fireEvent.click(way('Directly'));
+		await waitFor(() => expect(address.value).toBe(''));
+		await fireEvent.click(way('Garage (not connected)'));
+		await waitFor(() => expect(address.value).toBe('voron.lan'));
+		expect(address.readOnly).toBe(true);
+	});
+
+	it('takes a typed address out of the field for a helper, and puts it back for Directly', async () => {
+		const asked = serving([workshop]);
+		await open(null, asked);
+		const address = screen.getByLabelText('IP address *') as HTMLInputElement;
+		await fireEvent.input(address, { target: { value: '192.168.1.50' } });
+		await waitFor(() => expect(way('Workshop')).toBeTruthy());
+
+		// It isn't one from the helper's list, and couldn't be changed there.
+		await fireEvent.click(way('Workshop'));
+		await waitFor(() => expect(address.value).toBe(''));
+		expect(address.readOnly).toBe(true);
+		await fireEvent.click(way('Directly'));
+		await waitFor(() => expect(address.value).toBe('192.168.1.50'));
+		expect(address.readOnly).toBe(false);
+	});
+
+	it('keeps the kind with each address, and no code typed for the other printer', async () => {
+		const asked = serving([workshop], [listed]);
+		await open(null, asked);
+		await pick();
+		await waitFor(() => expect(chosen()).toEqual(['Workshop']));
+		const kind = (name: RegExp) => screen.getByRole('radio', { name }) as HTMLInputElement;
+
+		// Directly: another printer, of another kind, with its own code.
+		await fireEvent.click(way('Directly'));
+		await fireEvent.click(kind(/Bambu Lab/));
+		await fireEvent.input(await screen.findByLabelText('IP address *'), {
+			target: { value: '192.168.1.50' }
+		});
+		await fireEvent.input(screen.getByLabelText('Access code *'), {
+			target: { value: '12345678' }
+		});
+
+		// Back to the helper: its printer as it was picked, and not that code.
+		await fireEvent.click(way('Workshop'));
+		await waitFor(() => expect(kind(/Klipper/).checked).toBe(true));
+		expect((screen.getByLabelText('Address *') as HTMLInputElement).value).toBe('voron.lan');
+		expect((screen.getByLabelText('API key') as HTMLInputElement).value).toBe('');
+
+		// And the direct one comes back with its kind too.
+		await fireEvent.click(way('Directly'));
+		await waitFor(() => expect(kind(/Bambu Lab/).checked).toBe(true));
+		expect((screen.getByLabelText('IP address *') as HTMLInputElement).value).toBe('192.168.1.50');
+		expect((screen.getByLabelText('Serial number *') as HTMLInputElement).value).toBe('');
+	});
+
+	it("asks for the printer from the helper's list before it saves through a helper", async () => {
+		const asked = serving([workshop]);
+		await open(null, asked);
+		await waitFor(() => expect(way('Workshop')).toBeTruthy());
+		await fireEvent.click(way('Workshop'));
+		await submit('Connect');
+
+		expect((await screen.findByRole('alert')).textContent).toContain(
+			"Choose the printer from the helper's list: press Find printers."
+		);
+		expect(put(asked)).toEqual([]);
+	});
+
+	it('keeps the helper of a connection, and sends it back', async () => {
+		const through = connection({
+			kind: 'moonraker',
+			host: 'voron.lan',
+			serial: null,
+			helper: { id: 'h2', name: 'Garage' }
+		} as unknown as Partial<PrinterConnectionType>);
+		const asked = serving([workshop, garage], [], through);
+		const onchange = await open(through, asked);
+
+		await waitFor(() => expect(chosen()).toEqual(['Garage (not connected)']));
+		await submit('Save');
+		await waitFor(() => expect(onchange).toHaveBeenCalled());
+		expect(put(asked)[0]).toMatchObject({ host: 'voron.lan', helper_id: 'h2', direct: false });
+	});
+
+	it('lets an account that is no longer shown the helpers turn its printer off', async () => {
+		const through = connection({
+			kind: 'moonraker',
+			host: 'voron.lan',
+			serial: null,
+			helper: { id: 'h1', name: 'Workshop' }
+		} as unknown as Partial<PrinterConnectionType>);
+		const asked = serving(null, [], through);
+		const onchange = await open(through, asked);
+
+		// The helper it has is still there to keep.
+		expect(chosen()).toEqual(['Workshop']);
+		await fireEvent.click(screen.getByRole('checkbox', { name: /Connected/ }));
+		await submit('Save');
+		await waitFor(() => expect(onchange).toHaveBeenCalled());
+		expect(put(asked)).toEqual([
+			{
+				kind: 'moonraker',
+				host: 'voron.lan',
+				serial: null,
+				username: null,
+				secret: null,
+				enabled: false,
+				helper_id: 'h1',
+				direct: false
+			}
+		]);
+	});
+
+	describe('for a printer whose helper was removed', () => {
+		const QUESTION = 'How should Rollcall reach this printer?';
+		const lost = () =>
+			connection({
+				kind: 'moonraker',
+				host: 'voron.lan',
+				serial: null,
+				enabled: false,
+				has_secret: false,
+				helper: null,
+				helper_removed: true
+			} as unknown as Partial<PrinterConnectionType>);
+
+		it('says on the card that it has to be chosen', () => {
+			serving([]);
+			show(lost());
+
+			expect(screen.getByText('Turned off')).toBeTruthy();
+			expect(
+				screen.getByText(
+					'The helper this printer connected through was removed. Edit the connection to choose how Rollcall reaches the printer.'
+				)
+			).toBeTruthy();
+		});
+
+		it('asks how to reach it, with nothing chosen, also when no helper is left', async () => {
+			const asked = serving([]);
+			await open(lost(), asked);
+
+			expect(screen.getByText(QUESTION)).toBeTruthy();
+			expect(chosen()).toEqual([]);
+			expect(way('Directly').checked).toBe(false);
+		});
+
+		it("doesn't ask it of a connection that never had a helper", async () => {
+			const asked = serving([workshop]);
+			await open(connection({ helper: null, helper_removed: false }), asked);
+
+			await waitFor(() => expect(chosen()).toEqual(['Directly']));
+			expect(screen.queryByText(QUESTION)).toBeNull();
+		});
+
+		it('saves nothing until a way is chosen', async () => {
+			const asked = serving([workshop]);
+			await open(lost(), asked);
+			await submit('Save');
+
+			expect((await screen.findByRole('alert')).textContent).toContain(
+				'Choose how Rollcall reaches this printer.'
+			);
+			expect(put(asked)).toEqual([]);
+			// Focus goes to the choice that is missing.
+			await waitFor(() => expect(document.activeElement).toBe(way('Directly')));
+		});
+
+		it('says so when Directly is chosen, and asks for the address again', async () => {
+			const asked = serving([workshop]);
+			const onchange = await open(lost(), asked);
+			await fireEvent.click(way('Directly'));
+
+			// The address it had was one on the helper's network.
+			const address = screen.getByLabelText('Address *') as HTMLInputElement;
+			await waitFor(() => expect(address.value).toBe(''));
+			await fireEvent.input(address, { target: { value: '192.168.1.60' } });
+			await submit('Save');
+			await waitFor(() => expect(onchange).toHaveBeenCalled());
+			expect(put(asked)[0]).toMatchObject({
+				host: '192.168.1.60',
+				helper_id: null,
+				direct: true
+			});
+		});
+
+		it('keeps its address for another helper', async () => {
+			const asked = serving([workshop]);
+			const onchange = await open(lost(), asked);
+			await fireEvent.click(way('Workshop'));
+			await submit('Save');
+
+			await waitFor(() => expect(onchange).toHaveBeenCalled());
+			expect(put(asked)[0]).toMatchObject({ host: 'voron.lan', helper_id: 'h1', direct: false });
+		});
+	});
+});
+
 describe('PrinterConnection saving', () => {
 	beforeEach(() => {
 		hosting.hosted = false;
@@ -342,15 +722,28 @@ describe('PrinterConnection saving', () => {
 		expect(body.helper_id).toBe('h1');
 	});
 
-	it('says no helper for a connection without one', async () => {
+	it('says no helper, and directly, for a connection without one', async () => {
 		const direct = connection({ helper: null } as unknown as Partial<PrinterConnectionType>);
 		const body = await saved(direct, 'Edit', 'Save');
 		expect(body).toHaveProperty('helper_id', null);
+		expect(body).toHaveProperty('direct', true);
 	});
 
-	it('says no helper for a new connection', async () => {
+	it("doesn't give a Prusa connection saved without a user name one", async () => {
+		const prusa = connection({
+			kind: 'prusalink',
+			host: '192.168.1.70',
+			serial: null,
+			username: null
+		} as unknown as Partial<PrinterConnectionType>);
+		const body = await saved(prusa, 'Edit', 'Save');
+		expect(body).toHaveProperty('username', null);
+	});
+
+	it('says no helper, and directly, for a new connection', async () => {
 		const body = await saved(null, '+ Connect this printer', 'Connect');
 		expect(body).toHaveProperty('helper_id', null);
+		expect(body).toHaveProperty('direct', true);
 	});
 });
 
@@ -362,16 +755,85 @@ describe('PrinterConnection on a hosted Rollcall', () => {
 		hosting.hosted = false;
 	});
 
-	it('says how printers connect, with nothing to connect one here', () => {
-		const asked = fakeServer(() => null);
+	it('says how printers connect, and where a helper is added, while there is none', async () => {
+		const asked = fakeServer(() => []);
 		render(PrinterConnection, { printer, connection: null, spools: [], onchange: vi.fn() });
 
-		expect(screen.getByText(HOSTED_PRINTERS)).toBeTruthy();
+		expect(await screen.findByText(HOSTED_PRINTERS)).toBeTruthy();
+		const link = screen.getByRole('link', { name: 'Settings › Apps and printers' });
+		expect(link.getAttribute('href')).toMatch(/\/settings#spoolman$/);
 		expect(screen.queryByRole('button', { name: '+ Connect this printer' })).toBeNull();
-		expect(screen.queryByText(/follows it over your network/)).toBeNull();
+		expect(screen.queryByText(/follows it/)).toBeNull();
 		// What's loaded by hand needs no connection: it stays.
 		expect(screen.getByRole('heading', { name: "What's loaded" })).toBeTruthy();
-		expect(asked).toEqual([]);
+		// Only the helpers are asked for.
+		expect(asked).toEqual([{ method: 'GET', path: '/helpers', body: null }]);
+	});
+
+	it('says the same to an account that is not shown the helpers', async () => {
+		fakeServer(() => refusal(403, 'forbidden', 'Not for you.'));
+		render(PrinterConnection, { printer, connection: null, spools: [], onchange: vi.fn() });
+
+		expect(await screen.findByText(HOSTED_PRINTERS)).toBeTruthy();
+		expect(screen.queryByRole('button', { name: '+ Connect this printer' })).toBeNull();
+	});
+
+	it('offers to connect a printer once there is a helper, only through one', async () => {
+		fakeServer(({ path }) => (path === '/helpers' ? [workshop] : { printers: [], notes: [] }));
+		render(PrinterConnection, { printer, connection: null, spools: [], onchange: vi.fn() });
+
+		await fireEvent.click(await screen.findByRole('button', { name: '+ Connect this printer' }));
+		expect(screen.queryByText(HOSTED_PRINTERS)).toBeNull();
+		const ways = screen.getByRole('radiogroup', { name: 'Connect through' });
+		// The one helper there is, chosen already; a hosted Rollcall connects to no printer itself.
+		expect(within(ways).getAllByRole('radio')).toHaveLength(1);
+		expect(
+			(within(ways).getByRole('radio', { name: 'Workshop' }) as HTMLInputElement).checked
+		).toBe(true);
+		expect(within(ways).queryByRole('radio', { name: 'Directly' })).toBeNull();
+		// Nothing is scanned from a hosted Rollcall.
+		expect(screen.getByRole('button', { name: 'Find printers' })).toBeTruthy();
+		expect(screen.queryByRole('button', { name: 'Scan an address range' })).toBeNull();
+	});
+
+	it('leaves the helper to choose when there are several', async () => {
+		fakeServer(({ path }) => (path === '/helpers' ? [workshop, garage] : null));
+		render(PrinterConnection, { printer, connection: null, spools: [], onchange: vi.fn() });
+
+		await fireEvent.click(await screen.findByRole('button', { name: '+ Connect this printer' }));
+		const ways = screen.getByRole('radiogroup', { name: 'Connect through' });
+		const radios = within(ways).getAllByRole('radio') as HTMLInputElement[];
+		expect(radios).toHaveLength(2);
+		expect(radios.some((r) => r.checked)).toBe(false);
+	});
+
+	it('trusts a new certificate of a printer that connects through a helper', async () => {
+		const through = { ...refused(), helper: { id: 'h1', name: 'Workshop' } };
+		const trusted = { ...through, certificate: NEW_KEY, new_certificate: null };
+		const asked = fakeServer(({ path }) => (path === '/helpers' ? [workshop] : trusted));
+		const { onchange } = show(through as unknown as PrinterConnectionType);
+
+		expect(within(block()).getByText('0a1b 2c3d 4e5f 6071')).toBeTruthy();
+		await ask();
+		await yes();
+		await waitFor(() => expect(onchange).toHaveBeenCalledWith(trusted));
+		expect(asked.some((a) => a.path === '/printers/p1/connection/trust-certificate')).toBe(true);
+	});
+
+	it('shows the certificate key and the slots text of a printer that connects through a helper', () => {
+		fakeServer(() => []);
+		show(
+			connection({
+				certificate: OLD_KEY,
+				helper: { id: 'h1', name: 'Workshop' },
+				live: { state: 'offline', message: null, trays: [], ams: [], faults: [] }
+			} as unknown as Partial<PrinterConnectionType>)
+		);
+
+		expect(screen.getByText(/Certificate key:/)).toBeTruthy();
+		expect(screen.getByText('The slots show once the printer is connected.')).toBeTruthy();
+		// The card names the helper beside the address.
+		expect(screen.getByText(/192\.168\.1\.50 · through Workshop/)).toBeTruthy();
 	});
 
 	it('still offers to connect a printer when not hosted', () => {
@@ -383,8 +845,8 @@ describe('PrinterConnection on a hosted Rollcall', () => {
 		expect(screen.queryByText(HOSTED_PRINTERS)).toBeNull();
 	});
 
-	it('opens a saved connection with the text and no fields, only to remove it', async () => {
-		const asked = fakeServer(() => ({ status: 204 }));
+	it('opens a saved connection with the text and no fields, only to remove it, while there is no helper', async () => {
+		const asked = fakeServer(({ path }) => (path === '/helpers' ? [] : { status: 204 }));
 		const { onchange } = show(
 			connection({
 				live: { state: 'offline', message: null, trays: [], ams: [], faults: [] }
@@ -404,7 +866,7 @@ describe('PrinterConnection on a hosted Rollcall', () => {
 		await fireEvent.click(screen.getByRole('button', { name: 'Remove connection…' }));
 		await fireEvent.click(screen.getByRole('button', { name: 'Remove connection' }));
 		await waitFor(() => expect(onchange).toHaveBeenCalledWith(null));
-		expect(asked.map((a) => a.method)).toEqual(['DELETE']);
+		expect(asked.filter((a) => a.path !== '/helpers').map((a) => a.method)).toEqual(['DELETE']);
 	});
 
 	it('has no certificate to trust: the saved message is shown instead', () => {

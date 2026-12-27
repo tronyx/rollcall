@@ -1,14 +1,17 @@
-//! Finding printers on the local network, to fill in a printer's
-//! connection with. Nothing here saves anything.
+//! Finding printers, to fill in a printer's connection with: on the
+//! network Rollcall is on, and on the lists of the helpers that are
+//! connected. Nothing here saves anything, and no helper is asked to look:
+//! a helper's list is what the helper has already sent.
 
 use crate::openapi::area;
 use crate::{
     AppState,
     auth::{CurrentUser, Rights},
-    discover::{Found, Report, default_port, scan::RangeError, scan::parse_range},
+    discover::{Found, Report, clean, default_port, scan::RangeError, scan::parse_range},
     error::{AppError, AppResult},
-    models::{ConnectionKind, DiscoveryResult, FoundPrinter, ScanRange, User},
-    repo::{accounts, connections},
+    models::{ConnectionHelper, ConnectionKind, DiscoveryResult, FoundPrinter, ScanRange, User},
+    repo::{accounts, connections, helpers},
+    tunnel::frame::ListEntry,
 };
 use axum::{Json, extract::State};
 use utoipa_axum::{router::OpenApiRouter, routes};
@@ -26,11 +29,9 @@ pub fn routes() -> OpenApiRouter<AppState> {
 /// things while an admin has local network addresses on for everyone, the
 /// rule [`super::check_target`] has for a printer's address. Looking makes
 /// Rollcall send to the network, so an account or API token that only
-/// reads doesn't.
+/// reads doesn't ([`check_writes`]).
 async fn check_may_look(s: &AppState, me: &User, rights: Rights) -> AppResult<()> {
-    if !rights.can_write() {
-        return Err(rights.refusal());
-    }
+    check_writes(rights)?;
     if me.is_admin || accounts::local_network_for_all(&s.pool).await? {
         return Ok(());
     }
@@ -39,6 +40,16 @@ async fn check_may_look(s: &AppState, me: &User, rights: Rights) -> AppResult<()
          printers. An admin can turn them on in Settings › Accounts."
             .into(),
     ))
+}
+
+/// Finding printers is for filling in a connection, which an account or
+/// API token that only reads can't save.
+fn check_writes(rights: Rights) -> AppResult<()> {
+    if rights.can_write() {
+        Ok(())
+    } else {
+        Err(rights.refusal())
+    }
 }
 
 /// On a hosted Rollcall there is no looking for printers, for anyone: the
@@ -72,9 +83,18 @@ fn same_address(kind: Option<ConnectionKind>, host: &str) -> String {
 }
 
 /// Whether `found` is the printer the connection `have` is to: at the
-/// same address, or a Bambu Lab printer with the same serial number.
-fn is_set_up(found: &Found, have: &connections::Stored) -> bool {
-    if same_address(Some(found.kind), &found.host) == same_address(have.kind(), &have.host) {
+/// same address by the same way, or a Bambu Lab printer with the same
+/// serial number. `through` is the helper whose list `found` is on, None
+/// for one Rollcall found itself. An address is one on the network of
+/// whoever connects to it, so the same address by another way is another
+/// device; a serial number is the printer's own, whatever the way.
+fn is_set_up(found: &Found, through: Option<uuid::Uuid>, have: &connections::Stored) -> bool {
+    // A connection that lost its helper names none, and its address is
+    // still one on that helper's network: it goes no way at all.
+    if !have.helper_removed
+        && through == have.helper_id
+        && same_address(Some(found.kind), &found.host) == same_address(have.kind(), &have.host)
+    {
         return true;
     }
     let serial = |s: &Option<String>| {
@@ -88,25 +108,118 @@ fn is_set_up(found: &Found, have: &connections::Stored) -> bool {
         && serial(&found.serial).is_some_and(|found| Some(found) == serial(&have.serial))
 }
 
+/// `found`, marked when one of `mine` is a connection to it already.
+fn shown(
+    found: Found,
+    helper: Option<&ConnectionHelper>,
+    mine: &[connections::Stored],
+) -> FoundPrinter {
+    let through = helper.map(|h| h.id);
+    FoundPrinter {
+        set_up: mine.iter().any(|have| is_set_up(&found, through, have)),
+        kind: found.kind,
+        host: found.host,
+        name: found.name,
+        serial: found.serial,
+        model: found.model,
+        helper: helper.cloned(),
+    }
+}
+
 /// `report` for `me`: each printer marked when `me` has it set up already.
 async fn result(s: &AppState, me: &User, report: Report) -> AppResult<DiscoveryResult> {
     let mine = connections::list(&s.pool, me.id).await?;
-    let printers = report
-        .found
-        .into_iter()
-        .map(|found| FoundPrinter {
-            set_up: mine.iter().any(|have| is_set_up(&found, have)),
-            kind: found.kind,
-            host: found.host,
-            name: found.name,
-            serial: found.serial,
-            model: found.model,
-        })
-        .collect();
+    let found = report.found.into_iter();
     Ok(DiscoveryResult {
-        printers,
+        printers: found.map(|found| shown(found, None, &mine)).collect(),
         notes: report.notes,
     })
+}
+
+/// An address and a port as a connection's address has them: an IPv6
+/// address in brackets.
+fn with_port(host: &str, port: u16) -> String {
+    if host.contains(':') {
+        format!("[{host}]:{port}")
+    } else {
+        format!("{host}:{port}")
+    }
+}
+
+/// The printers one entry of a helper's list stands for, as found
+/// printers. A Bambu Lab printer is one, at its address: its ports are
+/// fixed. The others are one for each port the helper will connect to,
+/// with the port in the address unless it is the one that kind of printer
+/// has anyway. An entry of a kind Rollcall doesn't know is none.
+///
+/// The list came from another machine. The tunnel cleaned its texts and
+/// [`crate::helpers::usable`] checked the kind and the address; the texts
+/// are cleaned here once more, as what a printer announces is, so nothing
+/// that is shown or filled into a form rests on that having happened.
+fn listed(entry: &ListEntry) -> Vec<Found> {
+    let Some(kind) = ConnectionKind::parse(&entry.kind) else {
+        return Vec::new();
+    };
+    let text = |s: &Option<String>| s.as_deref().and_then(clean);
+    let at = |host: String| Found {
+        kind,
+        host,
+        name: text(&entry.name),
+        serial: text(&entry.serial),
+        model: text(&entry.model),
+    };
+    match default_port(kind) {
+        None => vec![at(entry.host.clone())],
+        Some(usual) => {
+            let ports = entry.ports.iter();
+            ports
+                .map(|port| match *port == usual {
+                    true => at(entry.host.clone()),
+                    false => at(with_port(&entry.host, *port)),
+                })
+                .collect()
+        }
+    }
+}
+
+/// What the helpers have on their lists, for `me`: each printer with its
+/// helper, in the order of the helpers' names. A paired helper that shows
+/// no printer gets a note that says what to do about it: one that isn't
+/// connected has no list to show, and one that is may have nothing on its
+/// list yet. None when no helper is paired at all.
+async fn from_helpers(s: &AppState, me: &User) -> AppResult<Option<DiscoveryResult>> {
+    let mine = connections::list(&s.pool, me.id).await?;
+    let lists = s.helpers.lists();
+    let mut printers = Vec::new();
+    for (id, name, entries) in &lists {
+        let helper = ConnectionHelper {
+            id: *id,
+            name: name.clone(),
+        };
+        let found = entries.iter().flat_map(listed);
+        printers.extend(found.map(|found| shown(found, Some(&helper), &mine)));
+    }
+    let all = helpers::list(&s.pool).await?;
+    let paired: Vec<_> = all.into_iter().filter(|h| h.paired).collect();
+    if paired.is_empty() {
+        return Ok(None);
+    }
+    let mut notes = Vec::new();
+    for helper in paired {
+        match lists.iter().find(|(id, ..)| *id == helper.id) {
+            None => notes.push(format!(
+                "{} isn't connected, so its printers aren't listed. Start the helper on your \
+                 network.",
+                helper.name
+            )),
+            Some((_, _, entries)) if entries.is_empty() => notes.push(format!(
+                "{} has no printers on its list. Add your printers on the helper's own page.",
+                helper.name
+            )),
+            Some(_) => {}
+        }
+    }
+    Ok(Some(DiscoveryResult { printers, notes }))
 }
 
 /// `GET /api/printer-discovery`: the printers that announce themselves on
@@ -114,17 +227,24 @@ async fn result(s: &AppState, me: &User, report: Report) -> AppResult<DiscoveryR
 #[utoipa::path(
     get,
     path = "/printer-discovery",
-    summary = "Find the printers that announce themselves on the local network",
+    summary = "Find the printers that announce themselves on the local network, and those on the helpers' lists",
     description = "Listens for 6 seconds for Bambu Lab printers' announcements and for Klipper \
                    (Moonraker), OctoPrint and PrusaLink over mDNS, then answers. One search \
                    runs at a time, a listen or a scan. For admins, \
                    and for others while an admin has local network addresses on for everyone. \
                    Rollcall in a container on its own network hears nothing: scan an address \
-                   range instead.",
+                   range instead. After those come the printers on the list of each helper \
+                   that is connected, each with its `helper`: no helper is asked to look, the \
+                   list is what it has sent. They are for the accounts that may connect a \
+                   printer through a helper, which elsewhere than on a hosted Rollcall are the \
+                   same accounts. A paired helper that shows no printer is named in `notes`, \
+                   with what to do: it isn't connected, or its list is empty. A hosted \
+                   Rollcall doesn't listen: once a helper is paired it answers at once, with \
+                   the helpers' lists only, for admins and members.",
     responses(
         (status = 200, body = DiscoveryResult),
         (status = 403, description = "A view-only account, an API token that only reads, or not an admin while local network addresses are off for non-admins.", body = crate::openapi::ApiError),
-        (status = 404, description = "On a hosted Rollcall, where looking for printers is off.", body = crate::openapi::ApiError),
+        (status = 404, description = "On a hosted Rollcall that has no paired helper: there is nowhere to find a printer.", body = crate::openapi::ApiError),
         (status = 409, description = "Another search for printers is running, a listen or a scan.", body = crate::openapi::ApiError),
     ),
 )]
@@ -133,10 +253,35 @@ async fn listen(
     CurrentUser(me): CurrentUser,
     rights: Rights,
 ) -> AppResult<Json<DiscoveryResult>> {
-    check_not_hosted()?;
+    // Each half under its own rule. A hosted Rollcall looks nowhere itself,
+    // so there it is the helpers' lists or nothing.
+    if crate::net::hosted() {
+        check_writes(rights)?;
+        super::helpers::check_may_use(&s, &me, rights).await?;
+        // No paired helper: as before there were helpers. With one, the
+        // answer is its list, also while that is empty or the helper away.
+        let Some(found) = from_helpers(&s, &me).await? else {
+            return Err(AppError::NotHere(crate::net::HOSTED_NO_DISCOVERY));
+        };
+        return Ok(Json(found));
+    }
     check_may_look(&s, &me, rights).await?;
+    // Elsewhere whoever may look may use a helper, by the same switch. It
+    // is asked all the same, so the two rules can't drift apart unseen.
+    // Only a refusal leaves the helpers' half out: anything else that goes
+    // wrong is not an answer.
+    let helpers = match super::helpers::check_may_use(&s, &me, rights).await {
+        Ok(()) => from_helpers(&s, &me).await?,
+        Err(AppError::Forbidden(_) | AppError::Denied { .. }) => None,
+        Err(e) => return Err(e),
+    };
     let report = s.discovery.listen().await.ok_or_else(busy)?;
-    Ok(Json(result(&s, &me, report).await?))
+    let mut found = result(&s, &me, report).await?;
+    if let Some(helpers) = helpers {
+        found.printers.extend(helpers.printers);
+        found.notes.extend(helpers.notes);
+    }
+    Ok(Json(found))
 }
 
 /// `POST /api/printer-discovery/scan` with `{"range": …}`: the printers
@@ -152,7 +297,7 @@ async fn listen(
         (status = 200, body = DiscoveryResult),
         (status = 400, description = "The range isn't one, isn't on a local network, or is more than a /24.", body = crate::openapi::ApiError),
         (status = 403, description = "A view-only account, an API token that only reads, or not an admin while local network addresses are off for non-admins.", body = crate::openapi::ApiError),
-        (status = 404, description = "On a hosted Rollcall, where looking for printers is off.", body = crate::openapi::ApiError),
+        (status = 404, description = "On a hosted Rollcall, which scans nothing: no helper is asked to scan either.", body = crate::openapi::ApiError),
         (status = 409, description = "Another search for printers is running, a listen or a scan.", body = crate::openapi::ApiError),
     ),
 )]
@@ -207,6 +352,7 @@ mod tests {
             cert_pin: None,
             cert_seen: None,
             helper_id: None,
+            helper_removed: false,
         }
     }
 
@@ -222,6 +368,7 @@ mod tests {
             assert!(
                 is_set_up(
                     &found(Moonraker, "192.168.1.9", None),
+                    None,
                     &have(kind, host, None)
                 ),
                 "{kind} at {host}"
@@ -229,10 +376,12 @@ mod tests {
         }
         assert!(is_set_up(
             &found(OctoPrint, "192.168.1.9:5000", None),
+            None,
             &have("octoprint", "192.168.1.9:5000", None)
         ));
         assert!(!is_set_up(
             &found(Moonraker, "192.168.1.9", None),
+            None,
             &have("moonraker", "voron.local", None)
         ));
         // Another port is another thing to connect to.
@@ -244,6 +393,7 @@ mod tests {
             assert!(
                 !is_set_up(
                     &found(Moonraker, "192.168.1.9", None),
+                    None,
                     &have(kind, host, None)
                 ),
                 "{kind} at {host}"
@@ -254,26 +404,109 @@ mod tests {
         let moved = found(Bambu, "192.168.1.50", Some("01P00A123456789"));
         assert!(is_set_up(
             &moved,
+            None,
             &have("bambu", "192.168.1.77", Some(" 01p00a123456789 "))
         ));
         assert!(!is_set_up(
             &moved,
+            None,
             &have("bambu", "192.168.1.77", Some("01S00C987654321"))
         ));
         // No serial number heard, or none saved, is no match.
         assert!(!is_set_up(
             &found(Bambu, "192.168.1.50", None),
+            None,
             &have("bambu", "192.168.1.77", None)
         ));
         assert!(!is_set_up(
             &found(Bambu, "192.168.1.50", Some("")),
+            None,
             &have("bambu", "192.168.1.77", Some(""))
         ));
         // Only between Bambu Lab printers.
         assert!(!is_set_up(
             &moved,
+            None,
             &have("moonraker", "192.168.1.77", Some("01P00A123456789"))
         ));
+    }
+
+    #[test]
+    fn an_address_is_known_only_by_the_same_way() {
+        use ConnectionKind::{Bambu, Moonraker};
+        let helper = uuid::Uuid::new_v4();
+        let through = |helper: Option<uuid::Uuid>| connections::Stored {
+            helper_id: helper,
+            ..have("moonraker", "192.168.1.9", None)
+        };
+        let voron = found(Moonraker, "192.168.1.9", None);
+        assert!(is_set_up(&voron, Some(helper), &through(Some(helper))));
+        assert!(is_set_up(&voron, None, &through(None)));
+        // The same address on another network is another device.
+        assert!(!is_set_up(&voron, None, &through(Some(helper))));
+        assert!(!is_set_up(&voron, Some(helper), &through(None)));
+        let other = Some(uuid::Uuid::new_v4());
+        assert!(!is_set_up(&voron, Some(helper), &through(other)));
+        // A serial number is the printer's own, whichever way it is reached.
+        let x1 = found(Bambu, "192.168.1.50", Some("01P00A123456789"));
+        let saved = connections::Stored {
+            helper_id: Some(helper),
+            ..have("bambu", "10.0.0.7", Some("01P00A123456789"))
+        };
+        assert!(is_set_up(&x1, None, &saved));
+        // One that lost its helper is at no address Rollcall can name: it
+        // names no helper, and the address was that helper's network's.
+        let lost = connections::Stored {
+            helper_removed: true,
+            ..through(None)
+        };
+        assert!(!is_set_up(&voron, None, &lost));
+        assert!(!is_set_up(&voron, Some(helper), &lost));
+    }
+
+    #[test]
+    fn a_helpers_entry_is_a_printer_for_each_port() {
+        let entry = |kind: &str, host: &str, ports: &[u16]| ListEntry {
+            kind: kind.into(),
+            host: host.into(),
+            name: Some(" Vor\u{7}on ".into()),
+            serial: Some("\n".into()),
+            model: None,
+            ports: ports.to_vec(),
+        };
+        let hosts = |entry: ListEntry| -> Vec<String> {
+            listed(&entry).into_iter().map(|f| f.host).collect()
+        };
+        // A Bambu Lab printer's ports are fixed: one printer, no port.
+        assert_eq!(
+            hosts(entry("bambu", "192.168.1.50", &[8883, 990])),
+            ["192.168.1.50"]
+        );
+        assert_eq!(
+            hosts(entry("moonraker", "voron.lan", &[7125])),
+            ["voron.lan"]
+        );
+        assert_eq!(
+            hosts(entry("octoprint", "192.168.1.80", &[80, 5000])),
+            ["192.168.1.80", "192.168.1.80:5000"]
+        );
+        assert_eq!(
+            hosts(entry("prusalink", "fe80::1", &[8080])),
+            ["[fe80::1]:8080"]
+        );
+        assert_eq!(hosts(entry("prusalink", "fe80::1", &[80])), ["fe80::1"]);
+        assert!(listed(&entry("telnet", "192.168.1.9", &[23])).is_empty());
+        // Texts are cleaned, and one that is empty then is none.
+        let one = &listed(&entry("moonraker", "voron.lan", &[7125]))[0];
+        assert_eq!(one.name.as_deref(), Some("Voron"));
+        assert_eq!(one.serial, None);
+        // Nothing that turns the text beside it around, or hides in it.
+        assert_eq!(
+            clean("Vo\u{202e}ron\u{200b} \u{2066}XL\u{2069}\u{feff}").as_deref(),
+            Some("Voron XL")
+        );
+        // What joins letters and emoji stays.
+        assert_eq!(clean("a\u{200d}b").as_deref(), Some("a\u{200d}b"));
     }
 
     #[test]

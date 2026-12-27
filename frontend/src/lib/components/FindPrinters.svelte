@@ -1,10 +1,14 @@
 <script lang="ts">
 	// Looks for printers on the network, for the connection form: it lists
-	// what answered, and the one you pick fills in the form. It saves nothing.
+	// what answered, and after those what each connected helper has on its
+	// list. The one you pick fills in the form. It saves nothing. A hosted
+	// Rollcall looks nowhere itself: there the list is the helpers' alone,
+	// and there is no range to scan.
 	import { onDestroy, tick } from 'svelte';
 	import { api, ApiError, isAborted } from '#lib/api/client.ts';
 	import type { DiscoveryResult, FoundPrinter } from '#lib/api/types.ts';
 	import { CONNECTION_KINDS } from '#lib/util/printerSlots.ts';
+	import { hosting } from '#lib/state/hosting.svelte.ts';
 	import Notice from './Notice.svelte';
 	import Help from './Help.svelte';
 	const uid = $props.id();
@@ -101,7 +105,7 @@
 				</button>
 				<Help id="conn.find" label="Find printers" />
 			</span>
-			{#if !scanning}
+			{#if !scanning && !hosting.hosted}
 				<button type="button" class="link-action" onclick={() => (scanning = true)}>
 					Scan an address range
 				</button>
@@ -160,6 +164,8 @@
 				<p class="text-sm text-slate-600 dark:text-slate-300" role="status">
 					{#if result.by === 'scan'}
 						No printers answered at those addresses. Check the range, and that the printers are on.
+					{:else if hosting.hosted}
+						No printers are on your helpers’ lists.
 					{:else}
 						No printers answered. If Rollcall runs in Docker on its default network, it can’t hear
 						printers announce themselves: scan an address range instead, or run the container with
@@ -182,7 +188,12 @@
 								<span
 									class="block text-xs [overflow-wrap:anywhere] text-slate-500 dark:text-slate-400"
 								>
-									{[kindLabel(p), p.name ? p.model : null, p.name || p.model ? p.host : null]
+									{[
+										kindLabel(p),
+										p.name ? p.model : null,
+										p.name || p.model ? p.host : null,
+										p.helper ? `through ${p.helper.name}` : null
+									]
 										.filter(Boolean)
 										.join(' · ')}
 								</span>

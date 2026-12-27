@@ -3,7 +3,8 @@
 	import MenuIcon from '#lib/components/MenuIcon.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import NoticeIcon, { NOTICE_TINT } from '#lib/components/NoticeIcon.svelte';
-	import { tick, untrack } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
+	import { resolve } from '$app/paths';
 	import {
 		activity,
 		amsAir,
@@ -16,6 +17,7 @@
 	import type {
 		ConnectionKind,
 		FoundPrinter,
+		Helper,
 		PrintSlot,
 		Printer,
 		PrinterConnection,
@@ -28,6 +30,8 @@
 	import { slotChoices } from '#lib/util/shelf.ts';
 	import { loadPrinters } from '#lib/state/printers.svelte.ts';
 	import { hosting } from '#lib/state/hosting.svelte.ts';
+	import { onLiveChange } from '#lib/state/live.ts';
+	import { viewOnly } from '#lib/state/session.svelte.ts';
 	import { HOSTED_PRINTERS } from '#lib/util/hosted.ts';
 	import Help from './Help.svelte';
 	import FindPrinters from './FindPrinters.svelte';
@@ -68,6 +72,73 @@
 		}
 	}
 
+	/** The form's way to the printer when it is Rollcall itself; a helper's id is the other kind. */
+	const DIRECT = 'direct';
+	/** No way chosen yet: a printer whose helper was removed, or several helpers on a hosted Rollcall. */
+	const UNCHOSEN = '';
+
+	/**
+	 * The helpers a printer can connect through, as the server lists them
+	 * for this account: null until it has said, none for an account that
+	 * isn't shown them. One that isn't paired yet connects nothing.
+	 */
+	let helpers = $state<Helper[] | null>(null);
+	async function loadHelpers() {
+		// A view-only account connects no printer, through a helper or not.
+		if (viewOnly()) {
+			helpers = [];
+			return;
+		}
+		try {
+			const list = await api.helpers();
+			helpers = Array.isArray(list) ? list.filter((h) => h.paired) : [];
+		} catch (err) {
+			// Refused: this account may not use helpers (any more). Anything
+			// else leaves what was known.
+			if (err instanceof ApiError && err.status === 403) helpers = [];
+			else helpers ??= [];
+		}
+	}
+	onMount(() => {
+		// A hosted Rollcall offers a connection only when there is a helper
+		// to go through, so there it is asked at once. Elsewhere the form
+		// asks when it opens: a printer's card by itself needs no helpers.
+		if (hosting.hosted) void loadHelpers();
+		// A helper that was added, paired, renamed or removed, or that came or went.
+		return onLiveChange(['helpers'], () => {
+			if (helpers !== null) void loadHelpers();
+		});
+	});
+	/**
+	 * The helpers to choose from. The one the connection has is among them
+	 * also for an account that is no longer shown the helpers: it can keep
+	 * that helper, to turn the connection off.
+	 */
+	const helperChoices = $derived.by(() => {
+		const list = (helpers ?? []).map((h) => ({
+			id: h.id,
+			label: h.connected ? h.name : `${h.name} (not connected)`
+		}));
+		const own = connection?.helper;
+		if (own && !list.some((h) => h.id === own.id)) list.push({ id: own.id, label: own.name });
+		return list;
+	});
+	/**
+	 * The helper this connection went through was removed, and nobody has
+	 * said since how the printer is reached. The form asks, with nothing
+	 * chosen, and the server turns the connection on only once it is said.
+	 */
+	const lostHelper = $derived(!!connection?.helper_removed);
+	/** A hosted Rollcall connects to no printer itself: with no helper there is no way to one. */
+	const noWay = $derived(hosting.hosted && helperChoices.length === 0);
+	/** There is something to choose: a helper to go through, or a way to say anew. */
+	const choosesWay = $derived(helperChoices.length > 0 || lostHelper);
+	/**
+	 * Whether Rollcall follows this printer: not on a hosted Rollcall unless
+	 * the connection goes through a helper.
+	 */
+	const followed = $derived(!hosting.hosted || !!connection?.helper);
+
 	let editing = $state(false);
 	let form = $state({
 		kind: 'bambu' as ConnectionKind,
@@ -75,11 +146,25 @@
 		serial: '',
 		username: '',
 		secret: '',
-		enabled: true
+		enabled: true,
+		/** [`DIRECT`], a helper's id, or [`UNCHOSEN`]. */
+		way: DIRECT
 	});
+	/** The connection goes through a helper: its printer is one on that helper's list. */
+	const through = $derived(form.way !== DIRECT && form.way !== UNCHOSEN);
 	let formEl = $state<HTMLFormElement>();
-	/** Fills the form from a printer found on the network; its secret is still yours to type. */
+	/** In an address field that isn't typed in: the helper's list has the address. */
+	const FROM_LIST = 'Choose it with Find printers';
+	/**
+	 * Fills the form from a printer that was found; its secret is still yours
+	 * to type. One from a helper's list goes through that helper, and one
+	 * Rollcall found itself is reached directly.
+	 */
 	async function useFound(p: FoundPrinter) {
+		// The way first: choosing it may put back what the form had for it,
+		// which this printer then takes the place of.
+		if (p.helper) chooseWay(p.helper.id);
+		else if (!hosting.hosted) chooseWay(DIRECT);
 		form.kind = p.kind;
 		form.host = p.host;
 		// A code already typed was for another printer: it isn't sent to this one.
@@ -87,6 +172,62 @@
 		if (p.kind === 'bambu') form.serial = p.serial ?? '';
 		await tick();
 		formEl?.querySelector<HTMLInputElement>('[data-secret]')?.focus();
+	}
+	/** A printer as the form names it: its address, with the kind and serial number that go with it. */
+	interface Named {
+		host: string;
+		kind: ConnectionKind;
+		serial: string;
+	}
+	/**
+	 * The printer the form had for the other kind of way, while this edit
+	 * lasts: what was typed for a direct connection, and what a helper is to
+	 * reach. Each is put back when its kind of way is chosen again.
+	 */
+	let directPrinter: Named | null = null;
+	let helperPrinter: Named | null = null;
+	/**
+	 * Chooses how the printer is reached. An address that came from a
+	 * helper's list, or was saved for a helper to reach, is one on that
+	 * helper's network: it is never carried into a direct connection. Typed
+	 * there, it is an address like any other, which the server checks. Nor
+	 * does a typed address stay in the field under a helper, where it can't
+	 * be changed and may not be on the helper's list.
+	 *
+	 * Neither is thrown away: the arrow keys pass through Directly on the
+	 * way from one helper to another, and that must not cost the address.
+	 * Between helpers, and from nothing chosen to a helper, it stays.
+	 *
+	 * The kind and the serial number are the printer's, so they come back
+	 * with its address. A secret typed meanwhile was for the other printer:
+	 * it isn't left in the form to be sent to this one.
+	 */
+	function chooseWay(way: string) {
+		const wasDirect = form.way === DIRECT;
+		const direct = way === DIRECT;
+		if (direct !== wasDirect) {
+			const leaving: Named = { host: form.host, kind: form.kind, serial: form.serial };
+			const back = direct ? directPrinter : helperPrinter;
+			if (direct) helperPrinter = leaving;
+			else directPrinter = leaving;
+			if (back?.host.trim()) {
+				if (back.host.trim() !== leaving.host.trim()) form.secret = '';
+				form.host = back.host;
+				form.kind = back.kind;
+				form.serial = back.serial;
+			} else {
+				form.host = '';
+			}
+		}
+		form.way = way;
+	}
+	/** The way the form opens with. */
+	function firstWay(): string {
+		if (connection?.helper) return connection.helper.id;
+		if (lostHelper) return UNCHOSEN;
+		if (!hosting.hosted) return DIRECT;
+		// On a hosted Rollcall a new printer goes through the helper, when there is only the one.
+		return !connection && helperChoices.length === 1 ? helperChoices[0].id : UNCHOSEN;
 	}
 	/**
 	 * A secret saved for the kind of printer picked now, at the address it was
@@ -110,10 +251,17 @@
 			kind: connection?.kind ?? 'bambu',
 			host: connection?.host ?? '',
 			serial: connection?.serial ?? '',
-			username: connection?.username ?? 'maker',
+			// PrusaLink's usual user name, for a connection that isn't one
+			// yet. One saved without a user name keeps none: a save that
+			// changes nothing must send what is stored.
+			username: connection?.kind === 'prusalink' ? (connection.username ?? '') : 'maker',
 			secret: '',
-			enabled: connection?.enabled ?? true
+			enabled: connection?.enabled ?? true,
+			way: firstWay()
 		};
+		directPrinter = null;
+		helperPrinter = null;
+		if (!hosting.hosted) void loadHelpers();
 		editing = true;
 		error = null;
 		opened = $state.snapshot(form);
@@ -121,6 +269,17 @@
 
 	async function save(e: SubmitEvent) {
 		e.preventDefault();
+		if (form.way === UNCHOSEN) {
+			error = 'Choose how Rollcall reaches this printer.';
+			// To what is missing: the first of the ways to choose from.
+			formEl?.querySelector<HTMLInputElement>('[data-way]')?.focus();
+			return;
+		}
+		// An address a helper reaches isn't typed, so the field can't ask for it itself.
+		if (through && !form.host.trim()) {
+			error = "Choose the printer from the helper's list: press Find printers.";
+			return;
+		}
 		busy = true;
 		error = null;
 		try {
@@ -131,9 +290,11 @@
 				username: form.kind === 'prusalink' ? form.username.trim() || null : null,
 				secret: form.secret.trim() || null,
 				enabled: form.enabled,
-				// The way the printer is reached is said with every save, and
-				// there is nothing here to choose it by yet: it stays as it is.
-				helper_id: connection?.helper?.id ?? null
+				// The way the printer is reached is said with every save. Directly
+				// is said in so many words: for a printer whose helper was removed,
+				// no helper alone is what it was left with, not a choice.
+				helper_id: through ? form.way : null,
+				direct: form.way === DIRECT
 			});
 			editing = false;
 			onchange(c);
@@ -165,11 +326,11 @@
 	const CERTIFICATE_CHANGED = "The printer's certificate has changed";
 	/**
 	 * A Bambu Lab printer that showed another certificate than the trusted one.
-	 * Not on a hosted Rollcall: it connects to no printer, so it has nothing
-	 * to trust, and the server refuses it.
+	 * Not for a printer a hosted Rollcall doesn't follow: it connects to none
+	 * itself, so it has nothing to trust there, and the server refuses it.
 	 */
 	const newCertificate = $derived(
-		connection?.kind === 'bambu' && !hosting.hosted ? (connection.new_certificate ?? null) : null
+		connection?.kind === 'bambu' && followed ? (connection.new_certificate ?? null) : null
 	);
 	/** Which printer's key a confirmation or a failure is about: neither outlives it. */
 	interface Asked {
@@ -354,27 +515,104 @@
 	</button>
 {/snippet}
 
-{#if editing && hosting.hosted}
-	<!-- A hosted Rollcall connects to no printer itself: there is nothing to
-	     fill in, and a connection saved before can only be removed. -->
+<!-- On a hosted Rollcall with no helper: how printers connect there, and where a helper is added. -->
+{#snippet hostedWithoutHelper(tone: string)}
+	<p class="text-sm {tone}">
+		<span>{HOSTED_PRINTERS}</span>
+		An admin adds a helper in
+		<a href={resolve('/settings') + '#spoolman'} class="link-action">
+			Settings › Apps and printers
+		</a>.
+	</p>
+{/snippet}
+
+<!-- One way to the printer, in the Connect through choice. -->
+{#snippet wayChoice(way: string, label: string)}
+	<label
+		class="pill-tab cursor-pointer has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent-600 dark:has-focus-visible:outline-accent-400 {form.way ===
+		way
+			? 'pill-tab-on'
+			: ''}"
+	>
+		<input
+			type="radio"
+			class="sr-only"
+			name="{uid}-way"
+			data-way
+			checked={form.way === way}
+			onchange={() => chooseWay(way)}
+		/>
+		{label}
+	</label>
+{/snippet}
+
+{#if editing && noWay}
+	<!-- A hosted Rollcall connects to no printer itself: without a helper
+	     there is nothing to fill in, and a connection saved before can only
+	     be removed. -->
 	<div class="grid gap-3 py-2">
-		<p class="text-sm text-slate-600 dark:text-slate-300">{HOSTED_PRINTERS}</p>
+		{@render hostedWithoutHelper('text-slate-600 dark:text-slate-300')}
 		<div class="flex flex-wrap items-center justify-end gap-2">
 			{@render removeAndCancel()}
 		</div>
 	</div>
 {:else if editing}
 	<form bind:this={formEl} onsubmit={save} class="grid gap-3 py-2 sm:grid-cols-3">
+		{#if choosesWay}
+			<div class="sm:col-span-3">
+				{#if lostHelper}
+					<p class="mb-2 text-sm text-slate-600 dark:text-slate-300">
+						The helper this printer connected through was removed.
+						<strong id="{uid}-way-question" class="font-semibold">
+							How should Rollcall reach this printer?
+						</strong>
+					</p>
+				{/if}
+				<span class="flex items-center gap-1">
+					<span id="{uid}-way" class="field-label">Connect through</span>
+					<Help id="conn.through" label="Connect through" />
+				</span>
+				<div
+					class="mt-1 flex flex-wrap gap-2"
+					role="radiogroup"
+					aria-labelledby="{uid}-way"
+					aria-describedby={lostHelper ? `${uid}-way-question` : undefined}
+				>
+					<!-- A hosted Rollcall connects to no printer itself. -->
+					{#if !hosting.hosted}{@render wayChoice(DIRECT, 'Directly')}{/if}
+					{#each helperChoices as h (h.id)}
+						{@render wayChoice(h.id, h.label)}
+					{/each}
+				</div>
+				{#if through}
+					<p id="{uid}-from-list" class="mt-2 text-xs text-slate-500 dark:text-slate-400">
+						The helper connects to the printer on its own network, so the kind of printer and its
+						address come from the helper’s list. Choose the printer with Find printers.
+					</p>
+				{/if}
+			</div>
+		{/if}
 		<div class="sm:col-span-3"><FindPrinters onpick={useFound} /></div>
-		<div class="flex flex-wrap gap-2 sm:col-span-3" role="radiogroup" aria-label="Kind of printer">
+		<div
+			class="flex flex-wrap gap-2 sm:col-span-3"
+			role="radiogroup"
+			aria-label="Kind of printer"
+			aria-describedby={through ? `${uid}-from-list` : undefined}
+		>
 			{#each CONNECTION_KINDS as k (k.kind)}
 				<label
-					class="pill-tab cursor-pointer has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent-600 dark:has-focus-visible:outline-accent-400 {form.kind ===
+					class="pill-tab has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent-600 dark:has-focus-visible:outline-accent-400 {form.kind ===
 					k.kind
 						? 'pill-tab-on'
-						: ''}"
+						: ''} {through ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}"
 				>
-					<input type="radio" class="sr-only" bind:group={form.kind} value={k.kind} />
+					<input
+						type="radio"
+						class="sr-only"
+						bind:group={form.kind}
+						value={k.kind}
+						disabled={through}
+					/>
 					{k.label}
 				</label>
 			{/each}
@@ -385,8 +623,8 @@
 					IP address
 				</strong>
 				and <strong>access code</strong> under the network (WLAN) settings, and its
-				<strong>serial number</strong> under the device settings. The printer must be on the same network
-				as Rollcall.
+				<strong>serial number</strong> under the device settings. The printer must be on the same
+				network as {through ? 'the helper' : 'Rollcall'}.
 			</p>
 			<div>
 				<span class="flex items-center gap-1">
@@ -397,8 +635,9 @@
 					id="{uid}-conn-bambu-host"
 					type="text"
 					bind:value={form.host}
-					placeholder="192.168.1.50"
-					class="field w-full mt-1"
+					placeholder={through ? FROM_LIST : '192.168.1.50'}
+					readonly={through}
+					class="field w-full mt-1 read-only:cursor-default"
 					required
 				/>
 			</div>
@@ -446,8 +685,9 @@
 				<input
 					type="text"
 					bind:value={form.host}
-					placeholder="192.168.1.70"
-					class="field w-full mt-1"
+					placeholder={through ? FROM_LIST : '192.168.1.70'}
+					readonly={through}
+					class="field w-full mt-1 read-only:cursor-default"
 					required
 				/>
 			</label>
@@ -500,8 +740,9 @@
 					id="{uid}-conn-octoprint-address"
 					type="text"
 					bind:value={form.host}
-					placeholder="octopi.local or 192.168.1.80:5000"
-					class="field w-full mt-1"
+					placeholder={through ? FROM_LIST : 'octopi.local or 192.168.1.80:5000'}
+					readonly={through}
+					class="field w-full mt-1 read-only:cursor-default"
 					required
 				/>
 			</div>
@@ -540,8 +781,9 @@
 					id="{uid}-conn-klipper-address"
 					type="text"
 					bind:value={form.host}
-					placeholder="192.168.1.60 or voron.local"
-					class="field w-full mt-1"
+					placeholder={through ? FROM_LIST : '192.168.1.60 or voron.local'}
+					readonly={through}
+					class="field w-full mt-1 read-only:cursor-default"
 					required
 				/>
 			</div>
@@ -575,14 +817,19 @@
 			</button>
 		</div>
 	</form>
-{:else if !connection && hosting.hosted}
-	<p class="mb-2 text-sm text-slate-500 dark:text-slate-400">{HOSTED_PRINTERS}</p>
+{:else if !connection && hosting.hosted && helpers === null}
+	<!-- Whether there is a helper to connect through isn't known yet. -->
+	{@render whatsLoaded()}
+{:else if !connection && noWay}
+	<div class="mb-2">{@render hostedWithoutHelper('text-slate-500 dark:text-slate-400')}</div>
 	{@render whatsLoaded()}
 {:else if !connection}
 	<p class="mb-2 text-sm text-slate-500 dark:text-slate-400">
-		Connect a Bambu Lab, Klipper, Prusa or OctoPrint printer and Rollcall follows it over your
-		network: each print it finishes, or stops partway, is logged from the spools in its slots. Bambu
-		Lab printers mostly don't share a print's grams, so set up the slicer script for them too.
+		Connect a Bambu Lab, Klipper, Prusa or OctoPrint printer and Rollcall follows it {hosting.hosted
+			? 'through a helper on your network'
+			: 'over your network'}: each print it finishes, or stops partway, is logged from the spools in
+		its slots. Bambu Lab printers mostly don't share a print's grams, so set up the slicer script
+		for them too.
 	</p>
 	<button type="button" class="link-action" onclick={startEdit}>+ Connect this printer</button>
 	{@render whatsLoaded()}
@@ -591,7 +838,15 @@
 		<p class="flex items-center gap-2 text-sm" role="status">
 			<span class="size-2.5 shrink-0 rounded-full {status.dot}" aria-hidden="true"></span>
 			{status.text}
-			<span class="text-xs text-slate-500 dark:text-slate-400">· {connection.host}</span>
+			<span class="text-xs text-slate-500 dark:text-slate-400">
+				· {connection.host}{connection.helper ? ` · through ${connection.helper.name}` : ''}
+			</span>
+		</p>
+	{/if}
+	{#if lostHelper}
+		<p class="mt-1 text-sm text-amber-700 dark:text-amber-400">
+			The helper this printer connected through was removed. Edit the connection to choose how
+			Rollcall reaches the printer.
 		</p>
 	{/if}
 	{#if connection.live.message && !(newCertificate && connection.live.message.startsWith(CERTIFICATE_CHANGED))}
@@ -664,7 +919,7 @@
 				</div>
 			</div>
 		</div>
-	{:else if connection.kind === 'bambu' && connection.certificate && !hosting.hosted}
+	{:else if connection.kind === 'bambu' && connection.certificate && followed}
 		<p class="mt-1 flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400">
 			<span>
 				Certificate key:
@@ -684,8 +939,8 @@
 		back to the slicer preset, or waits under Needs a spool on the prints page.
 	</p>
 	{#if trays.length === 0}
-		<!-- A hosted Rollcall doesn't connect to it: the message above says so. -->
-		{#if !hosting.hosted}
+		<!-- A hosted Rollcall doesn't connect to it without a helper: the message above says so. -->
+		{#if followed}
 			<p class="text-sm text-slate-500 dark:text-slate-400">
 				{connection.live.state === 'online'
 					? "The printer hasn't reported any filament."

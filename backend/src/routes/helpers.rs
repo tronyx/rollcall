@@ -246,7 +246,9 @@ async fn rename(
     description = "The helper's key stops working and its connection to Rollcall is closed at \
                    once. Every printer connection that went through it is turned off and left \
                    without a helper (`disabled` names the printers): none goes on to reach its \
-                   printer another way until someone chooses one.",
+                   printer another way until someone chooses one. Rollcall keeps that each \
+                   lost its helper (`helper_removed` on the connection), and turns none of \
+                   them on again until a save names another helper or says `direct: true`.",
     responses(
         (status = 200, body = RemovedHelper),
         (status = 404, description = "No such helper.", body = crate::openapi::ApiError),

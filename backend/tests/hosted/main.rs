@@ -1925,6 +1925,7 @@ async fn removing_a_helper_parks_its_printers_without_dialling() {
             .unwrap()
             .unwrap();
         assert_eq!((c.enabled, c.helper_id), (false, None), "{c:?}");
+        assert!(c.helper_removed, "{c:?}");
         let live = st.printers.live(*printer).await;
         assert_eq!(live.state, rollcall::models::LinkState::Off, "{live:?}");
         assert!(nothing_came(direct).await, "something connected");
@@ -1937,6 +1938,16 @@ async fn removing_a_helper_parks_its_printers_without_dialling() {
             (
                 json!({ "kind": "moonraker", "host": host, "helper_id": helper_id }),
                 None,
+            ),
+            (
+                json!({ "helper_id": null, "kind": "moonraker", "host": host,
+                        "enabled": false }),
+                Some(PRINTERS),
+            ),
+            // Directly is no way to a printer here, said or not.
+            (
+                json!({ "helper_id": null, "direct": true, "kind": "moonraker", "host": host }),
+                Some(PRINTERS),
             ),
             (
                 json!({ "helper_id": null, "kind": "moonraker", "host": host }),
@@ -1954,6 +1965,150 @@ async fn removing_a_helper_parks_its_printers_without_dialling() {
             .unwrap()
             .unwrap();
         assert_eq!((c.enabled, c.helper_id), (false, None), "{c:?}");
+        assert!(c.helper_removed, "{c:?}");
         assert!(nothing_came(direct).await, "something connected");
+    }
+}
+
+/// On a hosted Rollcall, Find printers shows what the helpers have on
+/// their lists and nothing else: Rollcall itself still looks nowhere, and
+/// scans nothing. Members are shown them too, whatever the switch for
+/// local network addresses was left at. Without a helper there is nothing
+/// to find, as before.
+#[tokio::test]
+async fn hosted_find_printers_shows_only_helpers() {
+    use common::fake_helper::{Allow, entry, fake_helper};
+    use rollcall::tunnel::frame::ListEntry;
+
+    let pool = test_db().await;
+    // Something to find, were Rollcall to look itself.
+    let st = AppState {
+        discovery: Arc::new(rollcall::discover::Discovery::fixed(
+            rollcall::discover::Report {
+                found: vec![rollcall::discover::Found {
+                    kind: rollcall::models::ConnectionKind::Bambu,
+                    host: "192.168.1.50".into(),
+                    name: None,
+                    serial: None,
+                    model: None,
+                }],
+                notes: vec!["a note".into()],
+            },
+        )),
+        ..state(pool.clone())
+    };
+    let admin = signed_in(st.clone()).await;
+    let (sam, _) = as_user_in(st.clone(), "sam").await;
+    let (vic, vic_id) = as_user_in(st.clone(), "vic").await;
+    let (status, body) = call(
+        &admin,
+        Method::PUT,
+        &format!("/users/{vic_id}"),
+        Some(json!({ "role": "viewer" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    // No helper: nothing to find, for anyone.
+    for app in [&admin, &sam] {
+        let (status, body) = call(app, Method::GET, "/printer-discovery", None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+        assert_eq!(body["error"]["message"], NO_DISCOVERY);
+    }
+
+    // A helper that is paired and away: nothing found, and why.
+    let (helper_id, key, url) = workshop(&st, &admin).await;
+    for app in [&admin, &sam] {
+        let (status, body) = call(app, Method::GET, "/printer-discovery", None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(
+            body,
+            json!({
+                "printers": [],
+                "notes": ["Workshop isn't connected, so its printers aren't listed. \
+                           Start the helper on your network."],
+            })
+        );
+    }
+
+    // Connected, with nothing on its list yet, as a helper is right after
+    // it was paired: nothing found, and what to do about it.
+    let helper = fake_helper(&url, &key, Allow::default()).await;
+    for _ in 0..400 {
+        if st.helpers.lists().len() == 1 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    for app in [&admin, &sam] {
+        let (status, body) = call(app, Method::GET, "/printer-discovery", None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(
+            body,
+            json!({
+                "printers": [],
+                "notes": ["Workshop has no printers on its list. Add your printers on the \
+                           helper's own page."],
+            })
+        );
+    }
+    helper.stop().await;
+    for _ in 0..400 {
+        if st.helpers.lists().is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+
+    let allow = Allow {
+        entries: vec![
+            ListEntry {
+                name: Some("Voron".into()),
+                ..entry("moonraker", "192.168.1.9", &[7125])
+            },
+            ListEntry {
+                serial: Some("01P00A123456789".into()),
+                model: Some("C11".into()),
+                ..entry("bambu", "192.168.1.50", &[8883, 990])
+            },
+        ],
+    };
+    let _helper = fake_helper(&url, &key, allow).await;
+    for _ in 0..400 {
+        if st.helpers.lists().first().is_some_and(|l| l.2.len() == 2) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    let through = json!({ "id": helper_id, "name": "Workshop" });
+    let expected = json!({
+        "printers": [
+            { "kind": "moonraker", "host": "192.168.1.9", "name": "Voron", "serial": null,
+              "model": null, "set_up": false, "helper": through },
+            { "kind": "bambu", "host": "192.168.1.50", "name": null,
+              "serial": "01P00A123456789", "model": "C11", "set_up": false,
+              "helper": through },
+        ],
+        "notes": [],
+    });
+    for on in [false, true] {
+        store_switch(&pool, on).await;
+        for (who, app) in [("an admin", &admin), ("a member", &sam)] {
+            let (status, body) = call(app, Method::GET, "/printer-discovery", None).await;
+            assert_eq!(status, StatusCode::OK, "{who}, switch {on}: {body}");
+            assert_eq!(body, expected, "{who}, switch {on}");
+            // A scan is Rollcall looking itself: still off.
+            let (status, body) = call(
+                app,
+                Method::POST,
+                "/printer-discovery/scan",
+                Some(json!({ "range": "192.168.1.0/24" })),
+            )
+            .await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{who}: {body}");
+            assert_eq!(body["error"]["message"], NO_DISCOVERY, "{who}");
+        }
+        let (status, body) = call(&vic, Method::GET, "/printer-discovery", None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "switch {on}: {body}");
     }
 }

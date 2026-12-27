@@ -1159,7 +1159,7 @@ export interface paths {
         post?: never;
         /**
          * Remove a helper
-         * @description The helper's key stops working and its connection to Rollcall is closed at once. Every printer connection that went through it is turned off and left without a helper (`disabled` names the printers): none goes on to reach its printer another way until someone chooses one.
+         * @description The helper's key stops working and its connection to Rollcall is closed at once. Every printer connection that went through it is turned off and left without a helper (`disabled` names the printers): none goes on to reach its printer another way until someone chooses one. Rollcall keeps that each lost its helper (`helper_removed` on the connection), and turns none of them on again until a save names another helper or says `direct: true`.
          */
         delete: operations["helpers_remove"];
         options?: never;
@@ -2388,8 +2388,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Find the printers that announce themselves on the local network
-         * @description Listens for 6 seconds for Bambu Lab printers' announcements and for Klipper (Moonraker), OctoPrint and PrusaLink over mDNS, then answers. One search runs at a time, a listen or a scan. For admins, and for others while an admin has local network addresses on for everyone. Rollcall in a container on its own network hears nothing: scan an address range instead.
+         * Find the printers that announce themselves on the local network, and those on the helpers' lists
+         * @description Listens for 6 seconds for Bambu Lab printers' announcements and for Klipper (Moonraker), OctoPrint and PrusaLink over mDNS, then answers. One search runs at a time, a listen or a scan. For admins, and for others while an admin has local network addresses on for everyone. Rollcall in a container on its own network hears nothing: scan an address range instead. After those come the printers on the list of each helper that is connected, each with its `helper`: no helper is asked to look, the list is what it has sent. They are for the accounts that may connect a printer through a helper, which elsewhere than on a hosted Rollcall are the same accounts. A paired helper that shows no printer is named in `notes`, with what to do: it isn't connected, or its list is empty. A hosted Rollcall doesn't listen: once a helper is paired it answers at once, with the helpers' lists only, for admins and members.
          */
         get: operations["printer_discovery_listen"];
         put?: never;
@@ -2466,7 +2466,7 @@ export interface paths {
         get?: never;
         /**
          * Set up or change a printer's connection
-         * @description Every save says how the printer is reached, in `helper_id`, which must be there. A helper's id: through that helper. The helper connects to the printer on its own network, so the address is one of that network and isn't held to where your account may connect from Rollcall. Who may: admins; members too on a hosted Rollcall, and elsewhere while an admin has local network addresses on for everyone; a view-only account never. `null`: Rollcall connects to the printer itself, also when the connection went through a helper before; a hosted Rollcall saves no such connection. A save that leaves `helper_id` out is refused. Changing only the helper keeps the saved secret and the certificate a Bambu Lab printer is trusted by; another kind or address forgets both, and another serial number the certificate.
+         * @description Every save says how the printer is reached, in `helper_id`, which must be there. A helper's id: through that helper. The helper connects to the printer on its own network, so the address is one of that network and isn't held to where your account may connect from Rollcall. Who may: admins; members too on a hosted Rollcall, and elsewhere while an admin has local network addresses on for everyone; a view-only account never. `null`: Rollcall connects to the printer itself, also when the connection went through a helper before; a hosted Rollcall saves no such connection. A save that leaves `helper_id` out is refused. Changing only the helper keeps the saved secret and the certificate a Bambu Lab printer is trusted by; another kind or address forgets both, and another serial number the certificate. A connection whose helper was removed (`helper_removed`) is off and names no helper. For it `helper_id: null` alone is what it was left with, not a choice: to turn it on, name a helper, or send `helper_id: null` with `direct: true` for Rollcall to connect to the printer itself. Either clears `helper_removed`. A save that leaves it off needs neither. An account that may no longer use a helper can still turn its connection through one off: a save that names the helper the connection has, with `enabled: false` and nothing else changed, is not held to who may use a helper.
          */
         put: operations["printer_connections_save"];
         post?: never;
@@ -4907,11 +4907,16 @@ export interface components {
          * @enum {string}
          */
         Finish: "matte" | "glossy" | "silk" | "translucent" | "sparkle" | "glow" | "marble" | "wood" | "carbon";
-        /** @description A printer found on the local network, to fill in a connection with. */
+        /**
+         * @description A printer found, to fill in a connection with: on the network Rollcall
+         *     is on, or on a helper's list.
+         */
         FoundPrinter: {
+            helper: components["schemas"]["ConnectionHelper"] | null;
             /**
              * @description What goes in the connection's address: an IP address, with the port
-             *     when it isn't the one this kind of printer usually has.
+             *     when it isn't the one this kind of printer usually has. With a
+             *     `helper`, an address on the helper's network, which may be a name.
              */
             host: string;
             kind: components["schemas"]["ConnectionKind"];
@@ -4922,7 +4927,9 @@ export interface components {
             serial: string | null;
             /**
              * @description One of your printers already has a connection to it: one at this
-             *     address, or for a Bambu Lab printer one with this serial number.
+             *     address that goes the same way (through this `helper`, or from
+             *     Rollcall itself), or for a Bambu Lab printer one with this serial
+             *     number.
              */
             set_up: boolean;
         };
@@ -6955,6 +6962,13 @@ export interface components {
             has_secret: boolean;
             helper: components["schemas"]["ConnectionHelper"] | null;
             /**
+             * @description The helper this connection went through was removed, and nobody has
+             *     chosen since how the printer is reached now. The connection is off,
+             *     and a save turns it on again only when it names a helper or says
+             *     `direct: true`.
+             */
+            helper_removed: boolean;
+            /**
              * @description The printer's address. With a `helper`, it is an address on the
              *     helper's network, as the helper's list has it.
              */
@@ -7313,6 +7327,14 @@ export interface components {
         };
         /** @description `PUT /api/printers/{id}/connection`. */
         SaveConnection: {
+            /**
+             * @description True, with `helper_id: null`: Rollcall connecting to the printer
+             *     itself is what was chosen. Needed only to turn on a connection
+             *     whose helper was removed (`helper_removed`), where `helper_id: null`
+             *     alone would be what the connection was left with, not a choice.
+             *     Anywhere else it changes nothing. Refused together with a helper.
+             */
+            direct?: boolean;
             enabled?: boolean;
             /**
              * Format: uuid
@@ -13375,7 +13397,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description On a hosted Rollcall, where looking for printers is off. */
+            /** @description On a hosted Rollcall that has no paired helper: there is nowhere to find a printer. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -13436,7 +13458,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description On a hosted Rollcall, where looking for printers is off. */
+            /** @description On a hosted Rollcall, which scans nothing: no helper is asked to scan either. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -13575,7 +13597,7 @@ export interface operations {
                     "application/json": components["schemas"]["PrinterConnection"];
                 };
             };
-            /** @description Something in the connection isn't right; `helper_id` is left out; the helper named isn't there (any more) or isn't paired yet; or this Rollcall is hosted and `helper_id` is `null`: there printers connect through a Rollcall helper. */
+            /** @description Something in the connection isn't right; `helper_id` is left out; a helper is named together with `direct: true`; the helper named isn't there (any more) or isn't paired yet; the connection's helper was removed and the save turns it on without naming a helper or saying `direct: true`; or this Rollcall is hosted and `helper_id` is `null`: there printers connect through a Rollcall helper. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -13584,7 +13606,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description The address is one your account may not connect to from Rollcall. With a helper: a view-only account, or a member while only admins may use a helper. */
+            /** @description The address is one your account may not connect to from Rollcall. With a helper: a view-only account, or a member while only admins may use a helper, unless the save only turns the connection off. */
             403: {
                 headers: {
                     [name: string]: unknown;

@@ -28,6 +28,10 @@ pub struct Stored {
     /// The helper the connection goes through. None: Rollcall connects to
     /// the printer itself.
     pub helper_id: Option<Uuid>,
+    /// The helper it went through was removed, and no save has said since
+    /// how the printer is reached now. It is off, and stays off until one
+    /// does.
+    pub helper_removed: bool,
 }
 
 impl Stored {
@@ -54,8 +58,30 @@ pub const NO_HELPER: &str = "That helper isn't in Rollcall. Choose another helpe
 /// What saving says when it isn't said how the printer is reached.
 pub const NO_WAY: &str = "Choose a helper, or none.";
 
+/// What saving says of a printer whose helper was removed, when the save
+/// turns it on without saying how it is reached now.
+pub const CHOOSE_A_WAY: &str = "This printer's helper was removed. Choose how Rollcall reaches \
+                                it before you turn it on: through a helper, or directly.";
+
+/// What saving says when it names a helper and says `direct` too.
+pub const BOTH_WAYS: &str = "Choose a helper or a direct connection, not both.";
+
+/// The way a save names, when it names one properly: `Some(helper)`
+/// through that helper, `None` from Rollcall itself. Refused when the save
+/// doesn't say ([`NO_WAY`]), or says both ([`BOTH_WAYS`]).
+pub fn way(input: &SaveConnection) -> AppResult<Option<Uuid>> {
+    let Some(helper_id) = input.helper_id else {
+        return Err(AppError::BadRequest(NO_WAY.into()));
+    };
+    if helper_id.is_some() && input.direct {
+        return Err(AppError::BadRequest(BOTH_WAYS.into()));
+    }
+    Ok(helper_id)
+}
+
 const COLUMNS: &str = "c.printer_id, p.owner_id, c.kind, c.host, c.serial, c.username, \
-                       c.secret, c.enabled, c.cert_pin, c.cert_seen, c.helper_id";
+                       c.secret, c.enabled, c.cert_pin, c.cert_seen, c.helper_id, \
+                       c.helper_removed";
 
 pub async fn list(pool: &Db, me: Uuid) -> AppResult<Vec<Stored>> {
     let rows: Vec<Stored> = pool
@@ -131,10 +157,18 @@ pub async fn own_printer(pool: &Db, me: Uuid, printer_id: Uuid) -> AppResult<()>
 /// so. A helper that isn't there, or isn't paired, is refused
 /// ([`NO_HELPER`]) and nothing is saved. The saved secret stays with the
 /// printer when only the way to it changes, as its certificate does.
+///
+/// A connection that lost its helper (`helper_removed`) names none, like
+/// one that never had one, so for it "no helper" is what it was left with
+/// and not yet a choice. It is turned on only by a save that names a
+/// helper, or that says `direct` with no helper ([`CHOOSE_A_WAY`]). Such
+/// a save is the choice, and the connection is one like any other after
+/// it. A save that leaves it off may leave the choice for later.
 pub async fn save(pool: &Db, me: Uuid, printer_id: Uuid, input: SaveConnection) -> AppResult<()> {
-    let Some(helper_id) = input.helper_id else {
-        return Err(AppError::BadRequest(NO_WAY.into()));
-    };
+    let helper_id = way(&input)?;
+    // Whether this save says how the printer is reached, beyond repeating
+    // what a connection without a helper has anyway.
+    let chosen = helper_id.is_some() || input.direct;
     own_printer(pool, me, printer_id).await?;
     let host = input.host.trim().to_string();
     if host.is_empty() || host.contains(['/', ' ']) {
@@ -217,6 +251,22 @@ pub async fn save(pool: &Db, me: Uuid, printer_id: Uuid, input: SaveConnection) 
             return Err(AppError::BadRequest(NO_HELPER.into()));
         }
     }
+    // Read as the row is written, and held: a helper's removal that came
+    // after `existing` was read has either marked the row by now, or waits
+    // for this save and marks it then.
+    let lost_helper: bool = tx
+        .scalar_opt(
+            q(format!(
+                "SELECT helper_removed FROM printer_connections WHERE printer_id = $1{}",
+                for_update(tx.backend())
+            ))
+            .bind(printer_id),
+        )
+        .await?
+        .unwrap_or(false);
+    if lost_helper && !chosen && input.enabled {
+        return Err(AppError::BadRequest(CHOOSE_A_WAY.into()));
+    }
     if existing.is_some() {
         tx.run(
             q(r#"
@@ -229,7 +279,7 @@ pub async fn save(pool: &Db, me: Uuid, printer_id: Uuid, input: SaveConnection) 
                                  THEN cert_seen ELSE NULL END,
                 kind = $2, host = $3, serial = $4, username = $5,
                 secret = CASE WHEN $9 THEN COALESCE($6, secret) ELSE $6 END,
-                enabled = $7, updated_at = $8, helper_id = $11
+                enabled = $7, updated_at = $8, helper_id = $11, helper_removed = $12
             WHERE printer_id = $1
             "#)
             .bind(printer_id)
@@ -242,7 +292,8 @@ pub async fn save(pool: &Db, me: Uuid, printer_id: Uuid, input: SaveConnection) 
             .bind(now())
             .bind(same_printer)
             .bind(keeps_pin)
-            .bind(helper_id),
+            .bind(helper_id)
+            .bind(lost_helper && !chosen),
         )
         .await?;
     } else {

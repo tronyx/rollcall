@@ -142,6 +142,11 @@ pub struct PrinterConnection {
     /// printer, on its own network. None: Rollcall connects to the printer
     /// itself.
     pub helper: Option<ConnectionHelper>,
+    /// The helper this connection went through was removed, and nobody has
+    /// chosen since how the printer is reached now. The connection is off,
+    /// and a save turns it on again only when it names a helper or says
+    /// `direct: true`.
+    pub helper_removed: bool,
     pub serial: Option<String>,
     pub username: Option<String>,
     pub has_secret: bool,
@@ -186,6 +191,13 @@ pub struct SaveConnection {
     #[serde(default, deserialize_with = "said")]
     #[schema(value_type = Option<Uuid>, required = true)]
     pub helper_id: Option<Option<Uuid>>,
+    /// True, with `helper_id: null`: Rollcall connecting to the printer
+    /// itself is what was chosen. Needed only to turn on a connection
+    /// whose helper was removed (`helper_removed`), where `helper_id: null`
+    /// alone would be what the connection was left with, not a choice.
+    /// Anywhere else it changes nothing. Refused together with a helper.
+    #[serde(default)]
+    pub direct: bool,
     pub serial: Option<String>,
     pub username: Option<String>,
     /// The access code, password or API key. Leave it out to keep the one

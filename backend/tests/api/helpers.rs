@@ -76,6 +76,7 @@ fn bambu(host: &str) -> SaveConnection {
         secret: None,
         enabled: false,
         helper_id: Some(None),
+        direct: false,
     }
 }
 
@@ -329,6 +330,8 @@ async fn helpers_are_backed_up_without_codes() {
     assert!(h.paired);
     let c = connections::get(&pool, printer).await.unwrap().unwrap();
     assert_eq!(c.helper_id, Some(helper));
+    // It hadn't lost its helper when the backup was made.
+    assert!(!c.helper_removed, "{c:?}");
 
     // The one that was waiting had only a code, which a backup doesn't
     // hold, so it could never be paired: it is gone, like the one added
@@ -356,6 +359,28 @@ async fn helpers_are_backed_up_without_codes() {
     .await
     .unwrap();
     assert_eq!(again, None);
+
+    // That a printer lost its helper is in a backup too: a restore doesn't
+    // make it a connection that never had one.
+    assert_eq!(helpers::remove(&pool, helper).await.unwrap(), vec![printer]);
+    let (status, file) = call(&app, Method::POST, "/admin/backups", None).await;
+    assert_eq!(status, StatusCode::CREATED, "{file}");
+    let name = file["name"].as_str().unwrap();
+    pool.run(
+        q("UPDATE printer_connections SET helper_removed = $2 WHERE printer_id = $1")
+            .bind(printer)
+            .bind(false),
+    )
+    .await
+    .unwrap();
+    let uri = format!("/admin/backups/{name}/restore");
+    let (status, r) = call(&app, Method::POST, &uri, None).await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    let c = connections::get(&pool, printer).await.unwrap().unwrap();
+    assert_eq!(
+        (c.enabled, c.helper_id, c.helper_removed),
+        (false, None, true)
+    );
     std::fs::remove_dir_all(uploads).ok();
     std::fs::remove_dir_all(backups).ok();
 }
