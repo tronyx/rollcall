@@ -109,6 +109,25 @@ pub async fn redeem(
     at: DateTime<Utc>,
     key_hash: &[u8],
 ) -> AppResult<Option<Uuid>> {
+    // Helpers that send one code at the same moment can deadlock on MySQL
+    // and MariaDB, whose row locks on the indexes cross. The one undone
+    // tries again and finds the code spent, or still there if the other
+    // trade was undone too.
+    let mut tries = 0;
+    loop {
+        match try_redeem(pool, code_hash, at, key_hash).await {
+            Err(e) if tries < 2 && crate::db::lost_a_race(&e) => tries += 1,
+            done => return Ok(done?),
+        }
+    }
+}
+
+async fn try_redeem(
+    pool: &Db,
+    code_hash: &[u8],
+    at: DateTime<Utc>,
+    key_hash: &[u8],
+) -> Result<Option<Uuid>, sqlx::Error> {
     // The update and reading whose it was are one step: when the read
     // fails, the update is undone with it, and the code still works. A
     // trade that changed nothing leaves by undoing nothing.
