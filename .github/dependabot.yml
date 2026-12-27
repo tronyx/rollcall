@@ -58,3 +58,11 @@ updates:
       # Remove this once svelte-check supports 7.
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
+      # Svelte 5.63 deprecates {@const}, actions (use:) and class: directives,
+      # which both apps use, and svelte-check fails on the warnings. Svelte and
+      # SvelteKit stay at these versions until the apps move to the new
+      # syntax; remove these two entries in that change.
+      - dependency-name: "svelte"
+        versions: [">5.60.0"]
+      - dependency-name: "@sveltejs/kit"
+        versions: [">3.4.1"]
