@@ -68,6 +68,8 @@ rand_core = { version = "0.6", features = ["getrandom"] }
 sha2 = "0.11"
 mime_guess = "2"
 regex = "1"
+# Times in the page's API (RFC 3339), and when a suggestion was last seen.
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
 
 [features]
 # Rollcall's own API tests only: a tunnel and a pairing request without TLS,

@@ -9,7 +9,10 @@
 //!   body included: past it, the answer is a 408 and the connection closes;
 //! - a connection closes 60 s after its last answer was handed over, or
 //!   after the handshake, when no new request has come. Bytes trickling in
-//!   or out don't extend it.
+//!   or out don't extend it;
+//! - a connection 10 minutes old is closed once the answer it is giving
+//!   has been handed over (at once when it is giving none), so one address
+//!   can't hold its 8 for good with a request now and then.
 
 use super::{DRAIN, error};
 use axum::{
@@ -43,6 +46,9 @@ pub(crate) struct Limits {
     pub(crate) headers: Duration,
     pub(crate) request: Duration,
     pub(crate) idle: Duration,
+    /// However busy, a connection is closed after the answer it is giving
+    /// once it is this old.
+    pub(crate) lifetime: Duration,
     pub(crate) connections: usize,
     pub(crate) per_address: usize,
 }
@@ -54,6 +60,7 @@ impl Default for Limits {
             headers: Duration::from_secs(30),
             request: Duration::from_secs(30),
             idle: Duration::from_secs(60),
+            lifetime: Duration::from_secs(10 * 60),
             connections: 64,
             per_address: 8,
         }
@@ -167,7 +174,8 @@ async fn serve_one<S>(
 ) where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
 {
-    let deadline = Deadline::new(Instant::now() + limits.idle);
+    let born = Instant::now();
+    let deadline = Deadline::new(born + limits.idle);
     let watched = deadline.clone();
     let service =
         hyper::service::service_fn(move |mut req: hyper::Request<hyper::body::Incoming>| {
@@ -209,6 +217,14 @@ async fn serve_one<S>(
         _ = connection.as_mut() => {}
         // Dropping the connection closes it.
         () = watched.passed() => {}
+        // Old enough: the answer under way, if any, is finished first.
+        () = tokio::time::sleep_until(born + limits.lifetime) => {
+            connection.as_mut().graceful_shutdown();
+            tokio::select! {
+                _ = connection.as_mut() => {}
+                () = watched.passed() => {}
+            }
+        }
         () = shutdown.cancelled() => {
             connection.as_mut().graceful_shutdown();
             tokio::select! {
@@ -329,7 +345,9 @@ mod tests {
         std::fs::write(ui.0.join("index.html"), "<!doctype html>").unwrap();
         std::fs::write(ui.0.join("big.bin"), vec![7u8; 32 << 20]).unwrap();
         let store = Arc::new(Store::open(&dir.0).unwrap());
-        let app = super::super::app(super::super::Auth::new(store).unwrap(), &ui.0);
+        let status = tokio::sync::watch::channel(crate::link::LinkStatus::Unpaired).1;
+        let api = super::super::Api::new(store.clone(), status);
+        let app = super::super::app(super::super::Auth::new(store).unwrap(), api, &ui.0);
         let (tls, _) = super::super::cert::load_or_make(&dir.0).unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -427,6 +445,70 @@ mod tests {
             .unwrap();
         let answer = read_all(&mut stream).await;
         assert!(answer.starts_with(b"HTTP/1.1 200"));
+    }
+
+    /// One whole answer on a connection kept open, or none when the
+    /// connection closed first.
+    async fn read_answer(stream: &mut TlsStream<TcpStream>) -> Option<String> {
+        let mut got = Vec::new();
+        let mut byte = [0u8; 1];
+        while !got.ends_with(b"\r\n\r\n") {
+            match stream.read(&mut byte).await {
+                Ok(1) => got.push(byte[0]),
+                _ => return None,
+            }
+        }
+        let head = String::from_utf8_lossy(&got).to_ascii_lowercase();
+        let length: usize = head
+            .lines()
+            .find_map(|line| line.strip_prefix("content-length:"))
+            .map_or(0, |n| n.trim().parse().unwrap());
+        let mut body = vec![0u8; length];
+        stream.read_exact(&mut body).await.ok()?;
+        got.extend_from_slice(&body);
+        Some(String::from_utf8_lossy(&got).into_owned())
+    }
+
+    #[tokio::test]
+    async fn a_connection_is_closed_once_it_is_old_enough() {
+        let server = running(Limits {
+            lifetime: SHORT,
+            idle: Duration::from_secs(30),
+            ..Limits::default()
+        })
+        .await;
+        let mut stream = connect(server.addr).await.unwrap();
+        let started = std::time::Instant::now();
+        let mut answers = 0;
+        // A request well within the idle time, again and again: past its
+        // lifetime the connection is closed after an answer, whole.
+        loop {
+            assert!(started.elapsed() < Duration::from_secs(5), "{answers}");
+            let sent = stream
+                .write_all(b"GET /api/session HTTP/1.1\r\nHost: localhost\r\n\r\n")
+                .await;
+            if sent.is_err() {
+                break;
+            }
+            match read_answer(&mut stream).await {
+                Some(answer) => {
+                    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+                    assert!(answer.ends_with('}'), "{answer}");
+                    answers += 1;
+                }
+                None => break,
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(started.elapsed() >= SHORT);
+        assert!(answers >= 2, "{answers}");
+        // A new connection is taken as ever.
+        let mut again = connect(server.addr).await.unwrap();
+        again
+            .write_all(b"GET /api/session HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            .await
+            .unwrap();
+        assert!(read_answer(&mut again).await.is_some());
     }
 
     #[tokio::test]

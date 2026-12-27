@@ -16,6 +16,7 @@ pub mod pair;
 pub mod relay;
 pub mod state;
 pub mod trust;
+pub mod watch;
 pub mod web;
 
 // A tunnel without TLS is for tests on one machine. A build that can be

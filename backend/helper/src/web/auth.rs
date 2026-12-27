@@ -420,7 +420,7 @@ fn refuse_password(password: &str) -> Option<Response> {
 
 /// A JSON body whose refusal (not JSON, a field missing, no JSON
 /// `Content-Type`) is in the API's error shape.
-struct Body<T>(T);
+pub(crate) struct Body<T>(pub(crate) T);
 
 impl<T, S> FromRequest<S> for Body<T>
 where
@@ -447,7 +447,7 @@ fn signed_in(cookie: HeaderValue) -> Response {
     res
 }
 
-fn failed() -> Response {
+pub(crate) fn failed() -> Response {
     error(
         StatusCode::INTERNAL_SERVER_ERROR,
         "internal",

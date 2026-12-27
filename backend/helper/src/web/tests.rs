@@ -14,7 +14,7 @@ use tracing_subscriber::fmt::MakeWriter;
 
 /// What the helper logged while a test ran.
 #[derive(Clone, Default)]
-struct Logs(Arc<Mutex<Vec<u8>>>);
+pub(crate) struct Logs(Arc<Mutex<Vec<u8>>>);
 
 impl std::io::Write for Logs {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
@@ -35,7 +35,7 @@ impl<'a> MakeWriter<'a> for Logs {
 
 impl Logs {
     /// Everything at every level, to this test's thread.
-    fn capture() -> (Logs, DefaultGuard) {
+    pub(crate) fn capture() -> (Logs, DefaultGuard) {
         let logs = Logs::default();
         let subscriber = tracing_subscriber::fmt()
             .with_max_level(tracing::Level::TRACE)
@@ -45,7 +45,7 @@ impl Logs {
         (logs.clone(), tracing::subscriber::set_default(subscriber))
     }
 
-    fn text(&self) -> String {
+    pub(crate) fn text(&self) -> String {
         String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
     }
 
@@ -62,18 +62,18 @@ impl Logs {
     }
 }
 
-const HOME: &str = "192.168.1.20:50000";
+pub(crate) const HOME: &str = "192.168.1.20:50000";
 const PASSWORD: &str = "correct horse battery";
 const SCRIPT: &str = "document.documentElement.dataset.mode = 'dark';";
 
 /// A helper's page, as at its first start.
-struct Page {
-    dir: Dir,
+pub(crate) struct Page {
+    pub(crate) dir: Dir,
     _ui: Dir,
-    store: Arc<Store>,
-    app: axum::Router,
+    pub(crate) store: Arc<Store>,
+    pub(crate) app: axum::Router,
     code: String,
-    logs: Logs,
+    pub(crate) logs: Logs,
     _guard: DefaultGuard,
 }
 
@@ -90,12 +90,22 @@ fn ui() -> Dir {
 }
 
 fn page() -> Page {
+    page_with(None, Api::new)
+}
+
+/// A helper's page on `store` (a new one when none), with the API `api`
+/// makes from it and a tunnel that isn't paired.
+pub(crate) fn page_with(
+    store: Option<Arc<Store>>,
+    api: impl FnOnce(Arc<Store>, tokio::sync::watch::Receiver<crate::link::LinkStatus>) -> Api,
+) -> Page {
     let (logs, guard) = Logs::capture();
     let dir = Dir::new();
     let ui = ui();
-    let store = Arc::new(Store::open(&dir.0).unwrap());
+    let store = store.unwrap_or_else(|| Arc::new(Store::open(&dir.0).unwrap()));
     let auth = Auth::new(store.clone()).unwrap();
-    let app = app(auth, &ui.0);
+    let status = tokio::sync::watch::channel(crate::link::LinkStatus::Unpaired).1;
+    let app = app(auth, api(store.clone(), status), &ui.0);
     let codes = logs.codes();
     assert_eq!(codes.len(), 1, "{}", logs.text());
     Page {
@@ -110,11 +120,16 @@ fn page() -> Page {
 }
 
 /// A request as the helper's page sends one, from `from`.
-fn request(method: &str, uri: &str, body: Option<Value>, cookie: Option<&str>) -> Request<Body> {
+pub(crate) fn request(
+    method: &str,
+    uri: &str,
+    body: Option<Value>,
+    cookie: Option<&str>,
+) -> Request<Body> {
     request_from(method, uri, body, cookie, HOME, true)
 }
 
-fn request_from(
+pub(crate) fn request_from(
     method: &str,
     uri: &str,
     body: Option<Value>,
@@ -141,18 +156,18 @@ fn request_from(
     request
 }
 
-async fn send(app: &axum::Router, request: Request<Body>) -> Response {
+pub(crate) async fn send(app: &axum::Router, request: Request<Body>) -> Response {
     app.clone().oneshot(request).await.unwrap()
 }
 
-async fn json_of(response: Response) -> Value {
+pub(crate) async fn json_of(response: Response) -> Value {
     let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
         .await
         .unwrap();
     serde_json::from_slice(&bytes).unwrap()
 }
 
-async fn message(response: Response) -> String {
+pub(crate) async fn message(response: Response) -> String {
     json_of(response).await["error"]["message"]
         .as_str()
         .unwrap()
@@ -172,7 +187,7 @@ fn cookie(response: &Response) -> String {
 
 impl Page {
     /// Sets the password with the logged code: the cookie it signs in with.
-    async fn set_up(&self) -> String {
+    pub(crate) async fn set_up(&self) -> String {
         let response = send(
             &self.app,
             request(
@@ -226,7 +241,8 @@ async fn first_start_logs_a_setup_code_once() {
     let codes = logs.codes();
     assert_eq!(codes.len(), 1, "{}", logs.text());
     assert_ne!(codes[0], page.code);
-    let app = app(auth, &page._ui.0);
+    let status = tokio::sync::watch::channel(crate::link::LinkStatus::Unpaired).1;
+    let app = app(auth, Api::new(page.store.clone(), status), &page._ui.0);
     let old = send(
         &app,
         request(

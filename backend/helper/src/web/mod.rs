@@ -1,12 +1,14 @@
 //! The helper's own page: HTTPS on port 8443 with a certificate it makes
-//! itself ([`cert`]), a password and sessions ([`auth`]), and the built
-//! page's files ([`static_files`]).
+//! itself ([`cert`]), a password and sessions ([`auth`]), the page's own
+//! API ([`api`]), and the built page's files ([`static_files`]).
 
+pub mod api;
 pub mod auth;
 pub mod cert;
 mod server;
 pub mod static_files;
 
+pub use api::Api;
 pub use auth::Auth;
 pub use server::serve;
 
@@ -30,8 +32,9 @@ const MAX_BODY: usize = 64 * 1024;
 
 /// The page: its API behind [`auth::guard`], and the built page from `ui`
 /// for every other path.
-pub fn app(auth: Auth, ui: &Path) -> Router {
+pub fn app(auth: Auth, api: Api, ui: &Path) -> Router {
     let api = auth::routes()
+        .merge(api::routes().with_state(api))
         .route("/api/{*rest}", any(no_such_route))
         .layer(axum::extract::DefaultBodyLimit::max(MAX_BODY))
         .layer(middleware::from_fn_with_state(auth.clone(), auth::guard))
@@ -109,4 +112,4 @@ pub(crate) fn base64(bytes: &[u8]) -> String {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

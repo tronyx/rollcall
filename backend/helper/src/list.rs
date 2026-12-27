@@ -5,6 +5,7 @@
 //! ports that may be connected to at it. [`Gate`] answers for every
 //! connection Rollcall asks for; anything not on the list is refused.
 
+use chrono::{DateTime, Utc};
 use rollcall_link::ConnectionKind;
 use rollcall_link::addr;
 use rollcall_link::discover::{self, Found};
@@ -41,11 +42,23 @@ pub struct Entry {
 /// can approve it or not.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Suggestion {
+    /// How the page names it: discovery adds and drops suggestions while
+    /// the page is open, so a place in the list would name another one.
+    #[serde(default = "Uuid::new_v4")]
+    pub id: Uuid,
     pub found: Found,
     /// The entry this would move: a printer already on the list, now at
     /// another address.
     #[serde(default)]
     pub moves: Option<Uuid>,
+    /// Who told of it: where an announcement came from, which isn't always
+    /// the address it names. None when that isn't known (mDNS).
+    #[serde(default)]
+    pub source: Option<IpAddr>,
+    /// When it was last found (to the hour): one not found for a day is
+    /// dropped.
+    #[serde(default = "Utc::now")]
+    pub seen: DateTime<Utc>,
 }
 
 /// Why an entry can't be added.

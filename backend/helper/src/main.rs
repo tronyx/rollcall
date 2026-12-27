@@ -1,11 +1,11 @@
 use rollcall_helper::link::{self, LinkStatus, TlsConnector};
 use rollcall_helper::state::Store;
-use rollcall_helper::web::{self, Auth, static_files};
+use rollcall_helper::watch;
+use rollcall_helper::web::{self, Api, Auth, static_files};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
 /// Where the helper keeps its files when `HELPER_DATA` doesn't say.
@@ -58,7 +58,9 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let app = web::app(auth, &ui);
+    // How the tunnel is, for the page.
+    let (status, status_out) = tokio::sync::watch::channel(LinkStatus::Connecting);
+    let app = web::app(auth, Api::new(store.clone(), status_out), &ui);
 
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -80,8 +82,9 @@ fn main() -> ExitCode {
         };
         tracing::info!("the helper's page is on https://<this machine>:{port}/");
         let shutdown = CancellationToken::new();
-        let (status, _) = watch::channel(LinkStatus::Connecting);
         let connector = Arc::new(TlsConnector::new(store.clone()));
+        // Listens for printers all the time, paired or not.
+        let watching = tokio::spawn(watch::run(store.clone(), shutdown.clone()));
         // Not paired, the tunnel waits until the helper is.
         let tunnel = tokio::spawn(link::run(store, connector, status, shutdown.clone()));
         let page = tokio::spawn(web::serve(listener, tls, app, shutdown.clone()));
@@ -93,6 +96,7 @@ fn main() -> ExitCode {
         let _ = tokio::join!(
             tokio::time::timeout(STOP_TIMEOUT, tunnel),
             tokio::time::timeout(web::DRAIN + Duration::from_secs(1), page),
+            tokio::time::timeout(STOP_TIMEOUT, watching),
         );
         ExitCode::SUCCESS
     })

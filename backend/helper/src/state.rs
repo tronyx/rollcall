@@ -152,11 +152,24 @@ impl Store {
     /// Changes the state and writes it. When the write fails, the state
     /// stays as it was.
     pub fn update(&self, f: impl FnOnce(&mut State)) -> Result<(), StateError> {
+        self.update_if(|state| {
+            f(state);
+            true
+        })
+        .map(|_| ())
+    }
+
+    /// [`Store::update`] when `f` says it changed something (true), and
+    /// nothing at all, no write and no change told, when it says not.
+    /// Whether it wrote.
+    pub fn update_if(&self, f: impl FnOnce(&mut State) -> bool) -> Result<bool, StateError> {
         // Held through the write, so two changes can't pass each other on
         // the way to the file.
         let mut state = lock(&self.state);
         let mut next = state.clone();
-        f(&mut next);
+        if !f(&mut next) {
+            return Ok(false);
+        }
         let path = self.dir.join(STATE_FILE);
         let text = serde_json::to_vec_pretty(&next).map_err(|error| StateError::Io {
             path: path.clone(),
@@ -166,7 +179,7 @@ impl Store {
         write_atomic(&path, &text)?;
         *state = next;
         self.changed();
-        Ok(())
+        Ok(true)
     }
 
     /// The key Rollcall gave this helper, or none when it isn't paired.
@@ -361,6 +374,9 @@ pub(crate) mod tests {
             address: Some("https://rollcall.example.com".into()),
             name: "Garage".into(),
             suggestions: vec![Suggestion {
+                id: Uuid::new_v4(),
+                source: None,
+                seen: "2026-12-27T10:00:00Z".parse().unwrap(),
                 found: Found {
                     kind: ConnectionKind::Bambu,
                     host: "192.168.1.61".into(),
@@ -547,6 +563,35 @@ pub(crate) mod tests {
         std::fs::remove_dir_all(&dir.0).unwrap();
         assert!(store.update(|s| s.name = "Other".into()).is_err());
         assert!(!changes.has_changed().unwrap());
+    }
+
+    #[test]
+    fn update_if_writes_only_a_change() {
+        let dir = Dir::new();
+        let store = Store::open(&dir.0).unwrap();
+        let changes = store.changes();
+        // Nothing to change: nothing written, nothing told.
+        assert!(
+            !store
+                .update_if(|s| {
+                    s.name = "Garage".into();
+                    false
+                })
+                .unwrap()
+        );
+        assert!(!changes.has_changed().unwrap());
+        assert!(!dir.0.join(STATE_FILE).exists());
+        assert_ne!(store.get().name, "Garage");
+        assert!(
+            store
+                .update_if(|s| {
+                    s.name = "Garage".into();
+                    true
+                })
+                .unwrap()
+        );
+        assert!(changes.has_changed().unwrap());
+        assert_eq!(Store::open(&dir.0).unwrap().get().name, "Garage");
     }
 
     #[test]

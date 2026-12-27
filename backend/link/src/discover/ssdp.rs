@@ -91,12 +91,44 @@ fn bind(port: u16) -> std::io::Result<UdpSocket> {
 /// heard, each once. A port that couldn't be listened on is a note in the
 /// report, not a failure: other ways of finding printers still count.
 pub async fn listen(wait: Duration) -> Report {
+    let (broadcast, multicast) = bind_both();
+    listen_on(broadcast, multicast, wait, is_lan_host).await
+}
+
+/// [`listen`], for a program that listens all the time: `Err` with the
+/// reason when neither port could be listened on, so that it can wait
+/// before trying again. One port that couldn't be is a note in the report,
+/// as in [`listen`].
+///
+/// Each printer comes with the address its announcement was sent from,
+/// which isn't always the one it names: one device can name many.
+pub async fn listen_or_fail(wait: Duration) -> Result<Heard, String> {
+    let (broadcast, multicast) = bind_both();
+    if let (Err(why), Err(_)) = (&broadcast, &multicast) {
+        return Err(format!(
+            "Couldn't listen on UDP {PORT} or {MULTICAST_PORT} for Bambu Lab printers: {why}"
+        ));
+    }
+    Ok(hear_on(broadcast, multicast, wait, is_lan_host).await)
+}
+
+/// What [`listen_or_fail`] heard: each printer, with the address the
+/// announcement came from, and the notes of a [`Report`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Heard {
+    pub found: Vec<(Found, IpAddr)>,
+    pub notes: Vec<String>,
+}
+
+/// The sockets for port 2021 and port 1990, the second joined to the
+/// multicast group.
+fn bind_both() -> (std::io::Result<UdpSocket>, std::io::Result<UdpSocket>) {
     let broadcast = bind(PORT);
     let multicast = bind(MULTICAST_PORT).inspect(|socket| {
         // Without the group the port still hears broadcasts sent to it.
         let _ = socket.join_multicast_v4(MULTICAST_GROUP, Ipv4Addr::UNSPECIFIED);
     });
-    listen_on(broadcast, multicast, wait, is_lan_host).await
+    (broadcast, multicast)
 }
 
 /// [`listen`], on the sockets for port 2021 and port 1990 as they were
@@ -109,10 +141,24 @@ async fn listen_on(
     wait: Duration,
     believed: fn(IpAddr) -> bool,
 ) -> Report {
+    let heard = hear_on(broadcast, multicast, wait, believed).await;
+    Report {
+        found: merge(heard.found.into_iter().map(|(found, _)| found).collect()),
+        notes: heard.notes,
+    }
+}
+
+/// [`listen_on`], with who sent each announcement, and nothing merged.
+async fn hear_on(
+    broadcast: std::io::Result<UdpSocket>,
+    multicast: std::io::Result<UdpSocket>,
+    wait: Duration,
+    believed: fn(IpAddr) -> bool,
+) -> Heard {
     let mut notes = Vec::new();
     let (broadcast, multicast) = match (broadcast, multicast) {
         (Err(why), Err(_)) => {
-            return Report {
+            return Heard {
                 found: Vec::new(),
                 notes: vec![format!(
                     "Couldn't listen on UDP {PORT} for Bambu Lab printers: {why}"
@@ -154,16 +200,13 @@ async fn listen_on(
             continue;
         }
         // Printers repeat themselves every few seconds, and on both ports.
-        if let Some(printer) = parse_notify(datagram, from.ip())
+        if let Some(printer) = parse_notify(datagram, from.ip()).map(|p| (p, from.ip()))
             && !found.contains(&printer)
         {
             found.push(printer);
         }
     }
-    Report {
-        found: merge(found),
-        notes,
-    }
+    Heard { found, notes }
 }
 
 /// The next datagram on `socket`; never, when the port couldn't be bound.
@@ -337,6 +380,20 @@ mod tests {
         // On both ports.
         let report = listen_on(sent(&[NOTIFY]).await, sent(&[NOTIFY]).await, wait, anyone).await;
         assert_eq!(report.found, vec![workshop()]);
+    }
+
+    #[tokio::test]
+    async fn hearing_says_who_sent_each_announcement() {
+        let anyone: fn(IpAddr) -> bool = |_| true;
+        // Where the printer says it is, and where the datagram came from.
+        let heard = hear_on(
+            sent(&[NOTIFY]).await,
+            busy(),
+            Duration::from_millis(300),
+            anyone,
+        )
+        .await;
+        assert_eq!(heard.found, vec![(workshop(), ip("127.0.0.1"))]);
     }
 
     #[tokio::test]
