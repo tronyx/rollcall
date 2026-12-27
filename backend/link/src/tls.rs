@@ -53,6 +53,15 @@ impl ServerCertVerifier for AnyCert {
     }
 }
 
+/// The crypto provider every TLS connection in Rollcall and the helper
+/// uses: ring. rustls marks ring's provider deprecated because ring has no
+/// post-quantum key exchange; moving to aws-lc-rs is a change of its own,
+/// and this is the one place it happens.
+#[allow(deprecated)]
+pub fn provider() -> CryptoProvider {
+    ring::default_provider()
+}
+
 /// A client config for printers that checks nothing about the certificate.
 /// Keep one per printer: FTPS data connections must resume the control
 /// connection's TLS session, which rustls does from the config's session
@@ -66,7 +75,7 @@ pub fn printer_config() -> Arc<ClientConfig> {
 pub fn config(
     verifier: impl FnOnce(WebPkiSupportedAlgorithms) -> Arc<dyn ServerCertVerifier>,
 ) -> Arc<ClientConfig> {
-    let provider: Arc<CryptoProvider> = Arc::new(ring::default_provider());
+    let provider: Arc<CryptoProvider> = Arc::new(provider());
     let algorithms = provider.signature_verification_algorithms;
     let config = ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()

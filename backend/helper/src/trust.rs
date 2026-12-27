@@ -11,7 +11,7 @@
 
 use rustls::client::WebPkiServerVerifier;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
-use rustls::crypto::{CryptoProvider, WebPkiSupportedAlgorithms, ring};
+use rustls::crypto::{CryptoProvider, WebPkiSupportedAlgorithms};
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::server::ParsedCertificate;
@@ -58,7 +58,7 @@ pub fn client_config(extra_pem: Option<&str>) -> Result<Arc<ClientConfig>, Trust
         }
     }
 
-    let provider: Arc<CryptoProvider> = Arc::new(ring::default_provider());
+    let provider: Arc<CryptoProvider> = Arc::new(rollcall_link::tls::provider());
     let algorithms = provider.signature_verification_algorithms;
     let usual = WebPkiServerVerifier::builder_with_provider(Arc::new(roots), provider.clone())
         .build()
@@ -254,7 +254,7 @@ pub(crate) mod tests {
         made: &Made,
         versions: &[&'static rustls::SupportedProtocolVersion],
     ) -> Arc<ServerConfig> {
-        let config = ServerConfig::builder_with_provider(Arc::new(ring::default_provider()))
+        let config = ServerConfig::builder_with_provider(Arc::new(rollcall_link::tls::provider()))
             .with_protocol_versions(versions)
             .unwrap()
             .with_no_client_auth()
