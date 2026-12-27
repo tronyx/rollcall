@@ -144,10 +144,21 @@ impl Entry {
 /// Rollcall would keep ([`addr::usable`]), so the two sides hold the same
 /// list.
 pub fn to_wire(entries: &[Entry]) -> Vec<ListEntry> {
+    wire(entries, is_private)
+}
+
+/// Tests only: [`to_wire`] for a helper whose gate lets this machine's own
+/// addresses through ([`Gate::allow_loopback_for_tests`]).
+#[cfg(any(test, feature = "test-plain"))]
+pub fn to_wire_with_loopback_for_tests(entries: &[Entry]) -> Vec<ListEntry> {
+    wire(entries, |ip| is_private(ip) || ip.is_loopback())
+}
+
+fn wire(entries: &[Entry], in_reach: impl Fn(IpAddr) -> bool) -> Vec<ListEntry> {
     let all: Vec<ListEntry> = entries
         .iter()
         // What the gate refuses isn't offered.
-        .filter(|entry| is_private(entry.host))
+        .filter(|entry| in_reach(entry.host))
         .map(|entry| ListEntry {
             kind: entry.kind.as_str().to_owned(),
             // An address in text is bare and in lower case.
@@ -165,11 +176,36 @@ pub fn to_wire(entries: &[Entry]) -> Vec<ListEntry> {
 #[derive(Debug, Clone, Default)]
 pub struct Gate {
     entries: Vec<Entry>,
+    /// Tests only: this machine's own addresses count as the customer's
+    /// network.
+    #[cfg(any(test, feature = "test-plain"))]
+    loopback: bool,
 }
 
 impl Gate {
     pub fn new(entries: Vec<Entry>) -> Gate {
-        Gate { entries }
+        Gate {
+            entries,
+            #[cfg(any(test, feature = "test-plain"))]
+            loopback: false,
+        }
+    }
+
+    /// Tests only: lets entries at this machine's own addresses (127.x,
+    /// ::1) through, where a test's pretend printer listens.
+    #[cfg(any(test, feature = "test-plain"))]
+    pub fn allow_loopback_for_tests(mut self) -> Gate {
+        self.loopback = true;
+        self
+    }
+
+    /// Whether `ip` is an address an entry may have.
+    fn in_reach(&self, ip: IpAddr) -> bool {
+        #[cfg(any(test, feature = "test-plain"))]
+        if self.loopback && ip.is_loopback() {
+            return true;
+        }
+        is_private(ip)
     }
 
     /// The address to connect to for `host` and `port`, or why not.
@@ -190,7 +226,7 @@ impl Gate {
         let ip = host.parse::<IpAddr>().map_err(|_| RefusalCode::NotListed)?;
         // An entry that isn't on the customer's own network (a state file
         // changed by hand) is as good as not there.
-        if !is_private(ip) {
+        if !self.in_reach(ip) {
             return Err(RefusalCode::NotListed);
         }
         let mut at = self.entries.iter().filter(|entry| entry.host == ip);

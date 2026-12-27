@@ -14,11 +14,25 @@ use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use tokio::sync::watch;
 
 /// The state file's name in the data folder.
 pub const STATE_FILE: &str = "state.json";
 /// The key file's name in the data folder.
 pub const KEY_FILE: &str = "key";
+
+/// What every key Rollcall gives a helper starts with.
+const KEY_PREFIX: &str = "rch_";
+/// How many hex characters follow it.
+const KEY_HEX: usize = 64;
+
+/// Whether `key` is written as a helper's key is: `rch_` and 64 lower-case
+/// hex characters. Rollcall never looks up a key of another shape.
+pub fn is_key(key: &str) -> bool {
+    key.strip_prefix(KEY_PREFIX).is_some_and(|hex| {
+        hex.len() == KEY_HEX && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    })
+}
 
 /// What `state.json` holds.
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,6 +87,9 @@ pub struct Store {
     dir: PathBuf,
     state: Mutex<State>,
     key: Mutex<Option<String>>,
+    /// Counts the changes to the state and the key, for whoever waits for
+    /// one ([`Store::changes`]).
+    changes: watch::Sender<u64>,
 }
 
 impl Store {
@@ -100,15 +117,30 @@ impl Store {
         let path = dir.join(KEY_FILE);
         let key = match read(&path)? {
             None => None,
-            Some(bytes) => Some(String::from_utf8(bytes).map_err(|_| StateError::BadKey { path })?),
+            Some(bytes) => Some(
+                String::from_utf8(bytes).map_err(|_| StateError::BadKey { path: path.clone() })?,
+            ),
         };
         let key = key
             .map(|key| key.trim().to_owned())
             .filter(|key| !key.is_empty());
+        // A key of another shape is one Rollcall would never take: the
+        // helper is as good as not paired. The file is left as it is.
+        let key = key.filter(|key| {
+            let ok = is_key(key);
+            if !ok {
+                tracing::warn!(
+                    file = %path.display(),
+                    "the key file doesn't hold a helper's key: this helper counts as not paired"
+                );
+            }
+            ok
+        });
         Ok(Store {
             dir: dir.to_owned(),
             state: Mutex::new(state),
             key: Mutex::new(key),
+            changes: watch::Sender::new(0),
         })
     }
 
@@ -133,6 +165,7 @@ impl Store {
         })?;
         write_atomic(&path, &text)?;
         *state = next;
+        self.changed();
         Ok(())
     }
 
@@ -156,7 +189,19 @@ impl Store {
             },
         }
         *kept = key.map(str::to_owned);
+        self.changed();
         Ok(())
+    }
+
+    /// Tells of every change to the state or the key from now on. What
+    /// changed isn't said: read it again.
+    pub fn changes(&self) -> watch::Receiver<u64> {
+        self.changes.subscribe()
+    }
+
+    fn changed(&self) {
+        self.changes
+            .send_modify(|count| *count = count.wrapping_add(1));
     }
 }
 
@@ -281,17 +326,17 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), StateError> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use rollcall_link::ConnectionKind;
     use rollcall_link::discover::Found;
     use uuid::Uuid;
 
     /// A folder of the test's own, removed when the test ends.
-    struct Dir(PathBuf);
+    pub(crate) struct Dir(pub(crate) PathBuf);
 
     impl Dir {
-        fn new() -> Dir {
+        pub(crate) fn new() -> Dir {
             Dir(std::env::temp_dir().join(format!("rc-helper-{}", Uuid::new_v4())))
         }
     }
@@ -459,6 +504,49 @@ mod tests {
         // An empty key file is no key.
         std::fs::write(&path, " \n").unwrap();
         assert_eq!(Store::open(&dir.0).unwrap().key(), None);
+    }
+
+    #[test]
+    fn a_key_of_another_shape_is_no_key() {
+        assert!(is_key(KEY));
+        let upper = KEY.to_uppercase().replace("RCH_", "rch_");
+        let short = &KEY[..KEY.len() - 1];
+        let long = format!("{KEY}0");
+        let other = KEY.replace("rch_", "rcs_");
+        let not_hex = format!("rch_{}", "g".repeat(64));
+        for bad in ["", "rch_", &upper, short, &long, &other, &not_hex] {
+            assert!(!is_key(bad), "{bad}");
+            let dir = Dir::new();
+            std::fs::create_dir_all(&dir.0).unwrap();
+            let path = dir.0.join(KEY_FILE);
+            std::fs::write(&path, bad).unwrap();
+            // Not paired, and the file is left for whoever put it there.
+            assert_eq!(Store::open(&dir.0).unwrap().key(), None, "{bad}");
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), *bad);
+        }
+        // What an editor leaves around a key is no part of it.
+        let dir = Dir::new();
+        std::fs::create_dir_all(&dir.0).unwrap();
+        std::fs::write(dir.0.join(KEY_FILE), format!("{KEY}\r\n")).unwrap();
+        assert_eq!(Store::open(&dir.0).unwrap().key().as_deref(), Some(KEY));
+    }
+
+    #[test]
+    fn every_change_is_told() {
+        let dir = Dir::new();
+        let store = Store::open(&dir.0).unwrap();
+        let mut changes = store.changes();
+        assert!(!changes.has_changed().unwrap());
+        store.update(|s| s.name = "Garage".into()).unwrap();
+        assert!(changes.has_changed().unwrap());
+        changes.mark_unchanged();
+        store.set_key(Some(KEY)).unwrap();
+        assert!(changes.has_changed().unwrap());
+        changes.mark_unchanged();
+        // A write that failed changed nothing.
+        std::fs::remove_dir_all(&dir.0).unwrap();
+        assert!(store.update(|s| s.name = "Other".into()).is_err());
+        assert!(!changes.has_changed().unwrap());
     }
 
     #[test]

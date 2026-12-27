@@ -2370,11 +2370,27 @@ dependencies = [
 name = "rollcall-helper"
 version = "0.9.3"
 dependencies = [
+ "axum",
+ "futures-util",
+ "httpdate",
+ "log",
+ "rcgen",
+ "reqwest",
  "rollcall-link",
+ "rustls",
  "serde",
  "serde_json",
  "thiserror",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite",
+ "tokio-util",
+ "tracing",
+ "tracing-subscriber",
+ "url",
  "uuid",
+ "webpki-roots",
+ "x509-parser",
 ]
 
 [[package]]
