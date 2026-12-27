@@ -727,10 +727,11 @@ mod tests {
         there.does(Does::Connects);
         says_hi(dial.tcp("127.0.0.1", printer.port).await.unwrap()).await;
         // And one that isn't listening can't be reached.
-        let closed = {
-            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-            listener.local_addr().unwrap().port()
-        };
+        // The port is kept, bound and never listening, so that no other
+        // test is given it meanwhile.
+        let reserved = tokio::net::TcpSocket::new_v4().unwrap();
+        reserved.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let closed = reserved.local_addr().unwrap().port();
         there
             .lists(vec![entry("bambu", "127.0.0.1", &[closed])])
             .await;

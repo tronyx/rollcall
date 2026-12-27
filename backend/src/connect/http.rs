@@ -339,13 +339,17 @@ async fn over(
         .body(http_body_util::Empty::<Bytes>::new())
         .map_err(|e| Error::Other(e.to_string()))?;
 
+    let held: Held = std::sync::Arc::new(std::sync::Mutex::new(Some(io)));
     let asked = async {
-        let (mut sender, connection) =
-            hyper::client::conn::http1::handshake(TokioIo::new(io)).await?;
+        let lent = TokioIo::new(Lent(held.clone()));
+        let (mut sender, connection) = hyper::client::conn::http1::handshake(lent).await?;
         // The connection is worked here until the answer is read or dropped.
-        let connection = Connection(tokio::spawn(async move {
-            let _ = connection.await;
-        }));
+        let connection = Connection {
+            task: tokio::spawn(async move {
+                let _ = connection.await;
+            }),
+            io: held.clone(),
+        };
         let answer = sender.send_request(request).await?;
         Ok::<_, hyper::Error>((answer, connection))
     };
@@ -369,13 +373,76 @@ async fn over(
     Ok(response.into())
 }
 
-/// The task that works a connection through a helper. It stops, and the
-/// connection closes, when this is dropped.
-struct Connection(tokio::task::JoinHandle<()>);
+/// A connection through a helper while a request is on it: the task that
+/// works it, and the connection itself, which that task reaches only
+/// through here.
+///
+/// Dropping this lets go of the connection there and then, so its stream's
+/// `Close` is on its way to the helper before anything that is asked next.
+/// Stopping the task wouldn't do that: a stopped task is only taken apart
+/// when the runtime gets to it, which can be after the next request has
+/// opened its own stream, and the helper then has two open for a moment.
+struct Connection {
+    task: tokio::task::JoinHandle<()>,
+    io: Held,
+}
+
+/// The connection, until whoever holds the request lets go of it.
+type Held = std::sync::Arc<std::sync::Mutex<Option<BoxIo>>>;
 
 impl Drop for Connection {
     fn drop(&mut self) {
-        self.0.abort();
+        let io = self.io.lock().unwrap_or_else(|e| e.into_inner()).take();
+        drop(io);
+        self.task.abort();
+    }
+}
+
+/// What the task that works a connection reads and writes: the connection
+/// while it is held, and an error once it was let go of.
+struct Lent(Held);
+
+impl Lent {
+    fn with<T>(
+        &self,
+        ask: impl FnOnce(Pin<&mut BoxIo>) -> Poll<io::Result<T>>,
+    ) -> Poll<io::Result<T>> {
+        // Never held across an await, and nothing here can panic with it.
+        match self.0.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            Some(io) => ask(Pin::new(io)),
+            None => Poll::Ready(Err(io::Error::new(
+                io::ErrorKind::NotConnected,
+                "the request was given up",
+            ))),
+        }
+    }
+}
+
+impl tokio::io::AsyncRead for Lent {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        self.with(|io| io.poll_read(cx, buf))
+    }
+}
+
+impl tokio::io::AsyncWrite for Lent {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        self.with(|io| io.poll_write(cx, buf))
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        self.with(|io| io.poll_flush(cx))
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        self.with(|io| io.poll_shutdown(cx))
     }
 }
 
@@ -1489,7 +1556,10 @@ pub(crate) mod tests {
         let answer = |after: Duration| Answer {
             body: Ready,
             deadline: Box::pin(tokio::time::sleep(after)),
-            _connection: Connection(tokio::spawn(async {})),
+            _connection: Connection {
+                task: tokio::spawn(async {}),
+                io: Held::default(),
+            },
         };
         let mut body = answer(Duration::from_secs(60));
         assert!(body.frame().await.unwrap().is_ok());
@@ -1498,6 +1568,89 @@ pub(crate) mod tests {
         let e = body.frame().await.unwrap().unwrap_err();
         let timed_out = e.downcast_ref::<io::Error>().map(io::Error::kind);
         assert_eq!(timed_out, Some(io::ErrorKind::TimedOut), "{e}");
+    }
+
+    /// A connection that says when it has been let go of.
+    struct Watched(
+        tokio::io::DuplexStream,
+        std::sync::Arc<std::sync::atomic::AtomicBool>,
+    );
+
+    impl Drop for Watched {
+        fn drop(&mut self) {
+            self.1.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    impl tokio::io::AsyncRead for Watched {
+        fn poll_read(
+            mut self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+            buf: &mut tokio::io::ReadBuf<'_>,
+        ) -> Poll<io::Result<()>> {
+            Pin::new(&mut self.0).poll_read(cx, buf)
+        }
+    }
+
+    impl tokio::io::AsyncWrite for Watched {
+        fn poll_write(
+            mut self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+            buf: &[u8],
+        ) -> Poll<io::Result<usize>> {
+            Pin::new(&mut self.0).poll_write(cx, buf)
+        }
+
+        fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Pin::new(&mut self.0).poll_flush(cx)
+        }
+
+        fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Pin::new(&mut self.0).poll_shutdown(cx)
+        }
+    }
+
+    /// The connection of a request is let go of the moment its answer is
+    /// dropped, or the request itself is, and not some time after: what is
+    /// asked next (a sign-in's second request) finds it closed already, so
+    /// its stream through the helper is closed before the next one opens.
+    #[tokio::test]
+    async fn a_dropped_answer_lets_go_of_its_connection_at_once() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let at = url("http://mk4.lan/api/v1/status");
+        // A printer that answers with the start of a long page.
+        let watched = || {
+            let (near, mut far) = tokio::io::duplex(64 * 1024);
+            let gone = std::sync::Arc::new(AtomicBool::new(false));
+            tokio::spawn(async move {
+                let mut asked = [0u8; 1024];
+                let _ = far.read(&mut asked).await;
+                let head = "HTTP/1.1 401 Unauthorized\r\nContent-Length: 100000\r\n\r\nUnauth";
+                let _ = far.write_all(head.as_bytes()).await;
+                while far.read(&mut asked).await.is_ok_and(|n| n > 0) {}
+            });
+            (Box::new(Watched(near, gone.clone())) as BoxIo, gone)
+        };
+
+        // The answer, dropped unread. Nothing is awaited before looking.
+        let (io, gone) = watched();
+        let res = over(io, at.clone(), &[], soon()).await.unwrap();
+        assert_eq!(res.status(), 401);
+        assert!(!gone.load(Ordering::SeqCst));
+        drop(res);
+        assert!(gone.load(Ordering::SeqCst), "still held after the answer");
+
+        // The request, given up while the answer is awaited.
+        let (near, _far) = tokio::io::duplex(1024);
+        let gone = std::sync::Arc::new(AtomicBool::new(false));
+        let io = Box::new(Watched(near, gone.clone()));
+        let mut asking = Box::pin(over(io, at, &[], soon()));
+        let waited = tokio::time::timeout(Duration::from_millis(50), &mut asking).await;
+        assert!(waited.is_err());
+        assert!(!gone.load(Ordering::SeqCst));
+        drop(asking);
+        assert!(gone.load(Ordering::SeqCst), "still held after the request");
     }
 
     /// hyper's own limit on an answer's head: a hundred headers.

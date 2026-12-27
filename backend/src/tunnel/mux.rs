@@ -2313,6 +2313,40 @@ mod tests {
         assert!(!raw.server.is_finished());
     }
 
+    /// A stream that is dropped is closed there and then: its `Close` is
+    /// in the queue before anything asked for afterwards, so the helper
+    /// hears of the end of one stream before the start of the next and
+    /// never counts both. Whoever wants that order has to drop the stream
+    /// itself first, and not leave it to a task that is only being stopped.
+    #[tokio::test]
+    async fn a_dropped_streams_close_goes_before_the_next_open() {
+        let mut raw = raw_server();
+        for _ in 0..3 {
+            let (id, stream) = raw.open().await;
+            // Nothing runs between the drop and the next open.
+            drop(stream);
+            let (next_id, next_stream) = {
+                let mux = raw.mux.clone();
+                let opening = tokio::spawn(async move { mux.open("192.168.1.20", 8883).await });
+                assert_eq!(next(&mut raw.from_server).await, Frame::Close { id });
+                let Frame::Open { id: next_id, .. } = next(&mut raw.from_server).await else {
+                    panic!("not an open");
+                };
+                send(&mut raw.to_server, Frame::Opened { id: next_id }).await;
+                (
+                    next_id,
+                    timeout(SOON, opening).await.unwrap().unwrap().unwrap(),
+                )
+            };
+            assert!(next_id > id);
+            drop(next_stream);
+            assert_eq!(
+                next(&mut raw.from_server).await,
+                Frame::Close { id: next_id }
+            );
+        }
+    }
+
     #[tokio::test]
     async fn an_answer_for_a_stream_already_open_is_ignored() {
         let mut raw = raw_server();

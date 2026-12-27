@@ -3,9 +3,9 @@
 //! Rollcall asks for when its list allows it, over plain TCP.
 
 use futures_util::{SinkExt, Stream, StreamExt, stream::SplitStream};
-use rollcall::tunnel::frame::{Hello, ListEntry, Refusal};
+use rollcall::tunnel::frame::{Frame, Hello, ListEntry, Refusal};
 use rollcall::tunnel::mux::{BoxIo, Ended, Lists, Mux, greet};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
@@ -22,6 +22,17 @@ use tokio_tungstenite::tungstenite::{
 pub(crate) const FTPS: u16 = 990;
 
 pub(crate) type Socket = WebSocketStream<TcpStream>;
+
+/// A port on this machine where nothing listens, for as long as the socket
+/// is kept: it is bound and never listens, so a connection to it is refused
+/// and no other test can be given the port meanwhile. Keep the socket to
+/// the end of the test.
+pub(crate) fn closed_port() -> (tokio::net::TcpSocket, u16) {
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let port = socket.local_addr().unwrap().port();
+    (socket, port)
+}
 
 /// What a fake helper may connect to: the printers on its list, each an
 /// address with its ports.
@@ -120,17 +131,25 @@ pub(crate) struct FakeHelper {
     asked: Arc<Mutex<Vec<(String, u16)>>>,
     refusing: Arc<Mutex<Option<Refusal>>>,
     streams: Streams,
+    wire: Wire,
 }
 
 impl FakeHelper {
-    /// How many connections to printers the helper has open now.
+    /// How many connections to printers the helper has open now. A
+    /// connection is closed some time after its stream is: the helper
+    /// first passes on what was still to go. Wait for this; don't compare
+    /// it with what Rollcall does next.
     pub(crate) fn open(&self) -> usize {
-        self.streams.0.lock().unwrap().0
+        *self.streams.0.lock().unwrap()
     }
 
-    /// The most connections it had open at the same time.
+    /// The most streams the tunnel had open at the same time, going by the
+    /// frames in the order they crossed it: an `Open` Rollcall sent opens
+    /// one, and a `Close` from either end, or the helper's refusal, closes
+    /// it. This is what the tunnel's limit on streams counts, and it
+    /// doesn't depend on how fast the helper's own tasks run.
     pub(crate) fn most_open(&self) -> usize {
-        self.streams.0.lock().unwrap().1
+        self.wire.0.lock().unwrap().1
     }
 
     /// Goes away as a helper whose computer was turned off does: the
@@ -190,11 +209,34 @@ pub(crate) async fn dial(url: &str, key: Option<&str>) -> Result<Socket, StatusC
     }
 }
 
+/// The streams open in a tunnel, by the frames that crossed it, and the
+/// most there were at once.
+#[derive(Clone, Default)]
+struct Wire(Arc<Mutex<(BTreeSet<u32>, usize)>>);
+
+impl Wire {
+    /// Takes note of a frame, in the order it was received or sent.
+    fn saw(&self, bytes: &[u8]) {
+        let mut wire = self.0.lock().unwrap();
+        match Frame::decode(bytes) {
+            Ok(Frame::Open { id, .. }) => {
+                wire.0.insert(id);
+                wire.1 = wire.1.max(wire.0.len());
+            }
+            Ok(Frame::Close { id } | Frame::Refused { id, .. }) => {
+                wire.0.remove(&id);
+            }
+            _ => {}
+        }
+    }
+}
+
 /// The binary messages of a tunnel's WebSocket, as the mux reads them. It
 /// keeps how the socket was closed.
 struct Frames {
     socket: SplitStream<Socket>,
     closed: Closed,
+    wire: Wire,
 }
 
 impl Stream for Frames {
@@ -203,7 +245,10 @@ impl Stream for Frames {
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         loop {
             match std::task::ready!(self.socket.poll_next_unpin(cx)) {
-                Some(Ok(Message::Binary(bytes))) => return Poll::Ready(Some(Ok(bytes.to_vec()))),
+                Some(Ok(Message::Binary(bytes))) => {
+                    self.wire.saw(&bytes);
+                    return Poll::Ready(Some(Ok(bytes.to_vec())));
+                }
                 Some(Ok(Message::Close(frame))) => {
                     *self.closed.lock().unwrap() =
                         frame.map(|f| (u16::from(f.code), f.reason.to_string()));
@@ -224,22 +269,19 @@ struct Counted {
     streams: Streams,
 }
 
-/// How many connections a fake helper has open now, and the most it had
-/// open at once.
+/// How many connections a fake helper has open now.
 #[derive(Clone, Default)]
-struct Streams(Arc<Mutex<(usize, usize)>>);
+struct Streams(Arc<Mutex<usize>>);
 
 impl Streams {
     fn opened(&self) {
-        let mut s = self.0.lock().unwrap();
-        s.0 += 1;
-        s.1 = s.1.max(s.0);
+        *self.0.lock().unwrap() += 1;
     }
 }
 
 impl Drop for Counted {
     fn drop(&mut self) {
-        self.streams.0.lock().unwrap().0 -= 1;
+        *self.streams.0.lock().unwrap() -= 1;
         if let Some((open, host)) = self.open.take()
             && let Some(n) = open.lock().unwrap().get_mut(&host)
         {
@@ -302,12 +344,16 @@ pub(crate) async fn fake_helper_on(
     };
     let closed = Closed::default();
     let (sink, stream) = socket.split();
-    let mut sink = sink.with(|bytes: Vec<u8>| {
+    let wire = Wire::default();
+    let sent = wire.clone();
+    let mut sink = sink.with(move |bytes: Vec<u8>| {
+        sent.saw(&bytes);
         std::future::ready(Ok::<_, tungstenite::Error>(Message::Binary(bytes.into())))
     });
     let mut stream = Frames {
         socket: stream,
         closed: closed.clone(),
+        wire: wire.clone(),
     };
     greet(&mut sink, &mut stream, hello)
         .await
@@ -375,5 +421,6 @@ pub(crate) async fn fake_helper_on(
         asked,
         refusing,
         streams,
+        wire,
     }
 }

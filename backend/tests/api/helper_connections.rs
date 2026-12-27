@@ -523,10 +523,7 @@ async fn a_changing_list_leaves_followed_printers_alone() {
 async fn a_flapping_list_restarts_a_waiting_printer_slowly() {
     let (st, admin, helper_id, key, url) = setup().await;
     // A port on the helper's list that nothing answers at.
-    let dead = {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        listener.local_addr().unwrap().port()
-    };
+    let (_reserved, dead) = common::fake_helper::closed_port();
     let printer = new_printer(&admin, "Voron").await;
     let connection = json!({"kind": "moonraker", "host": format!("voron.lan:{dead}"),
                             "secret": "secret-key", "helper_id": helper_id});

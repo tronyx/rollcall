@@ -5,7 +5,9 @@
 use super::printers::{sim_moonraker, sim_moonraker_ws, sim_octoprint, sim_prusalink};
 use super::tunnel::setup;
 use super::*;
-use common::fake_helper::{Allow, FakeHelper, Network, entry, fake_helper, fake_helper_on, hello};
+use common::fake_helper::{
+    Allow, FakeHelper, Network, closed_port, entry, fake_helper, fake_helper_on, hello,
+};
 use rollcall::connect::{bambu, dial::Dial, http, moonraker, octoprint, prusalink};
 use rollcall::models::{LinkState, Live};
 use rollcall::net::Reach;
@@ -328,10 +330,7 @@ async fn a_printer_the_helper_cant_reach_says_so() {
     let printer_id = bambu_printer(&admin, "127.0.0.1").await;
     let sim = sim_bambu::start("01S00A", "12345678", Default::default()).await;
     // A port where nothing listens: a printer that is off.
-    let off = {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        listener.local_addr().unwrap().port()
-    };
+    let (_reserved, off) = closed_port();
     let allow = Allow {
         entries: vec![entry("bambu", "127.0.0.1", &[off, sim.ftps_port])],
     };
@@ -1034,10 +1033,7 @@ async fn an_http_printer_shows_the_helper_texts() {
     assert_eq!(cards(front).await, [AWAY; 3]);
 
     // Connected, with the printer's address on its list under another port.
-    let off = {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        listener.local_addr().unwrap().port()
-    };
+    let (_reserved, off) = closed_port();
     let helper = fake_helper(&url, &key, Allow::hosts(&[("127.0.0.1", &[off])])).await;
     listed(&st, 1).await;
     assert_eq!(cards(front).await, [REFUSED; 3]);
