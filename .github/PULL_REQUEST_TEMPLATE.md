@@ -8,8 +8,8 @@
 - [ ] I've updated the README or `docs/` if needed.
 - [ ] I've added a file about my change in `changelog.d/` (see its README).
 - [ ] I've tested my change and added or updated tests for it.
-- [ ] `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` pass in `backend/`.
-- [ ] `npm run lint`, `npm run check`, `npm test` and `npm run build` pass in `frontend/`.
+- [ ] `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` and `cargo test -p rollcall-helper` pass in `backend/`.
+- [ ] `npm run lint`, `npm run check`, `npm test` and `npm run build` pass in `frontend/`, and in `helper-ui/` if I changed it.
 - [ ] If I changed a query or the schema, the API tests pass on PostgreSQL, SQLite and MySQL/MariaDB, and each has its migration.
 - [ ] I'm willing to help maintain this change if problems come up later.
 - [ ] I'm giving this submission freely and claim no ownership of it.

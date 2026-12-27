@@ -28,8 +28,7 @@ vi.mock('#lib/util/clipboard.ts', () => ({
 	}
 }));
 
-const NOT_YET =
-	"The Rollcall helper program isn't available yet. You can pair one once it's released.";
+const DOCS = 'https://docs.rollcallapp.dev/helper/';
 const REMOVE_QUESTION =
 	'Remove this helper? Printers that connect through it are turned off until you choose another way to reach them.';
 
@@ -171,8 +170,10 @@ describe('Settings › Apps and printers: helpers', () => {
 		expect(screen.getByRole('button', { name: 'Add a helper' })).toBeTruthy();
 		expect(screen.getByRole('button', { name: 'Rename Garage' })).toBeTruthy();
 		expect(screen.getByRole('button', { name: 'Remove Garage' })).toBeTruthy();
-		// The helper program comes later: the card says so.
-		expect(screen.getByText(NOT_YET)).toBeTruthy();
+		// The card says where to read how to run the helper program.
+		expect(screen.getByRole('link', { name: 'How to run a helper' }).getAttribute('href')).toBe(
+			DOCS
+		);
 	});
 
 	it('shows a member the list only', async () => {
@@ -184,7 +185,9 @@ describe('Settings › Apps and printers: helpers', () => {
 		expect(screen.queryByRole('button', { name: 'Add a helper' })).toBeNull();
 		expect(screen.queryByRole('button', { name: /Rename/ })).toBeNull();
 		expect(screen.queryByRole('button', { name: /Remove/ })).toBeNull();
-		expect(screen.getByText(NOT_YET)).toBeTruthy();
+		expect(screen.getByRole('link', { name: 'How to run a helper' }).getAttribute('href')).toBe(
+			DOCS
+		);
 		expect(screen.getByText(/Only an admin can add, rename or remove a helper/)).toBeTruthy();
 	});
 

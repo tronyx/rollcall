@@ -73,7 +73,8 @@ fn main() -> ExitCode {
         }
     };
     runtime.block_on(async {
-        let listener = match tokio::net::TcpListener::bind(("0.0.0.0", port)).await {
+        // Every address of the machine, IPv6 included where it has it.
+        let listener = match web::listen(port) {
             Ok(listener) => listener,
             Err(error) => {
                 eprintln!("Rollcall Helper can't start. Port {port} couldn't be used: {error}");

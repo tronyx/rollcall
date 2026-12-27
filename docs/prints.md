@@ -245,7 +245,7 @@ Things to know:
 
 A helper is a small program on your own network. It connects out to Rollcall and keeps that connection open, and Rollcall reaches the printers on that network through it. That is how a Rollcall that isn't on the printers' network follows them: [a hosted Rollcall](configuration.md#-a-hosted-rollcall), or your own server in another place. Helpers belong to the whole Rollcall, not to one account.
 
-The helper program itself isn't out yet. What is described here is in Rollcall already, and works once there is a helper program to pair.
+The helper program is [the Rollcall Helper](helper.md), which runs in Docker on a computer on the printers' network. That page has how to run it, pair it and approve its printers.
 
 To pair a helper, as an admin:
 

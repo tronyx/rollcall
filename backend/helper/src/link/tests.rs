@@ -906,7 +906,7 @@ async fn a_new_certificate_address_or_key_cuts_the_wait_short() {
     drop(last.io);
     helper.until(waiting).await;
 
-    // A minute into it, a certificate is added under Trust.
+    // A minute into it, Rollcall's certificate is given in the page.
     tokio::time::sleep(Duration::from_secs(60)).await;
     assert!(helper.calls.try_recv().is_err());
     let changed = Instant::now();

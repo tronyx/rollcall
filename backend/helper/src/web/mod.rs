@@ -10,7 +10,7 @@ pub mod static_files;
 
 pub use api::Api;
 pub use auth::Auth;
-pub use server::serve;
+pub use server::{listen, serve};
 
 use axum::{
     Json, Router,

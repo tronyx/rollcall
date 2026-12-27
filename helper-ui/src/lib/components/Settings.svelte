@@ -79,7 +79,8 @@
 				class="field mt-1 w-full"
 			/>
 			<p id="{uid}-name-help" class="mt-1 text-xs text-slate-500 dark:text-slate-400">
-				How Rollcall names this helper, such as the room it is in.
+				A name for this helper on its own page, such as the room it is in. Rollcall keeps the name
+				you gave it there.
 			</p>
 		</div>
 		{#if nameError}<Message kind="error">{nameError}</Message>{/if}

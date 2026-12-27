@@ -14,8 +14,9 @@ updates:
       actions:
         patterns: ["*"]
 
-  # The base images in the Dockerfile, which pins each to a digest next to its
-  # tag. Weekly, and in one pull request, since a fix that's only in a new
+  # The base images in the Dockerfile and Dockerfile.helper (Dependabot reads
+  # every file in the folder with "dockerfile" in its name), which pin each
+  # to a digest next to its tag. Weekly, and in one pull request, since a fix that's only in a new
   # base image (a newer Rust or Node.js, say) can't reach the build any other
   # way.
   - package-ecosystem: docker

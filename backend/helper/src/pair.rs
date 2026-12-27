@@ -139,7 +139,7 @@ pub enum PairError {
     #[error(transparent)]
     Address(#[from] AddressError),
     #[error(
-        "Rollcall's certificate isn't one this helper trusts. If Rollcall has a certificate of your own, add it under Trust."
+        "Rollcall's certificate isn't one this helper trusts. If Rollcall has a certificate of your own, paste it into Rollcall's certificate."
     )]
     Certificate,
     #[error(

@@ -41,9 +41,10 @@ Found a security vulnerability? Please don't open an issue: see the [security po
    cp .env.example backend/.env
 
    cd backend
-   cargo fmt --check
-   cargo clippy --all-targets -- -D warnings
-   cargo test
+   cargo fmt --all --check
+   cargo clippy --workspace --all-targets -- -D warnings
+   cargo test --workspace
+   cargo test -p rollcall-helper
 
    cd ../frontend
    npm ci
@@ -52,6 +53,8 @@ Found a security vulnerability? Please don't open an issue: see the [security po
    npm test
    npm run build
    ```
+
+   `backend/` is a Cargo workspace: Rollcall, `link` (what Rollcall and the helper share) and `helper` (the [Rollcall Helper](../docs/helper.md)), hence `--all` and `--workspace`. If you change the helper's page, run the same four npm checks in `helper-ui/` too.
 
    `cargo test` needs `TEST_DATABASE_URL` (or `DATABASE_URL`, from `backend/.env`): each API test gets a fresh database of its own and runs the migrations in it. The parser tests use saved pages in `backend/tests/fixtures/` and never go online.
 
@@ -69,7 +72,8 @@ Found a security vulnerability? Please don't open an issue: see the [security po
    docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12
    shellcheck -s sh docker/rollcall.sh packaging/install.sh packaging/rollcall-cli.sh packaging/rollcall.rc scripts/package-native.sh
    shellcheck .github/scripts/test-native-install.sh
-   docker run --rm -v "$PWD:/repo" -w /repo hadolint/hadolint hadolint --config .hadolint.yaml Dockerfile
+   docker run --rm -v "$PWD:/repo" -w /repo hadolint/hadolint hadolint --config .hadolint.yaml Dockerfile Dockerfile.helper
+   python3 scripts/versions.py
    python3 scripts/changelog.py check
    docker run --rm -v "$PWD:/workdir" davidanson/markdownlint-cli2 "**/*.md"
    ```
@@ -106,6 +110,6 @@ Found a security vulnerability? Please don't open an issue: see the [security po
 
 ## 🚀 Releasing
 
-1. On `develop`, bump the version in `backend/Cargo.toml` and `frontend/package.json` (and their lock files), regenerate `docs/openapi.json` and the frontend types (the spec carries the version), and run `python3 scripts/changelog.py release X.Y.Z`, which moves the entries in `changelog.d/` into `CHANGELOG.md` under a `## X.Y.Z (beta), YYYY-MM-DD` heading and deletes their files.
-2. Open a pull request from `develop` to `main` and merge it with a merge commit once its checks pass. That publishes the GitHub release, the `:X.Y.Z` and `:latest` images and the docs site, and fast-forwards `develop`.
+1. On `develop`, bump the version in `backend/Cargo.toml`, `backend/link/Cargo.toml`, `backend/helper/Cargo.toml`, `frontend/package.json` and `helper-ui/package.json` (and their lock files: `backend/Cargo.lock`, `frontend/package-lock.json` and `helper-ui/package-lock.json`), run `python3 scripts/versions.py` to check that the four the helper is released with match, regenerate `docs/openapi.json` and the frontend types (the spec carries the version), and run `python3 scripts/changelog.py release X.Y.Z`, which moves the entries in `changelog.d/` into `CHANGELOG.md` under a `## X.Y.Z (beta), YYYY-MM-DD` heading and deletes their files.
+2. Open a pull request from `develop` to `main` and merge it with a merge commit once its checks pass. That publishes the GitHub release, the `:X.Y.Z` and `:latest` images of Rollcall and the helper, and the docs site, and fast-forwards `develop`.
 3. The `develop` → `main` pull request must run the full checks. GitHub runs no checks for a pull request whose newest commit has `[skip ci]` anywhere in its message, and `main` won't take the merge without them. So merge the version bump into `develop` without it.

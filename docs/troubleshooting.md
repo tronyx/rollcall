@@ -82,7 +82,7 @@ A hosting service runs this Rollcall with `ROLLCALL_HOSTED=true`, so its server 
 
 - **"This Rollcall is hosted, so it connects only to internet addresses, not to local network ones."**: a notification channel, the mail server, the MQTT broker, the backup storage or the model server has a local address, or a name that leads to one. Use an address that is reachable from the internet.
 - **"This Rollcall is hosted, so local network addresses are always off."**: this is in **Settings › Accounts** in place of the switch. Nobody can turn it on, admins included.
-- **"On a hosted Rollcall, printers connect through a Rollcall helper on your own network. Choose the helper in the printer's connection."**: a hosted Rollcall doesn't connect to printers itself. A connection without a helper stays saved and waits with this on its card, and saving one is refused with it. Edit the connection and choose a helper under **Connect through**, or remove it; see [printers through a helper](prints.md#-printers-through-a-helper). While there is no helper, an admin adds one under **Settings › Apps and printers**. The helper program isn't out yet. Until it is, log prints with the [slicer script](prints.md#set-up-the-slicer-script-once), and mark each one **Printed it**, or add `--printed` to the script's line.
+- **"On a hosted Rollcall, printers connect through a Rollcall helper on your own network. Choose the helper in the printer's connection."**: a hosted Rollcall doesn't connect to printers itself. A connection without a helper stays saved and waits with this on its card, and saving one is refused with it. Edit the connection and choose a helper under **Connect through**, or remove it; see [printers through a helper](prints.md#-printers-through-a-helper). While there is no helper, an admin adds one under **Settings › Apps and printers**, and runs [the Rollcall Helper](helper.md) on a computer on your network.
 
 ## 🧾 The slicer script doesn't run
 
@@ -161,7 +161,58 @@ The printer card on **Printers and equipment** says why. See [printers through a
 - **"The helper this printer connected through was removed. Edit the connection to choose how Rollcall reaches the printer."**: an admin removed the helper, which turned this connection off. Edit the connection, choose another helper or **Directly** under **Connect through**, and save. Turning it on without choosing is refused with "This printer's helper was removed. Choose how Rollcall reaches it before you turn it on: through a helper, or directly."
 - **"That helper isn't in Rollcall. Choose another helper for this printer."** when you save: the helper was removed while the form was open, or isn't paired yet.
 - **Lost the connection, with "the printer answered with a redirect, and through a helper Rollcall follows none"**: put the address and port the printer really answers at on the helper's list, and choose it again with **Find printers**.
-- **The helper program says "That pairing code isn't right, or it has run out. Make a new one in Rollcall under Settings › Apps and printers."**: the code was mistyped, used before, or is older than 10 minutes. Add the helper again for a new code. After 5 wrong codes from one address in 10 minutes, Rollcall answers no more from it until the time is up.
+- **The helper's page says "That pairing code isn't right, or it has run out. Make a new one in Rollcall."**: the code was mistyped, used before, or is older than 10 minutes. Add the helper again under **Settings › Apps and printers** for a new code. After 5 wrong codes from one address in 10 minutes, Rollcall answers no more from it until the time is up, and the helper's page says "Too many tries. Try again in" and how long.
+
+## 🏠 Setting up the Rollcall Helper
+
+How to run and pair a helper is in [the Rollcall Helper](helper.md). What its page and its log say when something is wrong:
+
+- **"Can't reach the helper. Check that it's running."**: the page can't reach the helper program. Check that the container runs (`docker ps`), and read its log. Open the page at `https://`, on port 8443 or the `HELPER_PORT` you set, at the address of the computer that runs it.
+- **The browser warns that the connection isn't private**: the helper made its own certificate, which no browser knows. Compare the certificate's SHA-256 fingerprint with the `certificate fingerprint` line in the helper's log, and continue only if they're the same. See [first start](helper.md#-first-start).
+- **"That setup code isn't right. It's in the container's log."**: each start makes a new setup code, and only the newest works. Use the code from the last `No password yet` line in the log.
+- **"This helper's password is already set. Sign in with it."**: someone set the password already. Sign in with it. If you didn't set it, someone else on your network did: start the helper again with a new volume, and set it up again.
+- **You forgot the page's password**: it can't be reset. Delete the helper's volume, start it again, and set it up, pair it and approve its printers as new. Then [move its printers](helper.md#-pairing-it-again) to the new helper in Rollcall.
+- **"Too many tries. Try again in"** and how long: 5 wrong passwords or setup codes from one address in 10 minutes. Wait, then try again.
+- **"You were signed out. Sign in again."**: a sign-in lasts 12 hours, and changing the password signs everyone else out. The helper restarting signs everyone out too.
+- **"Rollcall's address must start with https://. The helper never connects without HTTPS."**: the helper doesn't connect to a Rollcall on plain HTTP. Put Rollcall behind a [reverse proxy](reverse-proxy.md) with HTTPS, open Rollcall at its `https://` address, and add the helper again there for its address.
+- **"Type Rollcall's address, as its Settings page shows it."** or **"That isn't an address the helper can use. Copy it from Rollcall's Settings page, for example `https://rollcall.example.com`."**: copy **Rollcall's address** from **Settings › Apps and printers** with **Copy address**. It has no sign-in name, password, `?` or `#` in it.
+- **"Rollcall's certificate isn't one this helper trusts. If Rollcall has a certificate of your own, paste it into Rollcall's certificate."**: Rollcall's certificate isn't from a public authority. Paste your certificate authority's certificate, or Rollcall's own self-signed one, into **Rollcall's certificate** when you pair. The certificate has to name the address you entered and be in date. See [a Rollcall with its own certificate](helper.md#-a-rollcall-with-its-own-certificate).
+- **"That isn't a certificate. Paste the whole text, from -----BEGIN CERTIFICATE----- to -----END CERTIFICATE-----."** or **"That certificate can't be read. Export it again in PEM form."**: the helper takes a certificate as PEM text only, with its first and last lines. Export it again in that form, not as a `.der` or `.p12` file.
+- **"The helper couldn't reach Rollcall at that address. Check the address and that this machine can reach it."**: the helper got no answer, or no TLS 1.3 connection. Check the address, that the computer the helper runs on can reach it (try `curl -I` with the address from that computer), and that the HTTPS in front of Rollcall offers TLS 1.3.
+- **"What answered at that address isn't Rollcall, or is a version without helpers (status"** and a number **"). Check the address."**: something answered, but not as Rollcall does. Check the address, including any sub-path, and that Rollcall is up to date.
+- **"The helper was added in Rollcall, but it couldn't save the pairing here. Remove it in Rollcall, then pair it again. The helper's log says why."**: the helper couldn't write its volume. Check that user 10001 can write to it (see [keeping the volume](helper.md#-keeping-the-volume)), remove the helper in Rollcall, and pair it again with a new code.
+- **"This helper is already paired. Unpair it first."**: choose **Unpair** on the page before you pair it again.
+- **"Only addresses on your own network can be added: 10.x, 172.16-31.x, 192.168.x, 169.254.x, or IPv6 fc00::/7."**: the helper reaches printers on your own network only. Enter the printer's address on your network, without `http://` or a port.
+- **"That printer is already on the list."**: the same kind of printer, at the same address and ports, is on the list already.
+- **"Enter a range like 192.168.1.0/24, 192.168.1.20-192.168.1.40 or one address."**, **"Only addresses on your local network can be scanned."** or **"Scan at most 256 addresses (a /24) at a time."**: enter a range in one of those forms, on your own network, of at most 256 addresses.
+- **"No printers answered."** after a scan, or nothing under **Found on your network**: check that the helper runs on the host's network (`network_mode: host`, or `--network host`), since on a Docker bridge network it hears no printers. A Bambu Lab printer has to be on and on the same network; a Klipper printer announces itself only when `moonraker.conf` has a `[zeroconf]` section. You can always add a printer by its address.
+- **"That printer isn't on the list any more. Reload the page."** or **"That printer isn't suggested any more. Reload the page."**: the list changed in another tab, or the helper dropped a printer it hadn't heard from for a day. Reload the page.
+
+When the container stops at once, its log says why, after **"Rollcall Helper can't start."**:
+
+- **"… couldn't be written: Permission denied"** or **"couldn't be made"**: user 10001 can't write the folder mounted on `/data`. Run `sudo chown -R 10001:10001` on it, or use a named volume.
+- **"… isn't a state file this helper can read …"**: `state.json` is damaged, or from something else. The helper never replaces it on its own. Put the right file back, or delete it to set the helper up again.
+- **"… isn't a key this helper can read. Delete it and pair the helper again."**: delete the `key` file in the volume, then pair the helper again with a new code from Rollcall.
+- **"… isn't a certificate or key this helper can read."** or **"… is missing, but … is there."**: delete the `tls` folder in the volume, and the helper makes a new certificate for its page. Its fingerprint changes.
+- **"Port 8443 couldn't be used"**: something else on the computer uses the port. Set `HELPER_PORT` to another one.
+
+## 🏠 The helper's page says "Not connected to Rollcall"
+
+Under **Rollcall**, the helper's page says **Not connected to Rollcall.**, then why, then when it tries again. It tries again by itself, from 6 seconds up to 5 minutes apart. The reasons:
+
+- **"The helper couldn't reach Rollcall."**: Rollcall's address doesn't answer from the helper's computer. Check that computer's internet connection, and that Rollcall is up.
+- **"Rollcall isn't answering."**: something answered for Rollcall, such as a reverse proxy, but Rollcall didn't (`502`, `503` or `504`). Check that Rollcall runs.
+- **"Rollcall's certificate isn't one this helper trusts."**: Rollcall's certificate changed, or isn't from a public authority. [Pair the helper again](helper.md#-pairing-it-again) with the right certificate in **Rollcall's certificate**.
+- **"The saved copy of Rollcall's certificate can't be read."**: the certificate saved with the pairing is damaged. [Pair the helper again](helper.md#-pairing-it-again) with the certificate.
+- **"Rollcall's address must start with https://. The helper never connects without HTTPS."**: the address in `state.json` was changed to `http://`. [Pair the helper again](helper.md#-pairing-it-again) with Rollcall's `https://` address.
+- **"What answered at Rollcall's address isn't Rollcall, or is a version without helpers."**: often a reverse proxy that doesn't pass WebSocket upgrades on for `/api/helper/tunnel`. Add the lines from [reverse proxy](reverse-proxy.md#-what-rollcall-needs-from-the-proxy). Otherwise, update Rollcall.
+- **"Something at Rollcall's address refused the helper before it reached Rollcall (401). If a sign-in page or a proxy is in front of Rollcall, let /api/helper through it."**: a sign-in in front of Rollcall, such as Authelia, Authentik or Cloudflare Access, stops the helper. Let `/api/helper` through it without a sign-in; Rollcall checks the helper's key itself.
+- **"Rollcall asked the helper to wait."**: the helper connected too often, or Rollcall is busy. It waits as long as Rollcall says.
+- **"The connection to Rollcall was lost."** or **"Rollcall stopped answering."**: the connection dropped, or nothing came from Rollcall for 60 seconds. A proxy with a timeout under 60 seconds does this; see [reverse proxy](reverse-proxy.md#-what-rollcall-needs-from-the-proxy).
+- **"Rollcall is restarting."** or **"Rollcall restored a backup."**: the helper connects again once Rollcall is back.
+- **"Rollcall closed the connection: a helper with this helper's key connected from somewhere else, or this helper was removed."**: a second copy of this helper, with the same volume, runs somewhere else. Stop one. If the helper was removed, the next try says so.
+
+When the page says **"This helper was removed from Rollcall. Pair it again."**, an admin removed it in Rollcall, and it stops trying. Choose **Unpair**, add the helper again in Rollcall, and pair it with the new code. Its list of printers is kept. Removing the helper turned off the printer connections that went through it: edit each one, choose the new helper under **Connect through**, and save. When it says **"This helper needs an update. Pull the new image."**, [update the helper](helper.md#-updating).
 
 ## 📦 "That doesn't fit in the storage this server gives each account"
 

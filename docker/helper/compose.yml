@@ -1,0 +1,24 @@
+# The Rollcall Helper, for Docker Compose: `docker compose up -d` in the
+# folder with this file. Its page is then https://<this machine>:8443/, and
+# the first start writes the setup code and the page's certificate
+# fingerprint to the log (`docker compose logs helper`).
+services:
+  helper:
+    image: ghcr.io/tronyx/rollcall-helper:latest
+    restart: unless-stopped
+    # On the host's network, not Docker's: discovery finds printers by
+    # multicast (mDNS and SSDP), which doesn't cross into a bridge network,
+    # and the printers' replies have to reach the helper. So there is no
+    # `ports:` here; the page is on the host's port 8443 directly.
+    network_mode: host
+    # To use another port for the page:
+    # environment:
+    #   HELPER_PORT: "9443"
+    volumes:
+      # Its key for Rollcall, its list of printers, its password and its
+      # page's certificate. Keep it: without it the helper must be paired
+      # again.
+      - helper-data:/data
+
+volumes:
+  helper-data:

@@ -1,0 +1,89 @@
+# Rollcall Helper
+
+The Rollcall Helper lets a [Rollcall](https://rollcallapp.dev) that runs somewhere else reach the 3D printers on your own network. Run it on any computer on the same network as your printers. It connects out to Rollcall over HTTPS, so you don't open a port on your router, and it relays only the connections Rollcall makes to printers you approved in its page.
+
+The image is for amd64 and arm64, from `ghcr.io/tronyx/rollcall-helper` or `tronyx/rollcall-helper`. The tags follow Rollcall's: `latest` is the newest release, a version such as `0.9.4` pins one release, and `develop` is the newest test build. A helper's version number is the Rollcall release it comes with.
+
+## Start it
+
+With Docker:
+
+```sh
+docker run -d --name rollcall-helper --restart unless-stopped \
+  --network host -v rollcall-helper:/data \
+  ghcr.io/tronyx/rollcall-helper:latest
+```
+
+Or with Docker Compose, in a `compose.yml`:
+
+```yaml
+services:
+  helper:
+    image: ghcr.io/tronyx/rollcall-helper:latest
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - helper-data:/data
+
+volumes:
+  helper-data:
+```
+
+Then run `docker compose up -d`. The same file, with comments, is in [docker/helper/compose.yml](https://github.com/tronyx/rollcall/blob/main/docker/helper/compose.yml).
+
+## Why it uses the host's network
+
+The helper finds printers by multicast (mDNS and SSDP). Multicast doesn't cross into a Docker bridge network, and the printers' replies must reach the helper. So the helper runs on the host's network (`--network host`, or `network_mode: host` in Compose). For the same reason it has no `-p` or `ports:` setting: its page is on port 8443 of the host.
+
+To use another port for the page, set `HELPER_PORT`, for example `-e HELPER_PORT=9443`.
+
+## First start
+
+1. Read the helper's log: `docker logs rollcall-helper` (or `docker compose logs helper`). It has two lines you need:
+   - `setup code XXXX-XXXX-XXXX`, which lets you set the page's password.
+   - `certificate fingerprint XX:XX:...`, the fingerprint of the page's own certificate.
+2. Open `https://<this computer's address>:8443` in a browser. The helper makes its own certificate, so the browser warns that it doesn't know it. Compare the fingerprint the browser shows for the certificate with the one in the log. If they are the same, continue to the page.
+3. Enter the setup code and choose a password of at least 12 characters. The setup code then stops working. Until a password is set, every start writes a new setup code to the log.
+
+## Pair it with Rollcall
+
+1. In Rollcall, open **Settings › Apps and printers** and add a helper. Rollcall shows its address and a pairing code.
+2. In the helper's page, enter that address and the pairing code. The address must start with `https://`: the helper never connects to Rollcall without HTTPS.
+3. The page then shows the printers the helper finds. Approve the ones Rollcall may reach, or add a printer by its address. The helper relays nothing to a printer you didn't approve.
+
+If your Rollcall uses a certificate from your own certificate authority, or a self-signed one, paste that certificate (PEM) into the pairing form too: your authority's certificate, or Rollcall's own self-signed one.
+
+## Keep the volume
+
+The volume at `/data` holds the helper's key for Rollcall, its list of printers, its password and its page's certificate. Keep it when you update or recreate the container. Without it the helper is a new helper: you set its password and pair it again.
+
+The helper runs as user 10001, never as root. A new named volume gets the right owner by itself. If you mount a folder from the host instead, make user 10001 its owner first: `sudo chown -R 10001:10001 /path/to/folder`.
+
+## Update it
+
+With Docker:
+
+```sh
+docker pull ghcr.io/tronyx/rollcall-helper:latest
+docker rm -f rollcall-helper
+```
+
+Then start it again with the same `docker run` line. With Compose, run `docker compose pull && docker compose up -d`. The volume keeps the pairing and the list of printers.
+
+## Check the image's signature
+
+Each published image is signed with [cosign](https://docs.sigstore.dev/cosign/) by the GitHub Actions workflow that built it, with no long-lived key. To check that an image came from Rollcall's own build of the `main` branch:
+
+```sh
+cosign verify ghcr.io/tronyx/rollcall-helper:latest \
+  --certificate-identity https://github.com/tronyx/rollcall/.github/workflows/tests.yml@refs/heads/main \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+For a `develop` image, use `develop` as the tag and `refs/heads/develop` in the identity. For Docker Hub, use `tronyx/rollcall-helper` as the image.
+
+## More
+
+- Rollcall's documentation: [docs.rollcallapp.dev](https://docs.rollcallapp.dev/)
+- Source code and issues: [github.com/tronyx/rollcall](https://github.com/tronyx/rollcall)
+- License: [GNU AGPL 3.0 or later](https://github.com/tronyx/rollcall/blob/main/LICENSE.md)

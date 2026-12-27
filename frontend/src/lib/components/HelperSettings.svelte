@@ -246,13 +246,17 @@
 {#if shown === 'ok' || shown === 'failed'}
 	<section class="card mt-4" bind:this={cardEl}>
 		<h2 class="mb-1 font-semibold" tabindex="-1" bind:this={headingEl}>Helpers</h2>
-		<p class="mb-1 text-sm text-slate-600 dark:text-slate-300">
-			The Rollcall helper program isn't available yet. You can pair one once it's released.
-		</p>
 		<p class="mb-3 text-sm text-slate-600 dark:text-slate-300">
 			A helper is a small program on your own network that connects out to Rollcall, so Rollcall can
 			reach the printers there through it. Helpers belong to this whole Rollcall, not to one
-			account.
+			account. <a
+				class="link-action"
+				href="https://docs.rollcallapp.dev/helper/"
+				target="_blank"
+				rel="noopener"
+			>
+				How to run a helper
+			</a>
 		</p>
 
 		<!-- Told to a screen reader once, in place of the clock that ticks. -->
