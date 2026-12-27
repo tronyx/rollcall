@@ -63,7 +63,7 @@ const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
 pub mod reason {
     pub const UNREACHABLE: &str = "The helper couldn't reach Rollcall.";
     pub const CERTIFICATE: &str = "Rollcall's certificate isn't one this helper trusts.";
-    pub const TRUST: &str = "The certificate saved under Trust can't be read.";
+    pub const TRUST: &str = "The saved copy of Rollcall's certificate can't be read.";
     pub const NOT_HTTPS: &str =
         "Rollcall's address must start with https://. The helper never connects without HTTPS.";
     pub const NOT_ROLLCALL: &str =
@@ -475,8 +475,8 @@ async fn hold(
             }
         };
         // Until it is time, or for good. A new pairing ends either. A
-        // wait that has an end is also cut short by a new certificate
-        // under Trust, or a new name: the try that failed may work with
+        // wait that has an end is also cut short by a new copy of
+        // Rollcall's certificate, or a new name: the try that failed may work with
         // it. Never before the time Rollcall said, though: only a new
         // pairing comes sooner than that. The helper's stop is always
         // obeyed.

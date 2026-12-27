@@ -164,7 +164,8 @@
 							<div class="min-w-0">
 								<p class="font-medium">{title(moves)} is now at {s.found.host}.</p>
 								<p class="text-xs text-slate-500 dark:text-slate-400">
-									Rollcall reaches it at {moves.host} until you move it.
+									Rollcall reaches it at {moves.host} until you move it. After the move, choose the printer
+									again in Rollcall.
 								</p>
 							</div>
 							<button
