@@ -654,6 +654,126 @@ pub async fn customer_data(pool: &Db, me: Uuid, id: Uuid) -> AppResult<CustomerD
     })
 }
 
+/// What an erased customer is called from then on.
+pub const ERASED_NAME: &str = "Erased customer";
+
+/// The keys in a history entry's changes that say who a customer is: their
+/// name and contact, the addresses an order copied, an email's recipient
+/// and the name of one merged in.
+const PERSONAL_KEYS: &[&str] = &[
+    "name",
+    "company",
+    "email",
+    "phone",
+    "recipient",
+    "line1",
+    "line2",
+    "city",
+    "region",
+    "postal_code",
+    "country",
+    "billing",
+    "to",
+    "from",
+];
+
+/// Erases a customer. One with orders keeps them, for your totals, as
+/// "Erased customer": their contact, notes, tags, addresses and where they
+/// came from go, and so do the details their orders copied, the invoice
+/// and quote files kept for those orders, and who they were in the
+/// history. One with no orders is deleted. Gives the customer, if kept,
+/// and the kept files to remove from the uploads folder.
+pub async fn erase_customer(
+    pool: &Db,
+    by: By,
+    id: Uuid,
+) -> AppResult<(Option<Customer>, Vec<String>)> {
+    let me = by.shop;
+    let had = customer(pool, me, id).await?;
+    if had.order_count == 0 {
+        delete_customer(pool, me, id).await?;
+        return Ok((None, vec![]));
+    }
+    let mut tx = pool.begin().await?;
+    let mine = "SELECT id FROM orders WHERE owner_id = $1 AND customer_id = $2";
+    let files: Vec<(String,)> = tx
+        .all(
+            q(format!(
+                "SELECT file_name FROM order_documents WHERE order_id IN ({mine})"
+            ))
+            .bind(me)
+            .bind(id),
+        )
+        .await?;
+    tx.run(
+        q(format!(
+            "DELETE FROM order_documents WHERE order_id IN ({mine})"
+        ))
+        .bind(me)
+        .bind(id),
+    )
+    .await?;
+    tx.run(
+        q(
+            "UPDATE orders SET customer_details = NULL, address_id = NULL, \
+             billing_address_id = NULL WHERE owner_id = $1 AND customer_id = $2",
+        )
+        .bind(me)
+        .bind(id),
+    )
+    .await?;
+    for table in ["customer_addresses", "customer_tags", "customer_sources"] {
+        tx.run(q(format!("DELETE FROM {table} WHERE customer_id = $1")).bind(id))
+            .await?;
+    }
+    tx.run(q("DELETE FROM customer_not_same WHERE a = $1 OR b = $1").bind(id))
+        .await?;
+    let at = now();
+    tx.run(
+        q(
+            "UPDATE customers SET name = $2, kind = 'person', company = NULL, email = NULL, \
+             phone = NULL, notes = NULL, etsy_buyer_id = NULL, \
+             archived_at = coalesce(archived_at, $3), updated_at = $3 WHERE id = $1",
+        )
+        .bind(id)
+        .bind(ERASED_NAME)
+        .bind(at),
+    )
+    .await?;
+    // Who they were, out of the history of them and their orders.
+    let entries: Vec<(Uuid, String)> = tx
+        .all(
+            q(format!(
+                "SELECT id, changes FROM shop_history WHERE owner_id = $1 \
+                 AND ((entity = 'customer' AND entity_id = $2) OR order_id IN ({mine}))"
+            ))
+            .bind(me)
+            .bind(id),
+        )
+        .await?;
+    for (entry, changes) in entries {
+        let Ok(serde_json::Value::Object(mut m)) = serde_json::from_str(&changes) else {
+            continue;
+        };
+        let before = m.len();
+        m.retain(|k, _| !PERSONAL_KEYS.contains(&k.as_str()));
+        if m.len() != before {
+            tx.run(
+                q("UPDATE shop_history SET changes = $2 WHERE id = $1")
+                    .bind(entry)
+                    .bind(serde_json::Value::Object(m).to_string()),
+            )
+            .await?;
+        }
+    }
+    let mut changes = serde_json::Map::new();
+    changes.insert("orders".into(), serde_json::json!(had.order_count));
+    history::record(&mut tx, by, "customer", id, None, "erased", changes).await?;
+    tx.commit().await?;
+    let files = files.into_iter().map(|(f,)| f).collect();
+    Ok((Some(customer(pool, me, id).await?), files))
+}
+
 /// Only a customer with no orders: one with orders is archived instead,
 /// so their orders keep them.
 pub async fn delete_customer(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {

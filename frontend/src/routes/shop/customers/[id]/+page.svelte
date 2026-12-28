@@ -98,6 +98,25 @@
 		}
 	}
 
+	// Erasing one who asks to be forgotten.
+	let erasing = $state(false);
+	async function erase() {
+		if (!customer) return;
+		busy = true;
+		error = null;
+		try {
+			const kept = await api.eraseCustomer(customer.id);
+			erasing = false;
+			if (!kept) return void (await goto(resolve('/shop/customers')));
+			customer = kept;
+			load(kept.id);
+		} catch (err) {
+			error = err instanceof ApiError ? err.message : 'Could not erase the customer.';
+		} finally {
+			busy = false;
+		}
+	}
+
 	async function remove() {
 		if (!customer) return;
 		busy = true;
@@ -395,9 +414,46 @@
 					Everything kept about {customerName(c)}, with their orders in full, in one file to give
 					them if they ask.
 				</p>
-				<a href={api.customerDataUrl(c.id)} download class="btn-outline mt-3 inline-block">
-					Download their data
-				</a>
+				<div class="mt-3 flex flex-wrap items-center gap-3">
+					<a href={api.customerDataUrl(c.id)} download class="btn-outline inline-block">
+						Download their data
+					</a>
+					{#if write && !erasing}
+						<button
+							type="button"
+							class="font-medium text-red-700 hover:underline dark:text-red-400"
+							onclick={() => (erasing = true)}
+						>
+							Erase {customerName(c)}
+						</button>
+					{/if}
+				</div>
+				{#if write && erasing}
+					<div class="mt-3 space-y-2 text-sm">
+						{#if c.order_count > 0}
+							<p>
+								Their name, email, phone, notes, tags and addresses go, and so do the details their
+								orders copied, the invoices and quotes kept for those orders, and who they were in
+								the history. {c.order_count === 1
+									? 'Their order stays'
+									: `Their ${c.order_count} orders stay`}, as "Erased customer", so your totals
+								don't change.
+							</p>
+						{:else}
+							<p>They have no orders, so they're deleted.</p>
+						{/if}
+						<p class="text-slate-600 dark:text-slate-300">
+							Backups made before still hold them. This can't be undone.
+						</p>
+						<ConfirmInline
+							message="Erase {customerName(c)}?"
+							confirm="Erase"
+							{busy}
+							onconfirm={erase}
+							oncancel={() => (erasing = false)}
+						/>
+					</div>
+				{/if}
 			</section>
 		</div>
 	</div>

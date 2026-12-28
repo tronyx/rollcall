@@ -2718,6 +2718,107 @@ async fn a_customer_is_merged_into_another() {
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
+/// Erasing a customer: who they are goes, from them, their orders' copied
+/// details and the history, and their orders stay for the totals. One
+/// with no orders is simply gone.
+#[tokio::test]
+async fn a_customer_is_erased() {
+    let app = app(test_db().await).await;
+    let (_, sam) = call(
+        &app,
+        Method::POST,
+        "/customers",
+        Some(json!({
+            "name": "Sam Quill", "email": "sam@example.com", "phone": "555-0142",
+            "notes": "Likes blue", "tags": ["school"],
+            "addresses": [{ "label": "Home", "line1": "1 Main St", "city": "Springfield" }]
+        })),
+    )
+    .await;
+    let id = sam["id"].as_str().unwrap().to_string();
+    let address = sam["addresses"][0]["id"].clone();
+    let (_, order) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(json!({
+            "customer_id": id, "address_id": address,
+            "items": [{ "description": "Sign", "unit_price": 30 }]
+        })),
+    )
+    .await;
+    let oid = order["id"].as_str().unwrap().to_string();
+    call(
+        &app,
+        Method::POST,
+        &format!("/orders/{oid}/status"),
+        Some(json!({ "status": "confirmed" })),
+    )
+    .await;
+    // A change of email after it was copied: the history holds both.
+    call(
+        &app,
+        Method::PUT,
+        &format!("/customers/{id}"),
+        Some(json!({ "name": "Sam Quill", "email": "quill@example.com" })),
+    )
+    .await;
+    call(
+        &app,
+        Method::POST,
+        &format!("/orders/{oid}/customer-details"),
+        None,
+    )
+    .await;
+
+    let (_, before) = call(&app, Method::GET, &format!("/orders/{oid}/history"), None).await;
+    assert!(before.to_string().contains("sam@example.com"), "{before}");
+    let (status, erased) = call(&app, Method::POST, &format!("/customers/{id}/erase"), None).await;
+    assert_eq!(status, StatusCode::OK, "{erased}");
+    assert_eq!(erased["name"], "Erased customer");
+    for gone in ["email", "phone", "notes", "company"] {
+        assert_eq!(erased[gone], Value::Null, "{gone}");
+    }
+    assert_eq!(erased["addresses"], json!([]));
+    assert_eq!(erased["tags"], json!([]));
+    assert!(erased["archived_at"].is_string());
+    assert_eq!(erased["order_count"], 1);
+
+    let (_, order) = call(&app, Method::GET, &format!("/orders/{oid}"), None).await;
+    assert_eq!(order["customer_name"], "Erased customer");
+    assert_eq!(order["customer_details"]["email"], Value::Null);
+    assert_eq!(order["customer_details"]["address"], Value::Null);
+    assert_eq!(order["total"], json!(30.0));
+    let (_, h) = call(&app, Method::GET, &format!("/orders/{oid}/history"), None).await;
+    let (_, ch) = call(&app, Method::GET, &format!("/customers/{id}/history"), None).await;
+    for text in [h.to_string(), ch.to_string(), order.to_string()] {
+        for word in [
+            "Sam",
+            "Quill",
+            "example.com",
+            "555",
+            "Main St",
+            "Springfield",
+        ] {
+            assert!(!text.contains(word), "{word} left in {text}");
+        }
+    }
+    assert_eq!(ch[0]["action"], "erased");
+
+    let (_, kim) = call(
+        &app,
+        Method::POST,
+        "/customers",
+        Some(json!({ "name": "Kim" })),
+    )
+    .await;
+    let kim = kim["id"].as_str().unwrap().to_string();
+    let (status, _) = call(&app, Method::POST, &format!("/customers/{kim}/erase"), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = call(&app, Method::GET, &format!("/customers/{kim}"), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
 /// Everything kept about a customer, in one file to give them: who they
 /// are, their orders in full, and what happened to them.
 #[tokio::test]
