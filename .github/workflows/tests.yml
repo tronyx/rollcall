@@ -557,7 +557,8 @@ jobs:
       # them listed here and, except for pull requests, in the Security tab;
       # a critical one fails the job, so the image isn't published. Scanned
       # once, then converted, so the report and the check agree. A Trivy
-      # outage only skips the scan.
+      # outage only skips the scan on a run that publishes nothing; a run
+      # that publishes stops, so no unscanned image is published.
       - name: Scan for vulnerabilities
         id: trivy
         continue-on-error: true
@@ -578,6 +579,11 @@ jobs:
         run: |
           docker run --rm -v "$RUNNER_TEMP:/out" "$TRIVY" convert --quiet --format table \
             --severity CRITICAL --exit-code 1 /out/trivy.json
+      - name: Stop if the scan didn't finish
+        if: env.PUBLISH == 'true' && steps.trivy.outcome != 'success'
+        run: |
+          echo "::error::The vulnerability scan didn't finish, so this image isn't published"
+          exit 1
       # Only reached if every step above passed, so only tested images get one.
       - name: Save the pushed digest for the publish job
         if: env.PUBLISH == 'true'
@@ -740,6 +746,11 @@ jobs:
         run: |
           docker run --rm -v "$RUNNER_TEMP:/out" "$TRIVY" convert --quiet --format table \
             --severity CRITICAL --exit-code 1 /out/trivy.json
+      - name: Stop if the scan didn't finish
+        if: env.PUBLISH == 'true' && steps.trivy.outcome != 'success'
+        run: |
+          echo "::error::The vulnerability scan didn't finish, so this image isn't published"
+          exit 1
       - name: Save the pushed digest for the publish-helper job
         if: env.PUBLISH == 'true'
         env:
@@ -1190,6 +1201,8 @@ jobs:
             tags=(-t "$repo:$TAG")
             # A release is also tagged with its version, so it can be pinned.
             if [ "$TAG" = latest ]; then tags+=(-t "$repo:$VERSION"); fi
+            # What the tag names now, to go back to if signing fails.
+            previous=$(docker buildx imagetools inspect "$repo:$TAG" --format '{{json .Manifest}}' 2>/dev/null | jq -r '.digest // empty' || true)
             docker buildx imagetools create "${tags[@]}" \
               --annotation "index:org.opencontainers.image.title=rollcall-helper" \
               --annotation "index:org.opencontainers.image.description=Rollcall Helper: reaches the 3D printers on your own network for Rollcall." \
@@ -1204,9 +1217,18 @@ jobs:
             index=$(docker buildx imagetools inspect "$repo:$TAG" --format '{{json .Manifest}}' | jq -r .digest)
             [[ "$index" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::No index digest for $repo:$TAG"; exit 1; }
             echo "Signing $repo@$index"
-            # Once more after a pause if Sigstore doesn't answer, since the
-            # tag already points at the new image.
-            cosign sign --yes "$repo@$index" || { sleep 30; cosign sign --yes "$repo@$index"; }
+            # Once more after a pause if Sigstore doesn't answer. If it still
+            # doesn't, the tag goes back to the image it named before, which
+            # was signed, so no one pulls an unsigned image by its tag.
+            if ! { cosign sign --yes "$repo@$index" || { sleep 30; cosign sign --yes "$repo@$index"; }; }; then
+              if [[ "$previous" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+                docker buildx imagetools create -t "$repo:$TAG" "$repo@$previous"
+                echo "::error::Signing failed; $repo:$TAG is back on $previous"
+              else
+                echo "::error::Signing failed and $repo:$TAG had no earlier image to go back to"
+              fi
+              exit 1
+            fi
           done
 
   # Puts the tested native downloads on GitHub Releases, like the image tags:
