@@ -59,6 +59,11 @@ struct OrderTotal {
     shipping: Decimal,
     #[sqlx(try_from = "Dec")]
     tax: Decimal,
+    /// Paid less refunded, leaving out what was voided.
+    #[sqlx(try_from = "OptDec")]
+    paid: Option<Decimal>,
+    ordered_on: Option<NaiveDate>,
+    created_at: DateTime<Utc>,
 }
 
 /// The customers with their addresses, order count and spending; `one`
@@ -76,7 +81,11 @@ async fn with_orders(
                o.status,
                (SELECT sum(i.quantity * i.unit_price) FROM order_items i
                 WHERE i.order_id = o.id) AS items,
-               o.discount, o.shipping, o.tax
+               o.discount, o.shipping, o.tax,
+               (SELECT sum(CASE WHEN p.kind = 'refund' THEN -p.amount ELSE p.amount END)
+                FROM order_payments p
+                WHERE p.order_id = o.id AND p.voided_at IS NULL) AS paid,
+               o.ordered_on, o.created_at
         FROM orders o
         WHERE o.owner_id = $1 AND o.customer_id IS NOT NULL
           AND ($2 IS NULL OR o.customer_id = $2)
@@ -91,23 +100,54 @@ async fn with_orders(
     }
     let mut count: HashMap<Uuid, i64> = HashMap::new();
     let mut spent: HashMap<Uuid, BTreeMap<String, Decimal>> = HashMap::new();
+    let mut paid: HashMap<Uuid, BTreeMap<String, Decimal>> = HashMap::new();
+    let mut owed: HashMap<Uuid, BTreeMap<String, Decimal>> = HashMap::new();
+    let mut open: HashMap<Uuid, i64> = HashMap::new();
+    let mut last: HashMap<Uuid, NaiveDate> = HashMap::new();
     for o in totals {
         *count.entry(o.customer_id).or_default() += 1;
-        if !matches!(o.status, OrderStatus::Quote | OrderStatus::Cancelled) {
-            // As an order's own total: the items, less the discount, plus
-            // shipping and tax.
-            *spent
+        if matches!(o.status, OrderStatus::Quote | OrderStatus::Cancelled) {
+            continue;
+        }
+        // As an order's own total: the items, less the discount, plus
+        // shipping and tax.
+        let total = (o.items.unwrap_or_default() - o.discount + o.shipping + o.tax).round_dp(2);
+        let got = o.paid.unwrap_or_default().round_dp(2);
+        *spent
+            .entry(o.customer_id)
+            .or_default()
+            .entry(o.currency.clone())
+            .or_default() += total;
+        *paid
+            .entry(o.customer_id)
+            .or_default()
+            .entry(o.currency.clone())
+            .or_default() += got;
+        // Each order on its own: one paid too much doesn't make up for
+        // another still owed.
+        if total > got {
+            *owed
                 .entry(o.customer_id)
                 .or_default()
                 .entry(o.currency)
-                .or_default() += o.items.unwrap_or_default() - o.discount + o.shipping + o.tax;
+                .or_default() += total - got;
         }
+        if !matches!(o.status, OrderStatus::Shipped | OrderStatus::Completed) {
+            *open.entry(o.customer_id).or_default() += 1;
+        }
+        let on = o.ordered_on.unwrap_or_else(|| o.created_at.date_naive());
+        let latest = last.entry(o.customer_id).or_insert(on);
+        *latest = (*latest).max(on);
     }
     Ok(rows
         .into_iter()
         .map(|r| Customer {
             order_count: count.get(&r.id).copied().unwrap_or(0),
             spent: spent.remove(&r.id).unwrap_or_default(),
+            paid: paid.remove(&r.id).unwrap_or_default(),
+            owed: owed.remove(&r.id).unwrap_or_default(),
+            open_orders: open.get(&r.id).copied().unwrap_or(0),
+            last_ordered_on: last.get(&r.id).copied(),
             id: r.id,
             name: r.name,
             email: r.email,

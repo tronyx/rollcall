@@ -2409,6 +2409,88 @@ async fn a_customer_counts_its_orders_and_spending() {
     assert_eq!(lee["spent"]["USD"], 18.0);
 }
 
+/// What a customer owes is what is left to pay on their orders, each order
+/// on its own, so one overpaid order doesn't hide another that is owed.
+/// Quotes and cancelled orders owe nothing; refunds and voided payments
+/// count as they do on the order.
+#[tokio::test]
+async fn a_customer_shows_what_they_owe() {
+    let app = app(test_db().await).await;
+    let (_, c) = call(
+        &app,
+        Method::POST,
+        "/customers",
+        Some(json!({ "name": "Pat" })),
+    )
+    .await;
+    let customer = c["id"].as_str().unwrap().to_string();
+    let mut ids = vec![];
+    for (status, price, on) in [
+        ("confirmed", 30, "2026-11-02"),
+        ("shipped", 20, "2026-12-20"),
+        ("completed", 10, "2026-10-01"),
+        ("quote", 99, "2026-12-27"),
+        ("cancelled", 50, "2026-12-26"),
+    ] {
+        let (st, o) = call(
+            &app,
+            Method::POST,
+            "/orders",
+            Some(json!({
+                "customer_id": customer, "status": status, "ordered_on": on,
+                "items": [{ "description": "Vase", "unit_price": price }]
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::CREATED);
+        ids.push(o["id"].as_str().unwrap().to_string());
+    }
+    // #1: 30 owed, 10 paid. #2: overpaid by 5. #3: paid, then 4 refunded.
+    // The quote has a deposit, which owes nothing yet.
+    for (i, body) in [
+        (0, json!({ "amount": 10 })),
+        (1, json!({ "amount": 25 })),
+        (2, json!({ "amount": 10 })),
+        (2, json!({ "kind": "refund", "amount": 4 })),
+        (3, json!({ "amount": 20 })),
+    ] {
+        let (st, _) = call(
+            &app,
+            Method::POST,
+            &format!("/orders/{}/payments", ids[i]),
+            Some(body),
+        )
+        .await;
+        assert_eq!(st, StatusCode::CREATED);
+    }
+    let (_, c) = call(&app, Method::GET, &format!("/customers/{customer}"), None).await;
+    assert_eq!(c["spent"]["USD"], 60.0);
+    assert_eq!(c["paid"]["USD"], 41.0);
+    assert_eq!(c["owed"]["USD"], 24.0);
+    // Confirmed is being worked on; shipped, completed, quotes and
+    // cancelled are not.
+    assert_eq!(c["open_orders"], 1);
+    assert_eq!(c["last_ordered_on"], "2026-12-20");
+    let (_, all) = call(&app, Method::GET, "/customers", None).await;
+    let pat = &all.as_array().unwrap()[0];
+    assert_eq!(pat["owed"], c["owed"]);
+    assert_eq!(pat["paid"], c["paid"]);
+    assert_eq!(pat["open_orders"], 1);
+    assert_eq!(pat["last_ordered_on"], "2026-12-20");
+
+    // Someone with no orders owes nothing and has no last order.
+    let (_, lee) = call(
+        &app,
+        Method::POST,
+        "/customers",
+        Some(json!({ "name": "Lee" })),
+    )
+    .await;
+    assert_eq!(lee["owed"], json!({}));
+    assert_eq!(lee["open_orders"], 0);
+    assert!(lee["last_ordered_on"].is_null());
+}
+
 /// Each invoice or quote PDF downloaded or emailed is kept on the order, so
 /// what the customer was given can be found again; only its own shop sees
 /// it.

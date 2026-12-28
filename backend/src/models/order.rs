@@ -131,8 +131,18 @@ pub struct Customer {
     /// Their orders, quotes and cancelled ones included.
     pub order_count: i64,
     /// What their orders came to, by currency, leaving out quotes and
-    /// cancelled orders.
+    /// cancelled orders: ordered, whether or not it was paid.
     pub spent: BTreeMap<String, Decimal>,
+    /// What was paid on those orders, less refunds, by currency.
+    pub paid: BTreeMap<String, Decimal>,
+    /// What is left to pay on those orders, by currency. Each order counts
+    /// on its own, so one paid too much doesn't lower this.
+    pub owed: BTreeMap<String, Decimal>,
+    /// Orders being worked on: confirmed and not yet shipped or completed.
+    pub open_orders: i64,
+    /// The day of their latest order, leaving out quotes and cancelled
+    /// orders; null with none.
+    pub last_ordered_on: Option<NaiveDate>,
 }
 
 /// `POST /api/customers`, `PUT /api/customers/{id}`.
