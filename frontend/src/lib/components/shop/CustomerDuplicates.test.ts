@@ -15,6 +15,7 @@ function person(id: string, name: string, over: Record<string, unknown> = {}) {
 		name,
 		kind: 'person' as const,
 		company: null,
+		tags: [] as string[],
 		email: null,
 		phone: null,
 		notes: null,

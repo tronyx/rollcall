@@ -170,6 +170,18 @@
 					{#if c.phone}<a class="link-action" href="tel:{c.phone}">{c.phone}</a>{/if}
 					{#if c.archived_at}<span>Archived</span>{/if}
 				</p>
+				{#if c.tags?.length}
+					<p class="mt-2 flex flex-wrap gap-1" aria-label="Tags">
+						{#each c.tags as t (t)}
+							<a
+								class="tag-chip hover:underline"
+								href="{resolve('/shop/customers')}?tag={encodeURIComponent(t)}"
+							>
+								{t}
+							</a>
+						{/each}
+					</p>
+				{/if}
 			</div>
 			{#if write}
 				<div class="flex flex-wrap items-center gap-2">

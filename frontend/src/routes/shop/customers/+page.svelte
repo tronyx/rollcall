@@ -21,7 +21,9 @@
 		sortCustomers,
 		type CustomerSort,
 		contactOf,
-		customerName
+		customerName,
+		allTags,
+		hasTag
 	} from '#lib/util/customers.ts';
 	import { onMount } from 'svelte';
 	import { shipsTo } from '#lib/util/addresses.ts';
@@ -31,6 +33,7 @@
 	let view = $state<string>('all');
 	let q = $state('');
 	let sort = $state<CustomerSort>('name');
+	let tag = $state('');
 	let adding = $state(false);
 	let ready = false;
 
@@ -50,6 +53,7 @@
 		const s = params.get('sort');
 		if (CUSTOMER_SORTS.some((x) => x.id === s)) sort = s as CustomerSort;
 		q = params.get('q') ?? '';
+		tag = params.get('tag') ?? '';
 		ready = true;
 		load();
 		// Etsy brings customers with its orders, so either can change the list.
@@ -58,7 +62,7 @@
 
 	// The tab, search and sort in the address, left out at their defaults.
 	$effect(() => {
-		const wanted = { view, q: q.trim(), sort };
+		const wanted = { view, q: q.trim(), sort, tag };
 		if (!ready) return;
 		const url = new URL(location.href);
 		for (const [k, v] of Object.entries(wanted)) {
@@ -85,7 +89,9 @@
 	);
 	const shown = $derived(
 		sortCustomers(
-			(customers ?? []).filter((c) => inCustomerView(c, view) && customerMatches(c, q)),
+			(customers ?? []).filter(
+				(c) => inCustomerView(c, view) && customerMatches(c, q) && (!tag || hasTag(c, tag))
+			),
 			sort
 		)
 	);
@@ -102,6 +108,7 @@
 		return current.filter((c) => Date.parse(c.created_at) >= since).length;
 	});
 	const write = $derived(canWorkShop());
+	const tags = $derived(allTags(customers ?? []));
 
 	/** Up to two letters for the circle on a customer's row. */
 	function initials(name: string) {
@@ -190,6 +197,21 @@
 			</button>
 		{/each}
 	</div>
+	{#if tags.length}
+		<div class="mb-3 flex flex-wrap items-center gap-1" role="group" aria-label="Tags">
+			{#each tags as t (t.tag)}
+				{@const on = tag.toLowerCase() === t.tag.toLowerCase()}
+				<button
+					type="button"
+					aria-pressed={on}
+					onclick={() => (tag = on ? '' : t.tag)}
+					class="pill-tab {on ? 'pill-tab-on' : ''}"
+				>
+					{t.tag} <span class="tabular-nums opacity-80">{t.count}</span>
+				</button>
+			{/each}
+		</div>
+	{/if}
 	<div class="mb-3 flex flex-wrap items-center gap-2">
 		<input
 			type="search"
@@ -228,6 +250,11 @@
 							<span class="block truncate text-sm text-slate-600 dark:text-slate-300">
 								{[contactOf(c), c.email, place(c)].filter(Boolean).join(' · ') || ' '}
 							</span>
+							{#if c.tags?.length}
+								<span class="mt-1 flex flex-wrap gap-1">
+									{#each c.tags as t (t)}<span class="tag-chip">{t}</span>{/each}
+								</span>
+							{/if}
 						</span>
 						<span
 							class="hidden w-24 text-right text-sm text-slate-600 tabular-nums sm:block dark:text-slate-300"

@@ -1986,6 +1986,13 @@
               "type": "string"
             },
             "type": "object"
+          },
+          "tags": {
+            "description": "Words of your own to group them by, in alphabetical order.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -2004,7 +2011,8 @@
           "owed",
           "paid",
           "phone",
-          "spent"
+          "spent",
+          "tags"
         ],
         "type": "object"
       },
@@ -5745,6 +5753,16 @@
           "phone": {
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "tags": {
+            "description": "Their tags, at most 20 of up to 40 characters, each once whatever\nits case. Left out, a change keeps the tags they have.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
               "null"
             ]
           }
