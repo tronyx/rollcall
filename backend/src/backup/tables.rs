@@ -73,6 +73,10 @@ pub const NOT_BACKED_UP: &[(&str, &str)] = &[
     // still waiting to be paired has nothing else, and a restore drops it.
     ("helpers", "code_hash"),
     ("helpers", "code_expires_at"),
+    // The keys of helpers that were removed. A restore keeps this table
+    // and drops any helper in the backup whose key is on it, so a backup
+    // made before a removal can't make a revoked key work again.
+    ("removed_helper_keys", "*"),
 ];
 
 /// The tables a backup holds, parents before children. Sessions are left
