@@ -10,7 +10,8 @@
 		InvoiceEmailSettings,
 		InvoiceSettings,
 		Order,
-		PaymentMethod
+		PaymentMethod,
+		TaxSettings
 	} from '#lib/api/types.ts';
 	import { DEFAULT_MESSAGE, DEFAULT_SUBJECT, fillTemplate } from '#lib/util/invoiceEmail.ts';
 	import { invoiceFileName, invoiceKind, invoicePdf, pdfBase64 } from '#lib/util/invoicePdf.ts';
@@ -38,6 +39,8 @@
 	let attach = $state(true);
 	let error = $state<string | null>(null);
 	let busy = $state(false);
+	/** The shop's tax ID and country, for the PDF's tax lines. */
+	let tax = $state<TaxSettings | null>(null);
 
 	const kind = $derived(invoiceKind(order));
 	// The email goes out through the admin's mail account: a member sends it
@@ -60,13 +63,15 @@
 
 	async function load(o: Order) {
 		try {
-			const [c, b, m, s] = await Promise.all([
+			const [c, b, m, s, t] = await Promise.all([
 				o.customer_id ? api.customer(o.customer_id).catch(() => null) : null,
 				api.invoiceSettings().catch(() => ({}) as InvoiceSettings),
 				api.paymentMethods().catch(() => []),
-				api.invoiceEmailSettings()
+				api.invoiceEmailSettings(),
+				api.taxSettings().catch(() => null)
 			]);
 			customer = c;
+			tax = t;
 			brand = b;
 			methods = m;
 			to = c?.email ?? '';
@@ -80,7 +85,7 @@
 	}
 
 	async function pdf() {
-		return invoicePdf({ order, brand, methods });
+		return invoicePdf({ order, brand, methods, tax });
 	}
 
 	async function preview() {
