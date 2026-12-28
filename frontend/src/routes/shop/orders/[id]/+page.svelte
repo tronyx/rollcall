@@ -480,7 +480,19 @@
 								+ New customer
 							</button>
 						{:else if isNew}
-							<div class="mt-2 grid gap-2 rounded-lg bg-slate-50 p-2 dark:bg-slate-800/60">
+							<!-- Enter here adds the customer: it's inside the order's
+							     form, where it would otherwise save the whole order. -->
+							<div
+								class="mt-2 grid gap-2 rounded-lg bg-slate-50 p-2 dark:bg-slate-800/60"
+								role="group"
+								aria-label="New customer"
+								onkeydown={(e) => {
+									if (e.key !== 'Enter' || e.isComposing) return;
+									if (!(e.target instanceof HTMLInputElement)) return;
+									e.preventDefault();
+									if (!busy) addCustomer();
+								}}
+							>
 								<input
 									bind:value={newName}
 									placeholder="Name"
