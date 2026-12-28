@@ -24,6 +24,7 @@
 	import OrderItems, { filamentLabel } from '#lib/components/shop/OrderItems.svelte';
 	import OrderPrinted from '#lib/components/shop/OrderPrinted.svelte';
 	import OrderStatusCard from '#lib/components/shop/OrderStatusCard.svelte';
+	import { dateOnly, localToday } from '#lib/util/format.ts';
 	import OrderTotals from '#lib/components/shop/OrderTotals.svelte';
 	import { canWrite } from '#lib/state/session.svelte.ts';
 	import {
@@ -220,6 +221,21 @@
 		if (order) moveTo = order.status;
 	});
 	let note = $state('');
+	// A confirmed order keeps who it was for as they were; this puts the
+	// customer's details as they are now on it.
+	async function useCurrentDetails() {
+		if (!order) return;
+		busy = true;
+		error = null;
+		try {
+			took(await api.refreshCustomerDetails(order.id));
+		} catch (err) {
+			error = err instanceof ApiError ? err.message : "Could not use the customer's details.";
+		} finally {
+			busy = false;
+		}
+	}
+
 	async function setStatus(status: OrderStatus, withNote = '') {
 		if (!order) return;
 		busy = true;
@@ -552,6 +568,23 @@
 									</button>
 								</div>
 							</div>
+						{/if}
+						{#if order?.customer_details.copied_at && order.customer_details.name}
+							<p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
+								Its invoice keeps {order.customer_details.name}'s details as of {dateOnly(
+									localToday(new Date(order.customer_details.copied_at))
+								)}.
+								{#if write}
+									<button
+										type="button"
+										class="link-action"
+										disabled={busy}
+										onclick={useCurrentDetails}
+									>
+										Use their current details
+									</button>
+								{/if}
+							</p>
 						{/if}
 					</div>
 					<div>

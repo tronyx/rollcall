@@ -79,6 +79,7 @@ function order(version: number, status: string) {
 		customer_name: null,
 		address_id: null,
 		address: null,
+		customer_details: { name: null, email: null, phone: null, address: null, copied_at: null },
 		status,
 		source: null,
 		external_ref: null,
@@ -168,5 +169,47 @@ describe('saving an order that changed after it was opened', () => {
 		await waitFor(() => expect(asked.some((a) => a.method === 'PUT')).toBe(true));
 		const put = asked.find((a) => a.method === 'PUT');
 		expect((put?.body as { version: number }).version).toBe(5);
+	});
+});
+
+describe("a confirmed order's customer details", () => {
+	afterEach(() => {
+		session.user = null;
+		vi.unstubAllGlobals();
+	});
+
+	it('says they are kept, and the button puts the current ones on it', async () => {
+		where.params.id = 'o1';
+		session.user = { id: 'u1', username: 'me', role: 'admin' } as never;
+		const kept = (name: string) => ({
+			status: 200,
+			body: {
+				...order(2, 'confirmed'),
+				customer_id: 'c1',
+				customer_name: name,
+				customer_details: {
+					name,
+					email: null,
+					phone: null,
+					address: null,
+					copied_at: '2026-12-02T12:00:00Z'
+				}
+			}
+		});
+		const asked = fakeServer(({ method, path }) => {
+			if (method === 'GET' && path === '/orders/o1') return kept('Ada');
+			if (method === 'POST' && path === '/orders/o1/customer-details') return kept('Ada Lovelace');
+			if (path === '/customers') return [customer];
+			if (path.startsWith('/settings')) return { default_currency: 'USD' };
+			return [];
+		});
+		render(Page);
+		expect(await screen.findByText(/keeps Ada's details as of/)).toBeTruthy();
+		const user = userEvent.setup();
+		await user.click(screen.getByRole('button', { name: 'Use their current details' }));
+		await waitFor(() =>
+			expect(asked.some((a) => a.path === '/orders/o1/customer-details')).toBe(true)
+		);
+		expect(await screen.findByText(/keeps Ada Lovelace's details as of/)).toBeTruthy();
 	});
 });

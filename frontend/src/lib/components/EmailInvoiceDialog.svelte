@@ -80,7 +80,7 @@
 	}
 
 	async function pdf() {
-		return invoicePdf({ order, customer, brand, methods });
+		return invoicePdf({ order, brand, methods });
 	}
 
 	async function preview() {

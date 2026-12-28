@@ -5,7 +5,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api/client.ts';
-	import type { Customer, InvoiceSettings, Order, PaymentMethod } from '#lib/api/types.ts';
+	import type { CustomerDetails, InvoiceSettings, Order, PaymentMethod } from '#lib/api/types.ts';
 	import { dateOnly, dayOf, money } from '#lib/util/format.ts';
 	import { addressLines, orderName, surchargeOn, surchargeText } from '#lib/util/orders.ts';
 	import {
@@ -20,7 +20,6 @@
 	import { onMount } from 'svelte';
 
 	let order = $state<Order | null>(null);
-	let customer = $state<Customer | null>(null);
 	let error = $state<string | null>(null);
 	let methods = $state<PaymentMethod[]>([]);
 	let brand = $state<InvoiceSettings>({});
@@ -28,7 +27,6 @@
 	onMount(async () => {
 		try {
 			order = await api.order(page.params.id ?? '');
-			if (order.customer_id) customer = await api.customer(order.customer_id).catch(() => null);
 			[methods, brand] = await Promise.all([
 				api.paymentMethods().catch(() => []),
 				api.invoiceSettings().catch(() => ({}))
@@ -47,7 +45,7 @@
 		making = true;
 		pdfError = null;
 		try {
-			(await invoicePdf({ order, customer, brand, methods })).save(invoiceFileName(order));
+			(await invoicePdf({ order, brand, methods })).save(invoiceFileName(order));
 		} catch {
 			pdfError = "The PDF couldn't be made. Print can still save it as a PDF.";
 		} finally {
@@ -67,14 +65,14 @@
 	<title>{order ? `${kind} ${orderName(order)}` : 'Invoice'} · Rollcall</title>
 </svelte:head>
 
-{#snippet billTo(c: Customer)}
+{#snippet billTo(c: CustomerDetails)}
 	<div class="text-sm">
 		{#if branded}<p class="text-xs font-semibold tracking-wide text-slate-500 uppercase">
 				{kind === 'Quote' ? 'For' : 'Bill to'}
 			</p>{/if}
 		<p class="font-semibold">{c.name}</p>
-		{#if order?.address}
-			{#each addressLines(order.address).filter((l) => l !== c.name) as line, n (n)}
+		{#if c.address}
+			{#each addressLines(c.address).filter((l) => l !== c.name) as line, n (n)}
 				<p class="whitespace-pre-line">{line}</p>
 			{/each}
 		{/if}
@@ -133,12 +131,12 @@
 					</p>
 				{/if}
 			</div>
-			{#if customer && !branded}
-				{@render billTo(customer)}
+			{#if order.customer_details.name && !branded}
+				{@render billTo(order.customer_details)}
 			{/if}
 		</header>
-		{#if customer && branded}
-			<div class="mt-6">{@render billTo(customer)}</div>
+		{#if order.customer_details.name && branded}
+			<div class="mt-6">{@render billTo(order.customer_details)}</div>
 		{/if}
 
 		<table class="mt-8 w-full text-sm">

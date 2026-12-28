@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Customer, Order, PaymentMethod } from '#lib/api/types.ts';
+import type { Order, PaymentMethod } from '#lib/api/types.ts';
 import {
 	invoiceBranded,
 	invoiceClosing,
@@ -17,6 +17,24 @@ const order = {
 	customer_name: 'Pat Doe',
 	address_id: null,
 	address: null,
+	// Who it was for when it was confirmed: the invoice says them, not the
+	// customer as they are now.
+	customer_details: {
+		name: 'Pat Doe',
+		email: 'pat@example.com',
+		phone: null,
+		address: {
+			label: 'Home',
+			recipient: null,
+			line1: '12 Maple Street',
+			line2: null,
+			city: 'Springfield',
+			region: null,
+			postal_code: null,
+			country: null
+		},
+		copied_at: '2026-11-28T10:00:00Z'
+	},
 	status: 'confirmed',
 	source: 'Etsy',
 	external_ref: '3412',
@@ -56,7 +74,6 @@ const order = {
 	events: []
 } as unknown as Order;
 
-const customer = { id: 'c1', name: 'Pat Doe', email: 'pat@example.com' } as Customer;
 const methods = [
 	{
 		id: 'm1',
@@ -105,7 +122,6 @@ describe('invoicePdf', () => {
 	it('makes a PDF with the items, payments, balance and ways to pay', async () => {
 		const doc = await invoicePdf({
 			order,
-			customer,
 			brand: { business_name: "Sam's Prints", note: 'Thank you!' },
 			methods
 		});
@@ -116,6 +132,8 @@ describe('invoicePdf', () => {
 			"Sam's Prints",
 			'BILL TO',
 			'Pat Doe',
+			'12 Maple Street',
+			'pat@example.com',
 			'Dragon',
 			'Elegoo PLA Red',
 			'Balance due',
@@ -130,12 +148,11 @@ describe('invoicePdf', () => {
 
 	it('gives the tracking number only for an order that ships', async () => {
 		const tracked = { ...order, carrier: 'UPS', tracking: '1Z999' };
-		const shipped = (await invoicePdf({ order: tracked, customer, brand: {}, methods })).output();
+		const shipped = (await invoicePdf({ order: tracked, brand: {}, methods })).output();
 		expect(shipped).toContain('tracking number 1Z999');
 		const dropped = (
 			await invoicePdf({
 				order: { ...tracked, delivery_method: 'delivery' },
-				customer,
 				brand: {},
 				methods
 			})
