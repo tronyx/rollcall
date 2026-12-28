@@ -137,6 +137,9 @@ describe('a customer page', () => {
 		expect(within(owed as HTMLElement).getByText('$54.00')).toBeTruthy();
 		expect(screen.getByText('$150.00')).toBeTruthy();
 		expect(screen.getByRole('link', { name: /#6/ }).getAttribute('href')).toBe('/shop/orders/[id]');
+		// The date and what's left to pay, with a space each side of the dot.
+		expect(screen.getByText('Dec 20, 2026 · $54.00 to pay')).toBeTruthy();
+		expect(document.title).toBe('Maple & Co. · Rollcall');
 		expect(screen.getByText('4 High St')).toBeTruthy();
 		expect(screen.getByText('Prefers matte black.')).toBeTruthy();
 		expect(screen.getByRole('link', { name: 'orders@maple.example' })).toBeTruthy();

@@ -152,7 +152,9 @@
 	}
 </script>
 
-<svelte:head><title>{customer?.name ?? 'Customer'} · Rollcall</title></svelte:head>
+<svelte:head>
+	<title>{customer ? customerName(customer) : 'Customer'} · Rollcall</title>
+</svelte:head>
 
 <a href={resolve('/shop/customers')} class="link-action mb-3 inline-block text-sm">← Customers</a>
 
@@ -316,7 +318,7 @@
 								<span class="font-mono text-sm tabular-nums">{money(o.total, o.currency)}</span>
 								<span class="w-full text-xs text-slate-500 dark:text-slate-400">
 									{dateOnly(o.ordered_on)}{#if o.status !== 'quote' && o.status !== 'cancelled'}
-										· {o.balance > 0 ? `${money(o.balance, o.currency)} to pay` : 'Paid'}{/if}
+										{' · '}{o.balance > 0 ? `${money(o.balance, o.currency)} to pay` : 'Paid'}{/if}
 								</span>
 							</a>
 						</li>
