@@ -12,13 +12,13 @@ export function duration(seconds: number): string {
 const hhmm = new Intl.DateTimeFormat(undefined, {
 	hour: '2-digit',
 	minute: '2-digit',
-	hour12: false
+	hourCycle: 'h23'
 });
 const dayAndTime = new Intl.DateTimeFormat(undefined, {
 	weekday: 'short',
 	hour: '2-digit',
 	minute: '2-digit',
-	hour12: false
+	hourCycle: 'h23'
 });
 
 /** When a print ends, in local time: "14:05", or "Tue 09:15" on another day. */
@@ -39,7 +39,9 @@ export function activeNozzle(t: PrinterTelemetry): { heater: Heater; tool: numbe
 	const tool = t.active_tool;
 	const heater = tool != null ? t.nozzles[tool] : undefined;
 	if (heater) return { heater, tool };
-	return t.nozzles.length === 1 ? { heater: t.nozzles[0], tool: null } : null;
+	// No tool reported, or one we have no heater for: show the first nozzle.
+	if (t.nozzles.length === 1) return { heater: t.nozzles[0], tool: null };
+	return { heater: t.nozzles[0], tool: 0 };
 }
 
 /** The slot the printer is printing from, when it lists that slot. */

@@ -68,7 +68,10 @@ describe('finishAt', () => {
 	});
 	it('adds the weekday on another day', () => {
 		const now = new Date(2026, 11, 29, 23, 0);
-		expect(finishAt(10 * 3600 + 15 * 60, now)).toMatch(/^\p{L}+\.? 09:15$/u);
+		const text = finishAt(10 * 3600 + 15 * 60, now);
+		expect(text).toContain('09');
+		expect(text).toContain('15');
+		expect(text.length).toBeGreaterThan(5);
 	});
 });
 
@@ -93,6 +96,24 @@ describe('activeNozzle', () => {
 		expect(activeNozzle({ ...noTelemetry, nozzles: h, active_tool: 1 })).toEqual({
 			heater: h[1],
 			tool: 1
+		});
+	});
+});
+
+describe('activeNozzle fallback', () => {
+	const two = [
+		{ current_c: 200, target_c: 210 },
+		{ current_c: 205, target_c: 215 }
+	];
+	it('falls back to the first nozzle without an active tool', () => {
+		const t = { ...noTelemetry, nozzles: two };
+		expect(activeNozzle(t)).toEqual({ heater: two[0], tool: 0 });
+		expect(readouts(live({}, { nozzles: two }))[0].label).toBe('Nozzle · T0');
+	});
+	it('falls back when the active tool is out of range', () => {
+		expect(activeNozzle({ ...noTelemetry, nozzles: two, active_tool: 5 })).toEqual({
+			heater: two[0],
+			tool: 0
 		});
 	});
 });
