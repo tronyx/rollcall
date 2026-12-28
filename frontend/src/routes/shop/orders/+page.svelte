@@ -13,6 +13,8 @@
 	let error = $state<string | null>(null);
 	let view = $state('open');
 	let q = $state('');
+	/** One customer's orders only, from a customer's page or card. */
+	let customerId = $state<string | null>(null);
 
 	async function load() {
 		error = null;
@@ -28,6 +30,7 @@
 		const wanted = params.get('view');
 		if (VIEWS.some((v) => v.id === wanted)) view = wanted!;
 		q = params.get('customer') ?? '';
+		customerId = params.get('customer_id');
 		load();
 	});
 
@@ -39,14 +42,25 @@
 		history.replaceState(history.state, '', url);
 	}
 
+	function everyCustomer() {
+		customerId = null;
+		const url = new URL(location.href);
+		url.searchParams.delete('customer_id');
+		history.replaceState(history.state, '', url);
+	}
+
+	const theirs = $derived(
+		customerId ? (orders ?? []).filter((o) => o.customer_id === customerId) : (orders ?? [])
+	);
+	const customerName = $derived(
+		theirs.find((o) => o.customer_name)?.customer_name ?? 'this customer'
+	);
 	const counts = $derived(
-		Object.fromEntries(
-			VIEWS.map((v) => [v.id, (orders ?? []).filter((o) => inView(o, v.id)).length])
-		)
+		Object.fromEntries(VIEWS.map((v) => [v.id, theirs.filter((o) => inView(o, v.id)).length]))
 	);
 	const shown = $derived.by(() => {
 		const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-		return (orders ?? []).filter((o) => {
+		return theirs.filter((o) => {
 			if (!inView(o, view)) return false;
 			if (!words.length) return true;
 			const hay = [
@@ -66,7 +80,7 @@
 		});
 	});
 	// What the open orders still need: pieces left to print, and how many are late.
-	const open = $derived((orders ?? []).filter((o) => inView(o, 'open')));
+	const open = $derived(theirs.filter((o) => inView(o, 'open')));
 	const late = $derived(open.filter((o) => overdue(o)).length);
 	const toPrint = $derived(open.reduce((n, o) => n + Math.max(0, o.pieces - o.printed), 0));
 
@@ -166,6 +180,23 @@
 			aria-label="Search orders"
 			class="field min-w-48 flex-1"
 		/>
+		{#if customerId}
+			<div role="group" aria-label="Filter" class="flex basis-full">
+				<span
+					class="inline-flex items-center gap-1 rounded-full bg-accent-50 py-0.5 pr-1 pl-3 text-sm font-medium text-accent-800 ring-1 ring-accent-200 dark:bg-accent-950/40 dark:text-accent-300 dark:ring-accent-800"
+				>
+					<span>{`Customer: ${customerName}`}</span>
+					<button
+						type="button"
+						class="grid size-6 place-items-center rounded-full hover:bg-accent-100 dark:hover:bg-accent-900"
+						aria-label="Show every customer"
+						onclick={everyCustomer}
+					>
+						<span aria-hidden="true">×</span>
+					</button>
+				</span>
+			</div>
+		{/if}
 	</div>
 
 	{#if !orders.length}
