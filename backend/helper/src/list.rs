@@ -11,7 +11,7 @@ use rollcall_link::addr;
 use rollcall_link::discover::{self, Found};
 use rollcall_link::tunnel::frame::{ListEntry, RefusalCode};
 use serde::{Deserialize, Serialize};
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use uuid::Uuid;
 
 /// A Bambu Lab printer's MQTT port.
@@ -77,11 +77,19 @@ pub enum ListError {
 /// (fc00::/7). Nothing else: not this machine, not carrier NAT, and not an
 /// IPv4 address written as IPv6. Not IPv6 link-local (fe80::/10) either:
 /// such an address can't be connected to without the interface it is on,
-/// and neither the list nor the tunnel carries one.
+/// and neither the list nor the tunnel carries one. Nor a cloud server's
+/// instance metadata address (169.254.169.254, fd00:ec2::254), which
+/// hands out the server's own credentials to whoever asks and is never a
+/// printer.
 pub fn is_private(ip: IpAddr) -> bool {
     match ip {
-        IpAddr::V4(ip) => ip.is_private() || ip.is_link_local(),
-        IpAddr::V6(ip) => ip.segments()[0] & 0xfe00 == 0xfc00,
+        IpAddr::V4(ip) => {
+            (ip.is_private() || ip.is_link_local()) && ip != Ipv4Addr::new(169, 254, 169, 254)
+        }
+        IpAddr::V6(ip) => {
+            ip.segments()[0] & 0xfe00 == 0xfc00
+                && ip != Ipv6Addr::new(0xfd00, 0xec2, 0, 0, 0, 0, 0, 0x254)
+        }
     }
 }
 
@@ -360,6 +368,10 @@ mod tests {
             "192.169.0.0",
             "169.253.255.255",
             "169.255.0.0",
+            // Cloud instance metadata, in IPv4 link-local and IPv6 unique
+            // local: never a printer.
+            "169.254.169.254",
+            "fd00:ec2::254",
             "0.0.0.0",
             "255.255.255.255",
             "224.0.0.251",
