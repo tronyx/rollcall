@@ -163,9 +163,11 @@ describe('the equipment page polls its printers', () => {
 			live: {
 				ams: [],
 				faults: [],
+				busy: printState === 'RUNNING',
 				job: 'flexy_ring',
 				last_seen_at: null,
 				message: null,
+				paused: false,
 				print_state: printState,
 				progress: 50,
 				state: 'online',

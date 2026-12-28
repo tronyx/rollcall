@@ -73,6 +73,11 @@ impl Job {
             .any(|p| s.starts_with(p))
     }
 
+    /// The print is under way but paused, or pausing.
+    pub fn paused(&self) -> bool {
+        self.busy() && self.state.to_ascii_lowercase().starts_with("paus")
+    }
+
     /// OctoPrint lost the printer, or the printer reported an error.
     pub fn failed(&self) -> bool {
         let s = self.state.to_ascii_lowercase();
@@ -292,6 +297,8 @@ pub fn live(live: &mut Live, job: &Job, printer: &PrinterReport, trays: Vec<Tray
         _ if job.state.is_empty() => "Offline".to_string(),
         _ => job.state.clone(),
     });
+    live.busy = job.busy();
+    live.paused = job.paused();
     if job.path.is_some() {
         live.job = Some(job.name());
     }
@@ -310,6 +317,28 @@ mod tests {
     use super::*;
     use rust_decimal_macros::dec;
     use serde_json::json;
+
+    /// Every state OctoPrint has for a print under way shows as one, and
+    /// pausing shows as paused.
+    #[test]
+    fn busy_and_paused_from_the_job_state() {
+        let live_of = |state: &str| {
+            let job = Job::from_json(&json!({
+                "job": {"file": {"path": "a.gcode"}},
+                "progress": {"completion": 40.0},
+                "state": state
+            }));
+            let mut l = Live::default();
+            live(&mut l, &job, &PrinterReport::default(), vec![]);
+            (l.busy, l.paused)
+        };
+        assert_eq!(live_of("Printing from SD"), (true, false));
+        assert_eq!(live_of("Pausing"), (true, true));
+        assert_eq!(live_of("Paused"), (true, true));
+        assert_eq!(live_of("Resuming"), (true, false));
+        assert_eq!(live_of("Cancelling"), (true, false));
+        assert_eq!(live_of("Operational"), (false, false));
+    }
 
     #[test]
     fn reads_the_job() {
