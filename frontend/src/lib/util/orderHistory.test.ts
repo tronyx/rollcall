@@ -94,6 +94,20 @@ describe('describeEntry', () => {
 		expect(gone).toEqual({ title: 'Payment removed', lines: ['$5.00 on Dec 20, 2026'] });
 	});
 
+	it("says what the customer's details became", () => {
+		const d = describeEntry(
+			entry({
+				action: 'details_refreshed',
+				changes: { name: ['Dana', 'Dana Smith'], line1: ['12 Maple', '1 Oak Road'] }
+			}),
+			'USD'
+		);
+		expect(d).toEqual({
+			title: "Customer's details updated",
+			lines: ['Name: Dana → Dana Smith', 'Street: 12 Maple → 1 Oak Road']
+		});
+	});
+
 	it('says what was emailed, printed and deleted', () => {
 		expect(
 			describeEntry(entry({ action: 'emailed', changes: { to: [null, 'a@b.c'] } }), 'USD')
