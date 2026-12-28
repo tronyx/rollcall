@@ -17,6 +17,8 @@
 	let error = $state<string | null>(null);
 	let busy = $state(false);
 	let q = $state('');
+	/** Archived customers are left out unless asked for. */
+	let showArchived = $state(false);
 
 	/** The customer whose details are showing. */
 	let viewingId = $state<string | null>(null);
@@ -109,6 +111,20 @@
 		}
 	}
 
+	// A customer with orders is archived, not deleted, so their orders
+	// keep them.
+	async function archive(c: Customer, on: boolean) {
+		busy = true;
+		error = null;
+		try {
+			replaced(await (on ? api.archiveCustomer(c.id) : api.unarchiveCustomer(c.id)));
+		} catch (err) {
+			error = err instanceof ApiError ? err.message : 'Could not archive the customer.';
+		} finally {
+			busy = false;
+		}
+	}
+
 	function openAddress(a: Address | null) {
 		addressEditing = a;
 		addressOpen = true;
@@ -129,6 +145,7 @@
 	const shown = $derived.by(() => {
 		const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
 		return (customers ?? []).filter((c) => {
+			if (c.archived_at && !showArchived) return false;
 			const hay = [
 				c.name,
 				c.email,
@@ -196,8 +213,12 @@
 		bind:value={q}
 		placeholder="Search name, email, address…"
 		aria-label="Search customers"
-		class="field mb-3 w-full"
+		class="field mb-2 w-full"
 	/>
+	<label class="mb-3 flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
+		<input type="checkbox" bind:checked={showArchived} />
+		Show archived
+	</label>
 	<ul class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
 		{#each shown as c (c.id)}
 			<li class="min-w-0">
@@ -303,9 +324,28 @@
 					New order
 				</a>
 				<button type="button" class="btn-outline" onclick={() => edit(c)}>Edit</button>
-				{#if deleting}
+				{#if c.archived_at}
+					<span class="ml-auto text-sm text-slate-500 dark:text-slate-400">Archived</span>
+					<button
+						type="button"
+						class="link-action"
+						disabled={busy}
+						onclick={() => archive(c, false)}
+					>
+						Unarchive
+					</button>
+				{:else if c.order_count > 0}
+					<button
+						type="button"
+						class="ml-auto link-action"
+						disabled={busy}
+						onclick={() => archive(c, true)}
+					>
+						Archive
+					</button>
+				{:else if deleting}
 					<ConfirmInline
-						message="Delete {c.name}? Their orders stay."
+						message="Delete {c.name}?"
 						confirm="Delete"
 						{busy}
 						onconfirm={() => remove(c.id)}
