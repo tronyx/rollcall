@@ -126,9 +126,11 @@ A quote shows its customer as they are now. Once an order is confirmed it keeps 
 
 ## 🤝 Sharing the shop
 
-Under **Settings › Shop**, **People** shares your shop with other logins on this Rollcall. Add someone by their username, as **Staff** or a **Viewer**. Staff work the shop's orders, customers and payments, email its invoices and run an Etsy sync. Viewers look at all of it and change nothing. Only you change the shop's settings, payment methods, Etsy connection and who is in it. **Remove** takes someone out.
+Under **Settings › Shop**, **People** shares your shop with other logins on this Rollcall. **Invite** someone by their username, as **Staff** or a **Viewer**. Staff work the shop's orders, customers and payments, email its invoices and run an Etsy sync. Viewers look at all of it and change nothing. Only you change the shop's settings, payment methods, Etsy connection and who is in it. **Remove** takes someone out.
 
-Someone you add works in your shop instead of their own: the Shop menu says whose shop it is, and their **Settings › Shop** says who sets it up. Everything they do is in each order's **History** under their name. Someone works in one shop at a time, so a login already in a shop, or sharing their own, can't be added. Their own orders and customers stay as they were, and come back when they're taken out.
+Nobody is in your shop until they accept. Your invite shows under **Invites** in their **Settings › Shop**, where they **Accept** or **Decline** it. Until then it waits under **People**, where **Cancel** takes it back. An invite runs out after two weeks.
+
+Someone who accepts works in your shop instead of their own: the Shop menu says whose shop it is, and their **Settings › Shop** says who sets it up. Everything they do is in each order's **History** under their name. Someone works in one shop at a time, so a login already in a shop, or sharing their own, can't accept. Their own orders and customers stay as they were, and come back when they leave. **Leave the shop** in their **Settings › Shop** takes them out at any time.
 
 ## 🛒 Etsy
 

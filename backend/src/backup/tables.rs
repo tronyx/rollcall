@@ -915,6 +915,17 @@ pub const TABLES: &[Table] = &[
             ("created_at", Kind::Time),
         ],
     },
+    // The invites into each shop that wait for an answer. Older backups
+    // have none: a restore leaves the table empty.
+    Table {
+        name: "shop_invites",
+        columns: &[
+            ("owner_id", Kind::Uuid),
+            ("user_id", Kind::Uuid),
+            ("role", Kind::Text),
+            ("created_at", Kind::Time),
+        ],
+    },
     // How many order numbers each shop has given out. Older backups have
     // none: new orders then number on from the highest one.
     Table {

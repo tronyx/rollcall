@@ -107,7 +107,31 @@ pub struct ShopMember {
     pub created_at: DateTime<Utc>,
 }
 
-/// `POST /api/orders/members`.
+/// An invite the shop sent that hasn't been answered yet.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema, sqlx::FromRow)]
+pub struct ShopInvite {
+    pub user_id: Uuid,
+    pub username: String,
+    pub role: ShopRole,
+    pub created_at: DateTime<Utc>,
+    /// When it runs out, unanswered.
+    #[sqlx(skip)]
+    pub expires_at: DateTime<Utc>,
+}
+
+/// An invite into someone's shop, for the login it was sent to.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema, sqlx::FromRow)]
+pub struct ShopInvitation {
+    pub owner_id: Uuid,
+    pub owner_name: String,
+    pub role: ShopRole,
+    pub created_at: DateTime<Utc>,
+    /// When it runs out, unanswered.
+    #[sqlx(skip)]
+    pub expires_at: DateTime<Utc>,
+}
+
+/// `POST /api/orders/invites`.
 #[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct NewShopMember {
     pub username: String,
