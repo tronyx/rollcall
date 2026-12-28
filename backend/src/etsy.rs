@@ -938,6 +938,7 @@ async fn add(pool: &Db, me: Uuid, r: &Receipt) -> AppResult<()> {
             notes: some(&r.message_from_buyer).map(|m| clip(&m, 5000)),
             invoice_note: None,
             items,
+            version: None,
         },
     )
     .await?;

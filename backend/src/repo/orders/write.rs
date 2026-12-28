@@ -125,6 +125,20 @@ async fn write(tx: &mut Tx, me: Uuid, id: Uuid, input: &NewOrder, created: bool)
         lock_account(tx, me).await?;
     } else {
         lock_order(tx, me, id).await?;
+        // Made from the order as it was before this change, or refused:
+        // the lock just moved the version on by one.
+        if let Some(v) = input.version {
+            let now: i32 = tx
+                .scalar(q("SELECT version FROM orders WHERE id = $1").bind(id))
+                .await?;
+            if now != v + 1 {
+                return Err(AppError::Conflict(
+                    "This order changed after you opened it. Reload it to see the changes, \
+                     then make yours again."
+                        .into(),
+                ));
+            }
+        }
     }
     if let Some(c) = input.customer_id {
         yours(tx, "customers", me, c, "customer").await?;
