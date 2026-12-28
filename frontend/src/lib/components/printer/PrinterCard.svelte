@@ -67,10 +67,13 @@
 	// How the last print ended, for a printer that is idle now.
 	const ended: Record<string, { text: string; tone: string }> = {
 		FINISH: { text: 'Finished', tone: 'ok' },
+		// Klipper says complete, PrusaLink FINISHED and STOPPED.
 		COMPLETE: { text: 'Finished', tone: 'ok' },
 		FAILED: { text: 'Failed', tone: 'bad' },
 		ERROR: { text: 'Error', tone: 'bad' },
-		CANCELLED: { text: 'Cancelled', tone: 'line' }
+		FINISHED: { text: 'Finished', tone: 'ok' },
+		CANCELLED: { text: 'Cancelled', tone: 'line' },
+		STOPPED: { text: 'Cancelled', tone: 'line' }
 	};
 	const last = $derived(
 		mode === 'idle' && live?.job ? (ended[live.print_state?.toUpperCase() ?? ''] ?? null) : null
@@ -115,17 +118,20 @@
 		[p.nozzle_diameter_mm, ...(p.extra_nozzles ?? []).map((n) => n.diameter_mm)].join(' + ')
 	);
 
-	/** A slot's colour as the ring can draw it: grey for a spool of unknown colour. */
-	function colorOf(s: Tray): string | null {
-		if (!s.color_hex && !s.filament_type) return null;
-		return s.color_hex && /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(s.color_hex)
-			? s.color_hex
-			: 'var(--color-slate-400)';
-	}
+	// The model line, without the kind when the model already says it ("Bambu Lab H3C").
+	const modelLine = $derived(
+		[p.model, kind && !p.model?.toLowerCase().startsWith(kinds[kind].toLowerCase()) && kinds[kind]]
+			.filter(Boolean)
+			.join(' · ')
+	);
 
+	const isEmpty = (s: Tray) => !s.color_hex && !s.filament_type;
+
+	/** The slot's name as the printer gives it, like "AMS 2 · slot 1", or its place in the row. */
 	function slotLabel(s: Tray, i: number): string {
-		if (!s.color_hex && !s.filament_type) return `Slot ${i + 1}, empty`;
-		const parts = [`Slot ${i + 1}`, s.filament_type ?? s.name ?? 'Filament'];
+		const name = s.label || `Slot ${i + 1}`;
+		if (isEmpty(s)) return `${name}, empty`;
+		const parts = [name, s.filament_type ?? s.name ?? 'Filament'];
 		if (s.remain_pct != null) parts.push(`${s.remain_pct}% left`);
 		return parts.join(', ');
 	}
@@ -162,15 +168,15 @@
 				</span>
 				{#if busyPrinting}
 					<span class="absolute -inset-1">
-						<ProgressRing percent={live?.progress ?? 0} size={100} stroke={4} />
+						<ProgressRing percent={live?.progress ?? null} size={100} stroke={4} />
 					</span>
 				{/if}
 			</span>
 			<span class="min-w-0 flex-1">
 				<span class="block truncate text-lg leading-snug font-semibold">{p.name}</span>
-				{#if p.model || kind}
+				{#if modelLine}
 					<span class="block truncate text-sm text-slate-600 dark:text-slate-300">
-						{[p.model, kind && kinds[kind]].filter(Boolean).join(' · ')}
+						{modelLine}
 					</span>
 				{/if}
 				<span class="mt-2 flex flex-wrap gap-1.5">
@@ -180,13 +186,6 @@
 						<span class="size-2 rounded-full {dot}" aria-hidden="true"></span>
 						{status}
 					</span>
-					{#if mode === 'printing'}
-						<span
-							class="inline-block rounded-full bg-sky-100 px-2 py-0.5 text-xs font-medium whitespace-nowrap text-sky-800 dark:bg-sky-900/60 dark:text-sky-200"
-						>
-							printing{live?.progress != null ? ` ${live.progress}%` : ''}
-						</span>
-					{/if}
 					{#if maintenanceDue}
 						<span
 							class="inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold whitespace-nowrap text-amber-900 dark:bg-amber-950 dark:text-amber-100"
@@ -208,7 +207,9 @@
 		{#if busyPrinting && live && t}
 			<span class="mt-3 block rounded-xl bg-raised px-3 py-2.5">
 				<span class="flex items-baseline justify-between gap-2">
-					<span class="truncate font-semibold">{live.job}</span>
+					<span class="truncate font-semibold">
+						{live.job || (mode === 'paused' ? 'Paused' : 'Printing')}
+					</span>
 					{#if live.progress != null}
 						<span class="font-mono font-bold tabular-nums">{live.progress}%</span>
 					{/if}
@@ -235,12 +236,12 @@
 						{#if mode === 'paused'}<span class="font-semibold">
 								Paused
 							</span>{#if t.layer != null && t.layers != null}{' · '}{/if}{/if}{#if t.layer != null && t.layers != null}Layer
-							<span class="font-mono tabular-nums">{t.layer} / {t.layers}</span>{/if}
+							<span class="tabular-nums">{t.layer} / {t.layers}</span>{/if}
 					</span>
 					{#if t.remaining_s != null}
 						<span>
-							<span class="font-mono tabular-nums">{duration(t.remaining_s)}</span> left · done
-							<span class="font-mono tabular-nums">{finishAt(t.remaining_s, new Date())}</span>
+							<span class="tabular-nums">{duration(t.remaining_s)}</span> left · done
+							<span class="tabular-nums">{finishAt(t.remaining_s, new Date())}</span>
 						</span>
 					{/if}
 				</span>
@@ -259,11 +260,17 @@
 					</span>
 				</span>
 			</span>
-		{:else if mode === 'offline' && live && (live.message || live.last_seen_at)}
+		{:else if mode === 'offline' && live && live.state !== 'offline'}
 			<span
 				class="mt-3 block rounded-xl border border-dashed border-line-strong px-3 py-2.5 text-xs text-slate-600 dark:text-slate-400"
 			>
-				{live.message ?? ''}{live.message && live.last_seen_at ? ' ' : ''}{live.last_seen_at
+				Connecting…
+			</span>
+		{:else if live?.state === 'offline' && (live.message || live.last_seen_at)}
+			<span
+				class="mt-3 block rounded-xl border border-dashed border-line-strong px-3 py-2.5 text-xs text-slate-600 dark:text-slate-400"
+			>
+				{live?.message ?? ''}{live?.message && live?.last_seen_at ? ' ' : ''}{live?.last_seen_at
 					? `Last seen ${dateTime(live.last_seen_at)}.`
 					: ''}
 			</span>
@@ -289,7 +296,7 @@
 			<span class="mt-3 flex flex-wrap items-center gap-2">
 				{#each live.trays as s, i (s.slot)}
 					<SpoolRing
-						color={colorOf(s)}
+						color={isEmpty(s) ? null : (s.color_hex ?? '')}
 						remain={s.remain_pct}
 						size="sm"
 						active={active?.slot === s.slot}

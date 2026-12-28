@@ -6,8 +6,8 @@
 		stroke,
 		label = 'Print progress'
 	}: {
-		/** Percent done, 0 to 100. */
-		percent: number;
+		/** Percent done, 0 to 100, or null when the printer doesn't say: no fill. */
+		percent: number | null;
 		/** Width and height in pixels. */
 		size: number;
 		/** The ring's thickness in pixels. */
@@ -16,7 +16,7 @@
 	} = $props();
 
 	const id = $props.id();
-	const value = $derived(Math.min(100, Math.max(0, Math.round(percent))));
+	const value = $derived(percent == null ? null : Math.min(100, Math.max(0, Math.round(percent))));
 	const r = $derived((size - stroke) / 2);
 	const length = $derived(2 * Math.PI * r);
 </script>
@@ -30,7 +30,7 @@
 	aria-label={label}
 	aria-valuemin={0}
 	aria-valuemax={100}
-	aria-valuenow={value}
+	aria-valuenow={value ?? undefined}
 >
 	<defs>
 		<linearGradient id="{id}-fill" x1="0" y1="0" x2="1" y2="1">
@@ -39,18 +39,18 @@
 		</linearGradient>
 	</defs>
 	<circle cx={size / 2} cy={size / 2} {r} fill="none" stroke-width={stroke} class="stroke-line" />
-	<!-- At 0 % the round cap alone would still show a dot. -->
+	<!-- At 0 %, or not known, the round cap alone would still show a dot. -->
 	<circle
 		cx={size / 2}
 		cy={size / 2}
 		{r}
 		fill="none"
 		stroke="url(#{id}-fill)"
-		stroke-opacity={value > 0 ? 1 : 0}
+		stroke-opacity={value ? 1 : 0}
 		stroke-width={stroke}
 		stroke-linecap="round"
 		stroke-dasharray={length}
-		stroke-dashoffset={length * (1 - value / 100)}
+		stroke-dashoffset={length * (1 - (value ?? 0) / 100)}
 		class="motion-safe:transition-[stroke-dashoffset] motion-safe:duration-700"
 	/>
 </svg>

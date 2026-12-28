@@ -91,6 +91,8 @@ describe('PrinterCard', () => {
 		expect(text).toContain('63 / 136');
 		expect(text).toContain('56m left');
 		expect(text).toContain('220°');
+		// The job panel says it; no "printing 50%" pill.
+		expect(text).not.toContain('printing');
 		expect(
 			screen.getAllByRole('progressbar').some((e) => e.getAttribute('aria-valuenow') === '50')
 		).toBe(true);
@@ -123,9 +125,95 @@ describe('PrinterCard', () => {
 	it('active slot is marked', () => {
 		const trays = [0, 1, 2, 3, 4, 5].map((s) => tray(s));
 		card(live({ trays }, { active_slot: 5 }));
-		expect(screen.getByLabelText(/^Slot 6,/).getAttribute('aria-current')).toBe('true');
-		expect(screen.getByLabelText(/^Slot 1,/).getAttribute('aria-current')).toBeNull();
-		expect(screen.getByLabelText('Slot 6, PLA, 97% left')).toBeTruthy();
+		expect(screen.getByLabelText(/^AMS 1 · slot 6,/).getAttribute('aria-current')).toBe('true');
+		expect(screen.getByLabelText(/^AMS 1 · slot 1,/).getAttribute('aria-current')).toBeNull();
+		expect(screen.getByLabelText('AMS 1 · slot 6, PLA, 97% left')).toBeTruthy();
+	});
+
+	it('numbers a slot the printer gives no name', () => {
+		card(live({ trays: [tray(0), tray(1, { label: '' })] }));
+		expect(screen.getByLabelText('Slot 2, PLA, 97% left')).toBeTruthy();
+	});
+
+	it('draws a full ring when the printer does not know what is left', () => {
+		card(live({ trays: [tray(0, { remain_pct: null })] }));
+		const ring = screen.getByLabelText('AMS 1 · slot 1, PLA');
+		expect(ring.getAttribute('aria-valuenow')).toBeNull();
+		expect(ring.querySelector('[data-fill]')?.getAttribute('data-fill')).toBe('100');
+		expect(ring.className).not.toContain('border-dashed');
+	});
+
+	it('draws an empty slot dashed', () => {
+		card(live({ trays: [tray(0, { color_hex: null, filament_type: null, remain_pct: null })] }));
+		const ring = screen.getByLabelText('AMS 1 · slot 1, empty');
+		expect(ring.className).toContain('border-dashed');
+		expect(ring.querySelector('[data-fill]')).toBeNull();
+	});
+
+	it('paused card says so in the job panel', () => {
+		const { container } = card(
+			live({ job: 'flexy_ring', print_state: 'PAUSE', progress: 40 }, { layer: 2, layers: 9 })
+		);
+		const text = container.textContent ?? '';
+		expect(text).toContain('Paused');
+		expect(text).toContain('Layer 2 / 9');
+	});
+
+	it('unknown progress leaves the ring without a value', () => {
+		const { container } = card(live({ job: 'flexy_ring', print_state: 'RUNNING' }));
+		const rings = screen.getAllByRole('progressbar');
+		expect(rings).toHaveLength(1);
+		expect(rings[0].getAttribute('aria-valuenow')).toBeNull();
+		expect(container.textContent).not.toContain('%');
+	});
+
+	it('idle card with a state that is not an end shows no last print', () => {
+		const { container } = card(live({ job: 'cable_clip', print_state: 'IDLE' }));
+		expect(container.textContent).not.toContain('Last print');
+	});
+
+	it('drops the kind when the model already says it', () => {
+		const { container } = card(live());
+		expect(container.textContent).toContain('Bambu Lab H3C');
+		expect(container.textContent).not.toContain('Bambu Lab H3C · Bambu Lab');
+		const other = render(PrinterCard, {
+			printer: { ...printer, id: 'p2', model: 'Creality K1' },
+			live: live(),
+			kind: 'moonraker',
+			selected: false,
+			itemCount: 0,
+			fitted: [],
+			maintenanceDue: 0,
+			onselect: () => {},
+			onedit: () => {},
+			ondelete: () => {}
+		});
+		expect(other.container.textContent).toContain('Creality K1 · Moonraker');
+	});
+
+	it('a connecting printer says so and is not greyed', () => {
+		const { container } = card(live({ state: 'connecting', message: 'Connection refused' }));
+		expect(container.textContent).toContain('Connecting…');
+		expect(container.textContent).not.toContain('Connection refused');
+		expect(container.querySelector('.grayscale')).toBeNull();
+	});
+
+	it('greys an offline printer', () => {
+		const { container } = card(live({ state: 'offline', message: 'Connection refused' }));
+		expect(container.querySelector('.grayscale')).not.toBeNull();
+	});
+
+	it.each([
+		['FINISH', 'Finished'],
+		['FINISHED', 'Finished'],
+		['complete', 'Finished'],
+		['STOPPED', 'Cancelled'],
+		['cancelled', 'Cancelled'],
+		['FAILED', 'Failed']
+	])('shows how the last print ended: %s', (state, text) => {
+		const { container } = card(live({ job: 'cable_clip', print_state: state }));
+		expect(container.textContent).toContain('Last print');
+		expect(container.textContent).toContain(text);
 	});
 
 	it('shows the last print once it finished', () => {
