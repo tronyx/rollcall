@@ -258,7 +258,7 @@ Each helper keeps its own list of the printers it serves: the kind of each print
 What Rollcall asks of a helper, and what it can't:
 
 - Rollcall asks a helper to open a connection to a port of an address on the helper's list, and nothing else. It can't ask a helper to scan your network, or to reach any other device. The helper checks every request against its list too.
-- A Bambu Lab printer sends a print's file over a second connection, on a port the printer picks. For that, a helper also connects to ports from 1024 up on the address of a Bambu Lab printer on its list, and only while the connection to that printer's file server (port 990) is open through the same helper.
+- A Bambu Lab printer sends a print's file over a second connection, on a port the printer picks. For that, a helper also connects to ports from 1024 up on the address of a Bambu Lab printer on its list, and only while the connection to that printer's file server (port 990) is open through the same helper: at most two at a time for each such connection, and only within 30 seconds of it opening or of the last one ending.
 - A connection through a helper is never made another way. While the helper isn't connected, or refuses, the printer waits and its card says why; Rollcall doesn't try the printer directly. It is followed again as soon as the helper is back.
 - Rollcall follows no redirect from a printer through a helper. Put the address and port the printer really answers at on the helper's list.
 - One helper carries at most 32 open connections, for all its printers together. A Bambu Lab printer holds one, and two more while a print's file is read. A Klipper printer holds up to two, and a Prusa or OctoPrint printer one at a time.

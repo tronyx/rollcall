@@ -131,7 +131,7 @@ Each printer on the list gets the ports its kind needs:
 | Klipper (Moonraker) | 7125, or the port it was found on |
 | OctoPrint and PrusaLink | 80, or the port it was found on |
 
-A Bambu Lab printer also sends a print's file over a second connection, on a port it picks. For that, the helper also connects to ports from 1024 up on the address of a Bambu Lab printer on its list, while Rollcall has that printer's port 990 open through the same helper. It reaches nothing else.
+A Bambu Lab printer also sends a print's file over a second connection, on a port it picks. For that, the helper also connects to ports from 1024 up on the address of a Bambu Lab printer on its list, while Rollcall has that printer's port 990 open through the same helper. It opens at most two of these at a time for each port-990 connection, and only within 30 seconds of that connection opening or of the last one ending. It reaches nothing else.
 
 **Remove** takes a printer off the list. Its connections close at once: the helper connects to Rollcall again, which closes every connection through it, and Rollcall connects again to the printers still on the list.
 
@@ -141,7 +141,7 @@ Then connect each printer in Rollcall: open its connection form, choose the help
 
 When the helper doesn't hear a printer, add it under **Add by address**: choose its **Kind**, enter its **Address** and, except for Bambu Lab, its **Port**, and choose **Add printer**. A **Printer name** is optional.
 
-Only addresses on your own network can be added: `10.x.x.x`, `172.16.x.x` to `172.31.x.x`, `192.168.x.x`, `169.254.x.x` and IPv6 addresses in `fc00::/7`. The address is one address, without `http://` or a port.
+Only addresses on your own network can be added: `10.x.x.x`, `172.16.x.x` to `172.31.x.x`, `192.168.x.x`, `169.254.x.x` and IPv6 addresses in `fc00::/7`. A cloud server's metadata address (`169.254.169.254` or `fd00:ec2::254`) can't be added: it is never a printer. The address is one address, without `http://` or a port.
 
 ### 🔎 Scanning a range
 
