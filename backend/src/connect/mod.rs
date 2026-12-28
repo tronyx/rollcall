@@ -303,6 +303,8 @@ impl Connections {
         {
             let mut l = live.write().await;
             l.state = LinkState::Offline;
+            l.busy = false;
+            l.paused = false;
             l.telemetry = Telemetry::default();
             l.message = Some(message.into());
         }
