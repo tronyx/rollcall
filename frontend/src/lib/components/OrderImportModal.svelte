@@ -4,6 +4,7 @@
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Finish, Location, Material, OrderItem, Spool } from '#lib/api/types.ts';
 	import { FINISHES, materialCode } from '#lib/util/finish.ts';
+	import { localToday } from '#lib/util/format.ts';
 	import MaterialPicker from './MaterialPicker.svelte';
 	import { inTreeOrder, locationLabel, placeable, roomNote } from '#lib/util/locations.ts';
 
@@ -40,7 +41,7 @@
 	let text = $state('');
 	let rows = $state<Row[] | null>(null);
 	let locationId = $state('');
-	let purchaseDate = $state(new Date().toISOString().slice(0, 10));
+	let purchaseDate = $state(localToday());
 	let reading = $state(false);
 	let saving = $state(false);
 	let error = $state<string | null>(null);
