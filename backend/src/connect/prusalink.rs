@@ -9,7 +9,7 @@ use super::{
 };
 use crate::{
     gcode::{SlicedPrint, SlotUsage, hex_color, split_values},
-    models::{Live, Tray},
+    models::{Heater, Live, Telemetry, Tray},
 };
 use md5::{Digest, Md5};
 use rust_decimal::{Decimal, prelude::FromPrimitive};
@@ -45,9 +45,54 @@ pub struct Status {
     pub state: String,
     pub job_id: Option<i64>,
     pub progress: Option<f64>,
+    /// Temperatures, speed and the job's times. The times are only set
+    /// while a print is under way.
+    pub telemetry: Telemetry,
+}
+
+/// A finite number.
+fn number(v: &Value) -> Option<f64> {
+    v.as_f64().filter(|f| f.is_finite())
+}
+
+/// Whole seconds from a finite, non-negative number.
+fn seconds(v: &Value) -> Option<i64> {
+    number(v).filter(|f| *f >= 0.0).map(|f| f.round() as i64)
 }
 
 impl Status {
+    /// What `/api/v1/status` says.
+    pub fn from_json(v: &Value) -> Self {
+        let printer = &v["printer"];
+        let heater = |temp: &str, target: &str| {
+            Some(Heater::new(
+                number(&printer[temp])?,
+                number(&printer[target]),
+            ))
+        };
+        let mut status = Self {
+            state: printer["state"]
+                .as_str()
+                .unwrap_or_default()
+                .to_ascii_uppercase(),
+            job_id: v["job"]["id"].as_i64(),
+            progress: v["job"]["progress"].as_f64(),
+            telemetry: Telemetry {
+                nozzles: heater("temp_nozzle", "target_nozzle").into_iter().collect(),
+                bed: heater("temp_bed", "target_bed"),
+                speed: number(&printer["speed"])
+                    .filter(|f| *f >= 0.0)
+                    .map(|f| format!("{}%", f.round() as i64)),
+                ..Telemetry::default()
+            },
+        };
+        if status.busy() {
+            status.telemetry.elapsed_s = seconds(&v["job"]["time_printing"]);
+            status.telemetry.remaining_s = seconds(&v["job"]["time_remaining"]);
+        }
+        status
+    }
+
     /// A print is under way, even if it's waiting on the person.
     pub fn busy(&self) -> bool {
         matches!(
@@ -331,14 +376,7 @@ impl Client {
 
     pub async fn status(&self) -> Result<Status, Error> {
         let v = http::json(self.get("/api/v1/status").await?).await?;
-        Ok(Status {
-            state: v["printer"]["state"]
-                .as_str()
-                .unwrap_or_default()
-                .to_ascii_uppercase(),
-            job_id: v["job"]["id"].as_i64(),
-            progress: v["job"]["progress"].as_f64(),
-        })
+        Ok(Status::from_json(&v))
     }
 
     /// The job the printer is on, or `None` between jobs.
@@ -391,6 +429,7 @@ pub fn live(live: &mut Live, status: &Status, job: Option<&Job>, trays: Vec<Tray
         .flatten()
         .map(percent);
     live.trays = trays;
+    live.telemetry = status.telemetry.clone();
 }
 
 #[cfg(test)]
@@ -426,6 +465,39 @@ mod tests {
         assert_eq!(one.slots[0].slot, 1);
         assert_eq!(one.slots[0].filament_type.as_deref(), Some("PLA"));
         assert!(sliced_from_meta(&json!({"filament_type": "PLA"})).is_none());
+    }
+
+    #[test]
+    fn status_temperatures_and_times() {
+        let s = Status::from_json(&json!({
+            "printer": {"state": "PRINTING", "temp_nozzle": 215.2, "target_nozzle": 215,
+                "temp_bed": 60.1, "target_bed": 60, "speed": 100},
+            "job": {"id": 3, "progress": 12.0, "time_printing": 420, "time_remaining": 3000}
+        }));
+        let t = &s.telemetry;
+        assert_eq!(t.nozzles, [Heater::new(215.2, Some(215.0))]);
+        assert_eq!(t.bed, Some(Heater::new(60.1, Some(60.0))));
+        assert_eq!(t.speed.as_deref(), Some("100%"));
+        assert_eq!(t.elapsed_s, Some(420));
+        assert_eq!(t.remaining_s, Some(3000));
+        let mut l = Live::default();
+        live(&mut l, &s, None, Vec::new());
+        assert_eq!(l.telemetry, s.telemetry);
+
+        let idle = Status::from_json(&json!({"printer": {"state": "IDLE", "temp_nozzle": 24}}));
+        assert_eq!(idle.telemetry.nozzles, [Heater::new(24.0, None)]);
+        assert_eq!(idle.telemetry.bed, None);
+        assert_eq!(idle.telemetry.elapsed_s, None);
+        assert_eq!(idle.telemetry.remaining_s, None);
+
+        // Times of a finished job are not shown; bad numbers are dropped.
+        let done = Status::from_json(&json!({
+            "printer": {"state": "FINISHED", "temp_nozzle": null, "temp_bed": -5.5, "speed": -1},
+            "job": {"id": 3, "time_printing": 900, "time_remaining": -1}
+        }));
+        assert!(done.telemetry.nozzles.is_empty());
+        assert_eq!(done.telemetry.speed, None);
+        assert_eq!(done.telemetry.elapsed_s, None);
     }
 
     #[test]
