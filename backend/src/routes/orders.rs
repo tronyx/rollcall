@@ -47,6 +47,8 @@ pub fn routes() -> OpenApiRouter<AppState> {
             .routes(routes!(unlink_print))
             .routes(routes!(customers, create_customer))
             .routes(routes!(customer, update_customer, remove_customer))
+            .routes(routes!(archive_customer))
+            .routes(routes!(unarchive_customer))
             .routes(routes!(add_address))
             .routes(routes!(update_address, remove_address))
             .routes(routes!(add_payment))
@@ -428,9 +430,41 @@ async fn update_customer(
 }
 
 #[utoipa::path(
+    post,
+    path = "/customers/{id}/archive",
+    summary = "Archive a customer, leaving them out of the lists; their orders keep them",
+    responses((status = 200, body = Customer)),
+)]
+async fn archive_customer(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Customer>> {
+    Ok(Json(
+        orders::archive_customer(&s.pool, me.id, id, true).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/customers/{id}/unarchive",
+    summary = "Bring an archived customer back to the lists",
+    responses((status = 200, body = Customer)),
+)]
+async fn unarchive_customer(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Customer>> {
+    Ok(Json(
+        orders::archive_customer(&s.pool, me.id, id, false).await?,
+    ))
+}
+
+#[utoipa::path(
     delete,
     path = "/customers/{id}",
-    summary = "Delete a customer; their orders stay",
+    summary = "Delete a customer with no orders; one with orders is archived instead",
     responses((status = 204)),
 )]
 async fn remove_customer(

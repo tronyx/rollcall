@@ -301,16 +301,6 @@ async fn an_order_from_quote_to_completed() {
     assert_eq!(unlinked["cost"], Value::Null);
     let (_, p) = call(&app, Method::GET, &format!("/prints/{print_id}"), None).await;
     assert_eq!(p["orders"], json!([]), "{p}");
-    let (status, _) = call(
-        &app,
-        Method::DELETE,
-        &format!("/customers/{customer_id}"),
-        None,
-    )
-    .await;
-    assert_eq!(status, StatusCode::NO_CONTENT);
-    let (_, o) = call(&app, Method::GET, &format!("/orders/{id}"), None).await;
-    assert_eq!(o["customer_id"], Value::Null);
 
     // The print is still there.
     let (status, _) = call(&app, Method::GET, &format!("/prints/{print_id}"), None).await;
@@ -644,8 +634,11 @@ async fn customers_have_named_addresses() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(dana["addresses"].as_array().unwrap().len(), 1);
+    // An order ships there, so the address is archived, not deleted: the
+    // order keeps it, and Dana's list no longer offers it.
     let (_, order) = call(&app, Method::GET, &format!("/orders/{id}"), None).await;
-    assert_eq!(order["address_id"], Value::Null);
+    assert_eq!(order["address_id"], work.as_str());
+    assert_eq!(order["address"]["label"], "Work");
     assert_eq!(order["customer_id"], dana_id.as_str());
 
     // Another account can't see or add to Dana's addresses.
@@ -659,13 +652,84 @@ async fn customers_have_named_addresses() {
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 
-    // Deleting the customer deletes their addresses.
-    call(&app, Method::DELETE, &format!("/customers/{dana_id}"), None).await;
+    // A customer with no orders is deleted, with their addresses.
+    let (_, kim) = call(
+        &app,
+        Method::POST,
+        "/customers",
+        Some(json!({ "name": "Kim" })),
+    )
+    .await;
+    let kim_id = kim["id"].as_str().unwrap().to_string();
+    call(
+        &app,
+        Method::POST,
+        &format!("/customers/{kim_id}/addresses"),
+        Some(json!({ "label": "Home", "line1": "3 Elm" })),
+    )
+    .await;
+    let (status, _) = call(&app, Method::DELETE, &format!("/customers/{kim_id}"), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
     let left: i64 = pool
-        .scalar(rollcall::db::q("SELECT count(*) FROM customer_addresses"))
+        .scalar(
+            rollcall::db::q("SELECT count(*) FROM customer_addresses WHERE customer_id = $1")
+                .bind(uuid::Uuid::parse_str(&kim_id).unwrap()),
+        )
         .await
         .unwrap();
     assert_eq!(left, 0);
+}
+
+/// A customer with orders is archived, never deleted, so their orders keep
+/// them: archived, they're hidden from the lists until unarchived.
+#[tokio::test]
+async fn a_customer_with_orders_is_archived_not_deleted() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let (_, dana) = call(
+        &app,
+        Method::POST,
+        "/customers",
+        Some(json!({ "name": "Dana" })),
+    )
+    .await;
+    let dana_id = dana["id"].as_str().unwrap().to_string();
+    assert_eq!(dana["archived_at"], Value::Null);
+    let (_, o) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(json!({ "customer_id": dana_id, "items": [{ "description": "Vase" }] })),
+    )
+    .await;
+    let id = o["id"].as_str().unwrap().to_string();
+
+    let (status, body) = call(&app, Method::DELETE, &format!("/customers/{dana_id}"), None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let (status, dana) = call(
+        &app,
+        Method::POST,
+        &format!("/customers/{dana_id}/archive"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{dana}");
+    assert_ne!(dana["archived_at"], Value::Null);
+    let (_, list) = call(&app, Method::GET, "/customers", None).await;
+    assert_ne!(list[0]["archived_at"], Value::Null);
+    let (_, o) = call(&app, Method::GET, &format!("/orders/{id}"), None).await;
+    assert_eq!(o["customer_id"], dana_id.as_str());
+    assert_eq!(o["customer_name"], "Dana");
+
+    let (status, dana) = call(
+        &app,
+        Method::POST,
+        &format!("/customers/{dana_id}/unarchive"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(dana["archived_at"], Value::Null);
 }
 
 #[tokio::test]
@@ -1788,9 +1852,15 @@ async fn a_confirmed_order_keeps_its_customers_details() {
     assert_eq!(h[0]["action"], "details_refreshed", "{h}");
     assert_eq!(h[0]["changes"]["name"], json!(["Dana Smith", "Dana Jones"]));
 
-    // The customer gone, the order still has them.
-    let (s, _) = call(&app, Method::DELETE, &format!("/customers/{dana_id}"), None).await;
-    assert_eq!(s, StatusCode::NO_CONTENT);
+    // The customer's address gone, the order still has it.
+    let (s, _) = call(
+        &app,
+        Method::DELETE,
+        &format!("/customers/{dana_id}/addresses/{home}"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
     let d = details(id.clone()).await;
     assert_eq!(d["name"], "Dana Jones");
     assert_eq!(d["address"]["city"], "Springfield");

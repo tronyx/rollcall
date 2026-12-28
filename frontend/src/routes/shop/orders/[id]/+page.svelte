@@ -524,7 +524,11 @@
 							<span class="field-label">Customer</span>
 							<select bind:value={draft.customer_id} class="field mt-1 w-full">
 								<option value={null}>No customer</option>
-								{#each customers as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
+								{#each customers.filter((c) => !c.archived_at || c.id === draft?.customer_id) as c (c.id)}<option
+										value={c.id}
+									>
+										{c.name}
+									</option>{/each}
 							</select>
 						</label>
 						<!-- Only while making an order: an existing order's customers

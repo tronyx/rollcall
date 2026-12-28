@@ -1058,6 +1058,8 @@ export const api = {
 	createCustomer: (body: NewCustomer) => request<Customer>('POST', '/customers', body),
 	updateCustomer: (id: string, body: NewCustomer) =>
 		request<Customer>('PUT', `/customers/${id}`, body),
+	archiveCustomer: (id: string) => request<Customer>('POST', `/customers/${id}/archive`),
+	unarchiveCustomer: (id: string) => request<Customer>('POST', `/customers/${id}/unarchive`),
 	deleteCustomer: (id: string) => request<void>('DELETE', `/customers/${id}`),
 	addAddress: (customerId: string, body: NewAddress) =>
 		request<Customer>('POST', `/customers/${customerId}/addresses`, body),

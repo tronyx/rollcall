@@ -956,6 +956,7 @@ pub const TABLES: &[Table] = &[
             ("created_at", Kind::Time),
             ("updated_at", Kind::Time),
             ("etsy_buyer_id", Kind::Text),
+            ("archived_at", Kind::Time),
         ],
     },
     Table {
@@ -972,6 +973,7 @@ pub const TABLES: &[Table] = &[
             ("postal_code", Kind::Text),
             ("country", Kind::Text),
             ("created_at", Kind::Time),
+            ("archived_at", Kind::Time),
         ],
     },
     Table {
