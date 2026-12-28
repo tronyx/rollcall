@@ -727,9 +727,8 @@ impl Publisher {
             user,
             &PrintFilter {
                 pending: true,
-                project_id: None,
-                model_id: None,
                 limit: Some(500),
+                ..PrintFilter::default()
             },
         )
         .await

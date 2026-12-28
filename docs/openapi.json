@@ -22695,6 +22695,24 @@
             }
           },
           {
+            "description": "Only prints done on one of these printers; comma-separated ids.\nWith `no_printer`, a print on any of them or on none matches.",
+            "in": "query",
+            "name": "printer_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only prints with no printer: logged by hand, from a G-code file, or\non a printer since removed.",
+            "in": "query",
+            "name": "no_printer",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "How many to return: 50 unless given, at most 500. For the ones\nafter those, send the answer's `X-Next-Cursor` back as `cursor`.",
             "in": "query",
             "name": "limit",

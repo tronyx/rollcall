@@ -207,6 +207,138 @@ async fn prints_come_in_pages_that_neither_skip_nor_repeat() {
 }
 
 #[tokio::test]
+async fn prints_filter_by_printer_with_the_right_counts() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    let (_, spool) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Red", "#ff0000", 1000.0)),
+    )
+    .await;
+    let spool_id = spool["id"].as_str().unwrap().to_string();
+    let printer = async |name: &str| {
+        let (status, p) = call(
+            &app,
+            Method::POST,
+            "/printers",
+            Some(json!({ "name": name })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{p}");
+        p["id"].as_str().unwrap().to_string()
+    };
+    let x1c = printer("X1C").await;
+    let a1 = printer("A1").await;
+    let (_, project) = call(
+        &app,
+        Method::POST,
+        "/projects",
+        Some(json!({ "name": "Rings" })),
+    )
+    .await;
+    let project = project["id"].as_str().unwrap().to_string();
+    // Two on the X1C (one in the project), one on the A1, two on none.
+    let log = async |name: &str, on: Option<&str>| {
+        let (status, print) = call(
+            &app,
+            Method::POST,
+            "/prints/by-hand",
+            Some(json!({ "name": name, "filaments": [{ "spool_id": spool_id, "grams": 1 }] })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{print}");
+        let id = print["id"].as_str().unwrap().to_string();
+        if let Some(on) = on {
+            pool.run(
+                rollcall::db::q("UPDATE prints SET printer_id = $1 WHERE id = $2")
+                    .bind(uuid::Uuid::parse_str(on).unwrap())
+                    .bind(uuid::Uuid::parse_str(&id).unwrap()),
+            )
+            .await
+            .unwrap();
+        }
+        id
+    };
+    let ring = log("Ring", Some(&x1c)).await;
+    log("Hook", Some(&x1c)).await;
+    log("Clip", Some(&a1)).await;
+    log("Spacer", None).await;
+    log("Shim", None).await;
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{ring}"),
+        Some(json!({ "project_id": project, "outcome": "success" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let names = async |query: &str| {
+        let (status, page, _, total) = page_of(&app, &format!("/prints?{query}")).await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        let mut names: Vec<String> = page
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["name"].as_str().unwrap().to_string())
+            .collect();
+        names.sort();
+        assert_eq!(
+            total,
+            Some(names.len() as i64),
+            "the count matches the filter"
+        );
+        names
+    };
+    assert_eq!(names(&format!("printer_id={x1c}")).await, ["Hook", "Ring"]);
+    assert_eq!(
+        names(&format!("printer_id={x1c},{a1}")).await,
+        ["Clip", "Hook", "Ring"]
+    );
+    assert_eq!(names("no_printer=true").await, ["Shim", "Spacer"]);
+    assert_eq!(
+        names(&format!("printer_id={a1}&no_printer=true")).await,
+        ["Clip", "Shim", "Spacer"]
+    );
+    assert_eq!(
+        names("printer_id=").await.len(),
+        5,
+        "an empty list is every printer"
+    );
+    // With the other filters: the project, and the prints needing a spool.
+    assert_eq!(
+        names(&format!("printer_id={x1c}&project_id={project}")).await,
+        ["Ring"]
+    );
+    assert_eq!(
+        names(&format!("printer_id={a1}&project_id={project}")).await,
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        names(&format!("printer_id={x1c}&pending=true")).await,
+        Vec::<String>::new()
+    );
+    // A page at a time, the filter holds on every page.
+    let paged = all_pages(
+        &app,
+        &format!("/prints?printer_id={x1c}&no_printer=true"),
+        1,
+        "name",
+    )
+    .await;
+    assert_eq!(paged.len(), 4);
+    assert!(!paged.contains(&"Clip".to_string()));
+    // Another user's printer, or one that isn't, finds none of yours.
+    let (bob, _) = as_user(&pool, "bob").await;
+    let (_, theirs, _, total) = page_of(&bob, &format!("/prints?printer_id={x1c}")).await;
+    assert_eq!((theirs.as_array().unwrap().len(), total), (0, Some(0)));
+    let (status, ..) = page_of(&app, "/prints?printer_id=not-an-id").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
 async fn spools_come_in_pages_with_every_filter_in_the_database() {
     let pool = test_db().await;
     let (app, _) = as_user(&pool, "alice").await;
