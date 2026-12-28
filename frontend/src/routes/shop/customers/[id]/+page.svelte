@@ -5,7 +5,8 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api/client.ts';
-	import type { Customer, Order } from '#lib/api/types.ts';
+	import type { Address, Customer, Order } from '#lib/api/types.ts';
+	import AddressDialog from '#lib/components/AddressDialog.svelte';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import NotFound from '#lib/components/NotFound.svelte';
 	import Notice from '#lib/components/Notice.svelte';
@@ -13,6 +14,7 @@
 	import { canWorkShop } from '#lib/state/prefs.svelte.ts';
 	import { costs, dateOnly, money } from '#lib/util/format.ts';
 	import { addressLines, orderName, statusOf } from '#lib/util/orders.ts';
+	import { billsTo, shipsTo } from '#lib/util/addresses.ts';
 
 	const id = $derived(page.params.id ?? '');
 
@@ -57,6 +59,37 @@
 			customer = await (on ? api.archiveCustomer(customer.id) : api.unarchiveCustomer(customer.id));
 		} catch (err) {
 			error = err instanceof ApiError ? err.message : 'Could not archive the customer.';
+		} finally {
+			busy = false;
+		}
+	}
+
+	// Adding an address, or changing one.
+	let addressOpen = $state(false);
+	let editing = $state<Address | null>(null);
+	function editAddress(a: Address | null) {
+		editing = a;
+		addressOpen = true;
+	}
+	/** Makes it where their orders ship, or their invoices go, by default. */
+	async function makeDefault(a: Address, which: 'ships_default' | 'bills_default') {
+		if (!customer) return;
+		busy = true;
+		error = null;
+		try {
+			customer = await api.updateAddress(customer.id, a.id, {
+				label: a.label,
+				recipient: a.recipient,
+				line1: a.line1,
+				line2: a.line2,
+				city: a.city,
+				region: a.region,
+				postal_code: a.postal_code,
+				country: a.country,
+				[which]: true
+			});
+		} catch (err) {
+			error = err instanceof ApiError ? err.message : 'Could not change the address.';
 		} finally {
 			busy = false;
 		}
@@ -259,18 +292,69 @@
 					{c.addresses.length === 1 ? 'Address' : 'Addresses'}
 				</h2>
 				{#if c.addresses.length}
+					{@const ships = shipsTo(c)}
+					{@const bills = billsTo(c)}
 					<ul class="grid gap-3 text-sm">
 						{#each c.addresses as a (a.id)}
 							<li>
-								<p class="font-semibold">{a.label}</p>
+								<p class="flex flex-wrap items-center gap-x-2 font-semibold">
+									{a.label}
+									{#if a.id === ships?.id}<span
+											class="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"
+										>
+											Ships here
+										</span>{/if}
+									{#if a.id === bills?.id}<span
+											class="rounded-full bg-sky-100 px-2 py-0.5 text-xs font-medium text-sky-800 dark:bg-sky-950 dark:text-sky-200"
+										>
+											Bills here
+										</span>{/if}
+								</p>
 								{#each addressLines(a, c.name) as line, n (n)}
 									<p class="whitespace-pre-line text-slate-600 dark:text-slate-300">{line}</p>
 								{/each}
+								{#if write}
+									<p class="mt-1 flex flex-wrap gap-x-3">
+										<button
+											type="button"
+											class="link-action"
+											aria-label="Change {a.label}"
+											onclick={() => editAddress(a)}
+										>
+											Change
+										</button>
+										{#if a.id !== ships?.id}
+											<button
+												type="button"
+												class="link-action"
+												disabled={busy}
+												onclick={() => makeDefault(a, 'ships_default')}
+											>
+												Ship here
+											</button>
+										{/if}
+										{#if a.id !== bills?.id}
+											<button
+												type="button"
+												class="link-action"
+												disabled={busy}
+												onclick={() => makeDefault(a, 'bills_default')}
+											>
+												Bill here
+											</button>
+										{/if}
+									</p>
+								{/if}
 							</li>
 						{/each}
 					</ul>
 				{:else}
 					<p class="text-sm text-slate-500 dark:text-slate-400">None yet</p>
+				{/if}
+				{#if write}
+					<button type="button" class="link-action mt-2 text-sm" onclick={() => editAddress(null)}>
+						+ Add an address
+					</button>
 				{/if}
 			</section>
 			{#if c.notes}
@@ -283,4 +367,12 @@
 	</div>
 
 	<CustomerEditDialog bind:open={editOpen} customer={c} onsaved={(saved) => (customer = saved)} />
+	{#if write}
+		<AddressDialog
+			bind:open={addressOpen}
+			customer={c}
+			address={editing}
+			onsaved={(saved) => (customer = saved)}
+		/>
+	{/if}
 {/if}

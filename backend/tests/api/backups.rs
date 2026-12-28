@@ -374,6 +374,71 @@ async fn an_older_backup_brings_its_nfc_tag() {
     std::fs::remove_dir_all(backups).ok();
 }
 
+/// A backup from before default addresses comes back with each customer's
+/// oldest address as their default, and no country code.
+#[tokio::test]
+async fn an_older_backup_brings_default_addresses() {
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    let backups = test_upload_dir();
+    st.backups = Arc::new(backups.clone());
+    st.uploads = Arc::new(test_upload_dir());
+    let app = signed_in(st).await;
+    let (_, c) = call(
+        &app,
+        Method::POST,
+        "/customers",
+        Some(json!({
+            "name": "Robin",
+            "addresses": [
+                { "label": "Home", "line1": "4 High St", "country_code": "GB" },
+                { "label": "Work", "line1": "9 Dock Rd", "ships_default": true }
+            ]
+        })),
+    )
+    .await;
+    let id = c["id"].as_str().unwrap().to_string();
+    let (status, file) = call(&app, Method::POST, "/admin/backups", None).await;
+    assert_eq!(status, StatusCode::CREATED, "{file}");
+    let zip = std::fs::read(backups.join(file["name"].as_str().unwrap())).unwrap();
+
+    // As an older version made it: no default or code columns.
+    let files: Vec<_> = unzip(&zip)
+        .into_iter()
+        .filter(|(n, _)| n != "manifest.json")
+        .map(|(n, d)| {
+            if n != "rollcall.json" {
+                return (n, d);
+            }
+            let mut data: Value = serde_json::from_slice(&d).unwrap();
+            for a in data["tables"]["customer_addresses"].as_array_mut().unwrap() {
+                let a = a.as_object_mut().unwrap();
+                a.remove("ships_default");
+                a.remove("bills_default");
+                a.remove("country_code");
+            }
+            (n, data.to_string().into_bytes())
+        })
+        .collect();
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/admin/restore")
+        .header("content-type", "application/zip")
+        .body(Body::from(rezip(&files)))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let status = resp.status();
+    let body = resp.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    let (_, c) = call(&app, Method::GET, &format!("/customers/{id}"), None).await;
+    assert_eq!(c["addresses"][0]["label"], "Home", "{c}");
+    assert_eq!(c["addresses"][0]["ships_default"], true);
+    assert_eq!(c["addresses"][0]["bills_default"], true);
+    assert_eq!(c["addresses"][1]["ships_default"], false);
+    assert!(c["addresses"][0]["country_code"].is_null());
+    std::fs::remove_dir_all(backups).ok();
+}
+
 /// A backup from before orders had a delivery method comes back with its
 /// orders shipping, except one waiting for pickup or with Pickup as its
 /// carrier: read whole, or streamed as a backup from 0.8 is.

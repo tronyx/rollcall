@@ -42,7 +42,25 @@ function customer(over: Record<string, unknown> = {}): Record<string, unknown> {
 				city: 'Springfield',
 				region: 'IL',
 				postal_code: '62704',
-				country: null
+				country: null,
+				country_code: 'US',
+				ships_default: true,
+				bills_default: false
+			},
+			{
+				id: 'a2',
+				customer_id: 'c1',
+				label: 'Office',
+				recipient: 'Accounts',
+				line1: '9 Dock Rd',
+				line2: null,
+				city: 'Springfield',
+				region: 'IL',
+				postal_code: '62701',
+				country: null,
+				country_code: 'US',
+				ships_default: false,
+				bills_default: true
 			}
 		],
 		created_at: '2026-03-04T10:00:00Z',
@@ -111,6 +129,31 @@ describe('a customer page', () => {
 		expect(
 			asked.some((a) => a.path.startsWith('/orders?') && a.path.includes('customer_id=c1'))
 		).toBe(true);
+	});
+
+	it('marks where orders ship and invoices go, and lets a writer change them', async () => {
+		const asked = open();
+		render(Page);
+		const user = userEvent.setup();
+		const shop = (await screen.findByText('4 High St')).closest('li')!;
+		expect(within(shop).getByText('Ships here')).toBeTruthy();
+		expect(within(shop).queryByText('Bills here')).toBeNull();
+		expect(within(shop).getByText('United States')).toBeTruthy();
+		const office = screen.getByText('9 Dock Rd').closest('li')!;
+		expect(within(office).getByText('Bills here')).toBeTruthy();
+		await user.click(within(office).getByRole('button', { name: 'Ship here' }));
+		await waitFor(() =>
+			expect(
+				asked.some(
+					(a) =>
+						a.method === 'PUT' &&
+						a.path === '/customers/c1/addresses/a2' &&
+						(a.body as Record<string, unknown>).ships_default === true
+				)
+			).toBe(true)
+		);
+		await user.click(within(office).getByRole('button', { name: 'Change Office' }));
+		expect(await screen.findByRole('dialog', { name: 'Change Office' })).toBeTruthy();
 	});
 
 	it('archives one with orders, and unarchives them', async () => {

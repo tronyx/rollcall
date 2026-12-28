@@ -813,6 +813,9 @@ async fn address(pool: &Db, me: Uuid, customer: Uuid, r: &Receipt) -> AppResult<
         region: some(&r.state).map(|l| clip(&l, 100)),
         postal_code: some(&r.zip).map(|l| clip(&l, 30)),
         country: some(&r.country_iso).map(|l| clip(&l, 100)),
+        country_code: some(&r.country_iso)
+            .filter(|c| c.len() == 2 && c.chars().all(|x| x.is_ascii_alphabetic())),
+        ..Default::default()
     };
     let same = |a: &Address| {
         let eq = |x: Option<&str>, y: Option<&str>| {

@@ -995,6 +995,9 @@ pub const TABLES: &[Table] = &[
             ("country", Kind::Text),
             ("created_at", Kind::Time),
             ("archived_at", Kind::Time),
+            ("country_code", Kind::Text),
+            ("ships_default", Kind::Bool),
+            ("bills_default", Kind::Bool),
         ],
     },
     Table {

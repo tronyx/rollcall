@@ -2409,6 +2409,77 @@ async fn a_customer_counts_its_orders_and_spending() {
     assert_eq!(lee["spent"]["USD"], 18.0);
 }
 
+/// One address ships by default and one bills by default: the oldest until
+/// another is chosen, and choosing one unmarks the one before. A country is
+/// kept as its two-letter code.
+#[tokio::test]
+async fn a_customer_has_default_addresses() {
+    let app = app(test_db().await).await;
+    let (_, c) = call(
+        &app,
+        Method::POST,
+        "/customers",
+        Some(json!({
+            "name": "Robin",
+            "addresses": [
+                { "label": "Home", "line1": "4 High St", "country_code": "gb" },
+                { "label": "Work", "line1": "9 Dock Rd" }
+            ]
+        })),
+    )
+    .await;
+    let id = c["id"].as_str().unwrap().to_string();
+    let home = c["addresses"][0]["id"].as_str().unwrap().to_string();
+    let work = c["addresses"][1]["id"].as_str().unwrap().to_string();
+    assert_eq!(c["addresses"][0]["country_code"], "GB");
+    assert_eq!(c["addresses"][0]["ships_default"], true);
+    assert_eq!(c["addresses"][0]["bills_default"], true);
+    assert_eq!(c["addresses"][1]["ships_default"], false);
+
+    // Work becomes where it ships; Home still bills.
+    let (status, c) = call(
+        &app,
+        Method::PUT,
+        &format!("/customers/{id}/addresses/{work}"),
+        Some(json!({ "label": "Work", "line1": "9 Dock Rd", "ships_default": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{c}");
+    let by = |c: &Value, a: &str, f: &str| {
+        c["addresses"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["id"] == a)
+            .unwrap()[f]
+            .clone()
+    };
+    assert_eq!(by(&c, &work, "ships_default"), true);
+    assert_eq!(by(&c, &home, "ships_default"), false);
+    assert_eq!(by(&c, &home, "bills_default"), true);
+    assert_eq!(by(&c, &work, "bills_default"), false);
+    // Left out, it stays as it was; the country too is changed only when sent.
+    let (_, c) = call(
+        &app,
+        Method::PUT,
+        &format!("/customers/{id}/addresses/{home}"),
+        Some(json!({ "label": "Home", "line1": "5 High St", "country_code": "GB" })),
+    )
+    .await;
+    assert_eq!(by(&c, &work, "ships_default"), true);
+    assert_eq!(by(&c, &home, "line1"), "5 High St");
+
+    // A code has two letters.
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/customers/{id}/addresses"),
+        Some(json!({ "label": "Cabin", "line1": "1 Road", "country_code": "USA" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
 /// A new customer can come with their addresses, saved with them in one go:
 /// if one address is wrong, nothing is saved.
 #[tokio::test]

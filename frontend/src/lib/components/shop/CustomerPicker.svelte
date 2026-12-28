@@ -5,6 +5,7 @@
 	import type { Customer } from '#lib/api/types.ts';
 	import Combobox from '#lib/components/Combobox.svelte';
 	import { customerMatches } from '#lib/util/customers.ts';
+	import { shipsTo } from '#lib/util/addresses.ts';
 
 	let {
 		customers,
@@ -36,7 +37,7 @@
 	}
 
 	function place(c: Customer) {
-		const a = c.addresses[0];
+		const a = shipsTo(c);
 		return a ? [a.city, a.region].filter(Boolean).join(', ') : '';
 	}
 	// What tells them from others: their email, phone or town, then orders.

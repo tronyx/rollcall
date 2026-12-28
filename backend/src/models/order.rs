@@ -198,11 +198,20 @@ pub struct Address {
     /// State, province or region.
     pub region: Option<String>,
     pub postal_code: Option<String>,
+    /// The country as typed, or its name.
     pub country: Option<String>,
+    /// The country's two-letter code (ISO 3166), such as US or GB; null for
+    /// one typed before codes, or not known.
+    pub country_code: Option<String>,
+    /// Where the customer's orders ship by default: one of their addresses,
+    /// the oldest until another is chosen.
+    pub ships_default: bool,
+    /// What their invoices are addressed to by default, chosen the same way.
+    pub bills_default: bool,
 }
 
 /// `POST /api/customers/{id}/addresses`, `PUT .../addresses/{address_id}`.
-#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, Default, Deserialize, utoipa::ToSchema)]
 pub struct NewAddress {
     pub label: String,
     pub recipient: Option<String>,
@@ -212,6 +221,18 @@ pub struct NewAddress {
     pub region: Option<String>,
     pub postal_code: Option<String>,
     pub country: Option<String>,
+    /// Two letters, such as US. Left out, a change keeps the one it had;
+    /// empty clears it.
+    #[serde(default)]
+    pub country_code: Option<String>,
+    /// True makes it the address orders ship to by default, and the
+    /// customer's other addresses no longer are; false unmarks it. Left out,
+    /// it stays as it was.
+    #[serde(default)]
+    pub ships_default: Option<bool>,
+    /// The same, for the address invoices are addressed to.
+    #[serde(default)]
+    pub bills_default: Option<bool>,
 }
 
 /// A print made for an order's item.
@@ -530,6 +551,9 @@ pub struct ShipTo {
     pub region: Option<String>,
     pub postal_code: Option<String>,
     pub country: Option<String>,
+    /// The country's two-letter code, when the address had one.
+    #[serde(default)]
+    pub country_code: Option<String>,
 }
 
 impl From<&Address> for ShipTo {
@@ -543,6 +567,7 @@ impl From<&Address> for ShipTo {
             region: a.region.clone(),
             postal_code: a.postal_code.clone(),
             country: a.country.clone(),
+            country_code: a.country_code.clone(),
         }
     }
 }
