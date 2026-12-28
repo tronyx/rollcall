@@ -2,6 +2,7 @@
 //! items.
 
 use super::{
+    details,
     history::{self, By},
     *,
 };
@@ -367,6 +368,7 @@ async fn write(tx: &mut Tx, by: By, id: Uuid, input: &NewOrder, created: bool) -
         }
     }
     settle(tx, id, at).await?;
+    details::keep(tx, id, &before).await?;
     let changes = history::diff(&before, &history::snapshot(tx, id).await?);
     if created || !changes.is_empty() {
         let action = if created { "created" } else { "changed" };
@@ -413,6 +415,7 @@ pub async fn set_status(
         return Err(AppError::NotFound("order"));
     };
     if before != status || note.is_some() {
+        let was = history::snapshot(&mut tx, id).await?;
         let at = now();
         tx.run(
             q("UPDATE orders SET status = $2, updated_at = $3 WHERE id = $1")
@@ -422,6 +425,7 @@ pub async fn set_status(
         )
         .await?;
         record_status(&mut tx, id, status, note.clone(), at).await?;
+        details::keep(&mut tx, id, &was).await?;
         let mut changes = history::change("status", json!(before), json!(status));
         if let Some(n) = &note {
             changes.insert("note".into(), json!([null, n]));

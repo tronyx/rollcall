@@ -5,10 +5,10 @@ use crate::{
     db::{Db, Dec, OptDec, Tx, new_id, now, q},
     error::{AppError, AppResult},
     models::{
-        Address, Customer, DeliveryMethod, EmailInvoice, HistoryEntry, InvoiceEmailSettings,
-        InvoiceSettings, LinkOrderPrint, MarkPrinted, NewAddress, NewCustomer, NewOrder,
-        NewOrderLine, NewPayment, NewPaymentMethod, Order, OrderFilter, OrderLine, OrderPrint,
-        OrderSettings, OrderStatus, Payment, PaymentMethod,
+        Address, Customer, CustomerDetails, DeliveryMethod, EmailInvoice, HistoryEntry,
+        InvoiceEmailSettings, InvoiceSettings, LinkOrderPrint, MarkPrinted, NewAddress,
+        NewCustomer, NewOrder, NewOrderLine, NewPayment, NewPaymentMethod, Order, OrderFilter,
+        OrderLine, OrderPrint, OrderSettings, OrderStatus, Payment, PaymentMethod, ShipTo,
     },
 };
 use chrono::{DateTime, NaiveDate, Utc};
@@ -45,6 +45,7 @@ pub(super) fn money(v: Decimal, what: &str) -> AppResult<Decimal> {
 }
 
 mod customers;
+mod details;
 mod history;
 mod payments;
 mod read;
@@ -52,6 +53,7 @@ mod settings;
 mod write;
 
 pub use customers::*;
+pub use details::refresh_details;
 pub use history::{By, order_history};
 pub use payments::*;
 pub use read::*;

@@ -995,6 +995,7 @@ pub const TABLES: &[Table] = &[
             ("delivery_method", Kind::Text),
             ("etsy_state", Kind::Text),
             ("ordered_on", Kind::Date),
+            ("customer_details", Kind::Text),
         ],
     },
     Table {

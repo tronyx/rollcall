@@ -1597,6 +1597,139 @@ async fn a_save_from_a_stale_page_is_refused() {
     assert_eq!(status, StatusCode::OK);
 }
 
+/// A quote shows its customer as they are now; once the order is confirmed
+/// it keeps their name, email, phone and address as they were, whatever
+/// happens to the customer, until you ask for their current details.
+#[tokio::test]
+async fn a_confirmed_order_keeps_its_customers_details() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let (_, dana) = call(
+        &app,
+        Method::POST,
+        "/customers",
+        Some(json!({ "name": "Dana", "email": "dana@example.com", "phone": "555-0100" })),
+    )
+    .await;
+    let dana_id = dana["id"].as_str().unwrap().to_string();
+    let (_, dana) = call(
+        &app,
+        Method::POST,
+        &format!("/customers/{dana_id}/addresses"),
+        Some(json!({ "label": "Home", "line1": "12 Maple Street", "city": "Springfield" })),
+    )
+    .await;
+    let home = dana["addresses"][0]["id"].as_str().unwrap().to_string();
+    let (_, o) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(json!({ "customer_id": dana_id, "address_id": home,
+                     "items": [{ "description": "Vase", "unit_price": 10 }] })),
+    )
+    .await;
+    let id = o["id"].as_str().unwrap().to_string();
+    let rename = |name: &'static str, email: &'static str, street: &'static str| {
+        let (app, dana_id, home) = (app.clone(), dana_id.clone(), home.clone());
+        async move {
+            let (s, _) = call(
+                &app,
+                Method::PUT,
+                &format!("/customers/{dana_id}"),
+                Some(json!({ "name": name, "email": email, "phone": "555-0100" })),
+            )
+            .await;
+            assert_eq!(s, StatusCode::OK);
+            let (s, _) = call(
+                &app,
+                Method::PUT,
+                &format!("/customers/{dana_id}/addresses/{home}"),
+                Some(json!({ "label": "Home", "line1": street, "city": "Springfield" })),
+            )
+            .await;
+            assert_eq!(s, StatusCode::OK);
+        }
+    };
+    let details = |id: String| {
+        let app = app.clone();
+        async move {
+            call(&app, Method::GET, &format!("/orders/{id}"), None)
+                .await
+                .1["customer_details"]
+                .clone()
+        }
+    };
+
+    // A quote follows the customer.
+    assert_eq!(details(id.clone()).await["copied_at"], Value::Null);
+    rename("Dana Smith", "dana@smith.example", "14 Maple Street").await;
+    let d = details(id.clone()).await;
+    assert_eq!(d["name"], "Dana Smith");
+    assert_eq!(d["email"], "dana@smith.example");
+    assert_eq!(d["phone"], "555-0100");
+    assert_eq!(d["address"]["line1"], "14 Maple Street");
+
+    // Confirmed, it keeps them as they were.
+    let (s, _) = call(
+        &app,
+        Method::POST,
+        &format!("/orders/{id}/status"),
+        Some(json!({ "status": "confirmed" })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_ne!(details(id.clone()).await["copied_at"], Value::Null);
+    rename("Dana Jones", "dana@jones.example", "1 Oak Road").await;
+    let (_, o) = call(&app, Method::GET, &format!("/orders/{id}"), None).await;
+    assert_eq!(o["customer_name"], "Dana Smith");
+    let d = &o["customer_details"];
+    assert_eq!(d["name"], "Dana Smith");
+    assert_eq!(d["email"], "dana@smith.example");
+    assert_eq!(d["address"]["line1"], "14 Maple Street");
+
+    // Until you ask for the current ones, which its history keeps.
+    let (s, o) = call(
+        &app,
+        Method::POST,
+        &format!("/orders/{id}/customer-details"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{o}");
+    assert_eq!(o["customer_details"]["name"], "Dana Jones");
+    assert_eq!(o["customer_details"]["address"]["line1"], "1 Oak Road");
+    let (_, h) = call(&app, Method::GET, &format!("/orders/{id}/history"), None).await;
+    assert_eq!(h[0]["action"], "details_refreshed", "{h}");
+    assert_eq!(h[0]["changes"]["name"], json!(["Dana Smith", "Dana Jones"]));
+
+    // The customer gone, the order still has them.
+    let (s, _) = call(&app, Method::DELETE, &format!("/customers/{dana_id}"), None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let d = details(id.clone()).await;
+    assert_eq!(d["name"], "Dana Jones");
+    assert_eq!(d["address"]["city"], "Springfield");
+
+    // An order made confirmed has them from the start.
+    let (_, sam) = call(
+        &app,
+        Method::POST,
+        "/customers",
+        Some(json!({ "name": "Sam" })),
+    )
+    .await;
+    let (_, o) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(json!({ "customer_id": sam["id"], "status": "confirmed",
+                     "items": [{ "description": "Cup", "unit_price": 4 }] })),
+    )
+    .await;
+    assert_eq!(o["customer_details"]["name"], "Sam");
+    assert_ne!(o["customer_details"]["copied_at"], Value::Null);
+    assert_eq!(o["customer_details"]["address"], Value::Null);
+}
+
 /// Every change to an order and its payments is kept: who made it, when,
 /// and each field before and after. A save that changes nothing adds
 /// nothing, and the history outlives the order.

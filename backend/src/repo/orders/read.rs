@@ -10,6 +10,9 @@ struct OrderRow {
     number: i32,
     customer_id: Option<Uuid>,
     customer_name: Option<String>,
+    customer_email: Option<String>,
+    customer_phone: Option<String>,
+    customer_details: Option<String>,
     address_id: Option<Uuid>,
     status: OrderStatus,
     source: Option<String>,
@@ -151,6 +154,26 @@ fn share_of(amount: Decimal, here: Decimal, all: Decimal) -> Decimal {
     }
 }
 
+/// Who the order is for: its copy once it's past Quote, else the customer
+/// as they are now.
+fn details(r: &OrderRow, address: Option<&Address>) -> CustomerDetails {
+    if r.status != OrderStatus::Quote
+        && let Some(d) = r
+            .customer_details
+            .as_deref()
+            .and_then(|d| serde_json::from_str::<CustomerDetails>(d).ok())
+    {
+        return d;
+    }
+    CustomerDetails {
+        name: r.customer_name.clone(),
+        email: r.customer_email.clone(),
+        phone: r.customer_phone.clone(),
+        address: address.map(ShipTo::from),
+        copied_at: None,
+    }
+}
+
 /// Your orders, newest first; `only` one of them.
 pub(super) async fn load(
     pool: &Db,
@@ -162,7 +185,8 @@ pub(super) async fn load(
     let rows: Vec<OrderRow> = pool
         .all(
             q(r#"
-        SELECT o.id, o.number, o.customer_id, c.name AS customer_name, o.address_id, o.status,
+        SELECT o.id, o.number, o.customer_id, c.name AS customer_name, c.email AS customer_email,
+               c.phone AS customer_phone, o.customer_details, o.address_id, o.status,
                o.source,
                o.external_ref, o.currency, o.discount, o.shipping, o.tax, o.ordered_on,
                o.due_date, o.delivery_method, o.paid_at, o.shipped_at, o.carrier, o.tracking, o.notes,
@@ -432,13 +456,20 @@ pub(super) async fn load(
         let total = subtotal - r.discount + r.shipping + r.tax;
         let payments = payments_by_order.remove(&r.id).unwrap_or_default();
         let amount_paid: Decimal = payments.iter().map(|p| p.amount).sum();
+        let address = r.address_id.and_then(|a| addresses.get(&a).cloned());
+        let customer_details = details(&r, address.as_ref());
         out.push(Order {
             profit: cost.map(|c| subtotal - r.discount - c),
             id: r.id,
             number: r.number,
             customer_id: r.customer_id,
-            customer_name: r.customer_name,
-            address: r.address_id.and_then(|a| addresses.get(&a).cloned()),
+            customer_name: if customer_details.copied_at.is_some() {
+                customer_details.name.clone()
+            } else {
+                r.customer_name
+            },
+            customer_details,
+            address,
             address_id: r.address_id,
             status: r.status,
             source: r.source,
