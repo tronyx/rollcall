@@ -151,6 +151,33 @@ describe('invoiceTax', () => {
 		]);
 	});
 
+	it('prints the customer’s VAT number when the tax needs it', () => {
+		const sale = (reason: string, tax_id: string | null) =>
+			invoiceTax(
+				order({
+					tax: 0,
+					tax_mode: 'untaxed',
+					customer_details: { tax_id },
+					tax_details: copy({
+						parts: [],
+						total_rate: 0,
+						untaxed_reason: reason as OrderTax['untaxed_reason']
+					})
+				}),
+				settings
+			);
+		expect(sale('reverse_charge', 'DE123456789').notes).toEqual([
+			'Reverse charge: the customer accounts for the VAT.',
+			"Customer's VAT number: DE123456789"
+		]);
+		expect(sale('eu_business', 'FR12345678901').notes).toContain(
+			"Customer's VAT number: FR12345678901"
+		);
+		// An exempt sale, or one with no number, says none.
+		expect(sale('resale', 'DE123456789').notes.join()).not.toContain('VAT number');
+		expect(sale('reverse_charge', null).notes).toHaveLength(1);
+	});
+
 	it('says a quote’s worked-out tax may change', () => {
 		const t = invoiceTax(order({ status: 'quote' }), settings);
 		expect(t.notes).toEqual(['Tax worked out with the rates on Dec 27, 2026. It may change.']);

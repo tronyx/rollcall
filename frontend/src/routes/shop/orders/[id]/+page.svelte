@@ -192,13 +192,18 @@
 		return () => clearTimeout(wait);
 	});
 
-	// A new order whose tax nobody has chosen takes the rate suggested for
-	// it. It's shown, and can be changed.
+	// A new order whose tax nobody has chosen takes the tax suggested for
+	// it: a rate, or none for an exempt customer. It's shown, and can be
+	// changed.
 	$effect(() => {
-		const r = preview?.suggestion?.rate;
-		if (!isNew || !draft || !r || draft.tax_details || Number(draft.tax)) return;
+		const s = preview?.suggestion;
+		const r = s?.rate;
+		const why = s?.untaxed_reason;
+		if (!isNew || !draft || !(r || why) || draft.tax_details || Number(draft.tax)) return;
 		const untouched = key(draft) === blank;
-		draft.tax_details = { mode: 'rate', rate_id: r.id };
+		draft.tax_details = why
+			? { mode: 'untaxed', untaxed_reason: why, untaxed_note: s?.untaxed_note ?? null }
+			: { mode: 'rate', rate_id: r!.id };
 		if (untouched) blank = key(draft);
 	});
 

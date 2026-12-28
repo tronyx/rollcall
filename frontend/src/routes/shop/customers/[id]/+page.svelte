@@ -17,7 +17,7 @@
 	import { costs, dateOnly, money } from '#lib/util/format.ts';
 	import { addressLines, orderName, statusOf } from '#lib/util/orders.ts';
 	import { billsTo, shipsTo } from '#lib/util/addresses.ts';
-	import { contactOf, customerName } from '#lib/util/customers.ts';
+	import { contactOf, customerName, taxText } from '#lib/util/customers.ts';
 
 	const id = $derived(page.params.id ?? '');
 
@@ -191,6 +191,9 @@
 					{#if c.phone}<a class="link-action" href="tel:{c.phone}">{c.phone}</a>{/if}
 					{#if c.archived_at}<span>Archived</span>{/if}
 				</p>
+				{#if c.tax && taxText(c.tax)}
+					<p class="mt-1 text-sm text-slate-600 dark:text-slate-300">{taxText(c.tax)}</p>
+				{/if}
 				{#if c.tags?.length}
 					<p class="mt-2 flex flex-wrap gap-1" aria-label="Tags">
 						{#each c.tags as t (t)}

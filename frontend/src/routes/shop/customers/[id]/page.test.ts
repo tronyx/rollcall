@@ -129,6 +129,25 @@ describe('a customer page', () => {
 		});
 	}
 
+	it('says when they are tax exempt', async () => {
+		open(
+			customer({
+				tax: {
+					status: 'exempt',
+					exempt_reason: 'resale',
+					exempt_region: 'TX',
+					exempt_certificate: '4471',
+					exempt_until: null,
+					tax_id: null
+				}
+			})
+		);
+		render(Page);
+		expect(
+			await screen.findByText('Tax exempt: buys to resell, in TX, certificate 4471')
+		).toBeTruthy();
+	});
+
 	it('shows what they owe and ordered, their orders, addresses and notes', async () => {
 		const asked = open();
 		render(Page);

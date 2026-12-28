@@ -1,6 +1,7 @@
 // What the Customers list shows: which view a customer is in, whether they
 // match a search, and in what order they come.
-import type { Customer } from '#lib/api/types.ts';
+import type { Customer, CustomerTax, ExemptReason } from '#lib/api/types.ts';
+import { dateOnly } from './format.ts';
 import { addressLines } from './orders.ts';
 
 export const CUSTOMER_VIEWS = [
@@ -118,4 +119,53 @@ export function sortCustomers(list: Customer[], sort: CustomerSort): Customer[] 
 		}
 		return byName(a, b);
 	});
+}
+
+/** Why a customer is tax exempt, in words. */
+export const EXEMPT_REASONS: { value: ExemptReason; label: string }[] = [
+	{ value: 'resale', label: 'Buys to resell' },
+	{ value: 'nonprofit', label: 'A charity' },
+	{ value: 'government', label: 'A school or government' },
+	{ value: 'other', label: 'Other' }
+];
+
+/** A customer who pays tax and has no tax ID. */
+export function blankTax(): CustomerTax {
+	return {
+		status: 'taxable',
+		exempt_reason: null,
+		exempt_region: null,
+		exempt_certificate: null,
+		exempt_until: null,
+		tax_id: null
+	};
+}
+
+/** The tax as it's sent: empty fields as nothing, an exemption only for an exempt customer. */
+export function cleanTax(t: CustomerTax): CustomerTax {
+	const v = (s: string | null | undefined) => s?.trim() || null;
+	const out = { ...blankTax(), status: t.status, tax_id: v(t.tax_id) };
+	if (t.status !== 'exempt') return out;
+	return {
+		...out,
+		exempt_reason: t.exempt_reason ?? null,
+		exempt_region: v(t.exempt_region),
+		exempt_certificate: v(t.exempt_certificate),
+		exempt_until: v(t.exempt_until)
+	};
+}
+
+/** Their tax in a line, such as "Tax exempt: buys to resell, in TX"; null when there's nothing to say. */
+export function taxText(t: CustomerTax): string | null {
+	const id = t.tax_id ? `Tax ID ${t.tax_id}` : null;
+	if (t.status === 'reverse_charge') return ['Reverse charge', id].filter(Boolean).join(' · ');
+	if (t.status !== 'exempt') return id;
+	const why = EXEMPT_REASONS.find((r) => r.value === t.exempt_reason)?.label ?? 'Exempt';
+	const parts = [
+		why.charAt(0).toLowerCase() + why.slice(1),
+		t.exempt_region && `in ${t.exempt_region}`,
+		t.exempt_certificate && `certificate ${t.exempt_certificate}`,
+		t.exempt_until && `until ${dateOnly(t.exempt_until)}`
+	].filter(Boolean);
+	return [`Tax exempt: ${parts.join(', ')}`, id].filter(Boolean).join(' · ');
 }
