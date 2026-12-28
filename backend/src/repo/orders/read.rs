@@ -1,7 +1,9 @@
 //! Reading orders: one, or a filtered list, with their items, prints,
 //! payments and what printing them cost.
 
+use super::order_tax::{TAX_PART_ROWS, TAX_ROWS, TaxPartRow, TaxRow, assemble};
 use super::*;
+use crate::models::{TaxCollectedBy, TaxMode};
 use rust_decimal::prelude::ToPrimitive;
 
 #[derive(sqlx::FromRow)]
@@ -27,6 +29,11 @@ struct OrderRow {
     shipping: Decimal,
     #[sqlx(try_from = "Dec")]
     tax: Decimal,
+    // Nullable so an older backup restores.
+    #[sqlx(try_from = "OptDec")]
+    tax_included: Option<Decimal>,
+    tax_mode: Option<TaxMode>,
+    tax_collected_by: Option<TaxCollectedBy>,
     // Always set, but nullable so an older backup restores.
     ordered_on: Option<NaiveDate>,
     due_date: Option<NaiveDate>,
@@ -61,6 +68,11 @@ struct ItemRow {
     notes: Option<String>,
     printed_by_hand: i32,
     plates: i32,
+    taxable: Option<bool>,
+    #[sqlx(try_from = "OptDec")]
+    discount_share: Option<Decimal>,
+    #[sqlx(try_from = "OptDec")]
+    tax_amount: Option<Decimal>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -205,7 +217,8 @@ pub(super) async fn load(
                c.phone AS customer_phone, o.customer_details, o.address_id,
                o.billing_address_id, o.status,
                o.source,
-               o.external_ref, o.currency, o.discount, o.shipping, o.tax, o.ordered_on,
+               o.external_ref, o.currency, o.discount, o.shipping, o.tax, o.tax_included,
+               o.tax_mode, o.tax_collected_by, o.ordered_on,
                o.due_date, o.delivery_method, o.paid_at, o.shipped_at, o.archived_at, o.carrier, o.tracking, o.notes,
                o.invoice_note, o.created_at, o.updated_at, o.version
         FROM orders o
@@ -232,7 +245,8 @@ pub(super) async fn load(
             q(r#"
         SELECT i.id, i.order_id, i.description, i.model_id, md.name AS model_name, i.filament_id,
                b.name AS brand_name, m.code AS material_code, f.color_name, f.color_hex,
-               i.quantity, i.unit_price, i.notes, i.printed_by_hand, i.plates
+               i.quantity, i.unit_price, i.notes, i.printed_by_hand, i.plates, i.taxable,
+               i.discount_share, i.tax_amount
         FROM order_items i
         JOIN orders o ON o.id = i.order_id
         LEFT JOIN models md ON md.id = i.model_id
@@ -246,6 +260,9 @@ pub(super) async fn load(
             .bind(only),
         )
         .await?;
+    let tax_rows: Vec<TaxRow> = pool.all(q(TAX_ROWS).bind(me).bind(only)).await?;
+    let tax_parts: Vec<TaxPartRow> = pool.all(q(TAX_PART_ROWS).bind(me).bind(only)).await?;
+    let mut copies = assemble(tax_rows, tax_parts);
     let links: Vec<LinkRow> = pool
         .all(
             q(r#"
@@ -449,6 +466,9 @@ pub(super) async fn load(
                 printed,
                 printed_by_hand: i.printed_by_hand,
                 prints,
+                taxable: i.taxable.unwrap_or(true),
+                discount_share: i.discount_share,
+                tax_amount: i.tax_amount,
             });
         }
         // Each print's grams and cost, in the share of its pieces made for
@@ -473,6 +493,15 @@ pub(super) async fn load(
         }
         let cost = cost.filter(|_| cost_known).map(|c| c.round_dp(2));
         let total = subtotal - r.discount + r.shipping + r.tax;
+        let tax_included = r.tax_included.unwrap_or_default();
+        let tax_details = copies.remove(&r.id);
+        // What the items earned leaves out the tax inside their prices.
+        let items_tax = tax_included
+            - tax_details
+                .as_ref()
+                .filter(|d| d.prices_include)
+                .and_then(|d| d.shipping_tax)
+                .unwrap_or_default();
         let payments = payments_by_order.remove(&r.id).unwrap_or_default();
         // Paid less refunded, leaving out what was voided.
         let amount_paid: Decimal = payments
@@ -489,7 +518,7 @@ pub(super) async fn load(
             .and_then(|a| addresses.get(&a).cloned());
         let customer_details = details(&r, address.as_ref(), billing_address.as_ref());
         out.push(Order {
-            profit: cost.map(|c| subtotal - r.discount - c),
+            profit: cost.map(|c| subtotal - r.discount - items_tax - c),
             id: r.id,
             number: r.number,
             customer_id: r.customer_id,
@@ -510,6 +539,11 @@ pub(super) async fn load(
             discount: r.discount,
             shipping: r.shipping,
             tax: r.tax,
+            tax_included,
+            tax_mode: r.tax_mode.unwrap_or_default(),
+            tax_collected_by: r.tax_collected_by.unwrap_or_default(),
+            tax_details,
+            before_tax: total - r.tax - tax_included,
             ordered_on: r.ordered_on.unwrap_or_else(|| r.created_at.date_naive()),
             due_date: r.due_date,
             delivery_method: r.delivery_method,

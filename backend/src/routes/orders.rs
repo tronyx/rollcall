@@ -8,9 +8,9 @@ use crate::{
         EtsyConnect, EtsyConnectUrl, EtsyStatus, EtsySync, HistoryEntry, InvoiceEmailSettings,
         InvoiceSettings, KeepDocument, LinkOrderPrint, MarkPrinted, MergeCustomer, NewAddress,
         NewCustomer, NewOrder, NewPayment, NewPaymentMethod, NewShopMember, NewTaxRate,
-        NotSameCustomer, Order, OrderDocument, OrderFilter, OrderSettings, PaymentMethod, SaveEtsy,
-        SetOrderStatus, ShopAccess, ShopInvitation, ShopInvite, ShopMember, ShopRole, TaxRate,
-        TaxSettings, User,
+        NotSameCustomer, Order, OrderDocument, OrderFilter, OrderSettings, OrderTotals,
+        PaymentMethod, SaveEtsy, SetOrderStatus, ShopAccess, ShopInvitation, ShopInvite,
+        ShopMember, ShopRole, TaxRate, TaxSettings, TotalsQuery, User,
     },
     repo::orders,
 };
@@ -104,6 +104,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
             .routes(routes!(cancel_invite))
             .routes(routes!(get_invoice_settings, put_invoice_settings))
             .routes(routes!(get_tax_settings, put_tax_settings))
+            .routes(routes!(order_totals))
             .routes(routes!(tax_rates, add_tax_rate))
             .routes(routes!(update_tax_rate, remove_tax_rate))
             .routes(routes!(archive_tax_rate))
@@ -435,6 +436,29 @@ async fn list(
     Query(f): Query<OrderFilter>,
 ) -> AppResult<Json<Vec<Order>>> {
     Ok(Json(orders::list(&s.pool, shop.id(), &f).await?))
+}
+
+#[utoipa::path(
+    post,
+    path = "/orders/totals",
+    summary = "Preview an order's totals",
+    description = "Takes an order as `POST /api/orders` and `PUT /api/orders/{id}` do, \
+                   and answers what it would come to: its tax worked out as it would be \
+                   saved, and, while tax is on, the saved rate its address and delivery \
+                   suggest. Saves nothing. With `order_id`, the order being changed, whose \
+                   own copy of its rate it uses.",
+    params(TotalsQuery),
+    responses((status = 200, body = OrderTotals)),
+)]
+async fn order_totals(
+    State(s): State<AppState>,
+    shop: InShop,
+    Query(query): Query<TotalsQuery>,
+    Json(body): Json<NewOrder>,
+) -> AppResult<Json<OrderTotals>> {
+    Ok(Json(
+        orders::totals(&s.pool, shop.id(), query.order_id, &body).await?,
+    ))
 }
 
 #[utoipa::path(

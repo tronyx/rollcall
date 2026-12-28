@@ -24,7 +24,10 @@ function line(
 		plates_printed: 0,
 		printed: 0,
 		printed_by_hand: 0,
-		prints: []
+		prints: [],
+		taxable: true,
+		discount_share: null,
+		tax_amount: null
 	};
 }
 

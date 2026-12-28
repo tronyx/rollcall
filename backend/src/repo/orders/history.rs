@@ -125,6 +125,9 @@ pub(super) async fn snapshot(tx: &mut Tx, id: Uuid) -> AppResult<Value> {
         shipping: Decimal,
         #[sqlx(try_from = "Dec")]
         tax: Decimal,
+        #[sqlx(try_from = "OptDec")]
+        tax_included: Option<Decimal>,
+        tax_mode: Option<crate::models::TaxMode>,
         ordered_on: Option<NaiveDate>,
         due_date: Option<NaiveDate>,
         delivery_method: DeliveryMethod,
@@ -143,12 +146,13 @@ pub(super) async fn snapshot(tx: &mut Tx, id: Uuid) -> AppResult<Value> {
         model_id: Option<Uuid>,
         filament_id: Option<Uuid>,
         notes: Option<String>,
+        taxable: Option<bool>,
     }
     let Some(o): Option<Row> = tx
         .opt(
             q(
                 "SELECT customer_id, address_id, billing_address_id, status, source, external_ref, currency, discount, \
-               shipping, tax, ordered_on, due_date, delivery_method, carrier, tracking, notes, \
+               shipping, tax, tax_included, tax_mode, ordered_on, due_date, delivery_method, carrier, tracking, notes, \
                invoice_note FROM orders WHERE id = $1",
             )
             .bind(id),
@@ -160,8 +164,8 @@ pub(super) async fn snapshot(tx: &mut Tx, id: Uuid) -> AppResult<Value> {
     let items: Vec<Item> = tx
         .all(
             q(
-                "SELECT description, quantity, unit_price, plates, model_id, filament_id, notes \
-               FROM order_items WHERE order_id = $1 ORDER BY sort_order, id",
+                "SELECT description, quantity, unit_price, plates, model_id, filament_id, notes, \
+               taxable FROM order_items WHERE order_id = $1 ORDER BY sort_order, id",
             )
             .bind(id),
         )
@@ -177,6 +181,9 @@ pub(super) async fn snapshot(tx: &mut Tx, id: Uuid) -> AppResult<Value> {
         "discount": num(o.discount),
         "shipping": num(o.shipping),
         "tax": num(o.tax),
+        "tax_included": num(o.tax_included.unwrap_or_default()),
+        "tax_mode": o.tax_mode.unwrap_or_default(),
+        "tax_rate": tax_rate(tx, id).await?,
         "ordered_on": o.ordered_on,
         "due_date": o.due_date,
         "delivery_method": o.delivery_method,
@@ -192,8 +199,38 @@ pub(super) async fn snapshot(tx: &mut Tx, id: Uuid) -> AppResult<Value> {
             "model_id": i.model_id,
             "filament_id": i.filament_id,
             "notes": i.notes,
+            "taxable": i.taxable.unwrap_or(true),
         })).collect::<Vec<_>>(),
     }))
+}
+
+/// The rate an order's tax is worked out from, as its history names it:
+/// "Austin, TX 8.25%", or why it has none.
+async fn tax_rate(tx: &mut Tx, id: Uuid) -> AppResult<Value> {
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        name: String,
+        untaxed_reason: Option<String>,
+    }
+    #[derive(sqlx::FromRow)]
+    struct Part {
+        #[sqlx(try_from = "Dec")]
+        rate: Decimal,
+    }
+    let Some(r): Option<Row> = tx
+        .opt(q("SELECT name, untaxed_reason FROM order_tax WHERE order_id = $1").bind(id))
+        .await?
+    else {
+        return Ok(Value::Null);
+    };
+    if let Some(why) = r.untaxed_reason {
+        return Ok(json!(format!("No tax ({why})")));
+    }
+    let parts: Vec<Part> = tx
+        .all(q("SELECT rate FROM order_taxes WHERE order_id = $1").bind(id))
+        .await?;
+    let total: Decimal = parts.iter().map(|p| p.rate).sum();
+    Ok(json!(format!("{} {}%", r.name, total.normalize())))
 }
 
 /// A payment as its history keeps it.

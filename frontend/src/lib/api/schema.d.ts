@@ -2530,6 +2530,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/orders/totals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview an order's totals
+         * @description Takes an order as `POST /api/orders` and `PUT /api/orders/{id}` do, and answers what it would come to: its tax worked out as it would be saved, and, while tax is on, the saved rate its address and delivery suggest. Saves nothing. With `order_id`, the order being changed, whose own copy of its rate it uses.
+         */
+        post: operations["orders_order_totals"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/orders/{id}": {
         parameters: {
             query?: never;
@@ -5822,6 +5842,17 @@ export interface components {
              */
             note?: string | null;
         };
+        /** @description One item's share in `POST /api/orders/totals`, in the order sent. */
+        ItemTotals: {
+            /**
+             * Format: double
+             * @description Its share of the discount and of the tax, when worked out.
+             */
+            discount_share: number | null;
+            /** Format: double */
+            tax_amount: number | null;
+            taxable: boolean;
+        };
         /** @description A background job, as the API gives it. */
         Job: {
             /** Format: date-time */
@@ -6669,8 +6700,13 @@ export interface components {
             shipping?: number;
             source?: string | null;
             status?: components["schemas"]["OrderStatus"] | null;
-            /** Format: double */
-            tax?: number;
+            /**
+             * Format: double
+             * @description Tax added on top, typed. Left out, a new order has none and a saved
+             *     one keeps its own (see `tax_details`).
+             */
+            tax?: number | null;
+            tax_details?: components["schemas"]["TaxChoice"] | null;
             tracking?: string | null;
             /**
              * Format: int32
@@ -6700,6 +6736,11 @@ export interface components {
             plates?: number | null;
             /** Format: int32 */
             quantity?: number;
+            /**
+             * @description Whether a worked-out tax covers it. Left out, a new item is taxed and
+             *     one already saved keeps its own.
+             */
+            taxable?: boolean | null;
             /** Format: double */
             unit_price?: number;
         };
@@ -6919,6 +6960,11 @@ export interface components {
              * @description total - amount_paid: what is still owed (below 0 when overpaid).
              */
             balance: number;
+            /**
+             * Format: double
+             * @description The total without its tax, added or included.
+             */
+            before_tax: number;
             billing_address: components["schemas"]["Address"] | null;
             /**
              * Format: uuid
@@ -7015,6 +7061,14 @@ export interface components {
             subtotal: number;
             /** Format: double */
             tax: number;
+            tax_collected_by: components["schemas"]["TaxCollectedBy"];
+            tax_details: components["schemas"]["OrderTax"] | null;
+            /**
+             * Format: double
+             * @description Tax already inside the prices, so not added to the total.
+             */
+            tax_included: number;
+            tax_mode: components["schemas"]["TaxMode"];
             /**
              * Format: double
              * @description subtotal - discount + shipping + tax.
@@ -7096,6 +7150,12 @@ export interface components {
             color_hex: string | null;
             description: string;
             /**
+             * Format: double
+             * @description Its share of the discount and of the tax, while the order's tax is
+             *     worked out from a rate.
+             */
+            discount_share: number | null;
+            /**
              * Format: uuid
              * @description The filament to print it in, if chosen.
              */
@@ -7138,6 +7198,10 @@ export interface components {
             prints: components["schemas"]["OrderPrint"][];
             /** Format: int32 */
             quantity: number;
+            /** Format: double */
+            tax_amount: number | null;
+            /** @description Whether a worked-out tax covers it. */
+            taxable: boolean;
             /** Format: double */
             unit_price: number;
         };
@@ -7191,8 +7255,88 @@ export interface components {
          * @enum {string}
          */
         OrderStatus: "quote" | "confirmed" | "printing" | "assembling" | "ready" | "pickup" | "delivery" | "shipped" | "completed" | "cancelled";
+        /**
+         * @description An order's own copy of the rate it uses, or why it has no tax. Changing
+         *     or deleting the saved rate changes none of it.
+         */
+        OrderTax: {
+            /**
+             * @description The tax was typed over the one worked out: the order is `manual`,
+             *     and this is kept to go back to.
+             */
+            changed_by_hand: boolean;
+            /** @description Where it was sold to, when the rate was picked. */
+            country: string | null;
+            label: string;
+            name: string;
+            parts: components["schemas"]["OrderTaxPart"][];
+            postal_code: string | null;
+            prices_include: boolean;
+            /**
+             * Format: uuid
+             * @description The saved rate it was copied from, while that's kept.
+             */
+            rate_id: string | null;
+            region: string | null;
+            round_each: boolean;
+            /** @description The shop's tax ID when the tax was set. */
+            seller_tax_id: string | null;
+            /**
+             * Format: double
+             * @description The shipping after its share of the discount, and its tax.
+             */
+            shipping_net: number | null;
+            /** Format: double */
+            shipping_tax: number | null;
+            shipping_taxed: boolean;
+            source: components["schemas"]["TaxRateSource"] | null;
+            /**
+             * Format: double
+             * @description The parts added up.
+             */
+            total_rate: number;
+            untaxed_note: string | null;
+            untaxed_reason: components["schemas"]["UntaxedReason"] | null;
+        };
+        /** @description One part of an order's rate, with what it was worked out on. */
+        OrderTaxPart: {
+            name: string;
+            /** Format: double */
+            rate: number;
+            /** Format: double */
+            tax_amount: number;
+            /** Format: double */
+            taxable_amount: number;
+        };
         OrderText: {
             text: string;
+        };
+        /** @description `POST /api/orders/totals`: what an order would come to. Saves nothing. */
+        OrderTotals: {
+            /** Format: double */
+            before_tax: number;
+            /** Format: double */
+            discount: number;
+            items: components["schemas"]["ItemTotals"][];
+            /** Format: double */
+            shipping: number;
+            /** Format: double */
+            subtotal: number;
+            suggestion: components["schemas"]["TaxSuggestion"] | null;
+            /**
+             * Format: double
+             * @description Tax added on top.
+             */
+            tax: number;
+            tax_details: components["schemas"]["OrderTax"] | null;
+            /**
+             * Format: double
+             * @description Tax already inside the prices.
+             */
+            tax_included: number;
+            tax_mode: components["schemas"]["TaxMode"];
+            /** Format: double */
+            total: number;
         };
         /** @description What a helper sends to trade its pairing code for its key. */
         PairHelper: {
@@ -9040,6 +9184,46 @@ export interface components {
             /** @description Brand, product, color and label code: "Bambu Lab PLA Basic · Black (A12)". */
             name: string;
         };
+        /**
+         * @description `tax_details` on `POST /api/orders` and `PUT /api/orders/{id}`: how the
+         *     order's tax is set. Left out, a new order has the `tax` sent (or none),
+         *     and a saved one keeps how its tax was set: one worked out from a rate is
+         *     worked out again from its copy, unless a different `tax` is sent, which
+         *     becomes the order's own typed amount.
+         */
+        TaxChoice: {
+            label?: string | null;
+            mode: components["schemas"]["TaxMode"];
+            /**
+             * @description With `rate`, in place of the rate's own: its name, what invoices call
+             *     it, and its three switches.
+             */
+            name?: string | null;
+            /** @description With `rate`: a rate typed for this order, in one to eight parts. */
+            parts?: components["schemas"]["TaxRatePart"][] | null;
+            prices_include?: boolean | null;
+            /**
+             * Format: uuid
+             * @description With `rate`: a saved rate to copy as it is now. Left out, the order's
+             *     own copy, or the `parts` sent.
+             */
+            rate_id?: string | null;
+            round_each?: boolean | null;
+            shipping_taxed?: boolean | null;
+            untaxed_note?: string | null;
+            untaxed_reason?: components["schemas"]["UntaxedReason"] | null;
+        };
+        /**
+         * @description Who collects an order's tax and pays it over.
+         * @enum {string}
+         */
+        TaxCollectedBy: "seller" | "marketplace" | "unknown";
+        /**
+         * @description How an order's tax is set: typed as one amount, worked out from a rate,
+         *     or none, for a reason.
+         * @enum {string}
+         */
+        TaxMode: "manual" | "rate" | "untaxed";
         /** @description A tax rate the shop keeps, as `GET /api/orders/tax-rates` lists it. */
         TaxRate: {
             /**
@@ -9095,6 +9279,11 @@ export interface components {
             rate: number;
         };
         /**
+         * @description Where an order's rate came from.
+         * @enum {string}
+         */
+        TaxRateSource: "saved" | "typed";
+        /**
          * @description `GET` and `PUT /api/orders/tax`: whether the shop works tax out from
          *     saved rates, and what its invoices say about it. Off, an order has the
          *     one Tax amount typed on it and nothing else.
@@ -9109,6 +9298,17 @@ export interface components {
             tax_id?: string | null;
             /** @description What its tax ID is called there, such as "VAT number". */
             tax_id_label?: string | null;
+        };
+        /**
+         * @description The rate `POST /api/orders/totals` suggests for an order's address and
+         *     delivery, or why it has none.
+         */
+        TaxSuggestion: {
+            /** @description Why there's no suggestion, to show. */
+            message: string | null;
+            rate: components["schemas"]["TaxRate"] | null;
+            /** @description Rates that fit as well as each other, for the seller to pick from. */
+            ties: components["schemas"]["TaxRate"][];
         };
         /** @description `POST /api/admin/integrations/test-email`. */
         TestEmail: {
@@ -9228,6 +9428,11 @@ export interface components {
             /** Format: date-time */
             verified_at: string | null;
         };
+        /**
+         * @description Why an order has no tax.
+         * @enum {string}
+         */
+        UntaxedReason: "resale" | "exempt_buyer" | "not_registered_there" | "not_registered" | "export" | "eu_business" | "reverse_charge" | "other";
         /** @description `PUT /api/admin/settings`: the settings to change; the rest stay. */
         UpdateAdminSettings: {
             local_network_for_all?: boolean | null;
@@ -14442,6 +14647,33 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TaxRate"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_order_totals: {
+        parameters: {
+            query?: {
+                order_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewOrder"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderTotals"];
                 };
             };
             default: components["responses"]["Error"];
