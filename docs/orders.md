@@ -8,7 +8,7 @@ If you sell what you print, Rollcall can keep your orders and customers next to 
 
 ![The Orders page: open orders with what is printed, their status and total, among them a shipped order marked Unpaid](images/orders.png)
 
-**Orders**, the first page in the Shop, lists your orders, newest first. The tabs pick which ones: **Open** (confirmed, printing, assembling, ready, pending pickup or pending delivery, and any shipped or completed order still owed money, until it's paid: it shows **Unpaid**, or **Part paid** once some has been paid), **Quotes**, **Shipped and done**, **Cancelled** or **All**, each with how many it holds. The tiles above them count your open orders, the pieces still to print, the orders past their due date and your quotes. Search by customer, item, where it was sold, its order number there, notes or tracking number; `#12` finds order 12.
+**Orders**, the first page in the Shop, lists your orders, newest first. The tabs pick which ones: **Open** (confirmed, printing, assembling, ready, pending pickup or pending delivery, and any shipped or completed order still owed money, until it's paid: it shows **Unpaid**, or **Part paid** once some has been paid), **Quotes**, **Shipped and done**, **Cancelled**, **All** or **Archived**, each with how many it holds. An archived order shows only under **Archived**. The tiles above them count your open orders, the pieces still to print, the orders past their due date and your quotes. Search by customer, item, where it was sold, its order number there, notes or tracking number; `#12` finds order 12.
 
 ## 📝 An order
 
@@ -47,6 +47,8 @@ An order goes through these steps:
 | Shipped | On its way. Rollcall notes the day |
 | Completed | Done |
 | Cancelled | Not going ahead |
+
+Orders are never deleted, so their numbers are never used again. **Archive order**, at the bottom of a quote or of a shipped, completed or cancelled order, hides it from every tab but **Archived**. **Unarchive** brings it back. An order still being made is finished or cancelled first.
 
 A new order starts as **A quote** unless you pick **A confirmed order** at the top of the form, for one that's already agreed. The button at the top moves an order to its next step (**Confirm Order**, **Start Printing**, **Mark Ready**, then the step its delivery takes, then **Mark Completed**). Once every piece of a confirmed or printing order is printed, the page offers **Mark It Ready** or **Start Assembling It**. A printing order also has **Start Assembling**, for one printed in parts you still have to put together; then **Mark Ready** moves it on.
 
@@ -129,7 +131,7 @@ Your Etsy orders can come into Rollcall by themselves. Every 15 minutes, Rollcal
 - A new **paid** order becomes a **Confirmed** order here, already paid, with **Sold on** Etsy and its Etsy order number. Its buyer becomes a [customer](#-customers) (their next order finds them again) with their address as **Ship to**. Each item keeps its title, its options (such as `Color: Blue`), how many and the price, with the SKU in its notes. Etsy's discount, shipping and tax, any gift wrap, the buyer's message (in **Notes**), the day it was bought (as **Ordered**) and the day it should ship by (as **Due**) come too.
 - New orders from Etsy ship. An order **shipped** on Etsy is marked shipped here, with its carrier and tracking number. One **cancelled** or fully refunded on Etsy is cancelled here.
 
-Nothing else on an order changes once it's in, so your own edits stay. An order only moves on when Etsy says something new: one you moved back from shipped stays where you put it, and one you deleted doesn't come back. The first read goes back 90 days. Rollcall only reads your shop: it never changes anything on Etsy.
+Nothing else on an order changes once it's in, so your own edits stay. An order only moves on when Etsy says something new: one you moved back from shipped stays where you put it, and one you archived stays archived. The first read goes back 90 days. Rollcall only reads your shop: it never changes anything on Etsy.
 
 To set it up, Etsy asks each shop to use its own app, which Etsy calls a **seller app**. It's free, and Etsy approves one for a shop in good standing within minutes. A seller app only works with your own shop, and Etsy allows one active app for each seller: if you already have one, use it.
 

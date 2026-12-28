@@ -92,6 +92,7 @@ function order(version: number, status: string) {
 		delivery_method: 'ship',
 		paid_at: null,
 		shipped_at: null,
+		archived_at: null,
 		carrier: null,
 		tracking: null,
 		notes: null,
@@ -169,6 +170,48 @@ describe('saving an order that changed after it was opened', () => {
 		await waitFor(() => expect(asked.some((a) => a.method === 'PUT')).toBe(true));
 		const put = asked.find((a) => a.method === 'PUT');
 		expect((put?.body as { version: number }).version).toBe(5);
+	});
+});
+
+describe('archiving an order', () => {
+	afterEach(() => {
+		session.user = null;
+		vi.unstubAllGlobals();
+	});
+
+	function openOne(status: string, archived_at: string | null = null) {
+		where.params.id = 'o1';
+		session.user = { id: 'u1', username: 'me', role: 'admin' } as never;
+		const one = (archived: string | null) => ({
+			status: 200,
+			body: { ...order(2, status), archived_at: archived }
+		});
+		const asked = fakeServer(({ method, path }) => {
+			if (method === 'GET' && path === '/orders/o1') return one(archived_at);
+			if (path === '/orders/o1/archive') return one('2026-12-20T10:00:00Z');
+			if (path === '/orders/o1/unarchive') return one(null);
+			if (path.startsWith('/settings')) return { default_currency: 'USD' };
+			return [];
+		});
+		render(Page);
+		return asked;
+	}
+
+	it('archives a completed order, and unarchives it', async () => {
+		const asked = openOne('completed');
+		const user = userEvent.setup();
+		await user.click(await screen.findByRole('button', { name: 'Archive order' }));
+		await waitFor(() => expect(asked.some((a) => a.path === '/orders/o1/archive')).toBe(true));
+		await user.click(await screen.findByRole('button', { name: 'Unarchive' }));
+		await waitFor(() => expect(asked.some((a) => a.path === '/orders/o1/unarchive')).toBe(true));
+		expect(await screen.findByRole('button', { name: 'Archive order' })).toBeTruthy();
+	});
+
+	it("can't delete an order, and an order still being made isn't archived", async () => {
+		openOne('printing');
+		await screen.findByLabelText(/^Notes/);
+		expect(screen.queryByRole('button', { name: /Delete order/ })).toBeNull();
+		expect(screen.queryByRole('button', { name: 'Archive order' })).toBeNull();
 	});
 });
 

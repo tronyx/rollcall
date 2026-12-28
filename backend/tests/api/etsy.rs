@@ -491,15 +491,23 @@ async fn etsy_orders_come_in_once_and_move_on() {
     let (_, o) = call(&app, Method::GET, &format!("/orders/{order_id}"), None).await;
     assert_eq!(o["status"], "cancelled");
 
-    // An order deleted here doesn't come back when its receipt is read again.
-    let (status, _) = call(&app, Method::DELETE, &format!("/orders/{order_id}"), None).await;
-    assert_eq!(status, StatusCode::NO_CONTENT);
+    // Archived here, reading its receipt again leaves it as it is.
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/orders/{order_id}/archive"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
     fake.lock().unwrap().receipts = vec![receipt(9001, 42, true)];
     let (_, r) = call(&app, Method::POST, "/orders/etsy/sync", None).await;
     assert_eq!(
         (r["added"].as_u64(), r["updated"].as_u64()),
         (Some(0), Some(0))
     );
+    let (_, o) = call(&app, Method::GET, &format!("/orders/{order_id}"), None).await;
+    assert_ne!(o["archived_at"], Value::Null);
 
     // Another app forgets the shop; removing it all keeps the orders.
     let (_, s) = call(
@@ -518,5 +526,6 @@ async fn etsy_orders_come_in_once_and_move_on() {
     let (_, s) = call(&app, Method::GET, "/orders/etsy", None).await;
     assert_eq!(s["keystring"], Value::Null);
     let (_, list) = call(&app, Method::GET, "/orders", None).await;
-    assert_eq!(list.as_array().unwrap().len(), 4);
+    // The archived one too.
+    assert_eq!(list.as_array().unwrap().len(), 5);
 }

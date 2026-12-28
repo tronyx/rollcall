@@ -1042,7 +1042,8 @@ export const api = {
 	order: (id: string) => request<Order>('GET', `/orders/${id}`),
 	createOrder: (body: NewOrder) => request<Order>('POST', '/orders', body),
 	updateOrder: (id: string, body: NewOrder) => request<Order>('PUT', `/orders/${id}`, body),
-	deleteOrder: (id: string) => request<void>('DELETE', `/orders/${id}`),
+	archiveOrder: (id: string) => request<Order>('POST', `/orders/${id}/archive`),
+	unarchiveOrder: (id: string) => request<Order>('POST', `/orders/${id}/unarchive`),
 	setOrderStatus: (id: string, status: OrderStatus, note?: string | null) =>
 		request<Order>('POST', `/orders/${id}/status`, { status, note: note || null }),
 	linkOrderPrint: (id: string, itemId: string, printId: string, pieces: number) =>

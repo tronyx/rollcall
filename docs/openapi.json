@@ -6547,6 +6547,14 @@
             "format": "double",
             "type": "number"
           },
+          "archived_at": {
+            "description": "When it was archived, which hides it from the lists; null if it isn't.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "balance": {
             "description": "total - amount_paid: what is still owed (below 0 when overpaid).",
             "format": "double",
@@ -6743,6 +6751,7 @@
           "address",
           "address_id",
           "amount_paid",
+          "archived_at",
           "balance",
           "carrier",
           "cost",
@@ -20783,44 +20792,6 @@
       }
     },
     "/api/orders/{id}": {
-      "delete": {
-        "operationId": "orders_remove",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Done; nothing to send back."
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {
-            "session": [
-              "write"
-            ]
-          },
-          {
-            "token": [
-              "write"
-            ]
-          }
-        ],
-        "summary": "Delete an order",
-        "tags": [
-          "Orders"
-        ]
-      },
       "get": {
         "operationId": "orders_show",
         "parameters": [
@@ -20917,6 +20888,53 @@
           }
         ],
         "summary": "Change an order and its items",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/{id}/archive": {
+      "post": {
+        "operationId": "orders_archive",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Archive an order that's a quote, shipped, completed or cancelled, hiding it from the lists",
         "tags": [
           "Orders"
         ]
@@ -21439,6 +21457,53 @@
           }
         ],
         "summary": "Move an order to another status, with a note",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/{id}/unarchive": {
+      "post": {
+        "operationId": "orders_unarchive",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Bring an archived order back to the lists",
         "tags": [
           "Orders"
         ]

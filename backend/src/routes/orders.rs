@@ -36,7 +36,9 @@ pub fn routes() -> OpenApiRouter<AppState> {
                     .layer(DefaultBodyLimit::max(orders::MAX_PDF * 4 / 3 + 256 * 1024)),
             )
             .routes(routes!(list, create))
-            .routes(routes!(show, update, remove))
+            .routes(routes!(show, update))
+            .routes(routes!(archive))
+            .routes(routes!(unarchive))
             .routes(routes!(set_status))
             .routes(routes!(history))
             .routes(routes!(refresh_details))
@@ -229,18 +231,35 @@ async fn update(
 }
 
 #[utoipa::path(
-    delete,
-    path = "/orders/{id}",
-    summary = "Delete an order",
-    responses((status = 204)),
+    post,
+    path = "/orders/{id}/archive",
+    summary = "Archive an order that's a quote, shipped, completed or cancelled, hiding it from the lists",
+    responses((status = 200, body = Order)),
 )]
-async fn remove(
+async fn archive(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
     Path(id): Path<Uuid>,
-) -> AppResult<StatusCode> {
-    orders::delete(&s.pool, orders::By::user(me.id), id).await?;
-    Ok(StatusCode::NO_CONTENT)
+) -> AppResult<Json<Order>> {
+    Ok(Json(
+        orders::archive(&s.pool, orders::By::user(me.id), id, true).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/orders/{id}/unarchive",
+    summary = "Bring an archived order back to the lists",
+    responses((status = 200, body = Order)),
+)]
+async fn unarchive(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Order>> {
+    Ok(Json(
+        orders::archive(&s.pool, orders::By::user(me.id), id, false).await?,
+    ))
 }
 
 #[utoipa::path(
