@@ -8,7 +8,7 @@ use super::{
     dial::Dial,
     http::{self, Error, Http},
 };
-use crate::models::{Live, Tray};
+use crate::models::{Heater, Live, Telemetry, Tray};
 use rust_decimal::{Decimal, prelude::FromPrimitive};
 use serde_json::Value;
 use std::time::Duration;
@@ -50,6 +50,10 @@ pub struct Job {
     /// Percent done, 0 to 100.
     pub completion: Option<f64>,
     pub filament: Vec<ToolUse>,
+    /// Seconds the print has run.
+    pub print_time: Option<i64>,
+    /// Seconds OctoPrint thinks are left.
+    pub print_time_left: Option<i64>,
 }
 
 impl Job {
@@ -121,6 +125,55 @@ impl Job {
                 .filter(|c| c.is_finite())
                 .map(|c| c.clamp(0.0, 100.0)),
             filament,
+            print_time: seconds(&v["progress"]["printTime"]),
+            print_time_left: seconds(&v["progress"]["printTimeLeft"]),
+        }
+    }
+}
+
+/// Whole seconds from a finite, non-negative number.
+fn seconds(v: &Value) -> Option<i64> {
+    v.as_f64()
+        .filter(|f| f.is_finite() && *f >= 0.0)
+        .map(|f| f.round() as i64)
+}
+
+/// A finite number.
+fn number(v: &Value) -> Option<f64> {
+    v.as_f64().filter(|f| f.is_finite())
+}
+
+/// What `/api/printer` says.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PrinterReport {
+    /// The printer's own state, like `Operational` or `Printing`.
+    pub state: Option<String>,
+    pub telemetry: Telemetry,
+}
+
+impl PrinterReport {
+    pub fn from_json(v: &Value) -> Self {
+        let temps = &v["temperature"];
+        let heater = |t: &Value| Some(Heater::new(number(&t["actual"])?, number(&t["target"])));
+        let mut tools: Vec<(i16, Heater)> = temps
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter_map(|(k, t)| {
+                let n: i16 = k.strip_prefix("tool")?.parse().ok()?;
+                Some((n, heater(t)?))
+            })
+            .filter(|(n, _)| (0..=15).contains(n))
+            .collect();
+        tools.sort_by_key(|t| t.0);
+        Self {
+            state: v["state"]["text"].as_str().map(str::to_string),
+            telemetry: Telemetry {
+                nozzles: tools.into_iter().map(|t| t.1).collect(),
+                bed: heater(&temps["bed"]),
+                chamber: heater(&temps["chamber"]),
+                ..Telemetry::default()
+            },
         }
     }
 }
@@ -198,16 +251,16 @@ impl Client {
         Ok(Job::from_json(&self.json("/api/job").await?))
     }
 
-    /// The printer's own state, like `Operational` or `Printing`. `None`
-    /// when OctoPrint runs but isn't connected to the printer, which it
-    /// answers with 409.
-    pub async fn printer_state(&self) -> Result<Option<String>, Error> {
-        let res = self.get("/api/printer?exclude=temperature,sd").await?;
+    /// The printer's own state, like `Operational` or `Printing`, and its
+    /// temperatures. Empty when OctoPrint runs but isn't connected to the
+    /// printer, which it answers with 409.
+    pub async fn printer(&self) -> Result<PrinterReport, Error> {
+        let res = self.get("/api/printer?exclude=sd").await?;
         if res.status().as_u16() == 409 {
-            return Ok(None);
+            return Ok(PrinterReport::default());
         }
         let v = http::json(res.error_for_status()?).await?;
-        Ok(v["state"]["text"].as_str().map(str::to_string))
+        Ok(PrinterReport::from_json(&v))
     }
 
     /// How many extruders the printer profile in use has.
@@ -232,8 +285,8 @@ impl Client {
 }
 
 /// Fills in what the person sees about the printer.
-pub fn live(live: &mut Live, job: &Job, printer: Option<&str>, trays: Vec<Tray>) {
-    live.print_state = Some(match printer {
+pub fn live(live: &mut Live, job: &Job, printer: &PrinterReport, trays: Vec<Tray>) {
+    live.print_state = Some(match printer.state.as_deref() {
         Some(p) if !p.is_empty() => p.to_string(),
         // OctoPrint is up but has no printer on its serial port.
         _ if job.state.is_empty() => "Offline".to_string(),
@@ -244,6 +297,12 @@ pub fn live(live: &mut Live, job: &Job, printer: Option<&str>, trays: Vec<Tray>)
     }
     live.progress = job.busy().then(|| job.completion.map(percent)).flatten();
     live.trays = trays;
+    let mut telemetry = printer.telemetry.clone();
+    if job.busy() {
+        telemetry.elapsed_s = job.print_time;
+        telemetry.remaining_s = job.print_time_left;
+    }
+    live.telemetry = telemetry;
 }
 
 #[cfg(test)]
@@ -303,6 +362,54 @@ mod tests {
             Job::from_json(&json!({"state": "Printing from SD", "job": {"file": {"path": "a.g"}}}))
                 .busy()
         );
+    }
+
+    #[test]
+    fn printer_report_temperatures() {
+        let r = PrinterReport::from_json(&json!({
+            "state": {"text": "Printing"},
+            "temperature": {
+                "tool0": {"actual": 205.1, "target": 205},
+                "bed": {"actual": 60, "target": 60},
+                "chamber": {"actual": null, "target": null}
+            }
+        }));
+        assert_eq!(r.state.as_deref(), Some("Printing"));
+        assert_eq!(r.telemetry.nozzles, [Heater::new(205.1, Some(205.0))]);
+        assert_eq!(r.telemetry.bed, Some(Heater::new(60.0, Some(60.0))));
+        assert_eq!(r.telemetry.chamber, None);
+    }
+
+    #[test]
+    fn job_times_while_printing() {
+        let json = |state: &str| {
+            json!({
+                "job": {"file": {"path": "a.gcode"}},
+                "progress": {"completion": 5.0, "printTime": 300, "printTimeLeft": 6000},
+                "state": state
+            })
+        };
+        let mut l = Live::default();
+        let printer = PrinterReport::default();
+        live(&mut l, &Job::from_json(&json("Printing")), &printer, vec![]);
+        assert_eq!(l.telemetry.elapsed_s, Some(300));
+        assert_eq!(l.telemetry.remaining_s, Some(6000));
+        live(
+            &mut l,
+            &Job::from_json(&json("Operational")),
+            &printer,
+            vec![],
+        );
+        assert_eq!(l.telemetry.elapsed_s, None);
+        assert_eq!(l.telemetry.remaining_s, None);
+    }
+
+    #[test]
+    fn no_printer_on_port() {
+        let mut l = Live::default();
+        live(&mut l, &Job::default(), &PrinterReport::default(), vec![]);
+        assert_eq!(l.print_state.as_deref(), Some("Offline"));
+        assert_eq!(l.telemetry, Telemetry::default());
     }
 
     #[test]
