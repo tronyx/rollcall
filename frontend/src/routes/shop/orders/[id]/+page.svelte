@@ -25,10 +25,14 @@
 	import OrderDocuments from '#lib/components/shop/OrderDocuments.svelte';
 	import OrderHistory from '#lib/components/shop/OrderHistory.svelte';
 	import OrderStatusCard from '#lib/components/shop/OrderStatusCard.svelte';
-	import { dateOnly, localToday } from '#lib/util/format.ts';
+	import { costs, dateOnly, localToday } from '#lib/util/format.ts';
+	import CustomerEditDialog from '#lib/components/shop/CustomerEditDialog.svelte';
+	import CustomerPicker from '#lib/components/shop/CustomerPicker.svelte';
+	import { owes } from '#lib/util/customers.ts';
 	import OrderTotals from '#lib/components/shop/OrderTotals.svelte';
 	import { canWorkShop } from '#lib/state/prefs.svelte.ts';
 	import {
+		addressLines,
 		blankOrder,
 		DELIVERY_METHODS,
 		discountTooBig,
@@ -315,6 +319,7 @@
 	// Where it ships: one of the customer's addresses, the first one when
 	// the customer changes.
 	const chosen = $derived(customers.find((c) => c.id === draft?.customer_id) ?? null);
+	const shipTo = $derived(chosen?.addresses.find((a) => a.id === draft?.address_id) ?? null);
 	let lastCustomer: string | null | undefined = undefined;
 	$effect(() => {
 		const c = draft?.customer_id ?? null;
@@ -330,34 +335,20 @@
 		if (draft) draft.address_id = addressId;
 	}
 
-	// A new customer, added from here.
-	let addingCustomer = $state(false);
-	let newName = $state('');
-	let newEmail = $state('');
-	// Enter in its fields adds the customer: they're inside the order's
-	// form, where Enter would otherwise save the whole order.
-	function addOnEnter(e: KeyboardEvent) {
-		if (e.key !== 'Enter' || e.isComposing) return;
-		e.preventDefault();
-		if (!busy) addCustomer();
+	// A new customer, added from here: named as typed in the picker.
+	let newCustomerOpen = $state(false);
+	let newCustomerName = $state('');
+	function newCustomer(name: string) {
+		newCustomerName = name;
+		newCustomerOpen = true;
 	}
-	async function addCustomer() {
-		if (!newName.trim() || !draft) return;
-		busy = true;
-		error = null;
-		try {
-			const c = await api.createCustomer({ name: newName, email: newEmail || null });
-			customers = [...customers, c].sort((a, b) => a.name.localeCompare(b.name));
+	function customerAdded(c: Customer) {
+		customers = [...customers.filter((x) => x.id !== c.id), c].sort((a, b) =>
+			a.name.localeCompare(b.name)
+		);
+		if (draft) {
 			draft.customer_id = c.id;
-			addingCustomer = false;
-			newName = '';
-			newEmail = '';
-			// Straight on to where it ships.
-			addressOpen = true;
-		} catch (err) {
-			error = err instanceof ApiError ? err.message : 'Could not add the customer.';
-		} finally {
-			busy = false;
+			draft.address_id = c.addresses[0]?.id ?? null;
 		}
 	}
 
@@ -521,70 +512,47 @@
 				{/if}
 				<div class="grid gap-3 sm:grid-cols-2">
 					<div>
-						<label class="block">
-							<span class="field-label">Customer</span>
-							<select bind:value={draft.customer_id} class="field mt-1 w-full">
-								<option value={null}>No customer</option>
-								{#each customers.filter((c) => !c.archived_at || c.id === draft?.customer_id) as c (c.id)}<option
-										value={c.id}
+						<span class="field-label">Customer</span>
+						<CustomerPicker
+							{customers}
+							value={draft.customer_id}
+							onpick={(id) => {
+								if (draft) draft.customer_id = id;
+							}}
+							onnew={write ? newCustomer : null}
+							disabled={!write}
+							class="mt-1"
+						/>
+						{#if chosen}
+							<p class="mt-1 text-sm text-slate-600 dark:text-slate-300">
+								{#if chosen.email}<a class="link-action" href="mailto:{chosen.email}">
+										{chosen.email}
+									</a>{/if}{#if chosen.email && chosen.phone}{' · '}{/if}{#if chosen.phone}<a
+										class="link-action"
+										href="tel:{chosen.phone}"
 									>
-										{c.name}
-									</option>{/each}
-							</select>
-						</label>
-						{#if !isNew && chosen}
+										{chosen.phone}
+									</a>{/if}
+							</p>
+							{#if owes(chosen)}
+								<p class="text-sm font-semibold text-rose-700 dark:text-rose-400">
+									Owes {costs(chosen.owed)}
+								</p>
+							{/if}
 							<a
 								class="link-action mt-1 inline-block text-sm"
 								href={resolve('/shop/customers/[id]', { id: chosen.id })}
 							>
 								{chosen.name}'s page ›
 							</a>
-						{/if}
-						<!-- Only while making an order: an existing order's customers
-						     and addresses are kept under Customers. -->
-						{#if isNew && !addingCustomer}
+						{:else if write}
 							<button
 								type="button"
 								class="link-action mt-1 text-sm"
-								onclick={() => (addingCustomer = true)}
+								onclick={() => newCustomer('')}
 							>
 								+ New customer
 							</button>
-						{:else if isNew}
-							<div class="mt-2 grid gap-2 rounded-lg bg-slate-50 p-2 dark:bg-slate-800/60">
-								<input
-									bind:value={newName}
-									placeholder="Name"
-									aria-label="New customer's name"
-									class="field"
-									onkeydown={addOnEnter}
-								/>
-								<input
-									bind:value={newEmail}
-									type="email"
-									placeholder="Email (optional)"
-									aria-label="New customer's email"
-									class="field"
-									onkeydown={addOnEnter}
-								/>
-								<div class="flex gap-2">
-									<button
-										type="button"
-										class="btn-primary"
-										disabled={busy || !newName.trim()}
-										onclick={addCustomer}
-									>
-										Add customer
-									</button>
-									<button
-										type="button"
-										class="btn-outline"
-										onclick={() => (addingCustomer = false)}
-									>
-										Cancel
-									</button>
-								</div>
-							</div>
 						{/if}
 						{#if order?.customer_details.copied_at && order.customer_details.name}
 							<p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
@@ -622,7 +590,14 @@
 								{/each}
 							</select>
 						</label>
-						{#if chosen && isNew}
+						{#if chosen && shipTo}
+							<div class="mt-1 text-sm text-slate-600 dark:text-slate-300">
+								{#each addressLines(shipTo, chosen.name) as line, n (n)}
+									<p class="whitespace-pre-line">{line}</p>
+								{/each}
+							</div>
+						{/if}
+						{#if chosen && write}
 							<button
 								type="button"
 								class="link-action mt-1 text-sm"
@@ -859,6 +834,9 @@
 
 {#if chosen}
 	<AddressDialog bind:open={addressOpen} customer={chosen} onsaved={addressAdded} />
+{/if}
+{#if write}
+	<CustomerEditDialog bind:open={newCustomerOpen} name={newCustomerName} onsaved={customerAdded} />
 {/if}
 {#if order}
 	<EmailInvoiceDialog bind:open={emailing} {order} onsent={took} />

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen, waitFor } from '@testing-library/svelte';
+import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeServer, refusal } from '#lib/testing/server.ts';
@@ -14,6 +14,9 @@ const where = vi.hoisted(() => ({
 }));
 vi.mock('$app/state', () => ({ page: where }));
 
+// The customer picker scrolls its list, which jsdom can't.
+Element.prototype.scrollIntoView = () => {};
+
 HTMLDialogElement.prototype.showModal = function () {
 	this.open = true;
 };
@@ -22,12 +25,41 @@ HTMLDialogElement.prototype.close = function () {
 	this.dispatchEvent(new Event('close'));
 };
 
-const customer = { id: 'c1', name: 'Ada', email: null, phone: null, notes: null, addresses: [] };
+function person(id: string, name: string, over: Record<string, unknown> = {}) {
+	return {
+		id,
+		name,
+		email: null,
+		phone: null,
+		notes: null,
+		addresses: [],
+		created_at: '2026-12-01T10:00:00Z',
+		archived_at: null,
+		order_count: 0,
+		open_orders: 0,
+		last_ordered_on: null,
+		spent: {},
+		paid: {},
+		owed: {},
+		...over
+	};
+}
+
+const people = [
+	person('c1', 'Sam Lee', { email: 'sam@example.com', order_count: 2 }),
+	person('c2', 'Sam Lee', { phone: '555-0142' }),
+	person('c3', 'Maple & Co.', {
+		email: 'orders@maple.example',
+		owed: { USD: 54 },
+		last_ordered_on: '2026-12-20'
+	})
+];
 
 function open() {
 	session.user = { id: 'u1', username: 'me', role: 'admin' } as never;
 	const asked = fakeServer(({ method, path }) => {
-		if (method === 'POST' && path.startsWith('/customers')) return customer;
+		if (method === 'POST' && path === '/customers') return person('c9', 'Robin');
+		if (path === '/customers') return people;
 		if (path.startsWith('/settings')) return { default_currency: 'USD' };
 		return [];
 	});
@@ -35,32 +67,46 @@ function open() {
 	return asked;
 }
 
-describe('a new customer added from a new order', () => {
+describe('picking the customer of an order', () => {
 	afterEach(() => {
 		session.user = null;
 		vi.unstubAllGlobals();
 	});
 
-	it('is added by Enter in its name, without saving the order', async () => {
-		const asked = open();
+	it('finds them by typing, and tells two of the same name apart', async () => {
+		open();
 		const user = userEvent.setup();
-		await user.click(await screen.findByRole('button', { name: '+ New customer' }));
-		await user.type(screen.getByLabelText("New customer's name"), 'Ada{Enter}');
-		await waitFor(() =>
-			expect(asked.some((a) => a.method === 'POST' && a.path.startsWith('/customers'))).toBe(true)
-		);
-		expect(asked.some((a) => a.method === 'POST' && a.path.startsWith('/orders'))).toBe(false);
+		const field = await screen.findByRole('combobox', { name: 'Customer' });
+		await user.click(field);
+		await user.type(field, 'sam');
+		const list = screen.getByRole('listbox', { name: 'Customer' });
+		expect(within(list).getByText('sam@example.com · 2 orders')).toBeTruthy();
+		expect(within(list).getByText('555-0142 · no orders')).toBeTruthy();
+		expect(within(list).queryByText('Maple & Co.')).toBeNull();
+		await user.click(within(list).getByText('555-0142 · no orders'));
+		expect((field as HTMLInputElement).value).toBe('Sam Lee');
 	});
 
-	it('is added by Enter in its email too', async () => {
+	it('says what a picked customer owes', async () => {
+		open();
+		const user = userEvent.setup();
+		const field = await screen.findByRole('combobox', { name: 'Customer' });
+		await user.type(field, 'maple{Enter}');
+		expect(await screen.findByText(/Owes \$54\.00/)).toBeTruthy();
+		expect(screen.getByText('orders@maple.example')).toBeTruthy();
+	});
+
+	it('adds someone new from what was typed, without saving the order', async () => {
 		const asked = open();
 		const user = userEvent.setup();
-		await user.click(await screen.findByRole('button', { name: '+ New customer' }));
-		await user.type(screen.getByLabelText("New customer's name"), 'Ada');
-		await user.type(screen.getByLabelText("New customer's email"), 'ada@example.com{Enter}');
-		await waitFor(() =>
-			expect(asked.some((a) => a.method === 'POST' && a.path.startsWith('/customers'))).toBe(true)
-		);
+		const field = await screen.findByRole('combobox', { name: 'Customer' });
+		await user.type(field, 'Robin');
+		await user.click(screen.getByText('+ Add "Robin" as a new customer'));
+		const dialog = await screen.findByRole('dialog');
+		expect((within(dialog).getByLabelText(/^Name/) as HTMLInputElement).value).toBe('Robin');
+		await user.click(within(dialog).getByRole('button', { name: 'Add customer' }));
+		await waitFor(() => expect((field as HTMLInputElement).value).toBe('Robin'));
+		expect(asked.some((a) => a.method === 'POST' && a.path === '/customers')).toBe(true);
 		expect(asked.some((a) => a.method === 'POST' && a.path.startsWith('/orders'))).toBe(false);
 	});
 });
@@ -242,7 +288,7 @@ describe("a confirmed order's customer details", () => {
 		const asked = fakeServer(({ method, path }) => {
 			if (method === 'GET' && path === '/orders/o1') return kept('Ada');
 			if (method === 'POST' && path === '/orders/o1/customer-details') return kept('Ada Lovelace');
-			if (path === '/customers') return [customer];
+			if (path === '/customers') return [person('c1', 'Ada')];
 			if (path.startsWith('/settings')) return { default_currency: 'USD' };
 			return [];
 		});

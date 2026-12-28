@@ -16,11 +16,14 @@
 	let {
 		open = $bindable(false),
 		customer = null,
+		name = '',
 		onsaved
 	}: {
 		open: boolean;
 		/** The one to change; null adds one. */
 		customer?: Customer | null;
+		/** A new customer's name to start from, such as what was typed. */
+		name?: string;
 		/** With the customer as saved: after each save, address included.
 		 * `added` when this save made them. */
 		onsaved?: (customer: Customer, added: boolean) => void;
@@ -59,7 +62,7 @@
 			deletingAddress = null;
 			form = c
 				? { name: c.name, email: c.email ?? '', phone: c.phone ?? '', notes: c.notes ?? '' }
-				: { name: '', email: '', phone: '', notes: '' };
+				: { name, email: '', phone: '', notes: '' };
 			address = null;
 			opened = $state.snapshot({ form, address });
 		});
