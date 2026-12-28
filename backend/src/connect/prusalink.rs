@@ -100,6 +100,11 @@ impl Status {
             "PRINTING" | "PAUSED" | "ATTENTION" | "BUSY"
         ) && self.job_id.is_some()
     }
+
+    /// The print is under way but paused, or waiting on the person.
+    pub fn paused(&self) -> bool {
+        self.busy() && matches!(self.state.as_str(), "PAUSED" | "ATTENTION")
+    }
 }
 
 /// The job the printer is on, or just ended.
@@ -420,6 +425,8 @@ impl Client {
 /// Fills in what the person sees about the printer.
 pub fn live(live: &mut Live, status: &Status, job: Option<&Job>, trays: Vec<Tray>) {
     live.print_state = Some(status.state.clone()).filter(|s| !s.is_empty());
+    live.busy = status.busy();
+    live.paused = status.paused();
     if let Some(j) = job {
         live.job = Some(j.name.clone());
     }
@@ -436,6 +443,30 @@ pub fn live(live: &mut Live, status: &Status, job: Option<&Job>, trays: Vec<Tray
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// A print waiting on the person shows as under way and paused; the
+    /// printer busy with a job shows as under way.
+    #[test]
+    fn busy_and_paused_from_the_status() {
+        let live_of = |v: Value| {
+            let mut l = Live::default();
+            live(&mut l, &Status::from_json(&v), None, Vec::new());
+            (l.busy, l.paused)
+        };
+        let job = |state: &str| json!({"printer": {"state": state}, "job": {"id": 3}});
+        assert_eq!(live_of(job("ATTENTION")), (true, true));
+        assert_eq!(live_of(job("PAUSED")), (true, true));
+        assert_eq!(live_of(job("BUSY")), (true, false));
+        assert_eq!(live_of(job("PRINTING")), (true, false));
+        assert_eq!(
+            live_of(json!({"printer": {"state": "BUSY"}})),
+            (false, false)
+        );
+        assert_eq!(
+            live_of(json!({"printer": {"state": "IDLE"}})),
+            (false, false)
+        );
+    }
 
     #[test]
     fn jobs_and_their_grams() {

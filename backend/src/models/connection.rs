@@ -133,6 +133,12 @@ pub struct Live {
     pub message: Option<String>,
     /// The printer's own state, like `RUNNING` or `FINISH`.
     pub print_state: Option<String>,
+    /// A print is under way, even while it's paused, waiting on the person
+    /// or being cancelled.
+    pub busy: bool,
+    /// The print is under way but stopped: paused, pausing, or waiting on
+    /// the person.
+    pub paused: bool,
     /// The print it's on or last ran.
     pub job: Option<String>,
     /// Percent done, while printing.

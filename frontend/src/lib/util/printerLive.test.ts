@@ -27,10 +27,12 @@ const noTelemetry: PrinterTelemetry = {
 function live(over: Partial<PrinterLive> = {}, t: Partial<PrinterTelemetry> = {}): PrinterLive {
 	return {
 		ams: [],
+		busy: false,
 		faults: [],
 		job: null,
 		last_seen_at: null,
 		message: null,
+		paused: false,
 		print_state: null,
 		progress: null,
 		state: 'online',
@@ -181,8 +183,13 @@ describe('cardMode', () => {
 	});
 	it('follows what the printer does', () => {
 		expect(cardMode(live())).toBe('idle');
-		expect(cardMode(live({ print_state: 'RUNNING', job: 'x' }))).toBe('printing');
-		expect(cardMode(live({ print_state: 'PAUSE', job: 'x' }))).toBe('paused');
+		expect(cardMode(live({ print_state: 'RUNNING', busy: true, job: 'x' }))).toBe('printing');
+		expect(cardMode(live({ print_state: 'PAUSE', busy: true, paused: true, job: 'x' }))).toBe(
+			'paused'
+		);
+		expect(cardMode(live({ print_state: 'Printing from SD', busy: true }))).toBe('printing');
+		expect(cardMode(live({ print_state: 'ATTENTION', busy: true, paused: true }))).toBe('paused');
+		expect(cardMode(live({ print_state: 'RUNNING', job: 'x' }))).toBe('idle');
 	});
 });
 

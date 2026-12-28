@@ -321,9 +321,6 @@
 			onchange={reloadItems}
 		/>
 	</section>
-	<section class="card mb-6">
-		<Dryers bind:dryers bind:selected={selectedDryer} {spools} onchange={dryingChanged} />
-	</section>
 	{#if selectedPrinter}
 		<section class="card mb-6">
 			<PrinterStage printer={selectedPrinter} connection={liveConnection} {spools} />
@@ -352,6 +349,9 @@
 			{/key}
 		</section>
 	{/if}
+	<section class="card mb-6">
+		<Dryers bind:dryers bind:selected={selectedDryer} {spools} onchange={dryingChanged} />
+	</section>
 {/if}
 
 <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
