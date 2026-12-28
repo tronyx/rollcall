@@ -360,7 +360,7 @@ Each print of the model ticks off a copy of the top entry for it that was queued
 
 When the model has a sliced 3MF, each entry shows the filament its remaining copies take, from the slicer's grams, and whether your spools cover it: **Spools cover it**, or **Short of filament** with how many grams short. Spools count when they're of the same material and color family and not empty or archived. Entries higher up take their filament first, so a short entry lower down shows what runs out. The page also adds up the slicer's time estimates for everything left.
 
-With [Orders](orders.md) on, **For your orders** lists open order items of a model that still need pieces and aren't queued; **Queue 3** (with the pieces left) adds them.
+With [Orders](orders.md) on, **For your orders** lists open order items of a model that still need pieces, less the copies of that model still to go on the queue, which cover the oldest orders first; **Queue 3** (with the pieces left) adds them.
 
 ### ⚡ Power costs
 
