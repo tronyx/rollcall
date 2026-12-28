@@ -22,7 +22,13 @@ HTMLDialogElement.prototype.close = function () {
 	this.dispatchEvent(new Event('close'));
 };
 
-function customer(id: string, name: string, orders: number, archived_at: string | null = null) {
+function customer(
+	id: string,
+	name: string,
+	orders: number,
+	archived_at: string | null = null,
+	over: Record<string, unknown> = {}
+) {
 	return {
 		id,
 		name,
@@ -33,7 +39,12 @@ function customer(id: string, name: string, orders: number, archived_at: string 
 		created_at: '2026-12-01T10:00:00Z',
 		archived_at,
 		order_count: orders,
-		spent: {}
+		open_orders: 0,
+		last_ordered_on: null,
+		spent: {},
+		paid: {},
+		owed: {},
+		...over
 	};
 }
 
@@ -41,6 +52,7 @@ describe('the customers list', () => {
 	afterEach(() => {
 		session.user = null;
 		vi.unstubAllGlobals();
+		history.replaceState(null, '', '/');
 	});
 
 	function open() {
@@ -56,7 +68,14 @@ describe('the customers list', () => {
 				return [
 					dana,
 					customer('c2', 'Kim', 0),
-					customer('c3', 'Old Pat', 1, '2026-11-01T10:00:00Z')
+					customer('c3', 'Old Pat', 1, '2026-11-01T10:00:00Z'),
+					customer('c4', 'Maple & Co.', 6, null, {
+						phone: '555-0177',
+						open_orders: 1,
+						last_ordered_on: '2026-12-20',
+						spent: { USD: 412 },
+						owed: { USD: 54 }
+					})
 				];
 			return [];
 		});
@@ -64,13 +83,56 @@ describe('the customers list', () => {
 		return asked;
 	}
 
-	it('hides archived customers until Show archived', async () => {
+	it('keeps archived customers to the Archived tab', async () => {
 		open();
 		await screen.findByText('Dana');
 		expect(screen.queryByText('Old Pat')).toBeNull();
 		const user = userEvent.setup();
-		await user.click(screen.getByLabelText('Show archived'));
+		await user.click(screen.getByRole('button', { name: /^Archived/ }));
 		expect(await screen.findByText('Old Pat')).toBeTruthy();
+		expect(screen.queryByText('Dana')).toBeNull();
+		expect(new URL(location.href).searchParams.get('view')).toBe('archived');
+	});
+
+	it('adds up what is owed, and shows who owes it', async () => {
+		open();
+		await screen.findByText('Dana');
+		const tile = screen.getByText('Owed to you').closest('div')!;
+		expect(within(tile as HTMLElement).getByText('$54.00')).toBeTruthy();
+		const user = userEvent.setup();
+		await user.click(screen.getByRole('button', { name: /^Owes money/ }));
+		expect(screen.getByText('Maple & Co.')).toBeTruthy();
+		expect(screen.queryByText('Dana')).toBeNull();
+		expect(screen.getByText('Owes $54.00')).toBeTruthy();
+	});
+
+	it('keeps the tab, search and sort in the address', async () => {
+		history.replaceState(null, '', '/shop/customers?view=open&q=0177&sort=last');
+		open();
+		expect(await screen.findByText('Maple & Co.')).toBeTruthy();
+		expect(screen.queryByText('Dana')).toBeNull();
+		expect((screen.getByLabelText('Search customers') as HTMLInputElement).value).toBe('0177');
+		expect((screen.getByLabelText('Sort') as HTMLSelectElement).value).toBe('last');
+		const user = userEvent.setup();
+		await user.clear(screen.getByLabelText('Search customers'));
+		await user.type(screen.getByLabelText('Search customers'), '5550177');
+		await waitFor(() => expect(new URL(location.href).searchParams.get('q')).toBe('5550177'));
+		expect(screen.getByText('Maple & Co.')).toBeTruthy();
+	});
+
+	it('offers to try again when the list did not load', async () => {
+		session.user = { id: 'u1', username: 'me', role: 'admin' } as never;
+		let fail = true;
+		fakeServer(({ path }) => {
+			if (path === '/customers' && fail) return { status: 500, body: { error: 'down' } };
+			if (path === '/customers') return [customer('c2', 'Kim', 0)];
+			return [];
+		});
+		render(Page);
+		const retry = await screen.findByRole('button', { name: 'Try again' });
+		fail = false;
+		await userEvent.setup().click(retry);
+		expect(await screen.findByText('Kim')).toBeTruthy();
 	});
 
 	it('opens a customer on their own page', async () => {
