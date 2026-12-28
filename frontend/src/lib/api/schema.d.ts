@@ -684,7 +684,7 @@ export interface paths {
         /** Change a customer */
         put: operations["orders_update_customer"];
         post?: never;
-        /** Delete a customer; their orders stay */
+        /** Delete a customer with no orders; one with orders is archived instead */
         delete: operations["orders_remove_customer"];
         options?: never;
         head?: never;
@@ -721,6 +721,40 @@ export interface paths {
         post?: never;
         /** Delete one of a customer's addresses */
         delete: operations["orders_remove_address"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/customers/{id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Archive a customer, leaving them out of the lists; their orders keep them */
+        post: operations["orders_archive_customer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/customers/{id}/unarchive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bring an archived customer back to the lists */
+        post: operations["orders_unarchive_customer"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -4490,6 +4524,12 @@ export interface components {
         Customer: {
             /** @description Where to ship to: Home, Work and so on, oldest first. */
             addresses: components["schemas"]["Address"][];
+            /**
+             * Format: date-time
+             * @description When they were archived, which leaves them out of the lists; null
+             *     if they aren't.
+             */
+            archived_at: string | null;
             /** Format: date-time */
             created_at: string;
             email: string | null;
@@ -10224,6 +10264,52 @@ export interface operations {
             path: {
                 id: string;
                 address_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Customer"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_archive_customer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Customer"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_unarchive_customer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
             };
             cookie?: never;
         };

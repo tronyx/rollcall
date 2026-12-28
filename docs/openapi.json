@@ -1869,6 +1869,14 @@
             },
             "type": "array"
           },
+          "archived_at": {
+            "description": "When they were archived, which leaves them out of the lists; null\nif they aren't.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
@@ -1917,6 +1925,7 @@
         },
         "required": [
           "addresses",
+          "archived_at",
           "created_at",
           "email",
           "id",
@@ -15235,7 +15244,7 @@
             ]
           }
         ],
-        "summary": "Delete a customer; their orders stay",
+        "summary": "Delete a customer with no orders; one with orders is archived instead",
         "tags": [
           "Orders"
         ]
@@ -15513,6 +15522,100 @@
           }
         ],
         "summary": "Change one of a customer's addresses",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/customers/{id}/archive": {
+      "post": {
+        "operationId": "orders_archive_customer",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Customer"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Archive a customer, leaving them out of the lists; their orders keep them",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/customers/{id}/unarchive": {
+      "post": {
+        "operationId": "orders_unarchive_customer",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Customer"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Bring an archived customer back to the lists",
         "tags": [
           "Orders"
         ]

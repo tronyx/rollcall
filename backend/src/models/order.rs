@@ -66,6 +66,9 @@ pub struct Customer {
     /// Where to ship to: Home, Work and so on, oldest first.
     pub addresses: Vec<Address>,
     pub created_at: DateTime<Utc>,
+    /// When they were archived, which leaves them out of the lists; null
+    /// if they aren't.
+    pub archived_at: Option<DateTime<Utc>>,
     /// Their orders, quotes and cancelled ones included.
     pub order_count: i64,
     /// What their orders came to, by currency, leaving out quotes and
