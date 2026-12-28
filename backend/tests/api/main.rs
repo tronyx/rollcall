@@ -46,6 +46,7 @@ mod retention;
 mod security;
 mod sharing;
 mod shelf;
+mod shop_members;
 mod spool_tags;
 mod spoolman;
 mod spools;

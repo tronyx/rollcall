@@ -4,7 +4,7 @@
 	import { resolve } from '$app/paths';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Order } from '#lib/api/types.ts';
-	import { prefs } from '#lib/state/prefs.svelte.ts';
+	import { canWorkShop, prefs } from '#lib/state/prefs.svelte.ts';
 	import { dateOnly, money } from '#lib/util/format.ts';
 	import { inView, orderName, overdue, statusOf, VIEWS } from '#lib/util/orders.ts';
 	import { onMount } from 'svelte';
@@ -85,9 +85,11 @@
 <header class="mb-4 flex flex-wrap items-end justify-between gap-3">
 	<PageTitle eyebrow="Shop" title="Orders" />
 	<div class="flex flex-wrap gap-2">
-		<a href={resolve('/shop/orders/[id]', { id: 'new' })} class="btn-primary" data-write>
-			+ New order
-		</a>
+		{#if canWorkShop()}
+			<a href={resolve('/shop/orders/[id]', { id: 'new' })} class="btn-primary" data-write>
+				+ New order
+			</a>
+		{/if}
 	</div>
 </header>
 

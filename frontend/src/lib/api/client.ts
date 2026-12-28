@@ -62,6 +62,8 @@ import type {
 	Location,
 	LocationShare,
 	ShareAccess,
+	ShopAccess,
+	ShopMember,
 	Material,
 	MaterialDefaults,
 	NewMaterial,
@@ -97,6 +99,7 @@ import type {
 	InvoiceSettings,
 	PaymentMethod,
 	HistoryEntry,
+	NewShopMember,
 	Order,
 	OrderDocument,
 	OrderFilter,
@@ -1037,6 +1040,10 @@ export const api = {
 		request<Print>('PUT', `/prints/${printId}/model`, { model_id: modelId }),
 	/** Whether Orders is turned on for this account. */
 	orderSettings: () => request<{ enabled: boolean }>('GET', '/orders/settings'),
+	orderShop: () => request<ShopAccess>('GET', '/orders/shop'),
+	shopMembers: () => request<ShopMember[]>('GET', '/orders/members'),
+	addShopMember: (body: NewShopMember) => request<ShopMember>('POST', '/orders/members', body),
+	removeShopMember: (userId: string) => request<void>('DELETE', `/orders/members/${userId}`),
 	setOrderSettings: (enabled: boolean) =>
 		request<{ enabled: boolean }>('PUT', '/orders/settings', { enabled }),
 	orders: (filter: OrderFilter = {}) => request<Order[]>('GET', `/orders${toQuery(filter)}`),

@@ -8,7 +8,7 @@
 	import AddressDialog from '#lib/components/AddressDialog.svelte';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import Modal from '#lib/components/Modal.svelte';
-	import { canWrite } from '#lib/state/session.svelte.ts';
+	import { canWorkShop } from '#lib/state/prefs.svelte.ts';
 	import { costs } from '#lib/util/format.ts';
 	import { addressLines } from '#lib/util/orders.ts';
 	import { onMount } from 'svelte';
@@ -159,7 +159,7 @@
 			return words.every((w) => hay.includes(w));
 		});
 	});
-	const write = $derived(canWrite());
+	const write = $derived(canWorkShop());
 
 	function ordersHref(c: Customer) {
 		return `${resolve('/shop/orders')}?view=all&customer=${encodeURIComponent(c.name)}`;

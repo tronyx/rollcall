@@ -2111,6 +2111,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/orders/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Who your shop is shared with
+         * @description Only the shop's owner sees this.
+         */
+        get: operations["orders_members"];
+        put?: never;
+        /**
+         * Share your shop with another login, as staff or a viewer
+         * @description By their username. Someone works in one shop at a time: 400 when they're in one already, or share their own. Their own shop data stays, untouched, until they're taken out.
+         */
+        post: operations["orders_add_member"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/members/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Take someone out of your shop: they're back in their own */
+        delete: operations["orders_remove_member"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/orders/parse": {
         parameters: {
             query?: never;
@@ -2139,6 +2180,26 @@ export interface paths {
         get: operations["orders_get_settings"];
         /** Turn Orders on or off for you */
         put: operations["orders_put_settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/shop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The shop you work in, and your role in it
+         * @description Your own, unless its owner added you to theirs: then `role` is `staff` (works its orders, customers and payments) or `viewer` (looks only), and every Shop route works in that shop.
+         */
+        get: operations["orders_shop"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -5825,6 +5886,11 @@ export interface components {
             /** @description Assistants may change things, not just look. */
             write: boolean;
         };
+        /**
+         * @description A member's role in a shop they were added to.
+         * @enum {string}
+         */
+        MemberRole: "staff" | "viewer";
         MergeSpools: {
             spool_ids: string[];
         };
@@ -6277,6 +6343,11 @@ export interface components {
             name: string;
             /** Format: double */
             weight_g: number;
+        };
+        /** @description `POST /api/orders/members`. */
+        NewShopMember: {
+            role: components["schemas"]["MemberRole"];
+            username: string;
         };
         /**
          * @description A new Spoolman token, with its secret, which is part of the address
@@ -8003,6 +8074,28 @@ export interface components {
             recipient: string | null;
             region: string | null;
         };
+        /** @description `GET /api/orders/shop`: the shop this login works in. */
+        ShopAccess: {
+            /** Format: uuid */
+            owner_id: string;
+            owner_name: string;
+            role: components["schemas"]["ShopRole"];
+        };
+        /** @description Someone the shop is shared with. */
+        ShopMember: {
+            /** Format: date-time */
+            created_at: string;
+            role: components["schemas"]["ShopRole"];
+            /** Format: uuid */
+            user_id: string;
+            username: string;
+        };
+        /**
+         * @description What a login does in a shop: owns it, works it as staff (orders,
+         *     customers, payments), or only looks.
+         * @enum {string}
+         */
+        ShopRole: "owner" | "staff" | "viewer";
         SlicedFilament: {
             color_hex: string | null;
             filament_type: string | null;
@@ -13112,6 +13205,73 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    orders_members: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopMember"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_add_member: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewShopMember"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopMember"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_remove_member: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     filaments_parse_order: {
         parameters: {
             query?: never;
@@ -13178,6 +13338,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OrderSettings"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_shop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopAccess"];
                 };
             };
             default: components["responses"]["Error"];

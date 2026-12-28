@@ -49,6 +49,7 @@ mod customers;
 mod details;
 mod documents;
 mod history;
+mod members;
 mod payments;
 mod read;
 mod settings;
@@ -60,6 +61,7 @@ pub use documents::{
     FOLDER as DOCUMENTS_FOLDER, file as document_file, keep_download, list as documents,
 };
 pub use history::{By, order_history};
+pub use members::*;
 pub use payments::*;
 pub use read::*;
 pub use settings::*;

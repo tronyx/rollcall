@@ -68,6 +68,52 @@ crate::text_enum!(PaymentKind {
     Payment => "payment", Refund => "refund"
 });
 
+/// What a login does in a shop: owns it, works it as staff (orders,
+/// customers, payments), or only looks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ShopRole {
+    Owner,
+    Staff,
+    Viewer,
+}
+
+crate::text_enum!(ShopRole {
+    Owner => "owner", Staff => "staff", Viewer => "viewer"
+});
+
+/// A member's role in a shop they were added to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MemberRole {
+    Staff,
+    Viewer,
+}
+
+/// `GET /api/orders/shop`: the shop this login works in.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct ShopAccess {
+    pub owner_id: Uuid,
+    pub owner_name: String,
+    pub role: ShopRole,
+}
+
+/// Someone the shop is shared with.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema, sqlx::FromRow)]
+pub struct ShopMember {
+    pub user_id: Uuid,
+    pub username: String,
+    pub role: ShopRole,
+    pub created_at: DateTime<Utc>,
+}
+
+/// `POST /api/orders/members`.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct NewShopMember {
+    pub username: String,
+    pub role: MemberRole,
+}
+
 /// Someone you sell to.
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct Customer {

@@ -5039,6 +5039,14 @@
         ],
         "type": "object"
       },
+      "MemberRole": {
+        "description": "A member's role in a shop they were added to.",
+        "enum": [
+          "staff",
+          "viewer"
+        ],
+        "type": "string"
+      },
       "MergeSpools": {
         "properties": {
           "spool_ids": {
@@ -6353,6 +6361,22 @@
         "required": [
           "name",
           "weight_g"
+        ],
+        "type": "object"
+      },
+      "NewShopMember": {
+        "description": "`POST /api/orders/members`.",
+        "properties": {
+          "role": {
+            "$ref": "#/components/schemas/MemberRole"
+          },
+          "username": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "role"
         ],
         "type": "object"
       },
@@ -10566,6 +10590,62 @@
           "region"
         ],
         "type": "object"
+      },
+      "ShopAccess": {
+        "description": "`GET /api/orders/shop`: the shop this login works in.",
+        "properties": {
+          "owner_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "owner_name": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/ShopRole"
+          }
+        },
+        "required": [
+          "owner_id",
+          "owner_name",
+          "role"
+        ],
+        "type": "object"
+      },
+      "ShopMember": {
+        "description": "Someone the shop is shared with.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/ShopRole"
+          },
+          "user_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "created_at",
+          "role",
+          "user_id",
+          "username"
+        ],
+        "type": "object"
+      },
+      "ShopRole": {
+        "description": "What a login does in a shop: owns it, works it as staff (orders,\ncustomers, payments), or only looks.",
+        "enum": [
+          "owner",
+          "staff",
+          "viewer"
+        ],
+        "type": "string"
       },
       "SlicedFilament": {
         "properties": {
@@ -20865,6 +20945,131 @@
         ]
       }
     },
+    "/api/orders/members": {
+      "get": {
+        "description": "Only the shop's owner sees this.",
+        "operationId": "orders_members",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ShopMember"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Who your shop is shared with",
+        "tags": [
+          "Orders"
+        ]
+      },
+      "post": {
+        "description": "By their username. Someone works in one shop at a time: 400 when they're in one already, or share their own. Their own shop data stays, untouched, until they're taken out.",
+        "operationId": "orders_add_member",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewShopMember"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShopMember"
+                }
+              }
+            },
+            "description": "Created."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Share your shop with another login, as staff or a viewer",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/members/{user_id}": {
+      "delete": {
+        "operationId": "orders_remove_member",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done; nothing to send back."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Take someone out of your shop: they're back in their own",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
     "/api/orders/parse": {
       "post": {
         "operationId": "filaments_parse_order",
@@ -20986,6 +21191,43 @@
           }
         ],
         "summary": "Turn Orders on or off for you",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/shop": {
+      "get": {
+        "description": "Your own, unless its owner added you to theirs: then `role` is `staff` (works its orders, customers and payments) or `viewer` (looks only), and every Shop route works in that shop.",
+        "operationId": "orders_shop",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShopAccess"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "The shop you work in, and your role in it",
         "tags": [
           "Orders"
         ]
