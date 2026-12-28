@@ -780,6 +780,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/customers/{id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Everything kept about a customer, as a file
+         * @description Who they are, their orders in full (items, payments and prints) and what happened to them and their orders, all of it: for a customer who asks what you keep. Sent as a download named after them.
+         */
+        get: operations["orders_customer_data"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/customers/{id}/history": {
         parameters: {
             query?: never;
@@ -4891,6 +4911,19 @@ export interface components {
             };
             /** @description Words of your own to group them by, in alphabetical order. */
             tags: string[];
+        };
+        /**
+         * @description `GET /api/customers/{id}/export`: everything kept about a customer, to
+         *     give them when they ask.
+         */
+        CustomerData: {
+            customer: components["schemas"]["Customer"];
+            /** Format: date-time */
+            exported_at: string;
+            /** @description What happened to them and their orders, newest first. */
+            history: components["schemas"]["HistoryEntry"][];
+            /** @description Their orders in full: items, payments and prints, oldest first. */
+            orders: components["schemas"]["Order"][];
         };
         /**
          * @description Who an order is for: the customer's name, email, phone and the address
@@ -10875,6 +10908,29 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Customer"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_customer_data: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerData"];
                 };
             };
             default: components["responses"]["Error"];

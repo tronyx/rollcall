@@ -131,6 +131,16 @@ describe('a customer page', () => {
 		).toBe(true);
 	});
 
+	it('downloads everything kept about them, for a customer who asks', async () => {
+		open();
+		render(Page);
+		await screen.findByRole('heading', { name: 'Maple & Co.' });
+		const data = screen.getByRole('region', { name: 'Their data' });
+		const link = within(data).getByRole('link', { name: 'Download their data' });
+		expect(link.getAttribute('href')).toMatch(/\/api\/customers\/c1\/export$/);
+		expect(link.hasAttribute('download')).toBe(true);
+	});
+
 	it('marks where orders ship and invoices go, and lets a writer change them', async () => {
 		const asked = open();
 		render(Page);
