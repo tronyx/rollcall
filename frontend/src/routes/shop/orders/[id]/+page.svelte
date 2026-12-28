@@ -291,6 +291,13 @@
 	let addingCustomer = $state(false);
 	let newName = $state('');
 	let newEmail = $state('');
+	// Enter in its fields adds the customer: they're inside the order's
+	// form, where Enter would otherwise save the whole order.
+	function addOnEnter(e: KeyboardEvent) {
+		if (e.key !== 'Enter' || e.isComposing) return;
+		e.preventDefault();
+		if (!busy) addCustomer();
+	}
 	async function addCustomer() {
 		if (!newName.trim() || !draft) return;
 		busy = true;
@@ -480,24 +487,13 @@
 								+ New customer
 							</button>
 						{:else if isNew}
-							<!-- Enter here adds the customer: it's inside the order's
-							     form, where it would otherwise save the whole order. -->
-							<div
-								class="mt-2 grid gap-2 rounded-lg bg-slate-50 p-2 dark:bg-slate-800/60"
-								role="group"
-								aria-label="New customer"
-								onkeydown={(e) => {
-									if (e.key !== 'Enter' || e.isComposing) return;
-									if (!(e.target instanceof HTMLInputElement)) return;
-									e.preventDefault();
-									if (!busy) addCustomer();
-								}}
-							>
+							<div class="mt-2 grid gap-2 rounded-lg bg-slate-50 p-2 dark:bg-slate-800/60">
 								<input
 									bind:value={newName}
 									placeholder="Name"
 									aria-label="New customer's name"
 									class="field"
+									onkeydown={addOnEnter}
 								/>
 								<input
 									bind:value={newEmail}
@@ -505,6 +501,7 @@
 									placeholder="Email (optional)"
 									aria-label="New customer's email"
 									class="field"
+									onkeydown={addOnEnter}
 								/>
 								<div class="flex gap-2">
 									<button
