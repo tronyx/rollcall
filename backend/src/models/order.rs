@@ -548,6 +548,30 @@ pub struct EmailInvoice {
     pub pdf_name: Option<String>,
 }
 
+/// A copy of an invoice or quote PDF given out, emailed or downloaded.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema, sqlx::FromRow)]
+pub struct OrderDocument {
+    pub id: Uuid,
+    /// `invoice`, or `quote` for an order still at Quote.
+    pub kind: String,
+    /// The order's number when it was given out.
+    pub number: i32,
+    /// Its size in bytes.
+    pub size: i64,
+    /// Who it was emailed to, or null when it was downloaded.
+    pub sent_to: Option<String>,
+    /// Who gave it out.
+    pub actor_name: Option<String>,
+    pub created_at: DateTime<Utc>,
+}
+
+/// `POST /api/orders/{id}/documents`.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct KeepDocument {
+    /// The PDF, in base64, at most 5 MB.
+    pub pdf: String,
+}
+
 /// `GET`, `PUT /api/orders/settings`.
 #[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct OrderSettings {

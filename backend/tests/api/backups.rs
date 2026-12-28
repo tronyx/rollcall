@@ -179,6 +179,27 @@ async fn backup_and_restore() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{tagged}");
+    // An invoice PDF kept on an order.
+    let (_, order) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(json!({ "items": [{ "description": "Vase", "unit_price": 12 }] })),
+    )
+    .await;
+    let order_id = order["id"].as_str().unwrap().to_string();
+    let (status, doc) = call(
+        &app,
+        Method::POST,
+        &format!("/orders/{order_id}/documents"),
+        Some(json!({ "pdf": "JVBERi0xLjQKJSVFT0YK" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{doc}");
+    let doc_file = format!(
+        "/orders/{order_id}/documents/{}/file",
+        doc["id"].as_str().unwrap()
+    );
 
     let before = snapshot(&app).await;
 
@@ -199,6 +220,8 @@ async fn backup_and_restore() {
     )
     .await;
     assert_ne!(snapshot(&app).await, before);
+    std::fs::remove_dir_all(uploads.join("documents")).unwrap();
+    assert_eq!(get_bytes(&app, &doc_file).await.0, StatusCode::NOT_FOUND);
 
     // Restore from the list.
     let (status, r) = call(
@@ -210,7 +233,8 @@ async fn backup_and_restore() {
     .await;
     assert_eq!(status, StatusCode::OK, "{r}");
     assert_eq!(r["spools"], 2);
-    assert_eq!(r["photos"], 1);
+    // The photo and the invoice PDF.
+    assert_eq!(r["photos"], 2);
     assert_eq!(snapshot(&app).await, before);
     let photo_file = format!("/photos/{}/file", photo["id"].as_str().unwrap());
     let req = Request::builder()
@@ -223,6 +247,9 @@ async fn backup_and_restore() {
         &resp.into_body().collect().await.unwrap().to_bytes()[..],
         png
     );
+    let (status, _, pdf) = get_bytes(&app, &doc_file).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(pdf.starts_with(b"%PDF-"));
 
     // New weight events get new ids after a restore.
     let (status, w) = call(

@@ -21,6 +21,7 @@
 		invoiceFileName,
 		invoiceKind,
 		invoicePdf,
+		pdfBase64,
 		waysToPay
 	} from '#lib/util/invoicePdf.ts';
 	import { onMount } from 'svelte';
@@ -51,7 +52,11 @@
 		making = true;
 		pdfError = null;
 		try {
-			(await invoicePdf({ order, brand, methods })).save(invoiceFileName(order));
+			const pdf = await invoicePdf({ order, brand, methods });
+			pdf.save(invoiceFileName(order));
+			// A copy is kept on the order. The download has happened either
+			// way, so a copy that can't be kept says nothing.
+			api.keepDocument(order.id, pdfBase64(pdf)).catch(() => {});
 		} catch {
 			pdfError = "The PDF couldn't be made. Print can still save it as a PDF.";
 		} finally {
