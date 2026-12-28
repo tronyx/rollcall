@@ -10,7 +10,7 @@
 	import { unsaved } from '#lib/state/unsaved.svelte.ts';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Spool } from '#lib/api/types.ts';
-	import { grams } from '#lib/util/format.ts';
+	import { grams, localToday } from '#lib/util/format.ts';
 	import ColorSwatch from './ColorSwatch.svelte';
 	import Modal from './Modal.svelte';
 	import { autofocus } from '#lib/actions/focus.ts';
@@ -29,11 +29,10 @@
 		onMerged: (s: Spool) => void;
 	} = $props();
 
-	const today = () => new Date().toISOString().slice(0, 10);
 	let count = $state<number | null>(1);
 	let weight = $state<number | null>(null);
 	let price = $state<number | null>(null);
-	let date = $state(today());
+	let date = $state(localToday());
 	let lot = $state('');
 	let saving = $state(false);
 	let error = $state<string | null>(null);
@@ -44,7 +43,7 @@
 		count = 1;
 		weight = spool.spool_weight_g;
 		price = null;
-		date = today();
+		date = localToday();
 		lot = '';
 		error = null;
 	});
