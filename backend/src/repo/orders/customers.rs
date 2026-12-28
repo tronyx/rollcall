@@ -94,7 +94,7 @@ pub async fn customer_matches(
         })
         .collect();
     // Best first; the list was by name, and the sort keeps that order.
-    out.sort_by(|a, b| b.0.cmp(&a.0));
+    out.sort_by_key(|m| std::cmp::Reverse(m.0));
     Ok(out.into_iter().map(|(_, m)| m).collect())
 }
 
