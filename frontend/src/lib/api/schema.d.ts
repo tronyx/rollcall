@@ -6071,6 +6071,12 @@ export interface components {
         };
         /** @description `POST /api/customers`, `PUT /api/customers/{id}`. */
         NewCustomer: {
+            /**
+             * @description Only when adding a customer: their addresses, saved with them, or
+             *     nothing at all if one is wrong. Left alone when changing one; an
+             *     address is changed on its own.
+             */
+            addresses?: components["schemas"]["NewAddress"][];
             email?: string | null;
             name: string;
             notes?: string | null;

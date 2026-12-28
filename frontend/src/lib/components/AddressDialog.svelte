@@ -5,6 +5,7 @@
 	import { untrack } from 'svelte';
 	import Modal from '#lib/components/Modal.svelte';
 	import Notice from '#lib/components/Notice.svelte';
+	import AddressFields from '#lib/components/shop/AddressFields.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Address, Customer, NewAddress } from '#lib/api/types.ts';
 	import { blankAddress } from '#lib/util/orders.ts';
@@ -71,54 +72,7 @@
 <Modal bind:open title={address ? `Change ${address.label}` : `New address for ${customer.name}`}>
 	<form onsubmit={save} class="grid grid-cols-6 gap-3">
 		{#if error}<div class="col-span-6"><Notice kind="error">{error}</Notice></div>{/if}
-		<label class="block col-span-6 sm:col-span-2">
-			<span class="field-label">Name it *</span>
-			<input
-				bind:value={form.label}
-				required
-				placeholder="Home, Work…"
-				list="address-labels"
-				class="field mt-1 w-full"
-			/>
-			<datalist id="address-labels">
-				<option value="Home"></option>
-				<option value="Work"></option>
-				<option value="Shop"></option>
-			</datalist>
-		</label>
-		<label class="block col-span-6 sm:col-span-4">
-			<span class="field-label">Send to</span>
-			<input bind:value={form.recipient} placeholder={customer.name} class="field mt-1 w-full" />
-		</label>
-		<label class="block col-span-6">
-			<span class="field-label">Street address *</span>
-			<input
-				bind:value={form.line1}
-				required
-				autocomplete="address-line1"
-				class="field mt-1 w-full"
-			/>
-		</label>
-		<label class="block col-span-6">
-			<span class="field-label">Apartment, suite, unit</span>
-			<input bind:value={form.line2} autocomplete="address-line2" class="field mt-1 w-full" />
-		</label>
-		<label class="block col-span-6 sm:col-span-3">
-			<span class="field-label">City</span>
-			<input bind:value={form.city} autocomplete="address-level2" class="field mt-1 w-full" />
-		</label>
-		<label class="block col-span-2 sm:col-span-1">
-			<span class="field-label">State</span>
-			<input bind:value={form.region} autocomplete="address-level1" class="field mt-1 w-full" />
-		</label>
-		<label class="block col-span-4 sm:col-span-2">
-			<span class="field-label">ZIP or postal code</span>
-			<input bind:value={form.postal_code} autocomplete="postal-code" class="field mt-1 w-full" />
-		</label>
-		<label class="block col-span-6 sm:col-span-3">
-			<span class="field-label">Country</span>
-			<input bind:value={form.country} autocomplete="country-name" class="field mt-1 w-full" />
-		</label>
+		<AddressFields bind:form recipient={customer.name} />
 		<div class="col-span-6 flex gap-2">
 			<button type="submit" class="btn-primary" disabled={busy}>
 				{address ? 'Save' : 'Add address'}

@@ -2409,6 +2409,55 @@ async fn a_customer_counts_its_orders_and_spending() {
     assert_eq!(lee["spent"]["USD"], 18.0);
 }
 
+/// A new customer can come with their addresses, saved with them in one go:
+/// if one address is wrong, nothing is saved.
+#[tokio::test]
+async fn a_customer_is_added_with_an_address() {
+    let app = app(test_db().await).await;
+    let (status, c) = call(
+        &app,
+        Method::POST,
+        "/customers",
+        Some(json!({
+            "name": "Robin",
+            "addresses": [{ "label": "Home", "line1": "4 High St", "city": "Springfield" }]
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{c}");
+    assert_eq!(c["addresses"][0]["label"], "Home");
+    assert_eq!(c["addresses"][0]["line1"], "4 High St");
+
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/customers",
+        Some(json!({
+            "name": "Kim",
+            "addresses": [
+                { "label": "Home", "line1": "1 Road" },
+                { "label": "Work", "line1": " " }
+            ]
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (_, all) = call(&app, Method::GET, "/customers", None).await;
+    assert!(all.as_array().unwrap().iter().all(|c| c["name"] != "Kim"));
+
+    // Changing a customer leaves their addresses alone, whatever is sent.
+    let id = c["id"].as_str().unwrap();
+    let (status, c) = call(
+        &app,
+        Method::PUT,
+        &format!("/customers/{id}"),
+        Some(json!({ "name": "Robin Hale", "addresses": [] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(c["addresses"].as_array().unwrap().len(), 1);
+}
+
 /// What a customer owes is what is left to pay on their orders, each order
 /// on its own, so one overpaid order doesn't hide another that is owed.
 /// Quotes and cancelled orders owe nothing; refunds and voided payments

@@ -180,8 +180,15 @@ fn clean_customer(input: &NewCustomer) -> AppResult<CleanCustomer> {
 
 pub async fn create_customer(pool: &Db, me: Uuid, input: &NewCustomer) -> AppResult<Customer> {
     let c = clean_customer(input)?;
+    let addresses = input
+        .addresses
+        .iter()
+        .map(clean_address)
+        .collect::<AppResult<Vec<_>>>()?;
     let id = new_id();
-    pool.run(
+    let at = now();
+    let mut tx = pool.begin().await?;
+    tx.run(
         q(r#"
         INSERT INTO customers (id, owner_id, name, email, phone, notes, created_at, updated_at)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
@@ -192,9 +199,13 @@ pub async fn create_customer(pool: &Db, me: Uuid, input: &NewCustomer) -> AppRes
         .bind(c.email)
         .bind(c.phone)
         .bind(c.notes)
-        .bind(now()),
+        .bind(at),
     )
     .await?;
+    for a in addresses {
+        insert_address(&mut tx, id, a).await?;
+    }
+    tx.commit().await?;
     customer(pool, me, id).await
 }
 
@@ -380,7 +391,14 @@ pub async fn add_address(
 ) -> AppResult<Customer> {
     let a = clean_address(input)?;
     customer(pool, me, customer_id).await?;
-    pool.run(
+    let mut tx = pool.begin().await?;
+    insert_address(&mut tx, customer_id, a).await?;
+    tx.commit().await?;
+    customer(pool, me, customer_id).await
+}
+
+async fn insert_address(tx: &mut Tx, customer_id: Uuid, a: CleanAddress) -> AppResult<()> {
+    tx.run(
         q(r#"
         INSERT INTO customer_addresses (id, customer_id, label, recipient, line1, line2, city,
                                         region, postal_code, country, created_at)
@@ -399,7 +417,7 @@ pub async fn add_address(
         .bind(now()),
     )
     .await?;
-    customer(pool, me, customer_id).await
+    Ok(())
 }
 
 /// Whether the address is one of your customer's.

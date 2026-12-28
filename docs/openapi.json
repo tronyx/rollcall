@@ -5577,6 +5577,13 @@
       "NewCustomer": {
         "description": "`POST /api/customers`, `PUT /api/customers/{id}`.",
         "properties": {
+          "addresses": {
+            "description": "Only when adding a customer: their addresses, saved with them, or\nnothing at all if one is wrong. Left alone when changing one; an\naddress is changed on its own.",
+            "items": {
+              "$ref": "#/components/schemas/NewAddress"
+            },
+            "type": "array"
+          },
           "email": {
             "type": [
               "string",

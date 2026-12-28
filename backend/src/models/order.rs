@@ -152,6 +152,11 @@ pub struct NewCustomer {
     pub email: Option<String>,
     pub phone: Option<String>,
     pub notes: Option<String>,
+    /// Only when adding a customer: their addresses, saved with them, or
+    /// nothing at all if one is wrong. Left alone when changing one; an
+    /// address is changed on its own.
+    #[serde(default)]
+    pub addresses: Vec<NewAddress>,
 }
 
 /// One of a customer's addresses.
