@@ -56,10 +56,12 @@ const noTelemetry: PrinterTelemetry = {
 function live(over: Partial<PrinterLive> = {}, t: Partial<PrinterTelemetry> = {}): PrinterLive {
 	return {
 		ams: [],
+		busy: false,
 		faults: [],
 		job: null,
 		last_seen_at: null,
 		message: null,
+		paused: false,
 		print_state: null,
 		progress: null,
 		state: 'online',
@@ -198,6 +200,7 @@ describe('PrinterStage', () => {
 					{
 						job: 'flexy_ring_v2_round',
 						print_state: 'RUNNING',
+						busy: true,
 						progress: 50,
 						faults: [{ code: 'HMS_1', text: 'The AMS is out of filament.' }]
 					},

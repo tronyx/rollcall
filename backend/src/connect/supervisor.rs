@@ -84,6 +84,8 @@ pub async fn supervise<L: Link>(printer_id: Uuid, live: Arc<RwLock<Live>>, mut l
         {
             let mut l = live.write().await;
             l.state = LinkState::Connecting;
+            l.busy = false;
+            l.paused = false;
             l.telemetry = Telemetry::default();
         }
         tracing::debug!("printer {printer_id}: connecting to {}", link.address());
@@ -93,6 +95,8 @@ pub async fn supervise<L: Link>(printer_id: Uuid, live: Arc<RwLock<Live>>, mut l
         {
             let mut l = live.write().await;
             l.state = LinkState::Offline;
+            l.busy = false;
+            l.paused = false;
             l.telemetry = Telemetry::default();
             l.message = Some(link.reason(&e));
         }
@@ -147,7 +151,10 @@ mod tests {
         async fn session(&mut self, live: &Arc<RwLock<Live>>) -> Result<Infallible, String> {
             let n = self.tries.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             if n == 0 {
-                live.write().await.telemetry.bed = Some(Heater::new(60.0, Some(60.0)));
+                let mut l = live.write().await;
+                l.telemetry.bed = Some(Heater::new(60.0, Some(60.0)));
+                l.busy = true;
+                l.paused = true;
                 return Err("no answer".into());
             }
             live.write().await.state = LinkState::Online;
@@ -160,7 +167,7 @@ mod tests {
     }
 
     /// A lost connection shows as offline with its reason, and without the
-    /// temperatures it had, then is tried again after the wait.
+    /// temperatures or the print it had, then is tried again after the wait.
     #[tokio::test(start_paused = true)]
     async fn a_lost_connection_is_shown_and_tried_again() {
         let live = Arc::new(RwLock::new(Live::default()));
@@ -178,6 +185,7 @@ mod tests {
             assert_eq!(l.state, LinkState::Offline);
             assert_eq!(l.message.as_deref(), Some("Can't reach it: no answer"));
             assert_eq!(l.telemetry, Telemetry::default());
+            assert!(!l.busy && !l.paused);
         }
         tokio::time::sleep(Duration::from_secs(6)).await;
         assert_eq!(live.read().await.state, LinkState::Online);

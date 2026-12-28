@@ -747,6 +747,8 @@ impl Tracker {
             live.telemetry.clear_job();
         }
         live.print_state = self.state.clone();
+        live.busy = active;
+        live.paused = active && self.state.as_deref() == Some("PAUSE");
         live.job = self.name.clone();
         live.progress = self
             .state
@@ -1112,6 +1114,23 @@ mod tests {
         let mut live = Live::default();
         t.live_at(&mut live, 1_764_500_100);
         live
+    }
+
+    /// A running or paused print is under way; a finished one isn't.
+    #[test]
+    fn busy_and_paused_from_the_gcode_state() {
+        let live_in = |state: &str| {
+            let mut t = Tracker::default();
+            t.report(&json!({"print": {"gcode_state": state, "subtask_name": "ring"}}));
+            let l = live_of(&t);
+            (l.busy, l.paused)
+        };
+        assert_eq!(live_in("RUNNING"), (true, false));
+        assert_eq!(live_in("PREPARE"), (true, false));
+        assert_eq!(live_in("PAUSE"), (true, true));
+        assert_eq!(live_in("FINISH"), (false, false));
+        assert_eq!(live_in("FAILED"), (false, false));
+        assert_eq!(live_in("IDLE"), (false, false));
     }
 
     #[test]
