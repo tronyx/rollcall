@@ -13,6 +13,9 @@ import {
 	slicedPlates,
 	surchargeOn,
 	surchargeText,
+	rateText,
+	taxChoiceOf,
+	toDraft,
 	totals
 } from './orders.ts';
 import type { Order } from '#lib/api/types.ts';
@@ -218,5 +221,67 @@ describe('plates', () => {
 		expect(
 			platesDone({ plates: 3, plates_printed: 0, quantity: 1, printed_by_hand: 1 })
 		).toBeNull();
+	});
+});
+
+describe('tax on an order', () => {
+	const calculated = {
+		...toDraft({
+			customer_id: null,
+			address_id: null,
+			billing_address_id: null,
+			status: 'quote',
+			source: null,
+			external_ref: null,
+			currency: 'USD',
+			discount: 0,
+			shipping: 5,
+			tax: 1.9,
+			tax_included: 0,
+			tax_mode: 'rate',
+			tax_details: null,
+			ordered_on: '2026-12-28',
+			due_date: null,
+			delivery_method: 'ship',
+			carrier: null,
+			tracking: null,
+			notes: null,
+			invoice_note: null,
+			version: 3,
+			items: [
+				{ id: 'i1', description: 'Sign', quantity: 2, plates: 1, unit_price: 10, taxable: false }
+			]
+		} as unknown as Order)
+	};
+
+	it('keeps a worked-out tax worked out from the order’s copy, and items’ taxable', () => {
+		expect(calculated.tax_details).toEqual({ mode: 'rate' });
+		expect(calculated.items?.[0].taxable).toBe(false);
+	});
+
+	it('keeps an untaxed order’s reason, and leaves a typed one as it was', () => {
+		const o = {
+			tax_mode: 'untaxed',
+			tax_details: { untaxed_reason: 'resale', untaxed_note: 'On file' }
+		} as unknown as Order;
+		expect(taxChoiceOf(o)).toEqual({
+			mode: 'untaxed',
+			untaxed_reason: 'resale',
+			untaxed_note: 'On file'
+		});
+		expect(taxChoiceOf({ tax_mode: 'manual', tax_details: null } as unknown as Order)).toBeNull();
+	});
+
+	it('limits a discount to the items and shipping while the tax is worked out', () => {
+		const d = { ...calculated, discount: 25 };
+		expect(discountTooBig(d)).toBe(false);
+		d.discount = 25.01;
+		// The typed tax doesn't count: it's worked out again.
+		expect(discountTooBig(d)).toBe(true);
+	});
+
+	it('names a rate with its percent', () => {
+		expect(rateText({ name: 'Austin, TX', total: 8.25 })).toBe('Austin, TX · 8.25%');
+		expect(rateText({ name: 'Quebec', total: 14.975 })).toBe('Quebec · 14.975%');
 	});
 });

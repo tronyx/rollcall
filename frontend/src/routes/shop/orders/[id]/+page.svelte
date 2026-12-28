@@ -13,9 +13,13 @@
 		Order,
 		OrderLine,
 		OrderStatus,
+		OrderTotals as Totals,
 		PaymentMethod,
-		Print
+		Print,
+		TaxRate,
+		TaxSettings
 	} from '#lib/api/types.ts';
+	import OrderTaxField from '#lib/components/shop/OrderTaxField.svelte';
 	import AddressDialog from '#lib/components/AddressDialog.svelte';
 	import EmailInvoiceDialog from '#lib/components/EmailInvoiceDialog.svelte';
 	import OrderPayments from '#lib/components/OrderPayments.svelte';
@@ -56,6 +60,12 @@
 	let models = $state<LibraryModel[]>([]);
 	let prints = $state<Print[]>([]);
 	let methods = $state<PaymentMethod[]>([]);
+	let taxSettings = $state<TaxSettings | null>(null);
+	let taxRates = $state<TaxRate[]>([]);
+	/** What the server works out for the form while tax is on, with a suggested rate. */
+	let preview = $state<Totals | null>(null);
+	let previewing = $state(false);
+	let previewError = $state<string | null>(null);
 	/** Items sold before, offered while typing an item's name. */
 	let past = $state<{ description: string; unit_price: number }[]>([]);
 	let loadError = $state<string | null>(null);
@@ -71,12 +81,17 @@
 	async function load() {
 		loadError = null;
 		try {
-			const [c, f, m, settings] = await Promise.all([
+			const [c, f, m, settings, tax, rates] = await Promise.all([
 				api.customers(),
 				api.filaments(),
 				api.models().catch(() => [] as LibraryModel[]),
-				api.settings()
+				api.settings(),
+				// Without them, the order has the one typed Tax box.
+				api.taxSettings().catch(() => null),
+				api.taxRates().catch(() => [] as TaxRate[])
 			]);
+			taxSettings = tax;
+			taxRates = Array.isArray(rates) ? rates : [];
 			customers = c;
 			filaments = [...f].sort((a, b) => filamentLabel(a).localeCompare(filamentLabel(b)));
 			models = m;
@@ -129,6 +144,63 @@
 	}
 
 	const overDiscount = $derived(draft ? discountTooBig(draft) : false);
+
+	/** Tax is worked out: it's on, or this order's tax already was. */
+	const taxOn = $derived(
+		!!taxSettings?.enabled ||
+			(!!order && ((order.tax_mode ?? 'manual') !== 'manual' || !!order.tax_details))
+	);
+
+	// While tax is on, the server works the form's sums out, a moment after
+	// it stops changing; an answer to an older form is dropped.
+	let asked = 0;
+	const previewBody = $derived.by(() => {
+		if (!taxOn || !draft) return null;
+		const body = bodyOf(draft);
+		// An item still being typed is no reason to refuse the sums.
+		body.items = (body.items ?? []).map((i) => ({
+			...i,
+			description: i.description.trim() || 'Item',
+			quantity: Math.max(1, i.quantity ?? 1),
+			plates: Math.min(100, Math.max(1, i.plates ?? 1))
+		}));
+		return JSON.stringify(body);
+	});
+	$effect(() => {
+		const body = previewBody;
+		const mine = ++asked;
+		if (!body) {
+			preview = null;
+			previewing = false;
+			return;
+		}
+		previewing = true;
+		const wait = setTimeout(async () => {
+			try {
+				const got = await api.orderTotals(JSON.parse(body), isNew ? null : id);
+				if (mine !== asked) return;
+				preview = got;
+				previewError = null;
+			} catch (e) {
+				if (mine !== asked) return;
+				preview = null;
+				previewError = e instanceof ApiError ? e.message : 'Could not work out the tax.';
+			} finally {
+				if (mine === asked) previewing = false;
+			}
+		}, 300);
+		return () => clearTimeout(wait);
+	});
+
+	// A new order whose tax nobody has chosen takes the rate suggested for
+	// it. It's shown, and can be changed.
+	$effect(() => {
+		const r = preview?.suggestion?.rate;
+		if (!isNew || !draft || !r || draft.tax_details || Number(draft.tax)) return;
+		const untouched = key(draft) === blank;
+		draft.tax_details = { mode: 'rate', rate_id: r.id };
+		if (untouched) blank = key(draft);
+	});
 
 	/** The form as it's sent: numbers as numbers, blanks as nothing. */
 	function bodyOf(d: NewOrder): NewOrder {
@@ -669,6 +741,7 @@
 				{busy}
 				{write}
 				onprinted={markPrinted}
+				taxOn={taxOn && draft.tax_details?.mode === 'rate'}
 			/>
 
 			<fieldset class="card space-y-3" disabled={!write}>
@@ -705,21 +778,26 @@
 							class="field mt-1 w-full"
 						/>
 					</label>
-					<label class="block">
-						<span class="field-label">Tax</span>
-						<input
-							type="number"
-							min="0"
-							step="0.01"
-							bind:value={draft.tax}
-							class="field mt-1 w-full"
-						/>
-					</label>
+					{#if !taxOn}
+						<label class="block">
+							<span class="field-label">Tax</span>
+							<input
+								type="number"
+								min="0"
+								step="0.01"
+								bind:value={draft.tax}
+								class="field mt-1 w-full"
+							/>
+						</label>
+					{/if}
 					<label class="block">
 						<span class="field-label">Currency</span>
 						<input bind:value={draft.currency} maxlength="3" class="field mt-1 w-full uppercase" />
 					</label>
 				</div>
+				{#if taxOn}
+					<OrderTaxField bind:draft {order} rates={taxRates} {preview} />
+				{/if}
 				<div class="grid gap-3 sm:grid-cols-3">
 					<label class="block">
 						<span class="field-label">Delivery</span>
@@ -821,7 +899,7 @@
 		</form>
 
 		<aside class="space-y-4">
-			<OrderTotals {draft} {order} />
+			<OrderTotals {draft} {order} {preview} {previewing} {previewError} />
 
 			{#if order}
 				<OrderPayments {order} {methods} {write} onchanged={took} />

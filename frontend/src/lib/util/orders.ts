@@ -6,7 +6,9 @@ import type {
 	Order,
 	OrderLine,
 	OrderStatus,
-	PaymentMethod
+	PaymentMethod,
+	TaxChoice,
+	UntaxedReason
 } from '#lib/api/types.ts';
 import { countryName } from '#lib/util/countries.ts';
 import { localToday, money } from '#lib/util/format.ts';
@@ -229,6 +231,7 @@ export function toDraft(o: Order): NewOrder {
 		discount: o.discount,
 		shipping: o.shipping,
 		tax: o.tax,
+		tax_details: taxChoiceOf(o),
 		ordered_on: o.ordered_on,
 		due_date: o.due_date,
 		delivery_method: o.delivery_method,
@@ -246,10 +249,50 @@ export function toDraft(o: Order): NewOrder {
 			quantity: i.quantity,
 			plates: i.plates,
 			unit_price: i.unit_price,
-			notes: i.notes ?? ''
+			notes: i.notes ?? '',
+			taxable: i.taxable
 		}))
 	};
 }
+
+/**
+ * How a saved order's form sets its tax: worked out again from the order's
+ * own copy of its rate, no tax for the reason it has, or (null) the typed
+ * amount, as before tax was turned on.
+ */
+export function taxChoiceOf(o: Pick<Order, 'tax_mode' | 'tax_details'>): TaxChoice | null {
+	if (o.tax_mode === 'rate') return { mode: 'rate' };
+	if (o.tax_mode === 'untaxed')
+		return {
+			mode: 'untaxed',
+			untaxed_reason: o.tax_details?.untaxed_reason ?? null,
+			untaxed_note: o.tax_details?.untaxed_note ?? null
+		};
+	return null;
+}
+
+/** Whether the form's tax is worked out on the server rather than typed. */
+export function taxWorkedOut(d: NewOrder): boolean {
+	const mode = d.tax_details?.mode;
+	return mode === 'rate' || mode === 'untaxed';
+}
+
+/** A rate as a list names it: "Austin, TX · 8.25%". */
+export function rateText(r: { name: string; total: number }): string {
+	return `${r.name} · ${+Number(r.total).toFixed(6)}%`;
+}
+
+/** Why an order has no tax, as the form offers them. */
+export const UNTAXED_REASONS: { value: UntaxedReason; label: string }[] = [
+	{ value: 'resale', label: 'Bought to resell' },
+	{ value: 'exempt_buyer', label: 'Charity, school or government' },
+	{ value: 'not_registered_there', label: "Sent where I'm not registered for tax" },
+	{ value: 'not_registered', label: "I'm not registered for tax" },
+	{ value: 'export', label: 'Export' },
+	{ value: 'eu_business', label: 'Business in another EU country' },
+	{ value: 'reverse_charge', label: 'Reverse charge' },
+	{ value: 'other', label: 'Other (say why)' }
+];
 
 /** The items' prices added up, then the discount, shipping and tax: as the server works it out. */
 export function totals(d: NewOrder): { subtotal: number; total: number } {
@@ -266,6 +309,9 @@ export function totals(d: NewOrder): { subtotal: number; total: number } {
 
 /** Whether the discount is more than the whole order, shipping and tax included: the server refuses it. */
 export function discountTooBig(d: NewOrder): boolean {
+	// Worked out, the tax isn't known here: the discount is at most the
+	// items and shipping.
+	if (taxWorkedOut(d)) return totals({ ...d, tax: 0 }).total < 0;
 	return totals(d).total < 0;
 }
 

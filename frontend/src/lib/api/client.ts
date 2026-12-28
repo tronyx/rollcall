@@ -100,6 +100,7 @@ import type {
 	NewPayment,
 	NewPaymentMethod,
 	NewTaxRate,
+	OrderTotals,
 	TaxRate,
 	TaxSettings,
 	InvoiceSettings,
@@ -1069,6 +1070,13 @@ export const api = {
 	order: (id: string) => request<Order>('GET', `/orders/${id}`),
 	createOrder: (body: NewOrder) => request<Order>('POST', '/orders', body),
 	updateOrder: (id: string, body: NewOrder) => request<Order>('PUT', `/orders/${id}`, body),
+	/** What an order would come to, its tax worked out, saving nothing. */
+	orderTotals: (body: NewOrder, orderId?: string | null) =>
+		request<OrderTotals>(
+			'POST',
+			orderId ? `/orders/totals?order_id=${encodeURIComponent(orderId)}` : '/orders/totals',
+			body
+		),
 	archiveOrder: (id: string) => request<Order>('POST', `/orders/${id}/archive`),
 	unarchiveOrder: (id: string) => request<Order>('POST', `/orders/${id}/unarchive`),
 	setOrderStatus: (id: string, status: OrderStatus, note?: string | null) =>
