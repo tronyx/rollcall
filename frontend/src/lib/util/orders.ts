@@ -173,8 +173,9 @@ export function overdue(o: Pick<Order, 'due_date' | 'status'>, today = new Date(
 		!['confirmed', 'printing', 'assembling', 'ready', 'delivery'].includes(o.status)
 	)
 		return false;
-	const t = today.toISOString().slice(0, 10);
-	return o.due_date < t;
+	// Today on this browser's calendar: in UTC, late in the evening in
+	// the Americas is already tomorrow.
+	return o.due_date < localToday(today);
 }
 
 /** An empty order to fill in. */

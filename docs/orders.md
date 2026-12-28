@@ -129,10 +129,10 @@ Your Etsy orders can come into Rollcall by themselves. Every 15 minutes, Rollcal
 
 Nothing else on an order changes once it's in, so your own edits stay. The first read goes back 90 days. Rollcall only reads your shop: it never changes anything on Etsy.
 
-To set it up, Etsy asks each shop to use its own app. It's free, and an app for your own shop ("personal access") is approved straight away.
+To set it up, Etsy asks each shop to use its own app, which Etsy calls a **seller app**. It's free, and Etsy approves one for a shop in good standing within minutes. A seller app only works with your own shop, and Etsy allows one active app for each seller: if you already have one, use it.
 
 1. In **Settings › Shop › Etsy**, copy the **callback URL** it shows. It's Rollcall's address with `/etsy` on the end, such as `https://rollcall.example.com/etsy`. Etsy only sends you back to an `https://` address, so open Rollcall at the address people use, behind your [reverse proxy](reverse-proxy.md), when you do this.
-2. At [etsy.com/developers](https://www.etsy.com/developers/register), sign in with your shop's account and create an app. Give it a name and say it's for your own shop. Add the callback URL from step 1 under the app's callback URLs, exactly as shown.
+2. At [etsy.com/developers](https://www.etsy.com/developers/register-seller-app), sign in with your shop's account and choose **Create a seller app**. Under the app's callback URLs, add the callback URL from step 1 exactly as shown. Etsy refuses an address that differs at all, even by a slash at the end or a capital letter.
 3. Copy the app's **keystring** and **shared secret** into Rollcall and **Save**.
 4. **Connect to Etsy**: sign in to Etsy if it asks, and allow the app to read your orders. Etsy sends you back to Settings, connected to your shop.
 

@@ -408,8 +408,8 @@ pub(super) async fn load(
             });
         }
         // Each print's grams and cost, in the share of its pieces made for
-        // this order. A print whose cost is in another currency leaves the
-        // order's cost unknown rather than quietly short.
+        // this order. A print with any of its cost in another currency
+        // leaves the order's cost unknown rather than quietly short.
         let mut grams = Decimal::ZERO;
         let mut cost: Option<Decimal> = None;
         let mut cost_known = true;
@@ -417,12 +417,15 @@ pub(super) async fn load(
             let all = plate_total(all_pieces.get(print_id).copied(), *plate_pieces, *here);
             let share = share_of(Decimal::ONE, *here, all);
             grams += print_grams * share;
-            let costs = print_cost.get(print_id);
-            match costs.and_then(|c| c.get(r.currency.trim())) {
-                Some(c) => cost = Some(cost.unwrap_or_default() + c * share),
-                None if costs.is_some_and(|c| !c.is_empty()) => cost_known = false,
-                None => cost = Some(cost.unwrap_or_default()),
+            let mut here_cost = Decimal::ZERO;
+            for (currency, c) in print_cost.get(print_id).into_iter().flatten() {
+                if currency == r.currency.trim() {
+                    here_cost += c;
+                } else {
+                    cost_known = false;
+                }
             }
+            cost = Some(cost.unwrap_or_default() + here_cost * share);
         }
         let cost = cost.filter(|_| cost_known).map(|c| c.round_dp(2));
         let total = subtotal - r.discount + r.shipping + r.tax;
