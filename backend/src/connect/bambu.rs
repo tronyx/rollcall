@@ -725,6 +725,12 @@ impl Tracker {
         self.live_at(live, chrono::Utc::now().timestamp());
     }
 
+    /// Forgets the temperatures and progress, for a new connection. The
+    /// rest is kept across reconnects.
+    pub fn forget_telemetry(&mut self) {
+        self.telemetry = Telemetry::default();
+    }
+
     /// `live`, with the time it is now in epoch seconds.
     fn live_at(&self, live: &mut Live, now: i64) {
         let active = self.state.as_deref().is_some_and(is_active);
@@ -1157,6 +1163,27 @@ mod tests {
         assert_eq!(tel.remaining_s, None);
         assert_eq!(tel.active_slot, None);
         assert!(!tel.nozzles.is_empty());
+    }
+
+    #[test]
+    fn a_new_connection_forgets_the_telemetry() {
+        let mut t = Tracker::default();
+        t.report(&serde_json::from_str(FULL).unwrap());
+        t.forget_telemetry();
+        t.report(&json!({"print": {"mc_percent": 51}}));
+        let tel = live_of(&t).telemetry;
+        assert_eq!(tel.bed, None);
+        assert!(tel.nozzles.is_empty());
+        assert_eq!(tel.layer, None);
+    }
+
+    #[test]
+    fn remaining_time_is_not_negative() {
+        let mut t = Tracker::default();
+        t.report(&json!({"print": {"gcode_state": "RUNNING", "mc_remaining_time": 0}}));
+        assert_eq!(live_of(&t).telemetry.remaining_s, Some(0));
+        t.report(&json!({"print": {"mc_remaining_time": -5}}));
+        assert_eq!(live_of(&t).telemetry.remaining_s, Some(0));
     }
 
     #[test]
