@@ -376,6 +376,7 @@ pub(crate) mod tests {
             suggestions: vec![Suggestion {
                 id: Uuid::new_v4(),
                 source: None,
+                via: Some(crate::list::Via::Ssdp),
                 seen: "2026-12-27T10:00:00Z".parse().unwrap(),
                 found: Found {
                     kind: ConnectionKind::Bambu,
@@ -601,7 +602,9 @@ pub(crate) mod tests {
         std::fs::write(
             dir.0.join(STATE_FILE),
             r#"{"name": "Garage", "list": [{"id": "018f4c1e-0000-7000-8000-000000000001",
-                "kind": "bambu", "host": "192.168.1.9", "ports": [8883, 990]}]}"#,
+                "kind": "bambu", "host": "192.168.1.9", "ports": [8883, 990]}],
+                "suggestions": [{"found": {"kind": "moonraker", "host": "192.168.1.30"},
+                "source": "192.168.1.1"}]}"#,
         )
         .unwrap();
         let state = Store::open(&dir.0).unwrap().get();
@@ -611,6 +614,13 @@ pub(crate) mod tests {
         assert_eq!(state.list[0].serial, None);
         assert_eq!(state.address, None);
         assert_eq!(state.password_hash, None);
+        // Kept before suggestions said how they were found.
+        assert_eq!(state.suggestions.len(), 1);
+        assert_eq!(state.suggestions[0].via, None);
+        assert_eq!(
+            state.suggestions[0].source,
+            Some("192.168.1.1".parse().unwrap())
+        );
     }
 
     #[test]

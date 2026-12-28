@@ -47,6 +47,15 @@ export interface Suggestion {
 	/** The entry this is, heard at a new address. */
 	moves: string | null;
 	seen: string;
+	/**
+	 * How it was found: a Bambu Lab announcement (`ssdp`), an mDNS answer
+	 * (`mdns`, sender unknown) or a scan (`scan`, the helper connected to it).
+	 */
+	via: 'ssdp' | 'mdns' | 'scan';
+	/** Who sent the announcement, when not the address it names. */
+	sender: string | null;
+	/** The ports Rollcall would reach it on. */
+	ports: number[];
 }
 
 /** How the tunnel to Rollcall is. Times are RFC 3339. */

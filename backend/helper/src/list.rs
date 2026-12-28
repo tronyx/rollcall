@@ -55,10 +55,30 @@ pub struct Suggestion {
     /// the address it names. None when that isn't known (mDNS).
     #[serde(default)]
     pub source: Option<IpAddr>,
+    /// How it was found. None for one kept before the helper wrote this
+    /// down.
+    #[serde(default)]
+    pub via: Option<Via>,
     /// When it was last found (to the hour): one not found for a day is
     /// dropped.
     #[serde(default = "Utc::now")]
     pub seen: DateTime<Utc>,
+}
+
+/// How discovery found a suggestion, which says how far its address can
+/// be trusted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Via {
+    /// A Bambu Lab announcement. Its sender is known, and can be another
+    /// device than the address it names.
+    Ssdp,
+    /// An mDNS answer. Its sender isn't known: any device on the network
+    /// can name any address.
+    Mdns,
+    /// A scan the customer started: the helper connected to the address
+    /// itself.
+    Scan,
 }
 
 /// Why an entry can't be added.

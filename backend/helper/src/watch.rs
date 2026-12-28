@@ -11,7 +11,7 @@
 //! mDNS asks the network as well as listening: it sends a query for each
 //! kind of printer at the start of every round.
 
-use crate::list::{Entry, Suggestion};
+use crate::list::{Entry, Suggestion, Via};
 use crate::state::{State, Store};
 use chrono::{DateTime, TimeDelta, Utc};
 use rollcall_link::ConnectionKind;
@@ -81,14 +81,20 @@ pub async fn run(store: Arc<Store>, shutdown: CancellationToken) {
             })
         })
     });
-    run_with(store, shutdown, vec![("SSDP", ssdp), ("mDNS", mdns)]).await;
+    run_with(
+        store,
+        shutdown,
+        vec![("SSDP", Via::Ssdp, ssdp), ("mDNS", Via::Mdns, mdns)],
+    )
+    .await;
 }
 
-/// [`run`] with the ways of listening given: tests give pretend ones.
+/// [`run`] with the ways of listening given, each with its name and how
+/// what it hears is found: tests give pretend ones.
 pub(crate) async fn run_with(
     store: Arc<Store>,
     shutdown: CancellationToken,
-    sources: Vec<(&'static str, Listen)>,
+    sources: Vec<(&'static str, Via, Listen)>,
 ) {
     let mut due = vec![Instant::now(); sources.len()];
     // Whether each one's failure was logged: once until it works again.
@@ -100,7 +106,7 @@ pub(crate) async fn run_with(
     loop {
         let started = Instant::now();
         let mut heard = Vec::new();
-        for (i, (what, listen)) in sources.iter().enumerate() {
+        for (i, (what, via, listen)) in sources.iter().enumerate() {
             if Instant::now() < due[i] {
                 continue;
             }
@@ -120,7 +126,7 @@ pub(crate) async fn run_with(
                         }
                         noted[i] = notes;
                     }
-                    heard.extend(found);
+                    heard.extend(found.into_iter().map(|(found, from)| (found, from, *via)));
                 }
                 Err(why) => {
                     if !told[i] {
@@ -187,26 +193,29 @@ fn same_printer(entry: &Entry, heard: &Entry) -> bool {
 }
 
 /// Adds what was `found` to the state's suggestions, as of `now`, and drops
-/// those that are stale or no longer needed. Whether the suggestions
+/// those that are stale or no longer needed. What was `found` came from a
+/// scan: the helper connected to each address itself. Whether the suggestions
 /// changed: one added or dropped, a move found or lost, or a `seen` that
 /// was half a day old. What a printer already suggested says of itself
 /// next time isn't followed, so a device that says something new each
 /// time doesn't have the state written each time.
 pub fn offer(state: &mut State, found: &[Found], now: DateTime<Utc>) -> bool {
-    let found: Vec<(Found, Option<IpAddr>)> = found.iter().map(|f| (f.clone(), None)).collect();
+    let found: Vec<(Found, Option<IpAddr>, Via)> =
+        found.iter().map(|f| (f.clone(), None, Via::Scan)).collect();
     offer_from(state, &found, now)
 }
 
-/// [`offer`], with who sent each printer when that is known: no sender
-/// has more than [`MAX_PER_HOST`] suggestions, whatever addresses it
-/// names.
+/// [`offer`], with who sent each printer when that is known and how it
+/// was found: no sender has more than [`MAX_PER_HOST`] suggestions,
+/// whatever addresses it names. A suggestion already there keeps how it
+/// was first found.
 pub fn offer_from(
     state: &mut State,
-    found: &[(Found, Option<IpAddr>)],
+    found: &[(Found, Option<IpAddr>, Via)],
     now: DateTime<Utc>,
 ) -> bool {
     let mut changed = false;
-    for (found, from) in found {
+    for (found, from, via) in found {
         // Not on the customer's own network: never suggested.
         let Some(heard) = Entry::from_found(found) else {
             continue;
@@ -251,6 +260,7 @@ pub fn offer_from(
                     found: found.clone(),
                     moves,
                     source: *from,
+                    via: Some(*via),
                     seen: now,
                 });
                 changed = true;
@@ -448,7 +458,7 @@ mod tests {
         let task = tokio::spawn(run_with(
             store.clone(),
             shutdown.clone(),
-            vec![("SSDP", broken), ("mDNS", fine)],
+            vec![("SSDP", Via::Ssdp, broken), ("mDNS", Via::Mdns, fine)],
         ));
         tokio::time::sleep(Duration::from_secs(150)).await;
         shutdown.cancel();
@@ -482,7 +492,7 @@ mod tests {
                     calls.fetch_add(1, Ordering::SeqCst);
                     Box::pin(async { Err("no".to_owned()) })
                 });
-                ("x", listen)
+                ("x", Via::Mdns, listen)
             })
             .collect();
         let shutdown = CancellationToken::new();
@@ -541,16 +551,18 @@ mod tests {
         let now = at("2026-12-27T10:00:00Z");
         let flooder: IpAddr = "192.168.1.66".parse().unwrap();
         // One device announcing printers at many addresses it names.
-        let heard: Vec<(Found, Option<IpAddr>)> = (0..40)
+        let heard: Vec<(Found, Option<IpAddr>, Via)> = (0..40)
             .map(|i| {
                 (
                     bambu(&format!("192.168.1.{}", 100 + i), &format!("01P00A{i:09}")),
                     Some(flooder),
+                    Via::Ssdp,
                 )
             })
             .chain([(
                 bambu("192.168.1.9", SERIAL_REAL),
                 Some("192.168.1.9".parse().unwrap()),
+                Via::Ssdp,
             )])
             .collect();
         offer_from(&mut state, &heard, now);
@@ -629,7 +641,11 @@ mod tests {
             })
         });
         let shutdown = CancellationToken::new();
-        let task = tokio::spawn(run_with(store, shutdown.clone(), vec![("SSDP", half)]));
+        let task = tokio::spawn(run_with(
+            store,
+            shutdown.clone(),
+            vec![("SSDP", Via::Ssdp, half)],
+        ));
         tokio::time::sleep(Duration::from_secs(61)).await;
         shutdown.cancel();
         task.await.unwrap();
