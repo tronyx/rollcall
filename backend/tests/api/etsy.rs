@@ -325,6 +325,7 @@ async fn etsy_orders_come_in_once_and_move_on() {
     assert_eq!(customer["name"], "Robin Buyer");
     let a = &customer["addresses"][0];
     assert_eq!(a["label"], "Etsy");
+    assert_eq!(a["recipient"], Value::Null);
     assert_eq!(a["line1"], "1 Main St");
     assert_eq!(a["postal_code"], "62701");
     assert_eq!(o["address_id"], a["id"]);
@@ -404,6 +405,50 @@ async fn etsy_orders_come_in_once_and_move_on() {
             .any(|o| o["external_ref"] == "9002" && o["status"] == "cancelled")
     );
 
+    // The same street and ZIP code is another address when the flat
+    // differs, and so is the same flat for someone else: a gift.
+    let mut flat = receipt(9004, 42, false);
+    flat["second_line"] = json!("Apt 5");
+    let mut gift = receipt(9005, 42, false);
+    gift["name"] = json!("Sam Friend");
+    let mut again = receipt(9006, 42, false);
+    again["first_line"] = json!(" 1 MAIN ST ");
+    fake.lock().unwrap().receipts = vec![flat, gift, again];
+    let (_, r) = call(&app, Method::POST, "/orders/etsy/sync", None).await;
+    assert_eq!(
+        (r["added"].as_u64(), r["updated"].as_u64()),
+        (Some(3), Some(0))
+    );
+    let (_, customer) = call(
+        &app,
+        Method::GET,
+        &format!("/customers/{customer_id}"),
+        None,
+    )
+    .await;
+    let addresses = customer["addresses"].as_array().unwrap();
+    assert_eq!(addresses.len(), 3, "{customer}");
+    let (_, list) = call(&app, Method::GET, "/orders", None).await;
+    let address_of = |r: &str| {
+        let o = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["external_ref"] == r)
+            .unwrap();
+        addresses
+            .iter()
+            .find(|a| a["id"] == o["address_id"])
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(address_of("9004")["line2"], "Apt 5");
+    assert_eq!(address_of("9004")["recipient"], Value::Null);
+    assert_eq!(address_of("9005")["line2"], "Apt 2");
+    assert_eq!(address_of("9005")["recipient"], "Sam Friend");
+    // Only spacing and capitals differ: the first address again.
+    assert_eq!(address_of("9006")["id"], address_of("9001")["id"]);
+
     // Another app forgets the shop; removing it all keeps the orders.
     let (_, s) = call(
         &app,
@@ -421,5 +466,5 @@ async fn etsy_orders_come_in_once_and_move_on() {
     let (_, s) = call(&app, Method::GET, "/orders/etsy", None).await;
     assert_eq!(s["keystring"], Value::Null);
     let (_, list) = call(&app, Method::GET, "/orders", None).await;
-    assert_eq!(list.as_array().unwrap().len(), 2);
+    assert_eq!(list.as_array().unwrap().len(), 5);
 }

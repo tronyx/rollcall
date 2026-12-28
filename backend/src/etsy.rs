@@ -14,7 +14,8 @@ use crate::{
     error::{AppError, AppResult},
     events::{Change, Events},
     models::{
-        DeliveryMethod, EtsyStatus, NewAddress, NewCustomer, NewOrder, NewOrderLine, OrderStatus,
+        Address, DeliveryMethod, EtsyStatus, NewAddress, NewCustomer, NewOrder, NewOrderLine,
+        OrderStatus,
     },
     repo::{etsy as repo, orders},
 };
@@ -743,25 +744,44 @@ async fn buyer(pool: &Db, me: Uuid, r: &Receipt) -> AppResult<Uuid> {
     Ok(c.id)
 }
 
-/// The receipt's address among the customer's, added when it's new.
+/// The receipt's address among the customer's, added when it's new. Every
+/// line counts, so "Apt 5" is never taken for a saved "Apt 2", and so does
+/// who it goes to: Etsy's name on a receipt is its recipient's, which for a
+/// gift isn't the buyer's.
 async fn address(pool: &Db, me: Uuid, customer: Uuid, r: &Receipt) -> AppResult<Option<Uuid>> {
     let Some(line1) = some(&r.first_line) else {
         return Ok(None);
     };
-    let postal = some(&r.zip);
-    let same = |line: &str, code: Option<&str>| {
-        line.trim().eq_ignore_ascii_case(line1.trim())
-            && code
-                .map(str::trim)
-                .unwrap_or_default()
-                .eq_ignore_ascii_case(postal.as_deref().unwrap_or_default())
-    };
     let c = orders::customer(pool, me, customer).await?;
-    if let Some(a) = c
-        .addresses
-        .iter()
-        .find(|a| same(&a.line1, a.postal_code.as_deref()))
-    {
+    // Kept only when it isn't the customer, as an address's recipient is.
+    let recipient = some(&r.name)
+        .map(|n| clip(&n, 200))
+        .filter(|n| !n.eq_ignore_ascii_case(c.name.trim()));
+    let wanted = NewAddress {
+        label: String::new(),
+        recipient,
+        line1: clip(&line1, 200),
+        line2: some(&r.second_line).map(|l| clip(&l, 200)),
+        city: some(&r.city).map(|l| clip(&l, 100)),
+        region: some(&r.state).map(|l| clip(&l, 100)),
+        postal_code: some(&r.zip).map(|l| clip(&l, 30)),
+        country: some(&r.country_iso).map(|l| clip(&l, 100)),
+    };
+    let same = |a: &Address| {
+        let eq = |x: Option<&str>, y: Option<&str>| {
+            x.map(str::trim)
+                .unwrap_or_default()
+                .eq_ignore_ascii_case(y.map(str::trim).unwrap_or_default())
+        };
+        eq(Some(&a.line1), Some(&wanted.line1))
+            && eq(a.line2.as_deref(), wanted.line2.as_deref())
+            && eq(a.city.as_deref(), wanted.city.as_deref())
+            && eq(a.region.as_deref(), wanted.region.as_deref())
+            && eq(a.postal_code.as_deref(), wanted.postal_code.as_deref())
+            && eq(a.country.as_deref(), wanted.country.as_deref())
+            && eq(a.recipient.as_deref(), wanted.recipient.as_deref())
+    };
+    if let Some(a) = c.addresses.iter().find(|a| same(a)) {
         return Ok(Some(a.id));
     }
     let label = match c.addresses.len() {
@@ -774,20 +794,11 @@ async fn address(pool: &Db, me: Uuid, customer: Uuid, r: &Receipt) -> AppResult<
         customer,
         &NewAddress {
             label,
-            recipient: None,
-            line1: clip(&line1, 200),
-            line2: some(&r.second_line).map(|l| clip(&l, 200)),
-            city: some(&r.city).map(|l| clip(&l, 100)),
-            region: some(&r.state).map(|l| clip(&l, 100)),
-            postal_code: postal.clone().map(|l| clip(&l, 30)),
-            country: some(&r.country_iso).map(|l| clip(&l, 100)),
+            ..wanted.clone()
         },
     )
     .await?;
-    Ok(c.addresses
-        .iter()
-        .find(|a| same(&a.line1, a.postal_code.as_deref()))
-        .map(|a| a.id))
+    Ok(c.addresses.iter().find(|a| same(a)).map(|a| a.id))
 }
 
 fn item(t: &Transaction) -> NewOrderLine {
