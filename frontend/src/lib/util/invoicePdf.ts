@@ -188,7 +188,10 @@ export async function invoicePdf({ order, brand, methods }: InvoiceParts): Promi
 		}
 		font(10, 'bold');
 		ink('dark');
-		h += write(name, x, at + h, width, 13);
+		// A business leads, with who to deal with there under it.
+		if (who.company) h += write(who.company, x, at + h, width, 13);
+		font(10, who.company ? 'normal' : 'bold');
+		if (name !== who.company) h += write(name, x, at + h, width, 13);
 		font(10);
 		const bills = who.billing ?? who.address;
 		const rest = [

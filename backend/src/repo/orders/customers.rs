@@ -12,9 +12,12 @@ struct CustomerRow {
     notes: Option<String>,
     created_at: DateTime<Utc>,
     archived_at: Option<DateTime<Utc>>,
+    kind: Option<CustomerKind>,
+    company: Option<String>,
 }
 
-const CUSTOMER_COLUMNS: &str = "id, name, email, phone, notes, created_at, archived_at";
+const CUSTOMER_COLUMNS: &str =
+    "id, name, email, phone, notes, created_at, archived_at, kind, company";
 
 /// Yours, by name, with how many orders each has and what they came to.
 pub async fn customers(pool: &Db, me: Uuid) -> AppResult<Vec<Customer>> {
@@ -336,6 +339,8 @@ async fn with_orders(
             last_ordered_on: last.get(&r.id).copied(),
             id: r.id,
             name: r.name,
+            kind: r.kind.unwrap_or_default(),
+            company: r.company,
             email: r.email,
             phone: r.phone,
             addresses: addresses.remove(&r.id).unwrap_or_default(),
@@ -348,16 +353,30 @@ async fn with_orders(
 
 struct CleanCustomer {
     name: String,
+    /// None keeps the kind and company a customer has.
+    kind: Option<CustomerKind>,
+    company: Option<String>,
     email: Option<String>,
     phone: Option<String>,
     notes: Option<String>,
 }
 
 fn clean_customer(input: &NewCustomer) -> AppResult<CleanCustomer> {
+    let company = match input.kind {
+        Some(CustomerKind::Business) => Some(
+            text(input.company.as_deref(), "the business's name", 200)?
+                .ok_or_else(|| AppError::BadRequest("a business needs its name".into()))?,
+        ),
+        _ => None,
+    };
+    // A business with no one in particular to deal with goes by its name.
     let name = text(Some(&input.name), "a name", 200)?
+        .or_else(|| company.clone())
         .ok_or_else(|| AppError::BadRequest("a customer needs a name".into()))?;
     Ok(CleanCustomer {
         name,
+        kind: input.kind,
+        company,
         email: text(input.email.as_deref(), "an email address", 320)?,
         phone: text(input.phone.as_deref(), "a phone number", 100)?,
         notes: text(input.notes.as_deref(), "notes", 5000)?,
@@ -376,8 +395,9 @@ pub async fn create_customer(pool: &Db, me: Uuid, input: &NewCustomer) -> AppRes
     let mut tx = pool.begin().await?;
     tx.run(
         q(r#"
-        INSERT INTO customers (id, owner_id, name, email, phone, notes, created_at, updated_at)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
+        INSERT INTO customers (id, owner_id, name, email, phone, notes, created_at, updated_at,
+                               kind, company)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, $9)
         "#)
         .bind(id)
         .bind(me)
@@ -385,7 +405,9 @@ pub async fn create_customer(pool: &Db, me: Uuid, input: &NewCustomer) -> AppRes
         .bind(c.email)
         .bind(c.phone)
         .bind(c.notes)
-        .bind(at),
+        .bind(at)
+        .bind(c.kind.unwrap_or_default())
+        .bind(c.company),
     )
     .await?;
     for a in addresses {
@@ -406,7 +428,9 @@ pub async fn update_customer(
     customer(pool, me, id).await?;
     pool.run(
         q(r#"
-        UPDATE customers SET name = $3, email = $4, phone = $5, notes = $6, updated_at = $7
+        UPDATE customers SET name = $3, email = $4, phone = $5, notes = $6, updated_at = $7,
+                             kind = coalesce($8, kind),
+                             company = CASE WHEN $8 IS NULL THEN company ELSE $9 END
         WHERE id = $1 AND owner_id = $2
         "#)
         .bind(id)
@@ -415,7 +439,9 @@ pub async fn update_customer(
         .bind(c.email)
         .bind(c.phone)
         .bind(c.notes)
-        .bind(now()),
+        .bind(now())
+        .bind(c.kind)
+        .bind(c.company),
     )
     .await?;
     customer(pool, me, id).await

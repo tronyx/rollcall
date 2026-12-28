@@ -16,11 +16,15 @@ async fn current(tx: &mut Tx, id: Uuid) -> AppResult<CustomerDetails> {
         name: Option<String>,
         email: Option<String>,
         phone: Option<String>,
+        kind: Option<CustomerKind>,
+        company: Option<String>,
     }
     let who: Option<Who> = tx
         .opt(
-            q("SELECT c.name, c.email, c.phone FROM orders o \
-               JOIN customers c ON c.id = o.customer_id WHERE o.id = $1")
+            q(
+                "SELECT c.name, c.email, c.phone, c.kind, c.company FROM orders o \
+               JOIN customers c ON c.id = o.customer_id WHERE o.id = $1",
+            )
             .bind(id),
         )
         .await?;
@@ -30,8 +34,13 @@ async fn current(tx: &mut Tx, id: Uuid) -> AppResult<CustomerDetails> {
         name: None,
         email: None,
         phone: None,
+        kind: None,
+        company: None,
     });
     Ok(CustomerDetails {
+        company: who
+            .company
+            .filter(|_| who.kind == Some(CustomerKind::Business)),
         name: who.name,
         email: who.email,
         phone: who.phone,
@@ -135,7 +144,7 @@ pub(super) async fn keep(tx: &mut Tx, id: Uuid, before: &Value) -> AppResult<()>
 
 /// The details as a flat map, for the history to compare.
 fn fields(d: &CustomerDetails) -> Value {
-    let mut v = json!({ "name": d.name, "email": d.email, "phone": d.phone });
+    let mut v = json!({ "name": d.name, "company": d.company, "email": d.email, "phone": d.phone });
     let a = d.address.as_ref();
     for (k, x) in [
         ("recipient", a.and_then(|a| a.recipient.clone())),

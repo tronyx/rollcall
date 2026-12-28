@@ -45,7 +45,7 @@
 	let asked = '';
 	async function lookFor() {
 		const q = {
-			name: form.name.trim(),
+			name: (business ? form.company || form.name : form.name).trim(),
 			email: form.email?.trim() ?? '',
 			phone: form.phone?.trim() ?? '',
 			except: current?.id ?? ''
@@ -74,6 +74,7 @@
 	/** The customer as last saved here; null until a new one is added. */
 	let current = $state<Customer | null>(null);
 	let form = $state<NewCustomer>({ name: '' });
+	const business = $derived(form.kind === 'business');
 	let error = $state<string | null>(null);
 	let busy = $state(false);
 	/** A new customer's first address, saved with them; null for none. */
@@ -103,8 +104,15 @@
 			error = null;
 			deletingAddress = null;
 			form = c
-				? { name: c.name, email: c.email ?? '', phone: c.phone ?? '', notes: c.notes ?? '' }
-				: { name, email: '', phone: '', notes: '' };
+				? {
+						name: c.name,
+						kind: c.kind,
+						company: c.company ?? '',
+						email: c.email ?? '',
+						phone: c.phone ?? '',
+						notes: c.notes ?? ''
+					}
+				: { name, kind: 'person', company: '', email: '', phone: '', notes: '' };
 			address = null;
 			matches = [];
 			// A customer being changed is looked for only once something is.
@@ -132,7 +140,7 @@
 
 	async function save(e: SubmitEvent) {
 		e.preventDefault();
-		if (!form.name.trim()) return;
+		if (!(business ? form.company?.trim() : form.name.trim())) return;
 		busy = true;
 		error = null;
 		try {
@@ -176,16 +184,46 @@
 >
 	{#if error}<div class="mb-3"><Notice kind="error">{error}</Notice></div>{/if}
 	<form onsubmit={save} class="grid gap-3 sm:grid-cols-2">
-		<label class="block">
-			<span class="field-label">Name *</span>
-			<input
-				bind:this={nameInput}
-				bind:value={form.name}
-				onchange={lookFor}
-				required
-				class="field mt-1 w-full"
-			/>
-		</label>
+		<fieldset class="flex gap-4 text-sm sm:col-span-2">
+			<legend class="sr-only">A person or a business</legend>
+			<label class="flex items-center gap-2">
+				<input type="radio" bind:group={form.kind} value="person" /> Person
+			</label>
+			<label class="flex items-center gap-2">
+				<input type="radio" bind:group={form.kind} value="business" /> Business
+			</label>
+		</fieldset>
+		{#if business}
+			<label class="block">
+				<span class="field-label">Business name *</span>
+				<input
+					bind:this={nameInput}
+					bind:value={form.company}
+					onchange={lookFor}
+					required
+					class="field mt-1 w-full"
+				/>
+			</label>
+			<label class="block">
+				<span class="field-label">Contact</span>
+				<input
+					bind:value={form.name}
+					placeholder="Who to deal with there"
+					class="field mt-1 w-full"
+				/>
+			</label>
+		{:else}
+			<label class="block">
+				<span class="field-label">Name *</span>
+				<input
+					bind:this={nameInput}
+					bind:value={form.name}
+					onchange={lookFor}
+					required
+					class="field mt-1 w-full"
+				/>
+			</label>
+		{/if}
 		<label class="block">
 			<span class="field-label">Email</span>
 			<input type="email" bind:value={form.email} onchange={lookFor} class="field mt-1 w-full" />

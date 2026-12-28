@@ -13,6 +13,8 @@ function person(id: string, name: string, over: Record<string, unknown> = {}) {
 	return {
 		id,
 		name,
+		kind: 'person' as const,
+		company: null,
 		email: null,
 		phone: null,
 		notes: null,

@@ -29,6 +29,7 @@ const FIELDS: Record<string, string> = {
 /** The customer's details an order keeps, as its history names them. */
 const DETAILS: Record<string, string> = {
 	name: 'Name',
+	company: 'Business',
 	email: 'Email',
 	phone: 'Phone',
 	recipient: 'Recipient',

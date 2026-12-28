@@ -1896,6 +1896,13 @@
               "null"
             ]
           },
+          "company": {
+            "description": "A business's name; null for a person.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
@@ -1910,6 +1917,9 @@
             "format": "uuid",
             "type": "string"
           },
+          "kind": {
+            "$ref": "#/components/schemas/CustomerKind"
+          },
           "last_ordered_on": {
             "description": "The day of their latest order, leaving out quotes and cancelled\norders; null with none.",
             "format": "date",
@@ -1919,6 +1929,7 @@
             ]
           },
           "name": {
+            "description": "A person's name; for a business, who to deal with there (the\nbusiness's name again when there's no one in particular).",
             "type": "string"
           },
           "notes": {
@@ -1980,9 +1991,11 @@
         "required": [
           "addresses",
           "archived_at",
+          "company",
           "created_at",
           "email",
           "id",
+          "kind",
           "last_ordered_on",
           "name",
           "notes",
@@ -2019,6 +2032,13 @@
               }
             ]
           },
+          "company": {
+            "description": "The business, for one; the invoice leads with it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "copied_at": {
             "description": "When they were copied onto the order; null while they follow the\ncustomer (a quote).",
             "format": "date-time",
@@ -2049,12 +2069,21 @@
         "required": [
           "address",
           "billing",
+          "company",
           "copied_at",
           "email",
           "name",
           "phone"
         ],
         "type": "object"
+      },
+      "CustomerKind": {
+        "description": "Whether a customer is a person or a business.",
+        "enum": [
+          "person",
+          "business"
+        ],
+        "type": "string"
       },
       "CustomerMatch": {
         "description": "A customer who may be the same person.",
@@ -5670,13 +5699,32 @@
             },
             "type": "array"
           },
+          "company": {
+            "description": "A business's name, needed for one; a person's is ignored.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "email": {
             "type": [
               "string",
               "null"
             ]
           },
+          "kind": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CustomerKind",
+                "description": "A person unless given. Left out when changing a customer, the kind\nand company stay as they were."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "name": {
+            "description": "For a business, who to deal with there; left empty, the business's\nname.",
             "type": "string"
           },
           "notes": {

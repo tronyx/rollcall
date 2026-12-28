@@ -21,6 +21,8 @@ HTMLDialogElement.prototype.close = function () {
 const robin = {
 	id: 'c9',
 	name: 'Robin',
+	kind: 'person' as const,
+	company: null,
 	email: null,
 	phone: null,
 	notes: null,
@@ -34,6 +36,39 @@ const robin = {
 	paid: {},
 	owed: {}
 };
+
+describe('a business customer', () => {
+	afterEach(() => vi.unstubAllGlobals());
+
+	it('is added by its name, with no one in particular to deal with', async () => {
+		const asked = fakeServer(() => ({ ...robin, kind: 'business', company: 'Maple & Co.' }));
+		render(CustomerEditDialog, { open: true });
+		const user = userEvent.setup();
+		await user.click(screen.getByRole('radio', { name: 'Business' }));
+		await user.type(screen.getByLabelText(/^Business name/), 'Maple & Co.');
+		expect(screen.getByLabelText('Contact')).toBeTruthy();
+		await user.click(screen.getByRole('button', { name: 'Add customer' }));
+		await waitFor(() => expect(asked.some((a) => a.method === 'POST')).toBe(true));
+		expect(asked.find((a) => a.method === 'POST')!.body).toMatchObject({
+			kind: 'business',
+			company: 'Maple & Co.',
+			name: ''
+		});
+	});
+
+	it('opens a business with its name and contact', async () => {
+		fakeServer(() => []);
+		render(CustomerEditDialog, {
+			open: true,
+			customer: { ...robin, name: 'Jo Park', kind: 'business', company: 'Maple & Co.' } as never
+		});
+		expect((screen.getByRole('radio', { name: 'Business' }) as HTMLInputElement).checked).toBe(
+			true
+		);
+		expect((screen.getByLabelText(/^Business name/) as HTMLInputElement).value).toBe('Maple & Co.');
+		expect((screen.getByLabelText('Contact') as HTMLInputElement).value).toBe('Jo Park');
+	});
+});
 
 describe('a customer who may already be here', () => {
 	afterEach(() => vi.unstubAllGlobals());

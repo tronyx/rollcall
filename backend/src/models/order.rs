@@ -38,6 +38,20 @@ crate::text_enum!(OrderStatus {
     Completed => "completed", Cancelled => "cancelled"
 });
 
+/// Whether a customer is a person or a business.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CustomerKind {
+    #[default]
+    Person,
+    /// Its name is in `company`; `name` is who to deal with there.
+    Business,
+}
+
+crate::text_enum!(CustomerKind {
+    Person => "person", Business => "business"
+});
+
 /// How an order reaches its customer.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -118,7 +132,12 @@ pub struct NewShopMember {
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct Customer {
     pub id: Uuid,
+    /// A person's name; for a business, who to deal with there (the
+    /// business's name again when there's no one in particular).
     pub name: String,
+    pub kind: CustomerKind,
+    /// A business's name; null for a person.
+    pub company: Option<String>,
     pub email: Option<String>,
     pub phone: Option<String>,
     pub notes: Option<String>,
@@ -148,7 +167,16 @@ pub struct Customer {
 /// `POST /api/customers`, `PUT /api/customers/{id}`.
 #[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct NewCustomer {
+    /// For a business, who to deal with there; left empty, the business's
+    /// name.
     pub name: String,
+    /// A person unless given. Left out when changing a customer, the kind
+    /// and company stay as they were.
+    #[serde(default)]
+    pub kind: Option<CustomerKind>,
+    /// A business's name, needed for one; a person's is ignored.
+    #[serde(default)]
+    pub company: Option<String>,
     pub email: Option<String>,
     pub phone: Option<String>,
     pub notes: Option<String>,
@@ -552,6 +580,9 @@ pub struct CustomerDetails {
     pub email: Option<String>,
     pub phone: Option<String>,
     pub address: Option<ShipTo>,
+    /// The business, for one; the invoice leads with it.
+    #[serde(default)]
+    pub company: Option<String>,
     /// Where the invoice is addressed, when not `address`.
     #[serde(default)]
     pub billing: Option<ShipTo>,

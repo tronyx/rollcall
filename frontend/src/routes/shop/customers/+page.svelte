@@ -19,7 +19,9 @@
 		inCustomerView,
 		owes,
 		sortCustomers,
-		type CustomerSort
+		type CustomerSort,
+		contactOf,
+		customerName
 	} from '#lib/util/customers.ts';
 	import { onMount } from 'svelte';
 	import { shipsTo } from '#lib/util/addresses.ts';
@@ -215,12 +217,12 @@
 							class="flex size-10 shrink-0 items-center justify-center rounded-full bg-accent-100 font-mono text-sm font-bold text-accent-800 ring-1 ring-accent-200 dark:bg-accent-950 dark:text-accent-200 dark:ring-accent-900"
 							aria-hidden="true"
 						>
-							{initials(c.name)}
+							{initials(customerName(c))}
 						</span>
 						<span class="min-w-0 flex-1">
-							<span class="block truncate font-semibold">{c.name}</span>
+							<span class="block truncate font-semibold">{customerName(c)}</span>
 							<span class="block truncate text-sm text-slate-600 dark:text-slate-300">
-								{[c.email, place(c)].filter(Boolean).join(' · ') || ' '}
+								{[contactOf(c), c.email, place(c)].filter(Boolean).join(' · ') || ' '}
 							</span>
 						</span>
 						<span
