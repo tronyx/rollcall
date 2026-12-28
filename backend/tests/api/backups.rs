@@ -401,7 +401,8 @@ async fn older_backup_delivery(streamed: bool) {
                     }
                 }
                 assert_ne!(out, text);
-                assert!(!out.contains("delivery_method"));
+                // The order's history names it too, inside its own text.
+                assert!(!out.contains("\"delivery_method\":"));
                 return (n, out.into_bytes());
             }
             let mut data: Value = serde_json::from_slice(&d).unwrap();

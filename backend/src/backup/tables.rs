@@ -905,6 +905,23 @@ pub const TABLES: &[Table] = &[
             ("deleted_at", Kind::Time),
         ],
     },
+    // The Shop's history of changes to orders and payments. Older backups
+    // have none: a restore leaves it empty.
+    Table {
+        name: "shop_history",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("owner_id", Kind::Uuid),
+            ("actor_id", Kind::Uuid),
+            ("via", Kind::Text),
+            ("at", Kind::Time),
+            ("entity", Kind::Text),
+            ("entity_id", Kind::Uuid),
+            ("order_id", Kind::Uuid),
+            ("action", Kind::Text),
+            ("changes", Kind::Text),
+        ],
+    },
     Table {
         name: "payment_methods",
         columns: &[

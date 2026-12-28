@@ -17,7 +17,10 @@ use crate::{
         Address, DeliveryMethod, EtsyStatus, NewAddress, NewCustomer, NewOrder, NewOrderLine,
         OrderStatus,
     },
-    repo::{etsy as repo, orders},
+    repo::{
+        etsy as repo,
+        orders::{self, By},
+    },
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{DateTime, Utc};
@@ -725,28 +728,21 @@ async fn moved_on(
         }
         // Shipped on Etsy, so it ships, whatever it was set to here: its
         // carrier and tracking number then show.
-        pool.run(
-            q("UPDATE orders SET delivery_method = 'ship' WHERE id = $1 AND owner_id = $2")
-                .bind(id)
-                .bind(me),
+        let s = r.shipment();
+        orders::shipped_elsewhere(
+            pool,
+            By::etsy(me),
+            id,
+            s.and_then(|s| some(&s.carrier_name)).map(|c| clip(&c, 100)),
+            s.and_then(|s| some(&s.tracking_code))
+                .map(|t| clip(&t, 200)),
         )
         .await?;
-        if let Some(s) = r.shipment() {
-            pool.run(
-                q("UPDATE orders SET carrier = coalesce(carrier, $3), \
-                   tracking = coalesce(tracking, $4) WHERE id = $1 AND owner_id = $2")
-                .bind(id)
-                .bind(me)
-                .bind(some(&s.carrier_name).map(|c| clip(&c, 100)))
-                .bind(some(&s.tracking_code).map(|t| clip(&t, 200))),
-            )
-            .await?;
-        }
         Shipped
     } else {
         return Ok(Applied::Nothing);
     };
-    orders::set_status(pool, me, id, to, Some("On Etsy")).await?;
+    orders::set_status(pool, By::etsy(me), id, to, Some("On Etsy")).await?;
     Ok(Applied::Updated)
 }
 
@@ -907,7 +903,7 @@ async fn add(pool: &Db, me: Uuid, r: &Receipt) -> AppResult<()> {
         .map(|d| d.date_naive());
     let order = orders::create(
         pool,
-        me,
+        By::etsy(me),
         &NewOrder {
             customer_id: Some(customer),
             address_id,

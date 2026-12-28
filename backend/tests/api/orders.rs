@@ -1597,6 +1597,115 @@ async fn a_save_from_a_stale_page_is_refused() {
     assert_eq!(status, StatusCode::OK);
 }
 
+/// Every change to an order and its payments is kept: who made it, when,
+/// and each field before and after. A save that changes nothing adds
+/// nothing, and the history outlives the order.
+#[tokio::test]
+async fn an_order_keeps_its_history() {
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+    let me: uuid::Uuid = pool
+        .scalar(rollcall::db::q(
+            "SELECT id FROM users WHERE username = 'tester'",
+        ))
+        .await
+        .unwrap();
+    let history = |id: String| {
+        let app = app.clone();
+        async move {
+            let (status, h) = call(&app, Method::GET, &format!("/orders/{id}/history"), None).await;
+            assert_eq!(status, StatusCode::OK, "{h}");
+            h.as_array().unwrap().clone()
+        }
+    };
+    let (_, o) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(json!({ "items": [{ "description": "Vase", "unit_price": 10 }] })),
+    )
+    .await;
+    let id = o["id"].as_str().unwrap().to_string();
+    let h = history(id.clone()).await;
+    assert_eq!(h.len(), 1, "{h:?}");
+    assert_eq!(h[0]["action"], "created");
+    assert_eq!(h[0]["entity"], "order");
+    assert_eq!(h[0]["actor_id"], me.to_string());
+    assert_eq!(h[0]["actor_name"], "tester");
+    assert_eq!(h[0]["via"], Value::Null);
+    assert_eq!(h[0]["changes"]["status"], json!([null, "quote"]));
+
+    // A change says what it was; the same save again adds nothing.
+    let body = json!({ "notes": "Blue", "items": [{ "id": o["items"][0]["id"], "description": "Vase", "unit_price": 12 }] });
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/orders/{id}"),
+        Some(body.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = call(&app, Method::PUT, &format!("/orders/{id}"), Some(body)).await;
+    assert_eq!(status, StatusCode::OK);
+    let h = history(id.clone()).await;
+    assert_eq!(h.len(), 2, "{h:?}");
+    // Newest first.
+    assert_eq!(h[0]["action"], "changed");
+    assert_eq!(h[0]["changes"]["notes"], json!([null, "Blue"]));
+    assert_eq!(h[0]["changes"]["items"][0][0]["unit_price"], 10.0);
+    assert_eq!(h[0]["changes"]["items"][1][0]["unit_price"], 12.0);
+    assert_eq!(h[0]["changes"].get("status"), None);
+
+    // Its status, and a payment made and taken back.
+    call(
+        &app,
+        Method::POST,
+        &format!("/orders/{id}/status"),
+        Some(json!({ "status": "confirmed", "note": "Paid" })),
+    )
+    .await;
+    let (_, paid) = call(
+        &app,
+        Method::POST,
+        &format!("/orders/{id}/payments"),
+        Some(json!({ "amount": 5, "method": "Cash", "paid_on": "2026-12-20" })),
+    )
+    .await;
+    let payment = paid["payments"][0]["id"].as_str().unwrap().to_string();
+    let (status, _) = call(
+        &app,
+        Method::DELETE,
+        &format!("/orders/{id}/payments/{payment}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let h = history(id.clone()).await;
+    assert_eq!(h.len(), 5, "{h:?}");
+    assert_eq!(h[2]["action"], "status");
+    assert_eq!(h[2]["changes"]["status"], json!(["quote", "confirmed"]));
+    assert_eq!(h[2]["changes"]["note"], json!([null, "Paid"]));
+    assert_eq!(h[1]["entity"], "payment");
+    assert_eq!(h[1]["action"], "created");
+    assert_eq!(h[1]["changes"]["amount"], json!([null, 5.0]));
+    assert_eq!(h[1]["changes"]["method"], json!([null, "Cash"]));
+    assert_eq!(h[0]["entity"], "payment");
+    assert_eq!(h[0]["action"], "deleted");
+    assert_eq!(h[0]["changes"]["amount"], json!([5.0, null]));
+
+    // Deleting the order is kept too, and the history stays.
+    let (status, _) = call(&app, Method::DELETE, &format!("/orders/{id}"), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let kept: i64 = pool
+        .scalar(
+            rollcall::db::q("SELECT count(*) FROM shop_history WHERE order_id = $1")
+                .bind(uuid::Uuid::parse_str(&id).unwrap()),
+        )
+        .await
+        .unwrap();
+    assert_eq!(kept, 6);
+}
+
 /// A print whose pieces you set charges an order only its pieces out of
 /// those: 1 earring of a plate of 14 is 1/14 of it. Without them it is as
 /// before, also when Rollcall found the objects on the plate, and pieces
