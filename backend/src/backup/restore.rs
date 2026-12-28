@@ -890,6 +890,17 @@ async fn finish_tables(tx: &mut Tx, has_roles: bool, has_delivery: bool) -> Resu
             "UPDATE user_settings SET tax_enabled = FALSE WHERE tax_enabled IS NULL",
             "leaving tax off for older settings",
         ),
+        // From before the importer said who collected an Etsy order's tax,
+        // as the database migration marks them.
+        (
+            "UPDATE orders SET tax_collected_by = CASE \
+             WHEN upper(trim((SELECT a.country_code FROM customer_addresses a \
+             WHERE a.id = orders.address_id))) = 'US' THEN 'marketplace' \
+             ELSE 'unknown' END \
+             WHERE source = 'Etsy' AND external_ref IS NOT NULL AND tax > 0 \
+             AND tax_collected_by = 'seller'",
+            "saying who collected older Etsy orders' tax",
+        ),
     ] {
         tx.run(q(sql)).await.context(what)?;
     }
