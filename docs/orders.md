@@ -124,6 +124,12 @@ A quote shows its customer as they are now. Once an order is confirmed it keeps 
 
 ![Editing a customer, with their addresses](images/customer-edit.png)
 
+## 🤝 Sharing the shop
+
+Under **Settings › Shop**, **People** shares your shop with other logins on this Rollcall. Add someone by their username, as **Staff** or a **Viewer**. Staff work the shop's orders, customers and payments, email its invoices and run an Etsy sync. Viewers look at all of it and change nothing. Only you change the shop's settings, payment methods, Etsy connection and who is in it. **Remove** takes someone out.
+
+Someone you add works in your shop instead of their own: the Shop menu says whose shop it is, and their **Settings › Shop** says who sets it up. Everything they do is in each order's **History** under their name. Someone works in one shop at a time, so a login already in a shop, or sharing their own, can't be added. Their own orders and customers stay as they were, and come back when they're taken out.
+
 ## 🛒 Etsy
 
 Your Etsy orders can come into Rollcall by themselves. Every 15 minutes, Rollcall reads your shop's orders:

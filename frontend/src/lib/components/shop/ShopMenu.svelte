@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import MenuIcon, { type IconName } from '#lib/components/MenuIcon.svelte';
+	import { prefs } from '#lib/state/prefs.svelte.ts';
 
 	// The Shop's own menu, like the one in Settings: down the left from tablet
 	// width up, and a picker above the page on a phone. Each item is its own
@@ -63,6 +64,15 @@
 <nav aria-label="Shop" class="hidden md:block print:hidden">
 	<div class="sticky top-[calc(var(--header-h)+1rem)]">
 		<p class="eyebrow mb-2 px-3">Shop</p>
+		{#if prefs.shop && prefs.shop.role !== 'owner'}
+			<!-- Someone working in another login's shop. -->
+			<p class="mb-2 px-3 text-sm">
+				<span class="font-medium">{prefs.shop.owner_name}'s shop</span>
+				<span class="block text-xs text-slate-500 dark:text-slate-400">
+					{prefs.shop.role === 'staff' ? 'Staff' : 'Viewer'}
+				</span>
+			</p>
+		{/if}
 		<ul class="space-y-0.5">
 			{#each items as i (i.href)}
 				{@const on = current === i}

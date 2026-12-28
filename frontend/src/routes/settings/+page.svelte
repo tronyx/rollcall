@@ -7,7 +7,7 @@
 	import MenuIcon, { type IconName } from '#lib/components/MenuIcon.svelte';
 	import { session, viewOnly } from '#lib/state/session.svelte.ts';
 	import ReorderSettings from '#lib/components/ReorderSettings.svelte';
-	import { prefs } from '#lib/state/prefs.svelte.ts';
+	import { ownsShop, prefs } from '#lib/state/prefs.svelte.ts';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import { onMount } from 'svelte';
 	import { okToLeave } from '#lib/state/unsaved.svelte.ts';
@@ -221,6 +221,14 @@
 					<GeneralSettings bind:settings />
 				</section>
 				<section class="card mt-4" data-write-all><ReorderSettings /></section>
+			{:else if active === 'orders' && !ownsShop() && prefs.shop}
+				<section class="card">
+					<p class="text-sm text-slate-600 dark:text-slate-300">
+						You work in {prefs.shop.owner_name}'s shop as {prefs.shop.role === 'staff'
+							? 'staff'
+							: 'a viewer'}. {prefs.shop.owner_name} sets it up.
+					</p>
+				</section>
 			{:else if active === 'orders'}
 				<section class="card" data-write-all>
 					{#await import('#lib/components/OrdersSettings.svelte') then { default: OrdersSettings }}<OrdersSettings
@@ -242,6 +250,10 @@
 					<section class="card mt-4" data-write-all>
 						{#await import('#lib/components/PaymentMethodsSettings.svelte') then { default: PaymentMethodsSettings }}<PaymentMethodsSettings
 								currency={settings?.default_currency}
+							/>{:catch}<LoadFailed inline />{/await}
+					</section>
+					<section class="card mt-4" data-write-all>
+						{#await import('#lib/components/ShopMembersSettings.svelte') then { default: ShopMembersSettings }}<ShopMembersSettings
 							/>{:catch}<LoadFailed inline />{/await}
 					</section>
 				{/if}

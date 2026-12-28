@@ -25,6 +25,15 @@ impl By {
         }
     }
 
+    /// A change a member makes in the shop they work in.
+    pub fn member(shop: Uuid, actor: Uuid) -> Self {
+        Self {
+            shop,
+            actor: Some(actor),
+            via: None,
+        }
+    }
+
     /// A change Etsy brought into the shop.
     pub fn etsy(shop: Uuid) -> Self {
         Self {

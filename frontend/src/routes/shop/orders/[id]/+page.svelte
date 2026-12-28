@@ -26,7 +26,7 @@
 	import OrderStatusCard from '#lib/components/shop/OrderStatusCard.svelte';
 	import { dateOnly, localToday } from '#lib/util/format.ts';
 	import OrderTotals from '#lib/components/shop/OrderTotals.svelte';
-	import { canWrite } from '#lib/state/session.svelte.ts';
+	import { canWorkShop } from '#lib/state/prefs.svelte.ts';
 	import {
 		blankOrder,
 		DELIVERY_METHODS,
@@ -405,7 +405,7 @@
 	}
 
 	const hint = 'text-xs text-slate-500 dark:text-slate-400';
-	const write = $derived(canWrite());
+	const write = $derived(canWorkShop());
 </script>
 
 <svelte:head>

@@ -7,6 +7,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { session } from '#lib/state/session.svelte.ts';
 import { fakeServer } from '#lib/testing/server.ts';
+import { prefs } from '#lib/state/prefs.svelte.ts';
 import Page from './+page.svelte';
 
 vi.mock('$app/paths', () => ({ resolve: (p: string) => p, asset: (p: string) => p }));
@@ -80,6 +81,17 @@ describe('archiving a customer', () => {
 		await waitFor(() => expect(asked.some((a) => a.path === '/customers/c1/archive')).toBe(true));
 		await user.click(await within(dialog).findByRole('button', { name: 'Unarchive' }));
 		await waitFor(() => expect(asked.some((a) => a.path === '/customers/c1/unarchive')).toBe(true));
+	});
+
+	it('lets a viewer of the shop look but not change it', async () => {
+		prefs.shop = { owner_id: 'u9', owner_name: 'alice', role: 'viewer' };
+		open();
+		const user = userEvent.setup();
+		await user.click(await screen.findByText('Dana'));
+		const dialog = await screen.findByRole('dialog');
+		expect(within(dialog).queryByRole('button', { name: 'Archive' })).toBeNull();
+		expect(within(dialog).queryByRole('button', { name: 'Edit' })).toBeNull();
+		prefs.shop = null;
 	});
 
 	it('still deletes a customer with no orders', async () => {

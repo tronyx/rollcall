@@ -905,6 +905,16 @@ pub const TABLES: &[Table] = &[
             ("deleted_at", Kind::Time),
         ],
     },
+    // Who each shop is shared with.
+    Table {
+        name: "shop_members",
+        columns: &[
+            ("user_id", Kind::Uuid),
+            ("owner_id", Kind::Uuid),
+            ("role", Kind::Text),
+            ("created_at", Kind::Time),
+        ],
+    },
     // How many order numbers each shop has given out. Older backups have
     // none: new orders then number on from the highest one.
     Table {

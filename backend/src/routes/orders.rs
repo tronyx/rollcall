@@ -2,12 +2,13 @@ use crate::openapi::area;
 use crate::{
     AppState,
     auth::CurrentUser,
-    error::AppResult,
+    error::{AppError, AppResult},
     models::{
         Customer, EmailInvoice, EtsyCallback, EtsyConnect, EtsyConnectUrl, EtsyStatus, EtsySync,
         HistoryEntry, InvoiceEmailSettings, InvoiceSettings, LinkOrderPrint, MarkPrinted,
-        NewAddress, NewCustomer, NewOrder, NewPayment, NewPaymentMethod, Order, OrderFilter,
-        OrderSettings, PaymentMethod, SaveEtsy, SetOrderStatus,
+        NewAddress, NewCustomer, NewOrder, NewPayment, NewPaymentMethod, NewShopMember, Order,
+        OrderFilter, OrderSettings, PaymentMethod, SaveEtsy, SetOrderStatus, ShopAccess,
+        ShopMember, ShopRole, User,
     },
     repo::orders,
 };
@@ -22,11 +23,76 @@ use utoipa_axum::{
 };
 use uuid::Uuid;
 
+/// The signed-in login and the shop it works in: the one it was added to,
+/// else its own. Every Shop route reads and writes that shop; what the
+/// login may do there is its role.
+pub struct InShop {
+    pub user: User,
+    pub access: ShopAccess,
+}
+
+impl InShop {
+    /// The shop, for reading: everyone in it may look.
+    fn id(&self) -> Uuid {
+        self.access.owner_id
+    }
+
+    /// The shop, for working its orders, customers and payments: its owner
+    /// and staff.
+    fn writer(&self) -> AppResult<Uuid> {
+        if self.access.role == ShopRole::Viewer {
+            return Err(AppError::Forbidden(format!(
+                "You can look at {}'s shop, but not change it.",
+                self.access.owner_name
+            )));
+        }
+        Ok(self.access.owner_id)
+    }
+
+    /// Who's making a change, and in which shop.
+    fn by(&self) -> AppResult<orders::By> {
+        let shop = self.writer()?;
+        Ok(if shop == self.user.id {
+            orders::By::user(shop)
+        } else {
+            orders::By::member(shop, self.user.id)
+        })
+    }
+
+    /// The shop, for what only its owner does: its settings, payment
+    /// methods, Etsy and who's in it.
+    fn owner(&self) -> AppResult<Uuid> {
+        if self.access.role != ShopRole::Owner {
+            return Err(AppError::Forbidden(format!(
+                "Only {} changes the shop's settings.",
+                self.access.owner_name
+            )));
+        }
+        Ok(self.access.owner_id)
+    }
+}
+
+impl axum::extract::FromRequestParts<AppState> for InShop {
+    type Rejection = AppError;
+
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let CurrentUser(user) = CurrentUser::from_request_parts(parts, state).await?;
+        let access = orders::shop_of(&state.pool, user.id).await?;
+        Ok(Self { user, access })
+    }
+}
+
 pub fn routes() -> OpenApiRouter<AppState> {
     area(
         "Orders",
         OpenApiRouter::default()
             .routes(routes!(get_settings, put_settings))
+            .routes(routes!(shop))
+            .routes(routes!(members, add_member))
+            .routes(routes!(remove_member))
             .routes(routes!(get_invoice_settings, put_invoice_settings))
             .routes(routes!(get_email_settings, put_email_settings))
             // A PDF of up to 5 MB, in base64, and the message: more than
@@ -70,9 +136,9 @@ pub fn routes() -> OpenApiRouter<AppState> {
 )]
 async fn get_invoice_settings(
     State(s): State<AppState>,
-    CurrentUser(me): CurrentUser,
+    shop: InShop,
 ) -> AppResult<Json<InvoiceSettings>> {
-    Ok(Json(orders::invoice_settings(&s.pool, me.id).await?))
+    Ok(Json(orders::invoice_settings(&s.pool, shop.id()).await?))
 }
 
 #[utoipa::path(
@@ -83,11 +149,12 @@ async fn get_invoice_settings(
 )]
 async fn put_invoice_settings(
     State(s): State<AppState>,
-    CurrentUser(me): CurrentUser,
+    shop: InShop,
     Json(body): Json<InvoiceSettings>,
 ) -> AppResult<Json<InvoiceSettings>> {
+    let me = shop.owner()?;
     Ok(Json(
-        orders::set_invoice_settings(&s.pool, me.id, &body).await?,
+        orders::set_invoice_settings(&s.pool, me, &body).await?,
     ))
 }
 
@@ -99,9 +166,9 @@ async fn put_invoice_settings(
 )]
 async fn get_email_settings(
     State(s): State<AppState>,
-    CurrentUser(me): CurrentUser,
+    shop: InShop,
 ) -> AppResult<Json<InvoiceEmailSettings>> {
-    Ok(Json(orders::email_settings(&s.pool, me.id).await?))
+    Ok(Json(orders::email_settings(&s.pool, shop.id()).await?))
 }
 
 #[utoipa::path(
@@ -112,12 +179,11 @@ async fn get_email_settings(
 )]
 async fn put_email_settings(
     State(s): State<AppState>,
-    CurrentUser(me): CurrentUser,
+    shop: InShop,
     Json(body): Json<InvoiceEmailSettings>,
 ) -> AppResult<Json<InvoiceEmailSettings>> {
-    Ok(Json(
-        orders::set_email_settings(&s.pool, me.id, &body).await?,
-    ))
+    let me = shop.owner()?;
+    Ok(Json(orders::set_email_settings(&s.pool, me, &body).await?))
 }
 
 #[utoipa::path(
@@ -133,13 +199,76 @@ async fn put_email_settings(
 )]
 async fn email_invoice(
     State(s): State<AppState>,
-    CurrentUser(me): CurrentUser,
+    shop: InShop,
     Path(id): Path<Uuid>,
     Json(body): Json<EmailInvoice>,
 ) -> AppResult<Json<Order>> {
     Ok(Json(
-        orders::email(&s.pool, orders::By::user(me.id), me.is_admin, id, &body).await?,
+        orders::email(&s.pool, shop.by()?, shop.user.is_admin, id, &body).await?,
     ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/orders/shop",
+    summary = "The shop you work in, and your role in it",
+    description = "Your own, unless its owner added you to theirs: then `role` is `staff` \
+                   (works its orders, customers and payments) or `viewer` (looks only), and \
+                   every Shop route works in that shop.",
+    responses((status = 200, body = ShopAccess)),
+)]
+async fn shop(shop: InShop) -> AppResult<Json<ShopAccess>> {
+    Ok(Json(shop.access))
+}
+
+#[utoipa::path(
+    get,
+    path = "/orders/members",
+    summary = "Who your shop is shared with",
+    description = "Only the shop's owner sees this.",
+    responses((status = 200, body = [ShopMember])),
+)]
+async fn members(State(s): State<AppState>, shop: InShop) -> AppResult<Json<Vec<ShopMember>>> {
+    let me = shop.owner()?;
+    Ok(Json(orders::members(&s.pool, me).await?))
+}
+
+#[utoipa::path(
+    post,
+    path = "/orders/members",
+    summary = "Share your shop with another login, as staff or a viewer",
+    description = "By their username. Someone works in one shop at a time: 400 when they're \
+                   in one already, or share their own. Their own shop data stays, untouched, \
+                   until they're taken out.",
+    request_body = NewShopMember,
+    responses((status = 201, body = ShopMember)),
+)]
+async fn add_member(
+    State(s): State<AppState>,
+    shop: InShop,
+    Json(body): Json<NewShopMember>,
+) -> AppResult<(StatusCode, Json<ShopMember>)> {
+    let me = shop.owner()?;
+    Ok((
+        StatusCode::CREATED,
+        Json(orders::add_member(&s.pool, me, &body).await?),
+    ))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/orders/members/{user_id}",
+    summary = "Take someone out of your shop: they're back in their own",
+    responses((status = 204)),
+)]
+async fn remove_member(
+    State(s): State<AppState>,
+    shop: InShop,
+    Path(user_id): Path<Uuid>,
+) -> AppResult<StatusCode> {
+    let me = shop.owner()?;
+    orders::remove_member(&s.pool, me, user_id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[utoipa::path(
@@ -148,11 +277,8 @@ async fn email_invoice(
     summary = "Whether Orders is turned on for you",
     responses((status = 200, body = OrderSettings)),
 )]
-async fn get_settings(
-    State(s): State<AppState>,
-    CurrentUser(me): CurrentUser,
-) -> AppResult<Json<OrderSettings>> {
-    Ok(Json(orders::settings(&s.pool, me.id).await?))
+async fn get_settings(State(s): State<AppState>, shop: InShop) -> AppResult<Json<OrderSettings>> {
+    Ok(Json(orders::settings(&s.pool, shop.id()).await?))
 }
 
 #[utoipa::path(
@@ -163,10 +289,11 @@ async fn get_settings(
 )]
 async fn put_settings(
     State(s): State<AppState>,
-    CurrentUser(me): CurrentUser,
+    shop: InShop,
     Json(body): Json<OrderSettings>,
 ) -> AppResult<Json<OrderSettings>> {
-    Ok(Json(orders::set_settings(&s.pool, me.id, &body).await?))
+    let me = shop.owner()?;
+    Ok(Json(orders::set_settings(&s.pool, me, &body).await?))
 }
 
 #[utoipa::path(
@@ -178,10 +305,10 @@ async fn put_settings(
 )]
 async fn list(
     State(s): State<AppState>,
-    CurrentUser(me): CurrentUser,
+    shop: InShop,
     Query(f): Query<OrderFilter>,
 ) -> AppResult<Json<Vec<Order>>> {
-    Ok(Json(orders::list(&s.pool, me.id, &f).await?))
+    Ok(Json(orders::list(&s.pool, shop.id(), &f).await?))
 }
 
 #[utoipa::path(
@@ -192,12 +319,12 @@ async fn list(
 )]
 async fn create(
     State(s): State<AppState>,
-    CurrentUser(me): CurrentUser,
+    shop: InShop,
     Json(body): Json<NewOrder>,
 ) -> AppResult<(StatusCode, Json<Order>)> {
     Ok((
         StatusCode::CREATED,
-        Json(orders::create(&s.pool, orders::By::user(me.id), &body).await?),
+        Json(orders::create(&s.pool, shop.by()?, &body).await?),
     ))
 }
 
@@ -209,10 +336,10 @@ async fn create(
 )]
 async fn show(
     State(s): State<AppState>,
-    CurrentUser(me): CurrentUser,
+    shop: InShop,
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<Order>> {
-    Ok(Json(orders::get(&s.pool, me.id, id).await?))
+    Ok(Json(orders::get(&s.pool, shop.id(), id).await?))
 }
 
 #[utoipa::path(
@@ -223,13 +350,11 @@ async fn show(
 )]
 async fn update(
     State(s): State<AppState>,
-    CurrentUser(me): CurrentUser,
+    shop: InShop,
     Path(id): Path<Uuid>,
     Json(body): Json<NewOrder>,
 ) -> AppResult<Json<Order>> {
-    Ok(Json(
-        orders::update(&s.pool, orders::By::user(me.id), id, &body).await?,
-    ))
+    Ok(Json(orders::update(&s.pool, shop.by()?, id, &body).await?))
 }
 
 #[utoipa::path(
@@ -240,12 +365,10 @@ async fn update(
 )]
 async fn archive(
     State(s): State<AppState>,
-    CurrentUser(me): CurrentUser,
+    shop: InShop,
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<Order>> {
-    Ok(Json(
-        orders::archive(&s.pool, orders::By::user(me.id), id, true).await?,
-    ))
+    Ok(Json(orders::archive(&s.pool, shop.by()?, id, true).await?))
 }
 
 #[utoipa::path(
@@ -256,12 +379,10 @@ async fn archive(
 )]
 async fn unarchive(
     State(s): State<AppState>,
-    CurrentUser(me): CurrentUser,
+    shop: InShop,
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<Order>> {
-    Ok(Json(
-        orders::archive(&s.pool, orders::By::user(me.id), id, false).await?,
-    ))
+    Ok(Json(orders::archive(&s.pool, shop.by()?, id, false).await?))
 }
 
 #[utoipa::path(
@@ -272,19 +393,12 @@ async fn unarchive(
 )]
 async fn set_status(
     State(s): State<AppState>,
-    CurrentUser(me): CurrentUser,
+    shop: InShop,
     Path(id): Path<Uuid>,
     Json(body): Json<SetOrderStatus>,
 ) -> AppResult<Json<Order>> {
     Ok(Json(
-        orders::set_status(
-            &s.pool,
-            orders::By::user(me.id),
-            id,
-            body.status,
-            body.note.as_deref(),
-        )
-        .await?,
+        orders::set_status(&s.pool, shop.by()?, id, body.status, body.note.as_deref()).await?,
     ))
 }
 
@@ -296,11 +410,11 @@ async fn set_status(
 )]
 async fn refresh_details(
     State(s): State<AppState>,
-    CurrentUser(me): CurrentUser,
+    shop: InShop,
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<Order>> {
     Ok(Json(
-        orders::refresh_details(&s.pool, orders::By::user(me.id), id).await?,
+        orders::refresh_details(&s.pool, shop.by()?, id).await?,
     ))
 }
 
@@ -312,10 +426,10 @@ async fn refresh_details(
 )]
 async fn history(
     State(s): State<AppState>,
-    CurrentUser(me): CurrentUser,
+    shop: InShop,
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<Vec<HistoryEntry>>> {
-    Ok(Json(orders::order_history(&s.pool, me.id, id).await?))
+    Ok(Json(orders::order_history(&s.pool, shop.id(), id).await?))
 }
 
 #[utoipa::path(
@@ -326,12 +440,12 @@ async fn history(
 )]
 async fn link_print(
     State(s): State<AppState>,
-    CurrentUser(me): CurrentUser,
+    shop: InShop,
     Path((id, item_id)): Path<(Uuid, Uuid)>,
     Json(body): Json<LinkOrderPrint>,
 ) -> AppResult<Json<Order>> {
     Ok(Json(
-        orders::link_print(&s.pool, orders::By::user(me.id), id, item_id, &body).await?,
+        orders::link_print(&s.pool, shop.by()?, id, item_id, &body).await?,
     ))
 }
 
@@ -343,12 +457,12 @@ async fn link_print(
 )]
 async fn mark_printed(
     State(s): State<AppState>,
-    CurrentUser(me): CurrentUser,
+    shop: InShop,
     Path((id, item_id)): Path<(Uuid, Uuid)>,
     Json(body): Json<MarkPrinted>,
 ) -> AppResult<Json<Order>> {
     Ok(Json(
-        orders::set_printed_by_hand(&s.pool, orders::By::user(me.id), id, item_id, &body).await?,
+        orders::set_printed_by_hand(&s.pool, shop.by()?, id, item_id, &body).await?,
     ))
 }
 
@@ -360,11 +474,11 @@ async fn mark_printed(
 )]
 async fn unlink_print(
     State(s): State<AppState>,
-    CurrentUser(me): CurrentUser,
+    shop: InShop,
     Path((id, item_id, print_id)): Path<(Uuid, Uuid, Uuid)>,
 ) -> AppResult<Json<Order>> {
     Ok(Json(
-        orders::unlink_print(&s.pool, orders::By::user(me.id), id, item_id, print_id).await?,
+        orders::unlink_print(&s.pool, shop.by()?, id, item_id, print_id).await?,
     ))
 }
 
@@ -374,11 +488,8 @@ async fn unlink_print(
     summary = "Your customers",
     responses((status = 200, body = [Customer])),
 )]
-async fn customers(
-    State(s): State<AppState>,
-    CurrentUser(me): CurrentUser,
-) -> AppResult<Json<Vec<Customer>>> {
-    Ok(Json(orders::customers(&s.pool, me.id).await?))
+async fn customers(State(s): State<AppState>, shop: InShop) -> AppResult<Json<Vec<Customer>>> {
+    Ok(Json(orders::customers(&s.pool, shop.id()).await?))
 }
 
 #[utoipa::path(
@@ -389,12 +500,13 @@ async fn customers(
 )]
 async fn create_customer(
     State(s): State<AppState>,
-    CurrentUser(me): CurrentUser,
+    shop: InShop,
     Json(body): Json<NewCustomer>,
 ) -> AppResult<(StatusCode, Json<Customer>)> {
+    let me = shop.writer()?;
     Ok((
         StatusCode::CREATED,
-        Json(orders::create_customer(&s.pool, me.id, &body).await?),
+        Json(orders::create_customer(&s.pool, me, &body).await?),
     ))
 }
 
@@ -406,10 +518,10 @@ async fn create_customer(
 )]
 async fn customer(
     State(s): State<AppState>,
-    CurrentUser(me): CurrentUser,
+    shop: InShop,
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<Customer>> {
-    Ok(Json(orders::customer(&s.pool, me.id, id).await?))
+    Ok(Json(orders::customer(&s.pool, shop.id(), id).await?))
 }
 
 #[utoipa::path(
@@ -420,13 +532,12 @@ async fn customer(
 )]
 async fn update_customer(
     State(s): State<AppState>,
-    CurrentUser(me): CurrentUser,
+    shop: InShop,
     Path(id): Path<Uuid>,
     Json(body): Json<NewCustomer>,
 ) -> AppResult<Json<Customer>> {
-    Ok(Json(
-        orders::update_customer(&s.pool, me.id, id, &body).await?,
-    ))
+    let me = shop.writer()?;
+    Ok(Json(orders::update_customer(&s.pool, me, id, &body).await?))
 }
 
 #[utoipa::path(
@@ -437,12 +548,11 @@ async fn update_customer(
 )]
 async fn archive_customer(
     State(s): State<AppState>,
-    CurrentUser(me): CurrentUser,
+    shop: InShop,
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<Customer>> {
-    Ok(Json(
-        orders::archive_customer(&s.pool, me.id, id, true).await?,
-    ))
+    let me = shop.writer()?;
+    Ok(Json(orders::archive_customer(&s.pool, me, id, true).await?))
 }
 
 #[utoipa::path(
@@ -453,11 +563,12 @@ async fn archive_customer(
 )]
 async fn unarchive_customer(
     State(s): State<AppState>,
-    CurrentUser(me): CurrentUser,
+    shop: InShop,
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<Customer>> {
+    let me = shop.writer()?;
     Ok(Json(
-        orders::archive_customer(&s.pool, me.id, id, false).await?,
+        orders::archive_customer(&s.pool, me, id, false).await?,
     ))
 }
 
@@ -469,10 +580,11 @@ async fn unarchive_customer(
 )]
 async fn remove_customer(
     State(s): State<AppState>,
-    CurrentUser(me): CurrentUser,
+    shop: InShop,
     Path(id): Path<Uuid>,
 ) -> AppResult<StatusCode> {
-    orders::delete_customer(&s.pool, me.id, id).await?;
+    let me = shop.writer()?;
+    orders::delete_customer(&s.pool, me, id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -484,13 +596,14 @@ async fn remove_customer(
 )]
 async fn add_address(
     State(s): State<AppState>,
-    CurrentUser(me): CurrentUser,
+    shop: InShop,
     Path(id): Path<Uuid>,
     Json(body): Json<NewAddress>,
 ) -> AppResult<(StatusCode, Json<Customer>)> {
+    let me = shop.writer()?;
     Ok((
         StatusCode::CREATED,
-        Json(orders::add_address(&s.pool, me.id, id, &body).await?),
+        Json(orders::add_address(&s.pool, me, id, &body).await?),
     ))
 }
 
@@ -502,12 +615,13 @@ async fn add_address(
 )]
 async fn update_address(
     State(s): State<AppState>,
-    CurrentUser(me): CurrentUser,
+    shop: InShop,
     Path((id, address_id)): Path<(Uuid, Uuid)>,
     Json(body): Json<NewAddress>,
 ) -> AppResult<Json<Customer>> {
+    let me = shop.writer()?;
     Ok(Json(
-        orders::update_address(&s.pool, me.id, id, address_id, &body).await?,
+        orders::update_address(&s.pool, me, id, address_id, &body).await?,
     ))
 }
 
@@ -519,11 +633,12 @@ async fn update_address(
 )]
 async fn remove_address(
     State(s): State<AppState>,
-    CurrentUser(me): CurrentUser,
+    shop: InShop,
     Path((id, address_id)): Path<(Uuid, Uuid)>,
 ) -> AppResult<Json<Customer>> {
+    let me = shop.writer()?;
     Ok(Json(
-        orders::delete_address(&s.pool, me.id, id, address_id).await?,
+        orders::delete_address(&s.pool, me, id, address_id).await?,
     ))
 }
 
@@ -535,13 +650,13 @@ async fn remove_address(
 )]
 async fn add_payment(
     State(s): State<AppState>,
-    CurrentUser(me): CurrentUser,
+    shop: InShop,
     Path(id): Path<Uuid>,
     Json(body): Json<NewPayment>,
 ) -> AppResult<(StatusCode, Json<Order>)> {
     Ok((
         StatusCode::CREATED,
-        Json(orders::add_payment(&s.pool, orders::By::user(me.id), id, &body).await?),
+        Json(orders::add_payment(&s.pool, shop.by()?, id, &body).await?),
     ))
 }
 
@@ -553,11 +668,11 @@ async fn add_payment(
 )]
 async fn remove_payment(
     State(s): State<AppState>,
-    CurrentUser(me): CurrentUser,
+    shop: InShop,
     Path((id, payment_id)): Path<(Uuid, Uuid)>,
 ) -> AppResult<Json<Order>> {
     Ok(Json(
-        orders::delete_payment(&s.pool, orders::By::user(me.id), id, payment_id).await?,
+        orders::delete_payment(&s.pool, shop.by()?, id, payment_id).await?,
     ))
 }
 
@@ -569,9 +684,9 @@ async fn remove_payment(
 )]
 async fn payment_methods(
     State(s): State<AppState>,
-    CurrentUser(me): CurrentUser,
+    shop: InShop,
 ) -> AppResult<Json<Vec<PaymentMethod>>> {
-    Ok(Json(orders::payment_methods(&s.pool, me.id).await?))
+    Ok(Json(orders::payment_methods(&s.pool, shop.id()).await?))
 }
 
 #[utoipa::path(
@@ -582,12 +697,13 @@ async fn payment_methods(
 )]
 async fn add_payment_method(
     State(s): State<AppState>,
-    CurrentUser(me): CurrentUser,
+    shop: InShop,
     Json(body): Json<NewPaymentMethod>,
 ) -> AppResult<(StatusCode, Json<PaymentMethod>)> {
+    let me = shop.owner()?;
     Ok((
         StatusCode::CREATED,
-        Json(orders::add_payment_method(&s.pool, me.id, &body).await?),
+        Json(orders::add_payment_method(&s.pool, me, &body).await?),
     ))
 }
 
@@ -599,12 +715,13 @@ async fn add_payment_method(
 )]
 async fn update_payment_method(
     State(s): State<AppState>,
-    CurrentUser(me): CurrentUser,
+    shop: InShop,
     Path(id): Path<Uuid>,
     Json(body): Json<NewPaymentMethod>,
 ) -> AppResult<Json<PaymentMethod>> {
+    let me = shop.owner()?;
     Ok(Json(
-        orders::update_payment_method(&s.pool, me.id, id, &body).await?,
+        orders::update_payment_method(&s.pool, me, id, &body).await?,
     ))
 }
 
@@ -616,10 +733,11 @@ async fn update_payment_method(
 )]
 async fn remove_payment_method(
     State(s): State<AppState>,
-    CurrentUser(me): CurrentUser,
+    shop: InShop,
     Path(id): Path<Uuid>,
 ) -> AppResult<StatusCode> {
-    orders::delete_payment_method(&s.pool, me.id, id).await?;
+    let me = shop.owner()?;
+    orders::delete_payment_method(&s.pool, me, id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -629,11 +747,8 @@ async fn remove_payment_method(
     summary = "Your Etsy app and shop, and how reading its orders last went",
     responses((status = 200, body = EtsyStatus)),
 )]
-async fn etsy_status(
-    State(s): State<AppState>,
-    CurrentUser(me): CurrentUser,
-) -> AppResult<Json<EtsyStatus>> {
-    Ok(Json(crate::repo::etsy::status(&s.pool, me.id).await?))
+async fn etsy_status(State(s): State<AppState>, shop: InShop) -> AppResult<Json<EtsyStatus>> {
+    Ok(Json(crate::repo::etsy::status(&s.pool, shop.id()).await?))
 }
 
 #[utoipa::path(
@@ -647,10 +762,11 @@ async fn etsy_status(
 )]
 async fn save_etsy(
     State(s): State<AppState>,
-    CurrentUser(me): CurrentUser,
+    shop: InShop,
     Json(body): Json<SaveEtsy>,
 ) -> AppResult<Json<EtsyStatus>> {
-    Ok(Json(crate::repo::etsy::save(&s.pool, me.id, &body).await?))
+    let me = shop.owner()?;
+    Ok(Json(crate::repo::etsy::save(&s.pool, me, &body).await?))
 }
 
 #[utoipa::path(
@@ -660,11 +776,9 @@ async fn save_etsy(
     description = "The orders that came from Etsy stay.",
     responses((status = 204)),
 )]
-async fn remove_etsy(
-    State(s): State<AppState>,
-    CurrentUser(me): CurrentUser,
-) -> AppResult<StatusCode> {
-    crate::repo::etsy::delete(&s.pool, me.id).await?;
+async fn remove_etsy(State(s): State<AppState>, shop: InShop) -> AppResult<StatusCode> {
+    let me = shop.owner()?;
+    crate::repo::etsy::delete(&s.pool, me).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -679,10 +793,11 @@ async fn remove_etsy(
 )]
 async fn etsy_connect(
     State(s): State<AppState>,
-    CurrentUser(me): CurrentUser,
+    shop: InShop,
     Json(body): Json<EtsyConnect>,
 ) -> AppResult<Json<EtsyConnectUrl>> {
-    let url = crate::etsy::connect(&s.pool, me.id, &body.redirect_uri).await?;
+    let me = shop.owner()?;
+    let url = crate::etsy::connect(&s.pool, me, &body.redirect_uri).await?;
     Ok(Json(EtsyConnectUrl { url }))
 }
 
@@ -695,11 +810,12 @@ async fn etsy_connect(
 )]
 async fn etsy_callback(
     State(s): State<AppState>,
-    CurrentUser(me): CurrentUser,
+    shop: InShop,
     Json(body): Json<EtsyCallback>,
 ) -> AppResult<Json<EtsyStatus>> {
+    let me = shop.owner()?;
     Ok(Json(
-        crate::etsy::finish(&s.pool, me.id, &body.code, &body.state).await?,
+        crate::etsy::finish(&s.pool, me, &body.code, &body.state).await?,
     ))
 }
 
@@ -711,12 +827,10 @@ async fn etsy_callback(
                    cancelled on Etsy move on. It also happens every 15 minutes.",
     responses((status = 200, body = EtsySync)),
 )]
-async fn etsy_sync(
-    State(s): State<AppState>,
-    CurrentUser(me): CurrentUser,
-) -> AppResult<Json<EtsySync>> {
-    let result = crate::etsy::sync(&s.pool, &s.events, me.id).await;
-    let status = crate::repo::etsy::status(&s.pool, me.id).await?;
+async fn etsy_sync(State(s): State<AppState>, shop: InShop) -> AppResult<Json<EtsySync>> {
+    let me = shop.writer()?;
+    let result = crate::etsy::sync(&s.pool, &s.events, me).await;
+    let status = crate::repo::etsy::status(&s.pool, me).await?;
     let (added, updated) = result?;
     Ok(Json(EtsySync {
         added,
