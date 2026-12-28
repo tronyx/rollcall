@@ -5,6 +5,7 @@
 	import { changed, question, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import Notice from '#lib/components/Notice.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
+	import { splitTags } from '#lib/util/customers.ts';
 	import type {
 		Address,
 		Customer,
@@ -66,7 +67,7 @@
 		return on.length > 1 ? `${on.slice(0, -1).join(', ')} and ${on.at(-1)}` : on[0];
 	}
 	function use(c: Customer) {
-		opened = $state.snapshot({ form, address });
+		opened = $state.snapshot({ form, address, tagText });
 		open = false;
 		onuse?.(c);
 	}
@@ -74,6 +75,8 @@
 	/** The customer as last saved here; null until a new one is added. */
 	let current = $state<Customer | null>(null);
 	let form = $state<NewCustomer>({ name: '' });
+	/** The tags as typed, with commas between. */
+	let tagText = $state('');
 	const business = $derived(form.kind === 'business');
 	let error = $state<string | null>(null);
 	let busy = $state(false);
@@ -88,7 +91,7 @@
 
 	// The customer as the form opened or was last saved.
 	let opened: unknown = null;
-	const dirty = () => changed({ form, address }, opened);
+	const dirty = () => changed({ form, address, tagText }, opened);
 	unsaved(() => open && dirty(), 'the customer');
 
 	/** Whether to close: yes with nothing to lose, else what the person says. */
@@ -113,6 +116,7 @@
 						notes: c.notes ?? ''
 					}
 				: { name, kind: 'person', company: '', email: '', phone: '', notes: '' };
+			tagText = (c?.tags ?? []).join(', ');
 			address = null;
 			matches = [];
 			// A customer being changed is looked for only once something is.
@@ -124,7 +128,7 @@
 						except: c.id
 					})
 				: '';
-			opened = $state.snapshot({ form, address });
+			opened = $state.snapshot({ form, address, tagText });
 		});
 		tick().then(() => nameInput?.focus());
 	});
@@ -145,11 +149,18 @@
 		error = null;
 		try {
 			if (current) {
-				saved(await api.updateCustomer(current.id, form));
+				saved(await api.updateCustomer(current.id, { ...form, tags: splitTags(tagText) }));
 			} else {
-				saved(await api.createCustomer({ ...form, addresses: address ? [address] : [] }), true);
+				saved(
+					await api.createCustomer({
+						...form,
+						tags: splitTags(tagText),
+						addresses: address ? [address] : []
+					}),
+					true
+				);
 			}
-			opened = $state.snapshot({ form, address });
+			opened = $state.snapshot({ form, address, tagText });
 			open = false;
 		} catch (err) {
 			error = err instanceof ApiError ? err.message : 'Could not save the customer.';
@@ -263,6 +274,18 @@
 				</ul>
 			</div>
 		{/if}
+		<label class="block sm:col-span-2">
+			<span class="field-label">Tags</span>
+			<input
+				bind:value={tagText}
+				placeholder="wholesale, school"
+				aria-describedby="customer-tags-hint"
+				class="field mt-1 w-full"
+			/>
+			<span id="customer-tags-hint" class="mt-1 block text-xs text-slate-500 dark:text-slate-400">
+				Words of your own to find them by, with commas between.
+			</span>
+		</label>
 		<label class="block sm:col-span-2">
 			<span class="field-label">Notes</span>
 			<textarea bind:value={form.notes} rows="3" class="field mt-1 w-full"></textarea>

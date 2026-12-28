@@ -6,7 +6,10 @@ import {
 	inCustomerView,
 	sortCustomers,
 	contactOf,
-	customerName
+	customerName,
+	allTags,
+	hasTag,
+	splitTags
 } from './customers.ts';
 
 function c(over: Partial<Customer>): Customer {
@@ -17,6 +20,7 @@ function c(over: Partial<Customer>): Customer {
 		phone: null,
 		notes: null,
 		addresses: [],
+		tags: [],
 		created_at: '2026-12-01T10:00:00Z',
 		archived_at: null,
 		order_count: 0,
@@ -115,5 +119,26 @@ describe('a business customer', () => {
 		expect(contactOf({ ...maple, name: 'Maple & Co.' })).toBeNull();
 		expect(customerName({ name: 'Robin', kind: 'person', company: null })).toBe('Robin');
 		expect(contactOf({ name: 'Robin', kind: 'person', company: null })).toBeNull();
+	});
+});
+
+describe('tags', () => {
+	it('come from what is typed, each once, and are found by a search', () => {
+		expect(splitTags(' wholesale, School,, wholesale ,')).toEqual(['wholesale', 'School']);
+		expect(customerMatches(c({ tags: ['Wholesale'] }), 'wholesale')).toBe(true);
+	});
+
+	it('are listed once each, with how many customers have them', () => {
+		const list = [
+			c({ id: 'a', tags: ['school', 'Wholesale'] }),
+			c({ id: 'b', tags: ['wholesale'] }),
+			c({ id: 'c', tags: [] })
+		];
+		expect(allTags(list)).toEqual([
+			{ tag: 'school', count: 1 },
+			{ tag: 'Wholesale', count: 2 }
+		]);
+		expect(hasTag(list[1], 'WHOLESALE')).toBe(true);
+		expect(hasTag(list[2], 'school')).toBe(false);
 	});
 });

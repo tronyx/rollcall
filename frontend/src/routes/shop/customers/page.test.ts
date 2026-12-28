@@ -36,6 +36,7 @@ function customer(
 		phone: null,
 		notes: null,
 		addresses: [],
+		tags: [] as string[],
 		created_at: '2026-12-01T10:00:00Z',
 		archived_at,
 		order_count: orders,
@@ -67,7 +68,7 @@ describe('the customers list', () => {
 			if (path === '/customers')
 				return [
 					dana,
-					customer('c2', 'Kim', 0),
+					customer('c2', 'Kim', 0, null, { tags: ['school'] }),
 					customer('c3', 'Old Pat', 1, '2026-11-01T10:00:00Z'),
 					customer('c4', 'Maple & Co.', 6, null, {
 						phone: '555-0177',
@@ -92,6 +93,19 @@ describe('the customers list', () => {
 		expect(await screen.findByText('Old Pat')).toBeTruthy();
 		expect(screen.queryByText('Dana')).toBeNull();
 		expect(new URL(location.href).searchParams.get('view')).toBe('archived');
+	});
+
+	it('shows only the customers with a tag, and keeps it in the address', async () => {
+		open();
+		await screen.findByText('Dana');
+		const user = userEvent.setup();
+		const tags = screen.getByRole('group', { name: 'Tags' });
+		await user.click(within(tags).getByRole('button', { name: /^school/ }));
+		expect(screen.getByText('Kim')).toBeTruthy();
+		expect(screen.queryByText('Dana')).toBeNull();
+		expect(new URL(location.href).searchParams.get('tag')).toBe('school');
+		await user.click(within(tags).getByRole('button', { name: /^school/ }));
+		expect(await screen.findByText('Dana')).toBeTruthy();
 	});
 
 	it('downloads every customer for a spreadsheet', async () => {

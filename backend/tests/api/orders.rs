@@ -2718,6 +2718,69 @@ async fn a_customer_is_merged_into_another() {
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
+/// Tags of your own on a customer: trimmed, each once whatever its case,
+/// kept by a PUT that leaves them out, and brought along by a merge.
+#[tokio::test]
+async fn a_customer_has_tags() {
+    let app = app(test_db().await).await;
+    let (status, sam) = call(
+        &app,
+        Method::POST,
+        "/customers",
+        Some(json!({ "name": "Sam", "tags": [" Wholesale ", "school", "wholesale", ""] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{sam}");
+    assert_eq!(sam["tags"], json!(["school", "Wholesale"]));
+    let id = sam["id"].as_str().unwrap().to_string();
+    let (_, kept) = call(
+        &app,
+        Method::PUT,
+        &format!("/customers/{id}"),
+        Some(json!({ "name": "Sam Lee" })),
+    )
+    .await;
+    assert_eq!(kept["tags"], json!(["school", "Wholesale"]));
+    let (_, list) = call(&app, Method::GET, "/customers", None).await;
+    assert_eq!(list[0]["tags"], json!(["school", "Wholesale"]));
+    for bad in [
+        json!(["x".repeat(41)]),
+        json!((0..21).map(|n| format!("t{n}")).collect::<Vec<_>>()),
+    ] {
+        let (status, _) = call(
+            &app,
+            Method::PUT,
+            &format!("/customers/{id}"),
+            Some(json!({ "name": "Sam Lee", "tags": bad })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+    let (_, other) = call(
+        &app,
+        Method::POST,
+        "/customers",
+        Some(json!({ "name": "Samuel", "tags": ["SCHOOL", "local"] })),
+    )
+    .await;
+    let (_, merged) = call(
+        &app,
+        Method::POST,
+        &format!("/customers/{id}/merge"),
+        Some(json!({ "from": other["id"] })),
+    )
+    .await;
+    assert_eq!(merged["tags"], json!(["local", "school", "Wholesale"]));
+    let (_, cleared) = call(
+        &app,
+        Method::PUT,
+        &format!("/customers/{id}"),
+        Some(json!({ "name": "Sam Lee", "tags": [] })),
+    )
+    .await;
+    assert_eq!(cleared["tags"], json!([]));
+}
+
 /// A customer's history: what happened to their orders and to them (such
 /// as a merge), newest first, each change saying which order it was.
 #[tokio::test]

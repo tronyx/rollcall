@@ -165,6 +165,8 @@ pub struct Customer {
     pub email: Option<String>,
     pub phone: Option<String>,
     pub notes: Option<String>,
+    /// Words of your own to group them by, in alphabetical order.
+    pub tags: Vec<String>,
     /// Where to ship to: Home, Work and so on, oldest first.
     pub addresses: Vec<Address>,
     pub created_at: DateTime<Utc>,
@@ -209,6 +211,10 @@ pub struct NewCustomer {
     /// address is changed on its own.
     #[serde(default)]
     pub addresses: Vec<NewAddress>,
+    /// Their tags, at most 20 of up to 40 characters, each once whatever
+    /// its case. Left out, a change keeps the tags they have.
+    #[serde(default)]
+    pub tags: Option<Vec<String>>,
 }
 
 /// `GET /api/customers/matches`: what a customer being added or changed

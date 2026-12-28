@@ -331,7 +331,7 @@ async fn customers_go_out_as_csv() {
     let rows: Vec<&str> = csv.lines().collect();
     assert_eq!(
         rows[0],
-        "name,kind,company,email,phone,ships_to,orders,last_ordered_on,spent,owed,notes,added_on,archived_on"
+        "name,kind,company,email,phone,ships_to,orders,last_ordered_on,spent,owed,tags,notes,added_on,archived_on"
     );
     assert_eq!(rows.len(), 3, "{csv}");
     let sam_row = rows.iter().find(|r| r.contains("sam@example.com")).unwrap();

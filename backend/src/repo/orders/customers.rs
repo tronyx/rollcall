@@ -156,6 +156,14 @@ pub async fn merge_customers(pool: &Db, by: By, id: Uuid, from: Uuid) -> AppResu
             .bind(me),
     )
     .await?;
+    // Their tags too, each once.
+    let mut tags = keep.tags.clone();
+    for t in &gone.tags {
+        if !tags.iter().any(|k| k.to_lowercase() == t.to_lowercase()) {
+            tags.push(t.clone());
+        }
+    }
+    set_tags(&mut tx, me, id, &tags).await?;
     let filled = |a: &Option<String>, b: &Option<String>| {
         a.clone()
             .filter(|v| !v.trim().is_empty())
@@ -283,6 +291,7 @@ async fn with_orders(
             .bind(one),
         )
         .await?;
+    let mut tags = tags_of(pool, me, one).await?;
     let mut addresses: HashMap<Uuid, Vec<Address>> = HashMap::new();
     for a in addresses_of(pool, me, one, None, false).await? {
         addresses.entry(a.customer_id).or_default().push(a);
@@ -344,6 +353,7 @@ async fn with_orders(
             email: r.email,
             phone: r.phone,
             addresses: addresses.remove(&r.id).unwrap_or_default(),
+            tags: tags.remove(&r.id).unwrap_or_default(),
             notes: r.notes,
             created_at: r.created_at,
             archived_at: r.archived_at,
@@ -359,6 +369,65 @@ struct CleanCustomer {
     email: Option<String>,
     phone: Option<String>,
     notes: Option<String>,
+    /// None keeps the tags a customer has.
+    tags: Option<Vec<String>>,
+}
+
+/// Tags trimmed, empty ones dropped, and each once whatever its case,
+/// as first spelled.
+fn clean_tags(input: Option<&Vec<String>>) -> AppResult<Option<Vec<String>>> {
+    let Some(input) = input else { return Ok(None) };
+    let mut out: Vec<String> = Vec::new();
+    for t in input {
+        let Some(t) = text(Some(t), "a tag", 40)? else {
+            continue;
+        };
+        if !out.iter().any(|o| o.to_lowercase() == t.to_lowercase()) {
+            out.push(t);
+        }
+    }
+    if out.len() > 20 {
+        return Err(AppError::BadRequest(
+            "a customer can have at most 20 tags".into(),
+        ));
+    }
+    Ok(Some(out))
+}
+
+/// Each customer's tags, in alphabetical order whatever their case.
+async fn tags_of(pool: &Db, me: Uuid, one: Option<Uuid>) -> AppResult<HashMap<Uuid, Vec<String>>> {
+    let rows: Vec<(Uuid, String)> = pool
+        .all(
+            q("SELECT customer_id, tag FROM customer_tags \
+               WHERE owner_id = $1 AND ($2 IS NULL OR customer_id = $2)")
+            .bind(me)
+            .bind(one),
+        )
+        .await?;
+    let mut out: HashMap<Uuid, Vec<String>> = HashMap::new();
+    for (id, tag) in rows {
+        out.entry(id).or_default().push(tag);
+    }
+    for list in out.values_mut() {
+        list.sort_by_key(|t| t.to_lowercase());
+    }
+    Ok(out)
+}
+
+/// Replaces a customer's tags.
+async fn set_tags(tx: &mut Tx, me: Uuid, id: Uuid, tags: &[String]) -> AppResult<()> {
+    tx.run(q("DELETE FROM customer_tags WHERE customer_id = $1").bind(id))
+        .await?;
+    for t in tags {
+        tx.run(
+            q("INSERT INTO customer_tags (owner_id, customer_id, tag) VALUES ($1, $2, $3)")
+                .bind(me)
+                .bind(id)
+                .bind(t),
+        )
+        .await?;
+    }
+    Ok(())
 }
 
 fn clean_customer(input: &NewCustomer) -> AppResult<CleanCustomer> {
@@ -380,6 +449,7 @@ fn clean_customer(input: &NewCustomer) -> AppResult<CleanCustomer> {
         email: text(input.email.as_deref(), "an email address", 320)?,
         phone: text(input.phone.as_deref(), "a phone number", 100)?,
         notes: text(input.notes.as_deref(), "notes", 5000)?,
+        tags: clean_tags(input.tags.as_ref())?,
     })
 }
 
@@ -413,6 +483,7 @@ pub async fn create_customer(pool: &Db, me: Uuid, input: &NewCustomer) -> AppRes
     for a in addresses {
         insert_address(&mut tx, id, a).await?;
     }
+    set_tags(&mut tx, me, id, c.tags.as_deref().unwrap_or_default()).await?;
     tx.commit().await?;
     customer(pool, me, id).await
 }
@@ -426,7 +497,8 @@ pub async fn update_customer(
     let c = clean_customer(input)?;
     // Checked first: MySQL counts a row set to what it was as unchanged.
     customer(pool, me, id).await?;
-    pool.run(
+    let mut tx = pool.begin().await?;
+    tx.run(
         q(r#"
         UPDATE customers SET name = $3, email = $4, phone = $5, notes = $6, updated_at = $7,
                              kind = coalesce($8, kind),
@@ -444,6 +516,10 @@ pub async fn update_customer(
         .bind(c.company),
     )
     .await?;
+    if let Some(tags) = &c.tags {
+        set_tags(&mut tx, me, id, tags).await?;
+    }
+    tx.commit().await?;
     customer(pool, me, id).await
 }
 
@@ -490,6 +566,7 @@ pub async fn customers_csv(pool: &Db, me: Uuid) -> AppResult<String> {
         "last_ordered_on",
         "spent",
         "owed",
+        "tags",
         "notes",
         "added_on",
         "archived_on",
@@ -538,6 +615,11 @@ pub async fn customers_csv(pool: &Db, me: Uuid) -> AppResult<String> {
             c.last_ordered_on.map(|d| d.to_string()).unwrap_or_default(),
             money(&c.spent),
             money(&c.owed),
+            c.tags
+                .iter()
+                .map(|t| guard(t))
+                .collect::<Vec<_>>()
+                .join("; "),
             opt(&c.notes),
             c.created_at.date_naive().to_string(),
             c.archived_at

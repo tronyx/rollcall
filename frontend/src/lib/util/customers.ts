@@ -53,6 +53,7 @@ export function customerMatches(c: Customer, q: string): boolean {
 		c.email,
 		c.phone,
 		c.notes,
+		...(c.tags ?? []),
 		...c.addresses.flatMap((a) => [a.label, ...addressLines(a)])
 	]
 		.filter(Boolean)
@@ -68,6 +69,34 @@ export function customerMatches(c: Customer, q: string): boolean {
 		.split(/\s+/)
 		.filter(Boolean)
 		.every((w) => hay.includes(w));
+}
+
+/** Tags as typed, with commas between: trimmed, each once whatever its case. */
+export function splitTags(text: string): string[] {
+	const out: string[] = [];
+	for (const t of text.split(',').map((t) => t.trim()))
+		if (t && !out.some((o) => o.toLowerCase() === t.toLowerCase())) out.push(t);
+	return out;
+}
+
+/** Whether a customer has a tag, whatever its case. */
+export function hasTag(c: Pick<Customer, 'tags'>, tag: string): boolean {
+	return (c.tags ?? []).some((t) => t.toLowerCase() === tag.toLowerCase());
+}
+
+/** Every tag in use, once whatever its case, with how many have it. */
+export function allTags(list: Pick<Customer, 'tags'>[]): { tag: string; count: number }[] {
+	const seen = new Map<string, { tag: string; count: number }>();
+	for (const c of list)
+		for (const t of c.tags ?? []) {
+			const k = t.toLowerCase();
+			const had = seen.get(k);
+			if (had) had.count++;
+			else seen.set(k, { tag: t, count: 1 });
+		}
+	return [...seen.values()].sort((a, b) =>
+		a.tag.localeCompare(b.tag, undefined, { sensitivity: 'base' })
+	);
 }
 
 function owedTotal(c: Customer): number {

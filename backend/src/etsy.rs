@@ -800,6 +800,7 @@ async fn buyer(pool: &Db, me: Uuid, r: &Receipt) -> AppResult<Uuid> {
             addresses: vec![],
             kind: None,
             company: None,
+            tags: None,
         },
     )
     .await?;

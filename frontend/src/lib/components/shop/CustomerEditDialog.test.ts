@@ -23,6 +23,7 @@ const robin = {
 	name: 'Robin',
 	kind: 'person' as const,
 	company: null,
+	tags: [] as string[],
 	email: null,
 	phone: null,
 	notes: null,
@@ -36,6 +37,24 @@ const robin = {
 	paid: {},
 	owed: {}
 };
+
+describe("a customer's tags", () => {
+	afterEach(() => vi.unstubAllGlobals());
+
+	it('are typed with commas between, and saved with them', async () => {
+		const asked = fakeServer(() => ({ ...robin, tags: ['school'] }));
+		render(CustomerEditDialog, { open: true, customer: { ...robin, tags: ['school'] } as never });
+		const field = screen.getByLabelText(/^Tags/) as HTMLInputElement;
+		expect(field.value).toBe('school');
+		const user = userEvent.setup();
+		await user.type(field, ', Wholesale');
+		await user.click(screen.getByRole('button', { name: 'Save' }));
+		await waitFor(() => expect(asked.some((a) => a.method === 'PUT')).toBe(true));
+		expect(asked.find((a) => a.method === 'PUT')!.body).toMatchObject({
+			tags: ['school', 'Wholesale']
+		});
+	});
+});
 
 describe('a business customer', () => {
 	afterEach(() => vi.unstubAllGlobals());

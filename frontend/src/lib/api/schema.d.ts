@@ -4889,6 +4889,8 @@ export interface components {
             spent: {
                 [key: string]: number;
             };
+            /** @description Words of your own to group them by, in alphabetical order. */
+            tags: string[];
         };
         /**
          * @description Who an order is for: the customer's name, email, phone and the address
@@ -6343,6 +6345,11 @@ export interface components {
             name: string;
             notes?: string | null;
             phone?: string | null;
+            /**
+             * @description Their tags, at most 20 of up to 40 characters, each once whatever
+             *     its case. Left out, a change keeps the tags they have.
+             */
+            tags?: string[] | null;
         };
         /** @description `POST /api/dryers` and `PUT /api/dryers/{id}`. */
         NewDryer: {
