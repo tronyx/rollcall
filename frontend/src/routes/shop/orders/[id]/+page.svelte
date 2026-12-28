@@ -29,6 +29,7 @@
 	import CustomerEditDialog from '#lib/components/shop/CustomerEditDialog.svelte';
 	import CustomerPicker from '#lib/components/shop/CustomerPicker.svelte';
 	import { owes } from '#lib/util/customers.ts';
+	import { shipsTo } from '#lib/util/addresses.ts';
 	import OrderTotals from '#lib/components/shop/OrderTotals.svelte';
 	import { canWorkShop } from '#lib/state/prefs.svelte.ts';
 	import {
@@ -86,7 +87,7 @@
 				const chosen = c.find((x) => x.id === customer);
 				if (chosen) {
 					draft.customer_id = chosen.id;
-					draft.address_id = chosen.addresses[0]?.id ?? null;
+					draft.address_id = shipsTo(chosen)?.id ?? null;
 				}
 				blank = key(draft);
 			} else {
@@ -325,7 +326,7 @@
 		const c = draft?.customer_id ?? null;
 		if (!draft) return;
 		if (lastCustomer !== undefined && c !== lastCustomer) {
-			draft.address_id = customers.find((x) => x.id === c)?.addresses[0]?.id ?? null;
+			draft.address_id = shipsTo(customers.find((x) => x.id === c))?.id ?? null;
 		}
 		lastCustomer = c;
 	});
@@ -348,7 +349,7 @@
 		);
 		if (draft) {
 			draft.customer_id = c.id;
-			draft.address_id = c.addresses[0]?.id ?? null;
+			draft.address_id = shipsTo(c)?.id ?? null;
 		}
 	}
 

@@ -8,6 +8,7 @@ import type {
 	OrderStatus,
 	PaymentMethod
 } from '#lib/api/types.ts';
+import { countryName } from '#lib/util/countries.ts';
 import { localToday, money } from '#lib/util/format.ts';
 
 export { localToday };
@@ -268,13 +269,19 @@ export function discountTooBig(d: NewOrder): boolean {
 
 /** An address as it goes on a label: who it's for, the street, then town, region and code. */
 export function addressLines(
-	a: Pick<Address, 'recipient' | 'line1' | 'line2' | 'city' | 'region' | 'postal_code' | 'country'>,
+	a: Pick<
+		Address,
+		'recipient' | 'line1' | 'line2' | 'city' | 'region' | 'postal_code' | 'country'
+	> & {
+		country_code?: string | null;
+	},
 	name?: string | null
 ): string[] {
+	const country = a.country || (a.country_code ? countryName(a.country_code) : '');
 	const town = [a.city, [a.region, a.postal_code].filter(Boolean).join(' ')]
 		.filter(Boolean)
 		.join(', ');
-	return [a.recipient || name || '', a.line1, a.line2 ?? '', town, a.country ?? ''].filter(
+	return [a.recipient || name || '', a.line1, a.line2 ?? '', town, country].filter(
 		(l) => l.trim() !== ''
 	);
 }
@@ -289,7 +296,8 @@ export function blankAddress(): NewAddress {
 		city: '',
 		region: '',
 		postal_code: '',
-		country: ''
+		country: '',
+		country_code: ''
 	};
 }
 

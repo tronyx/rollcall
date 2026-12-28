@@ -56,7 +56,10 @@ describe('customer search', () => {
 				city: 'Portland',
 				region: 'OR',
 				postal_code: '97201',
-				country: null
+				country: null,
+				country_code: 'US',
+				ships_default: true,
+				bills_default: true
 			}
 		]
 	});

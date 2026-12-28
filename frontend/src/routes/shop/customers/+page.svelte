@@ -22,6 +22,7 @@
 		type CustomerSort
 	} from '#lib/util/customers.ts';
 	import { onMount } from 'svelte';
+	import { shipsTo } from '#lib/util/addresses.ts';
 
 	let customers = $state<Customer[] | null>(null);
 	let error = $state<string | null>(null);
@@ -116,7 +117,7 @@
 	}
 	/** Where they are, from their first address. */
 	function place(c: Customer) {
-		const a = c.addresses[0];
+		const a = shipsTo(c);
 		return a ? [a.city, a.region].filter(Boolean).join(', ') : '';
 	}
 </script>

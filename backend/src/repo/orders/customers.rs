@@ -305,6 +305,9 @@ struct AddressRow {
     region: Option<String>,
     postal_code: Option<String>,
     country: Option<String>,
+    country_code: Option<String>,
+    ships_default: Option<bool>,
+    bills_default: Option<bool>,
 }
 
 impl From<AddressRow> for Address {
@@ -320,6 +323,34 @@ impl From<AddressRow> for Address {
             region: r.region,
             postal_code: r.postal_code,
             country: r.country,
+            country_code: r.country_code,
+            ships_default: r.ships_default.unwrap_or(false),
+            bills_default: r.bills_default.unwrap_or(false),
+        }
+    }
+}
+
+/// Where none of a customer's addresses was chosen to ship or bill by
+/// default, their oldest is it. `list` is oldest first.
+fn settle_defaults(list: &mut [Address]) {
+    let mut first: HashMap<Uuid, usize> = HashMap::new();
+    let mut ships: HashSet<Uuid> = HashSet::new();
+    let mut bills: HashSet<Uuid> = HashSet::new();
+    for (i, a) in list.iter().enumerate() {
+        first.entry(a.customer_id).or_insert(i);
+        if a.ships_default {
+            ships.insert(a.customer_id);
+        }
+        if a.bills_default {
+            bills.insert(a.customer_id);
+        }
+    }
+    for (customer, i) in first {
+        if !ships.contains(&customer) {
+            list[i].ships_default = true;
+        }
+        if !bills.contains(&customer) {
+            list[i].bills_default = true;
         }
     }
 }
@@ -338,7 +369,7 @@ pub(super) async fn addresses_of(
         .all(
             q(r#"
         SELECT a.id, a.customer_id, a.label, a.recipient, a.line1, a.line2, a.city, a.region,
-               a.postal_code, a.country
+               a.postal_code, a.country, a.country_code, a.ships_default, a.bills_default
         FROM customer_addresses a
         JOIN customers c ON c.id = a.customer_id
         WHERE c.owner_id = $1
@@ -353,7 +384,12 @@ pub(super) async fn addresses_of(
             .bind(archived),
         )
         .await?;
-    Ok(rows.into_iter().map(Address::from).collect())
+    let mut list: Vec<Address> = rows.into_iter().map(Address::from).collect();
+    // The one an order ships to is that address alone, not the customer's.
+    if order.is_none() {
+        settle_defaults(&mut list);
+    }
+    Ok(list)
 }
 
 struct CleanAddress {
@@ -365,6 +401,10 @@ struct CleanAddress {
     region: Option<String>,
     postal_code: Option<String>,
     country: Option<String>,
+    /// Some("") clears it; None keeps what it had.
+    country_code: Option<String>,
+    ships_default: Option<bool>,
+    bills_default: Option<bool>,
 }
 
 fn clean_address(input: &NewAddress) -> AppResult<CleanAddress> {
@@ -379,6 +419,20 @@ fn clean_address(input: &NewAddress) -> AppResult<CleanAddress> {
         region: text(input.region.as_deref(), "the state or region", 200)?,
         postal_code: text(input.postal_code.as_deref(), "the postal code", 40)?,
         country: text(input.country.as_deref(), "the country", 100)?,
+        country_code: match input.country_code.as_deref().map(str::trim) {
+            None => None,
+            Some("") => Some(String::new()),
+            Some(c) if c.len() == 2 && c.chars().all(|x| x.is_ascii_alphabetic()) => {
+                Some(c.to_ascii_uppercase())
+            }
+            Some(_) => {
+                return Err(AppError::BadRequest(
+                    "a country code has two letters, such as US or GB".into(),
+                ));
+            }
+        },
+        ships_default: input.ships_default,
+        bills_default: input.bills_default,
     })
 }
 
@@ -398,13 +452,14 @@ pub async fn add_address(
 }
 
 async fn insert_address(tx: &mut Tx, customer_id: Uuid, a: CleanAddress) -> AppResult<()> {
+    let id = new_id();
     tx.run(
         q(r#"
         INSERT INTO customer_addresses (id, customer_id, label, recipient, line1, line2, city,
-                                        region, postal_code, country, created_at)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                                        region, postal_code, country, created_at, country_code)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
         "#)
-        .bind(new_id())
+        .bind(id)
         .bind(customer_id)
         .bind(a.label)
         .bind(a.recipient)
@@ -414,9 +469,46 @@ async fn insert_address(tx: &mut Tx, customer_id: Uuid, a: CleanAddress) -> AppR
         .bind(a.region)
         .bind(a.postal_code)
         .bind(a.country)
-        .bind(now()),
+        .bind(now())
+        .bind(a.country_code.filter(|c| !c.is_empty())),
     )
     .await?;
+    mark_defaults(tx, customer_id, id, a.ships_default, a.bills_default).await
+}
+
+/// Makes the address the customer's default for shipping or billing, and
+/// their others no longer it, or unmarks it; None leaves it as it was.
+async fn mark_defaults(
+    tx: &mut Tx,
+    customer_id: Uuid,
+    id: Uuid,
+    ships: Option<bool>,
+    bills: Option<bool>,
+) -> AppResult<()> {
+    for (column, wanted) in [("ships_default", ships), ("bills_default", bills)] {
+        match wanted {
+            Some(true) => {
+                tx.run(
+                    q(format!(
+                        "UPDATE customer_addresses SET {column} = (id = $2) WHERE customer_id = $1"
+                    ))
+                    .bind(customer_id)
+                    .bind(id),
+                )
+                .await?;
+            }
+            Some(false) => {
+                tx.run(
+                    q(format!(
+                        "UPDATE customer_addresses SET {column} = FALSE WHERE id = $1"
+                    ))
+                    .bind(id),
+                )
+                .await?;
+            }
+            None => {}
+        }
+    }
     Ok(())
 }
 
@@ -445,10 +537,13 @@ pub async fn update_address(
 ) -> AppResult<Customer> {
     let a = clean_address(input)?;
     address_of(pool, me, customer_id, id).await?;
-    pool.run(
+    let mut tx = pool.begin().await?;
+    tx.run(
         q(r#"
         UPDATE customer_addresses SET label = $2, recipient = $3, line1 = $4, line2 = $5,
-                                      city = $6, region = $7, postal_code = $8, country = $9
+                                      city = $6, region = $7, postal_code = $8, country = $9,
+                                      country_code = CASE WHEN $10 IS NULL THEN country_code
+                                                          ELSE nullif($10, '') END
         WHERE id = $1
         "#)
         .bind(id)
@@ -459,9 +554,12 @@ pub async fn update_address(
         .bind(a.city)
         .bind(a.region)
         .bind(a.postal_code)
-        .bind(a.country),
+        .bind(a.country)
+        .bind(a.country_code),
     )
     .await?;
+    mark_defaults(&mut tx, customer_id, id, a.ships_default, a.bills_default).await?;
+    tx.commit().await?;
     customer(pool, me, customer_id).await
 }
 

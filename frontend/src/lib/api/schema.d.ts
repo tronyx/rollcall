@@ -4004,8 +4004,16 @@ export interface components {
         };
         /** @description One of a customer's addresses. */
         Address: {
+            /** @description What their invoices are addressed to by default, chosen the same way. */
+            bills_default: boolean;
             city: string | null;
+            /** @description The country as typed, or its name. */
             country: string | null;
+            /**
+             * @description The country's two-letter code (ISO 3166), such as US or GB; null for
+             *     one typed before codes, or not known.
+             */
+            country_code: string | null;
             /** Format: uuid */
             customer_id: string;
             /** Format: uuid */
@@ -4019,6 +4027,11 @@ export interface components {
             recipient: string | null;
             /** @description State, province or region. */
             region: string | null;
+            /**
+             * @description Where the customer's orders ship by default: one of their addresses,
+             *     the oldest until another is chosen.
+             */
+            ships_default: boolean;
         };
         AdminSettings: {
             /**
@@ -6056,14 +6069,27 @@ export interface components {
         MultiColor: "coextruded" | "gradient";
         /** @description `POST /api/customers/{id}/addresses`, `PUT .../addresses/{address_id}`. */
         NewAddress: {
+            /** @description The same, for the address invoices are addressed to. */
+            bills_default?: boolean | null;
             city?: string | null;
             country?: string | null;
+            /**
+             * @description Two letters, such as US. Left out, a change keeps the one it had;
+             *     empty clears it.
+             */
+            country_code?: string | null;
             label: string;
             line1: string;
             line2?: string | null;
             postal_code?: string | null;
             recipient?: string | null;
             region?: string | null;
+            /**
+             * @description True makes it the address orders ship to by default, and the
+             *     customer's other addresses no longer are; false unmarks it. Left out,
+             *     it stays as it was.
+             */
+            ships_default?: boolean | null;
         };
         /** @description A new token, with its secret. The secret is only ever returned here. */
         NewApiToken: components["schemas"]["ApiToken"] & {
@@ -8095,6 +8121,8 @@ export interface components {
         ShipTo: {
             city: string | null;
             country: string | null;
+            /** @description The country's two-letter code, when the address had one. */
+            country_code: string | null;
             label: string;
             line1: string;
             line2: string | null;

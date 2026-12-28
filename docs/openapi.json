@@ -238,6 +238,10 @@
       "Address": {
         "description": "One of a customer's addresses.",
         "properties": {
+          "bills_default": {
+            "description": "What their invoices are addressed to by default, chosen the same way.",
+            "type": "boolean"
+          },
           "city": {
             "type": [
               "string",
@@ -245,6 +249,14 @@
             ]
           },
           "country": {
+            "description": "The country as typed, or its name.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "country_code": {
+            "description": "The country's two-letter code (ISO 3166), such as US or GB; null for\none typed before codes, or not known.",
             "type": [
               "string",
               "null"
@@ -290,11 +302,17 @@
               "string",
               "null"
             ]
+          },
+          "ships_default": {
+            "description": "Where the customer's orders ship by default: one of their addresses,\nthe oldest until another is chosen.",
+            "type": "boolean"
           }
         },
         "required": [
+          "bills_default",
           "city",
           "country",
+          "country_code",
           "customer_id",
           "id",
           "label",
@@ -302,7 +320,8 @@
           "line2",
           "postal_code",
           "recipient",
-          "region"
+          "region",
+          "ships_default"
         ],
         "type": "object"
       },
@@ -5506,6 +5525,13 @@
       "NewAddress": {
         "description": "`POST /api/customers/{id}/addresses`, `PUT .../addresses/{address_id}`.",
         "properties": {
+          "bills_default": {
+            "description": "The same, for the address invoices are addressed to.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "city": {
             "type": [
               "string",
@@ -5513,6 +5539,13 @@
             ]
           },
           "country": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "country_code": {
+            "description": "Two letters, such as US. Left out, a change keeps the one it had;\nempty clears it.",
             "type": [
               "string",
               "null"
@@ -5545,6 +5578,13 @@
           "region": {
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "ships_default": {
+            "description": "True makes it the address orders ship to by default, and the\ncustomer's other addresses no longer are; false unmarks it. Left out,\nit stays as it was.",
+            "type": [
+              "boolean",
               "null"
             ]
           }
@@ -10594,6 +10634,13 @@
               "null"
             ]
           },
+          "country_code": {
+            "description": "The country's two-letter code, when the address had one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "label": {
             "type": "string"
           },
@@ -10628,6 +10675,7 @@
         "required": [
           "city",
           "country",
+          "country_code",
           "label",
           "line1",
           "line2",

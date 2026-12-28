@@ -34,12 +34,13 @@ async fn current(tx: &mut Tx, id: Uuid) -> AppResult<CustomerDetails> {
         region: Option<String>,
         postal_code: Option<String>,
         country: Option<String>,
+        country_code: Option<String>,
     }
     let at: Option<Lines> = tx
         .opt(
             q(
                 "SELECT a.label, a.recipient, a.line1, a.line2, a.city, a.region, a.postal_code, \
-               a.country FROM orders o JOIN customer_addresses a ON a.id = o.address_id \
+               a.country, a.country_code FROM orders o JOIN customer_addresses a ON a.id = o.address_id \
                WHERE o.id = $1",
             )
             .bind(id),
@@ -63,6 +64,7 @@ async fn current(tx: &mut Tx, id: Uuid) -> AppResult<CustomerDetails> {
             region: a.region,
             postal_code: a.postal_code,
             country: a.country,
+            country_code: a.country_code,
         }),
         copied_at: None,
     })
