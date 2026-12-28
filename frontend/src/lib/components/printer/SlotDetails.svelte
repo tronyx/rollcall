@@ -6,16 +6,19 @@
 	import SpoolRing from './SpoolRing.svelte';
 	import type { AmsUnit, Spool, Tray } from '#lib/api/types.ts';
 	import { grams } from '#lib/util/format.ts';
-	import { isEmptyTray } from '#lib/util/printerLive.ts';
+	import { isEmptyTray, trayLabel } from '#lib/util/printerLive.ts';
 	import { amsAir } from '#lib/util/printerSlots.ts';
 	import { spoolLabel } from '#lib/util/prints.ts';
 
 	let {
 		tray,
+		index = 0,
 		unit,
 		spool
 	}: {
 		tray: Tray;
+		/** Its place in the printer's row, for a slot the printer gives no name. */
+		index?: number;
 		/** The AMS unit it is in, where the printer reports one. */
 		unit: AmsUnit | null;
 		/** The Rollcall spool picked for the slot, if any. */
@@ -35,7 +38,7 @@
 		color={empty ? null : (tray.color_hex ?? '')}
 		remain={tray.remain_pct}
 		size="lg"
-		label={tray.label}
+		label={trayLabel(tray, index)}
 	/>
 	<div class="min-w-0">
 		<p class="text-base font-semibold">{empty ? 'Empty' : (tray.filament_type ?? 'Filament')}</p>

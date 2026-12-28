@@ -26,6 +26,7 @@
 		type Readout
 	} from '#lib/util/printerLive.ts';
 	import { amsUnitLabel } from '#lib/util/printerSlots.ts';
+	import { untrack } from 'svelte';
 
 	let {
 		printer: p,
@@ -47,8 +48,6 @@
 	const tiles = $derived(live && mode !== 'offline' ? readouts(live) : []);
 	const leftTiles = $derived(tiles.filter((r) => r.key === 'nozzle' || r.key === 'chamber'));
 	const rightTiles = $derived(tiles.filter((r) => r.key === 'filament' || r.key === 'bed'));
-	// With one or two tiles the drawing stays on the card; the tiles sit in a row.
-	const drawn = $derived(tiles.length >= 3);
 	const active = $derived(live ? activeTray(live) : null);
 	const faults = $derived(live?.state === 'online' ? live.faults : []);
 
@@ -58,7 +57,10 @@
 		const timer = setInterval(() => (now = new Date()), 30_000);
 		return () => clearInterval(timer);
 	});
-	const seen = $derived(seenAgo(live?.last_seen_at ?? null, now));
+	// Offline, the notice below says when it was last seen.
+	const seen = $derived(
+		live?.state === 'offline' ? null : seenAgo(live?.last_seen_at ?? null, now)
+	);
 	const subtitle = $derived(
 		[modelLine(p, connection?.kind ?? null), seen].filter(Boolean).join(' · ')
 	);
@@ -95,11 +97,21 @@
 
 	// The slot whose details are open, by its slot number.
 	let picked = $state<number | null>(null);
+	// Another printer picked: its pop-up starts closed.
+	$effect.pre(() => {
+		void p.id;
+		untrack(() => (picked = null));
+	});
 	const pickedAt = $derived(live ? live.trays.findIndex((x) => x.slot === picked) : -1);
 	const pickedTray = $derived(live && pickedAt >= 0 ? live.trays[pickedAt] : null);
 	const pickedSpool = $derived.by(() => {
 		const id = connection?.slots.find((s) => s.slot === picked)?.spool_id;
 		return id ? (spools.find((s) => s.id === id) ?? null) : null;
+	});
+	// The slot went away (the printer stopped reporting it): close its pop-up
+	// for good, so it doesn't open again by itself when the slot comes back.
+	$effect.pre(() => {
+		if (picked != null && !pickedTray) picked = null;
 	});
 	const pickedUnit = $derived(
 		pickedTray?.unit != null ? (live?.ams.find((a) => a.unit === pickedTray.unit) ?? null) : null
@@ -319,7 +331,7 @@
 			</p>
 		</div>
 	</div>
-{:else if drawn}
+{:else if tiles.length}
 	<div class="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-[1fr_16rem_1fr] lg:items-center lg:gap-x-4">
 		<div
 			class="relative col-span-2 grid h-48 place-items-center rounded-full bg-radial from-accent-500/15 to-transparent to-68% lg:col-span-1 lg:col-start-2 lg:row-start-1 lg:h-64"
@@ -369,10 +381,6 @@
 			{#each rightTiles as r (r.key)}{@render tile(r)}{/each}
 		</div>
 	</div>
-{:else if tiles.length}
-	<div class="mt-4 grid grid-cols-2 gap-3">
-		{#each tiles as r (r.key)}{@render tile(r)}{/each}
-	</div>
 {/if}
 
 {#each groups as g (g.key)}
@@ -384,7 +392,7 @@
 					· {g.trays.length === 1 ? '1 slot' : `${g.trays.length} slots`}
 				</span>
 			</span>
-			{#if g.ams && (g.ams.humidity_pct != null || g.ams.temperature_c != null)}
+			{#if g.ams && (g.ams.humidity_pct != null || g.ams.humidity_level != null || g.ams.temperature_c != null)}
 				<span class="flex items-center gap-3 text-slate-600 dark:text-slate-400">
 					{#if g.ams.humidity_pct != null}
 						<span class="inline-flex items-center gap-1" title="Humidity">
@@ -393,6 +401,18 @@
 							<b class="font-mono text-slate-900 tabular-nums dark:text-slate-100">
 								{g.ams.humidity_pct}%
 							</b>
+						</span>
+					{:else if g.ams.humidity_level != null}
+						<!-- Units without a sensor in percent give a level, as amsAir words it. -->
+						<span class="inline-flex items-center gap-1">
+							<MenuIcon name="droplet" class="size-3.5" />
+							<span>
+								humidity level
+								<b class="font-mono text-slate-900 tabular-nums dark:text-slate-100">
+									{g.ams.humidity_level}
+								</b>
+								of 5
+							</span>
 						</span>
 					{/if}
 					{#if g.ams.temperature_c != null}
@@ -453,6 +473,6 @@
 	onclose={() => (picked = null)}
 >
 	{#if pickedTray}
-		<SlotDetails tray={pickedTray} unit={pickedUnit} spool={pickedSpool} />
+		<SlotDetails tray={pickedTray} index={pickedAt} unit={pickedUnit} spool={pickedSpool} />
 	{/if}
 </Modal>

@@ -73,4 +73,17 @@ describe('SlotDetails', () => {
 		expect(container.textContent).toContain('None picked');
 		expect(screen.queryByRole('link')).toBeNull();
 	});
+	it('names the ring for a slot the printer gives no name', () => {
+		render(SlotDetails, { tray: { ...tray, label: '' }, index: 5, unit, spool: null });
+		expect(screen.getByRole('progressbar', { name: 'Slot 6, PLA, 97% left' })).toBeTruthy();
+	});
+
+	it('names the ring of an empty slot', () => {
+		render(SlotDetails, {
+			tray: { ...tray, color_hex: null, filament_type: null, name: null, remain_pct: null },
+			unit,
+			spool: null
+		});
+		expect(screen.getByRole('img', { name: 'AMS 2 · slot 2, empty' })).toBeTruthy();
+	});
 });
