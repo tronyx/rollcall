@@ -222,14 +222,14 @@
 				</section>
 				<section class="card mt-4" data-write-all><ReorderSettings /></section>
 			{:else if active === 'orders' && !ownsShop() && prefs.shop}
-				<section class="card">
-					<p class="text-sm text-slate-600 dark:text-slate-300">
-						You work in {prefs.shop.owner_name}'s shop as {prefs.shop.role === 'staff'
-							? 'staff'
-							: 'a viewer'}. {prefs.shop.owner_name} sets it up.
-					</p>
-				</section>
+				{#await import('#lib/components/ShopInvitations.svelte') then { default: ShopInvitations }}<ShopInvitations
+					/>{/await}
+				{#await import('#lib/components/ShopMembership.svelte') then { default: ShopMembership }}<ShopMembership
+						shop={prefs.shop}
+					/>{:catch}<LoadFailed inline />{/await}
 			{:else if active === 'orders'}
+				{#await import('#lib/components/ShopInvitations.svelte') then { default: ShopInvitations }}<ShopInvitations
+					/>{/await}
 				<section class="card" data-write-all>
 					{#await import('#lib/components/OrdersSettings.svelte') then { default: OrdersSettings }}<OrdersSettings
 						/>{:catch}<LoadFailed inline />{/await}

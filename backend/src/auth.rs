@@ -417,7 +417,15 @@ impl Rights {
         if self.scope.is_some() {
             return false;
         }
+        // And which shop it looks at: it may accept or turn down an invite
+        // into one, as a viewer there too, and leave it.
+        let shop_invite = path
+            .strip_prefix("/orders/shop/invites/")
+            .is_some_and(|rest| !rest.is_empty());
         (method == Method::PUT && path == "/account/password")
+            || (method == Method::POST && shop_invite && path.ends_with("/accept"))
+            || (method == Method::DELETE && shop_invite && !path.ends_with("/accept"))
+            || (method == Method::DELETE && path == "/orders/shop")
             || (method == Method::POST && path == "/account/tokens")
             || (method == Method::DELETE && path.starts_with("/account/tokens/"))
             || (method == Method::DELETE && path.starts_with("/account/spoolman-tokens/"))
@@ -661,8 +669,26 @@ mod tests {
         assert!(viewer.check(&Method::POST, "/account/tokens").is_ok());
         assert!(viewer.check(&Method::DELETE, "/account/tokens/abc").is_ok());
         assert!(viewer.check(&Method::POST, "/mcp").is_ok());
+        // It answers invites into a shop, and leaves one.
+        assert!(
+            viewer
+                .check(&Method::POST, "/orders/shop/invites/abc/accept")
+                .is_ok()
+        );
+        assert!(
+            viewer
+                .check(&Method::DELETE, "/orders/shop/invites/abc")
+                .is_ok()
+        );
+        assert!(viewer.check(&Method::DELETE, "/orders/shop").is_ok());
         // Nothing that only looks like one of those.
         for (method, path) in [
+            (Method::POST, "/orders/shop/invites/"),
+            (Method::POST, "/orders/shop/invites/abc"),
+            (Method::DELETE, "/orders/shop/invites/"),
+            (Method::DELETE, "/orders/shop/invites/abc/accept"),
+            (Method::POST, "/orders/invites"),
+            (Method::POST, "/orders/shop"),
             (Method::POST, "/account/password"),
             (Method::PUT, "/account/tokens"),
             (Method::DELETE, "/account/tokens"),
@@ -691,6 +717,11 @@ mod tests {
             assert!(r.check(&Method::POST, "/mcp").is_ok());
             assert!(r.check(&Method::PUT, "/account/password").is_err());
             assert!(r.check(&Method::POST, "/account/tokens").is_err());
+            assert!(
+                r.check(&Method::POST, "/orders/shop/invites/abc/accept")
+                    .is_err()
+            );
+            assert!(r.check(&Method::DELETE, "/orders/shop").is_err());
         }
         let read = rights(Role::Member, Some(TokenScope::Read));
         assert!(matches!(
