@@ -5877,6 +5877,14 @@
               "null"
             ]
           },
+          "ordered_on": {
+            "description": "The day it was placed. Left out, a new order has today in UTC and\none already saved keeps its own.",
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "paid": {
             "description": "True records a payment of what is still owed, dated `paid_on`. Leave\nit out (or false) to change nothing: payments are added and deleted\nunder `/api/orders/{id}/payments`.",
             "type": "boolean"
@@ -6520,6 +6528,11 @@
             "format": "int32",
             "type": "integer"
           },
+          "ordered_on": {
+            "description": "The day it was placed, which sales and its invoice go by: an Etsy\norder's receipt day, otherwise the day it was made unless changed.",
+            "format": "date",
+            "type": "string"
+          },
           "paid_at": {
             "description": "When the payments first covered the total; None while something is\nowed.",
             "format": "date-time",
@@ -6621,6 +6634,7 @@
           "items",
           "notes",
           "number",
+          "ordered_on",
           "paid_at",
           "payments",
           "pieces",

@@ -195,6 +195,9 @@ pub struct Order {
     /// What the customer pays for shipping.
     pub shipping: Decimal,
     pub tax: Decimal,
+    /// The day it was placed, which sales and its invoice go by: an Etsy
+    /// order's receipt day, otherwise the day it was made unless changed.
+    pub ordered_on: NaiveDate,
     pub due_date: Option<NaiveDate>,
     pub delivery_method: DeliveryMethod,
     /// When the payments first covered the total; None while something is
@@ -338,6 +341,10 @@ pub struct NewOrder {
     pub shipping: Decimal,
     #[serde(default)]
     pub tax: Decimal,
+    /// The day it was placed. Left out, a new order has today in UTC and
+    /// one already saved keeps its own.
+    #[serde(default)]
+    pub ordered_on: Option<NaiveDate>,
     pub due_date: Option<NaiveDate>,
     /// Left out, a new order ships and one already saved keeps its own.
     #[serde(default)]

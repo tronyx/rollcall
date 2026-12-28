@@ -41,6 +41,8 @@ const order = {
 	invoice_note: null,
 	created_at: '2026-12-01T12:00:00Z',
 	updated_at: '2026-12-01T12:00:00Z',
+	// Ordered before it came in, as an Etsy order can be.
+	ordered_on: '2026-11-28',
 	items: [
 		{
 			id: 'i1',
@@ -119,7 +121,8 @@ describe('invoicePdf', () => {
 			'Balance due',
 			'Ways to pay',
 			'Venmo \\(recommended\\)',
-			'Thank you!'
+			'Thank you!',
+			'Nov 28, 2026'
 		])
 			expect(raw).toContain(text);
 		expect(raw).not.toContain('Just for me');

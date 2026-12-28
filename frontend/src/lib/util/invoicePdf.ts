@@ -2,7 +2,7 @@
 // to download, or to attach to an email. jsPDF is loaded only when a PDF is
 // made.
 import type { Customer, InvoiceSettings, Order, PaymentMethod } from '#lib/api/types.ts';
-import { dateOnly, dayOf, money } from '#lib/util/format.ts';
+import { dateOnly, money } from '#lib/util/format.ts';
 import { addressLines, orderName, surchargeOn, surchargeText } from '#lib/util/orders.ts';
 import type { jsPDF } from 'jspdf';
 
@@ -199,7 +199,10 @@ export async function invoicePdf({
 	// The top: the business on the left and the title on the right, or the
 	// title on the left and who it's for on the right.
 	const title = `${kind} ${orderName(order)}`;
-	const dated = [dayOf(order.created_at), order.due_date ? `Due ${dateOnly(order.due_date)}` : '']
+	const dated = [
+		dateOnly(order.ordered_on),
+		order.due_date ? `Due ${dateOnly(order.due_date)}` : ''
+	]
 		.filter(Boolean)
 		.join(' · ');
 	const source = [order.source ?? '', order.external_ref ? `#${order.external_ref}` : '']

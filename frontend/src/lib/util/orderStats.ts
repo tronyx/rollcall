@@ -97,9 +97,9 @@ export function orderStats(all: Order[], months: number, today = new Date()): Or
 	const start = months
 		? monthOf(new Date(today.getFullYear(), today.getMonth() - (months - 1), 1))
 		: null;
-	const sold = all.filter(
-		(o) => SOLD.has(o.status) && (!start || monthOf(new Date(o.created_at)) >= start)
-	);
+	// By the month it was ordered: an Etsy order can come in weeks later.
+	const orderedIn = (o: Order) => o.ordered_on.slice(0, 7);
+	const sold = all.filter((o) => SOLD.has(o.status) && (!start || orderedIn(o) >= start));
 
 	const perCurrency = new Map<string, number>();
 	for (const o of sold) perCurrency.set(o.currency, (perCurrency.get(o.currency) ?? 0) + 1);
@@ -107,8 +107,7 @@ export function orderStats(all: Order[], months: number, today = new Date()): Or
 		[...perCurrency.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? all[0]?.currency ?? 'USD';
 	const others = Object.fromEntries([...perCurrency].filter(([c]) => c !== currency));
 
-	const first =
-		start ?? (sold.length ? sold.map((o) => monthOf(new Date(o.created_at))).sort()[0] : thisMonth);
+	const first = start ?? (sold.length ? sold.map(orderedIn).sort()[0] : thisMonth);
 	const months_ = new Map<string, MonthSales>(
 		monthsBetween(first, thisMonth).map((m) => [m, { month: m, orders: 0, amount: 0 }])
 	);
@@ -125,7 +124,7 @@ export function orderStats(all: Order[], months: number, today = new Date()): Or
 	for (const o of sold) {
 		pieces += o.pieces;
 		const mine = o.currency === currency;
-		const month = months_.get(monthOf(new Date(o.created_at)));
+		const month = months_.get(orderedIn(o));
 		if (month) month.orders += 1;
 		if (!mine) continue;
 		total += o.total;
