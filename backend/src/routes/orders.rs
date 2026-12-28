@@ -125,6 +125,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
             .routes(routes!(archive_customer))
             .routes(routes!(merge_customer))
             .routes(routes!(customer_history))
+            .routes(routes!(customers_csv))
             .routes(routes!(not_same_customer))
             .routes(routes!(unarchive_customer))
             .routes(routes!(add_address))
@@ -576,6 +577,34 @@ async fn unlink_print(
 )]
 async fn customers(State(s): State<AppState>, shop: InShop) -> AppResult<Json<Vec<Customer>>> {
     Ok(Json(orders::customers(&s.pool, shop.id()).await?))
+}
+
+/// Your customers as CSV, for a spreadsheet.
+#[utoipa::path(
+    get,
+    path = "/customers/export.csv",
+    summary = "Your customers as CSV",
+    responses((status = 200, description = "A CSV file, one row per customer, archived ones too.", body = String, content_type = "text/csv")),
+)]
+async fn customers_csv(
+    State(s): State<AppState>,
+    shop: InShop,
+) -> AppResult<impl axum::response::IntoResponse> {
+    let csv = orders::customers_csv(&s.pool, shop.id()).await?;
+    let name = format!(
+        "rollcall-customers-{}.csv",
+        chrono::Utc::now().format("%Y-%m-%d")
+    );
+    Ok((
+        [
+            (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{name}\""),
+            ),
+        ],
+        csv,
+    ))
 }
 
 #[utoipa::path(

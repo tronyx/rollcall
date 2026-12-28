@@ -15626,6 +15626,42 @@
         ]
       }
     },
+    "/api/customers/export.csv": {
+      "get": {
+        "operationId": "orders_customers_csv",
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "A CSV file, one row per customer, archived ones too."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Your customers as CSV",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
     "/api/customers/matches": {
       "get": {
         "description": "Your customers with the same email (in any case), the same phone number (its digits, at least 7) or the same name as the one given, strongest first, each with what is the same. For a warning before adding a customer who is already there.",

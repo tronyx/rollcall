@@ -288,6 +288,70 @@ async fn get_text(app: &Router, uri: &str) -> (StatusCode, String) {
     (status, String::from_utf8(bytes.to_vec()).unwrap())
 }
 
+/// Customers out to a spreadsheet: one row each, archived ones too, with
+/// where they ship, what they spent and owe, and nothing a spreadsheet
+/// would run as a formula.
+#[tokio::test]
+async fn customers_go_out_as_csv() {
+    let app = app(test_db().await).await;
+    let (_, sam) = call(
+        &app,
+        Method::POST,
+        "/customers",
+        Some(json!({
+            "name": "=HYPERLINK(\"x\")",
+            "email": "sam@example.com",
+            "addresses": [{ "label": "Home", "line1": "1 Main St", "city": "Springfield", "region": "IL", "postal_code": "62701", "country_code": "US" }]
+        })),
+    )
+    .await;
+    let (_, maple) = call(
+        &app,
+        Method::POST,
+        "/customers",
+        Some(json!({ "name": "Jo Park", "kind": "business", "company": "Maple & Co." })),
+    )
+    .await;
+    call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(json!({ "customer_id": sam["id"], "items": [{ "description": "Sign", "unit_price": 30 }] })),
+    )
+    .await;
+    call(
+        &app,
+        Method::POST,
+        &format!("/customers/{}/archive", maple["id"].as_str().unwrap()),
+        None,
+    )
+    .await;
+    let (status, csv) = get_text(&app, "/customers/export.csv").await;
+    assert_eq!(status, StatusCode::OK, "{csv}");
+    let rows: Vec<&str> = csv.lines().collect();
+    assert_eq!(
+        rows[0],
+        "name,kind,company,email,phone,ships_to,orders,last_ordered_on,spent,owed,notes,added_on,archived_on"
+    );
+    assert_eq!(rows.len(), 3, "{csv}");
+    let sam_row = rows.iter().find(|r| r.contains("sam@example.com")).unwrap();
+    assert!(
+        sam_row.starts_with("\"'=HYPERLINK(\"\"x\"\")\",person,,sam@example.com,"),
+        "{sam_row}"
+    );
+    assert!(
+        sam_row.contains("\"1 Main St, Springfield, IL, 62701, US\""),
+        "{sam_row}"
+    );
+    assert!(sam_row.contains(",1,"), "{sam_row}");
+    let maple_row = rows.iter().find(|r| r.contains("Maple")).unwrap();
+    assert!(
+        maple_row.starts_with("Jo Park,business,Maple & Co.,"),
+        "{maple_row}"
+    );
+    assert!(!maple_row.ends_with(','), "archived on a day: {maple_row}");
+}
+
 /// Spools in from a spreadsheet and back out; a bad row adds nothing.
 #[tokio::test]
 async fn spools_csv_import_and_export() {

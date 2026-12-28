@@ -94,6 +94,14 @@ describe('the customers list', () => {
 		expect(new URL(location.href).searchParams.get('view')).toBe('archived');
 	});
 
+	it('downloads every customer for a spreadsheet', async () => {
+		open();
+		await screen.findByText('Dana');
+		const link = screen.getByRole('link', { name: 'Download CSV' });
+		expect(link.getAttribute('href')).toMatch(/\/api\/customers\/export\.csv$/);
+		expect(link.hasAttribute('download')).toBe(true);
+	});
+
 	it('adds up what is owed, and shows who owes it', async () => {
 		open();
 		await screen.findByText('Dana');
