@@ -3259,6 +3259,28 @@
         ],
         "type": "object"
       },
+      "Heater": {
+        "description": "A heater's temperature and where it is set to.",
+        "properties": {
+          "current_c": {
+            "format": "double",
+            "type": "number"
+          },
+          "target_c": {
+            "description": "None while the heater is off.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "current_c",
+          "target_c"
+        ],
+        "type": "object"
+      },
       "Helper": {
         "description": "A helper: a small program on someone's own network that connects out to\nRollcall, so Rollcall can reach the printers there through it. It\nbelongs to the whole Rollcall, not to one account. Its key is never\nsent back.",
         "properties": {
@@ -8599,6 +8621,10 @@
           "state": {
             "$ref": "#/components/schemas/LinkState"
           },
+          "telemetry": {
+            "$ref": "#/components/schemas/PrinterTelemetry",
+            "description": "Temperatures and the print's progress, where the printer reports them."
+          },
           "trays": {
             "items": {
               "$ref": "#/components/schemas/Tray"
@@ -8615,6 +8641,7 @@
           "print_state",
           "progress",
           "state",
+          "telemetry",
           "trays"
         ],
         "type": "object"
@@ -8634,6 +8661,107 @@
         "required": [
           "slot",
           "spool_id"
+        ],
+        "type": "object"
+      },
+      "PrinterTelemetry": {
+        "description": "What a printer reports about itself while it runs. Every part is\noptional: a printer fills in what it knows.",
+        "properties": {
+          "active_slot": {
+            "description": "The slot it is printing from.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "active_tool": {
+            "description": "The tool that is printing, counted from 0.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "bed": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Heater",
+                "description": "The heated bed."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "chamber": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Heater",
+                "description": "The chamber, where the printer measures it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "elapsed_s": {
+            "description": "Seconds since the print started.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "layer": {
+            "description": "The layer it is on, and how many the print has.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "layers": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "nozzles": {
+            "description": "The nozzle heaters, one for each tool.",
+            "items": {
+              "$ref": "#/components/schemas/Heater"
+            },
+            "type": "array"
+          },
+          "remaining_s": {
+            "description": "Seconds the printer says are left.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "speed": {
+            "description": "The speed setting, like `Sport`, as the printer words it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "active_slot",
+          "active_tool",
+          "bed",
+          "chamber",
+          "elapsed_s",
+          "layer",
+          "layers",
+          "nozzles",
+          "remaining_s",
+          "speed"
         ],
         "type": "object"
       },

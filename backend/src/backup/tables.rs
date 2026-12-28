@@ -993,8 +993,8 @@ pub const TABLES: &[Table] = &[
             ("address_id", Kind::Uuid),
             ("invoice_note", Kind::Text),
             ("delivery_method", Kind::Text),
-            ("ordered_on", Kind::Date),
             ("etsy_state", Kind::Text),
+            ("ordered_on", Kind::Date),
         ],
     },
     Table {
