@@ -2173,6 +2173,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/orders/invites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The invites your shop sent that wait for an answer
+         * @description Only the shop's owner sees these. One runs out at `expires_at`, two weeks after it was sent.
+         */
+        get: operations["orders_invites"];
+        put?: never;
+        /**
+         * Invite another login into your shop, as staff or a viewer
+         * @description By their username. They join only when they accept it, under `/orders/shop/invites`; asking again sends a fresh invite with the new role. 404 for no such login, 400 for yourself or someone already in your shop.
+         */
+        post: operations["orders_invite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/invites/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Take back an invite your shop sent */
+        delete: operations["orders_cancel_invite"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/orders/invoice": {
         parameters: {
             query?: never;
@@ -2204,11 +2245,7 @@ export interface paths {
          */
         get: operations["orders_members"];
         put?: never;
-        /**
-         * Share your shop with another login, as staff or a viewer
-         * @description By their username. Someone works in one shop at a time: 400 when they're in one already, or share their own. Their own shop data stays, untouched, until they're taken out.
-         */
-        post: operations["orders_add_member"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2276,11 +2313,72 @@ export interface paths {
         };
         /**
          * The shop you work in, and your role in it
-         * @description Your own, unless its owner added you to theirs: then `role` is `staff` (works its orders, customers and payments) or `viewer` (looks only), and every Shop route works in that shop.
+         * @description Your own, unless you accepted an invite into another: then `role` is `staff` (works its orders, customers and payments) or `viewer` (looks only), and every Shop route works in that shop.
          */
         get: operations["orders_shop"];
         put?: never;
         post?: never;
+        /**
+         * Leave the shop you work in: you're back in your own
+         * @description 400 when it's your own shop.
+         */
+        delete: operations["orders_leave_shop"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/shop/invites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The invites into other shops sent to you
+         * @description Each waits for your answer, and runs out at `expires_at`, two weeks after it was sent.
+         */
+        get: operations["orders_invitations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/shop/invites/{owner_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Say no to an invite into a shop */
+        delete: operations["orders_decline_invite"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/shop/invites/{owner_id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept an invite: from now on you work in that shop
+         * @description Your own shop's data stays, untouched, until you leave. 400 when you work in another shop, share your own, or its owner now works in another; 404 when there's no such invite, or it ran out.
+         */
+        post: operations["orders_accept_invite"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6525,7 +6623,7 @@ export interface components {
             /** Format: double */
             weight_g: number;
         };
-        /** @description `POST /api/orders/members`. */
+        /** @description `POST /api/orders/invites`. */
         NewShopMember: {
             role: components["schemas"]["MemberRole"];
             username: string;
@@ -8278,6 +8376,34 @@ export interface components {
             owner_id: string;
             owner_name: string;
             role: components["schemas"]["ShopRole"];
+        };
+        /** @description An invite into someone's shop, for the login it was sent to. */
+        ShopInvitation: {
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description When it runs out, unanswered.
+             */
+            expires_at: string;
+            /** Format: uuid */
+            owner_id: string;
+            owner_name: string;
+            role: components["schemas"]["ShopRole"];
+        };
+        /** @description An invite the shop sent that hasn't been answered yet. */
+        ShopInvite: {
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description When it runs out, unanswered.
+             */
+            expires_at: string;
+            role: components["schemas"]["ShopRole"];
+            /** Format: uuid */
+            user_id: string;
+            username: string;
         };
         /** @description Someone the shop is shared with. */
         ShopMember: {
@@ -13459,6 +13585,73 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    orders_invites: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopInvite"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_invite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewShopMember"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopInvite"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_cancel_invite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     orders_get_invoice_settings: {
         parameters: {
             query?: never;
@@ -13521,31 +13714,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ShopMember"][];
-                };
-            };
-            default: components["responses"]["Error"];
-        };
-    };
-    orders_add_member: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["NewShopMember"];
-            };
-        };
-        responses: {
-            /** @description Created. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ShopMember"];
                 };
             };
             default: components["responses"]["Error"];
@@ -13648,6 +13816,90 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopAccess"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_leave_shop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_invitations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopInvitation"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_decline_invite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                owner_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_accept_invite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                owner_id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
