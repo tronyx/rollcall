@@ -96,6 +96,20 @@ describe('orders', () => {
 		expect(overdue({ due_date: null, status: 'confirmed' }, today)).toBe(false);
 	});
 
+	it("isn't late on its due date late in the evening, where UTC is already tomorrow", () => {
+		const zone = process.env.TZ;
+		process.env.TZ = 'America/Los_Angeles';
+		try {
+			// 9 December at 20:00 in Los Angeles is 10 December in UTC.
+			const evening = new Date('2026-12-10T04:00:00Z');
+			expect(overdue({ due_date: '2026-12-09', status: 'printing' }, evening)).toBe(false);
+			expect(overdue({ due_date: '2026-12-08', status: 'printing' }, evening)).toBe(true);
+		} finally {
+			if (zone === undefined) delete process.env.TZ;
+			else process.env.TZ = zone;
+		}
+	});
+
 	it('works out a surcharge', () => {
 		const card = { surcharge_pct: 3, surcharge_flat: 0.3 };
 		expect(surchargeOn(card, 50)).toBe(1.8);
