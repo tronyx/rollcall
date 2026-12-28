@@ -167,6 +167,11 @@ export function otherStep(o: Pick<Order, 'status'>): { status: OrderStatus; labe
 }
 
 /** "#12". */
+/** The payments and refunds an invoice lists: those not voided. */
+export function paymentsOn(o: Pick<Order, 'payments'>): Order['payments'] {
+	return o.payments.filter((p) => !p.voided_at);
+}
+
 export function orderName(o: Pick<Order, 'number'>): string {
 	return `#${o.number}`;
 }

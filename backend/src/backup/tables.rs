@@ -1027,6 +1027,9 @@ pub const TABLES: &[Table] = &[
             ("paid_on", Kind::Date),
             ("note", Kind::Text),
             ("created_at", Kind::Time),
+            ("kind", Kind::Text),
+            ("voided_at", Kind::Time),
+            ("voided_by", Kind::Uuid),
         ],
     },
     Table {
@@ -1043,6 +1046,22 @@ pub const TABLES: &[Table] = &[
             ("notes", Kind::Text),
             ("printed_by_hand", Kind::I32),
             ("plates", Kind::I32),
+        ],
+    },
+    // The invoice and quote PDFs given out: the files go in the backup's
+    // documents/ folder.
+    Table {
+        name: "order_documents",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("order_id", Kind::Uuid),
+            ("kind", Kind::Text),
+            ("number", Kind::I32),
+            ("file_name", Kind::Text),
+            ("size", Kind::I64),
+            ("sent_to", Kind::Text),
+            ("actor_id", Kind::Uuid),
+            ("created_at", Kind::Time),
         ],
     },
     Table {

@@ -73,6 +73,41 @@ describe('describeEntry', () => {
 		expect(d.lines).toEqual(['Status: Quote']);
 	});
 
+	it('says what a refund was, and what was voided', () => {
+		const refund = describeEntry(
+			entry({
+				entity: 'payment',
+				action: 'created',
+				changes: {
+					kind: [null, 'refund'],
+					amount: [null, 10],
+					method: [null, null],
+					paid_on: [null, '2026-12-20']
+				}
+			}),
+			'USD'
+		);
+		expect(refund.title).toBe('Refund');
+		const voided = describeEntry(
+			entry({
+				entity: 'payment',
+				action: 'voided',
+				changes: { voided: [false, true], kind: ['refund', 'refund'], amount: [10, 10] }
+			}),
+			'USD'
+		);
+		expect(voided).toEqual({ title: 'Refund voided', lines: ['$10.00'] });
+		const paymentVoided = describeEntry(
+			entry({
+				entity: 'payment',
+				action: 'voided',
+				changes: { voided: [false, true], kind: ['payment', 'payment'], amount: [5, 5] }
+			}),
+			'USD'
+		);
+		expect(paymentVoided.title).toBe('Payment voided');
+	});
+
 	it('says what a payment was', () => {
 		const made = describeEntry(
 			entry({

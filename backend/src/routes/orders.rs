@@ -5,17 +5,19 @@ use crate::{
     error::{AppError, AppResult},
     models::{
         Customer, EmailInvoice, EtsyCallback, EtsyConnect, EtsyConnectUrl, EtsyStatus, EtsySync,
-        HistoryEntry, InvoiceEmailSettings, InvoiceSettings, LinkOrderPrint, MarkPrinted,
-        NewAddress, NewCustomer, NewOrder, NewPayment, NewPaymentMethod, NewShopMember, Order,
-        OrderFilter, OrderSettings, PaymentMethod, SaveEtsy, SetOrderStatus, ShopAccess,
-        ShopMember, ShopRole, User,
+        HistoryEntry, InvoiceEmailSettings, InvoiceSettings, KeepDocument, LinkOrderPrint,
+        MarkPrinted, NewAddress, NewCustomer, NewOrder, NewPayment, NewPaymentMethod,
+        NewShopMember, Order, OrderDocument, OrderFilter, OrderSettings, PaymentMethod, SaveEtsy,
+        SetOrderStatus, ShopAccess, ShopMember, ShopRole, User,
     },
     repo::orders,
 };
 use axum::{
     Json,
+    body::Body,
     extract::{DefaultBodyLimit, Path, Query, State},
-    http::StatusCode,
+    http::{StatusCode, header},
+    response::Response,
 };
 use utoipa_axum::{
     router::{OpenApiRouter, UtoipaMethodRouterExt},
@@ -101,6 +103,11 @@ pub fn routes() -> OpenApiRouter<AppState> {
                 routes!(email_invoice)
                     .layer(DefaultBodyLimit::max(orders::MAX_PDF * 4 / 3 + 256 * 1024)),
             )
+            .routes(
+                routes!(list_documents, keep_document)
+                    .layer(DefaultBodyLimit::max(orders::MAX_PDF * 4 / 3 + 64 * 1024)),
+            )
+            .routes(routes!(document_file))
             .routes(routes!(list, create))
             .routes(routes!(show, update))
             .routes(routes!(archive))
@@ -118,7 +125,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
             .routes(routes!(add_address))
             .routes(routes!(update_address, remove_address))
             .routes(routes!(add_payment))
-            .routes(routes!(remove_payment))
+            .routes(routes!(void_payment))
             .routes(routes!(payment_methods, add_payment_method))
             .routes(routes!(update_payment_method, remove_payment_method))
             .routes(routes!(etsy_status, save_etsy, remove_etsy))
@@ -204,7 +211,15 @@ async fn email_invoice(
     Json(body): Json<EmailInvoice>,
 ) -> AppResult<Json<Order>> {
     Ok(Json(
-        orders::email(&s.pool, shop.by()?, shop.user.is_admin, id, &body).await?,
+        orders::email(
+            &s.pool,
+            &s.uploads,
+            shop.by()?,
+            shop.user.is_admin,
+            id,
+            &body,
+        )
+        .await?,
     ))
 }
 
@@ -416,6 +431,72 @@ async fn refresh_details(
     Ok(Json(
         orders::refresh_details(&s.pool, shop.by()?, id).await?,
     ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/orders/{id}/documents",
+    summary = "The invoice and quote PDFs given out for an order, newest first",
+    description = "A copy of each PDF emailed (with who it went to) or downloaded, as the \
+                   browser made it.",
+    responses((status = 200, body = [OrderDocument])),
+)]
+async fn list_documents(
+    State(s): State<AppState>,
+    shop: InShop,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Vec<OrderDocument>>> {
+    Ok(Json(orders::documents(&s.pool, shop.id(), id).await?))
+}
+
+#[utoipa::path(
+    post,
+    path = "/orders/{id}/documents",
+    summary = "Keep a copy of an invoice or quote PDF that was downloaded",
+    description = "The PDF in base64, at most 5 MB. An invoice, or a quote for an order still \
+                   at Quote. Noted in the order's history. Emailing one keeps it by itself.",
+    request_body = KeepDocument,
+    responses((status = 201, body = OrderDocument)),
+)]
+async fn keep_document(
+    State(s): State<AppState>,
+    shop: InShop,
+    Path(id): Path<Uuid>,
+    Json(body): Json<KeepDocument>,
+) -> AppResult<(StatusCode, Json<OrderDocument>)> {
+    let doc = orders::keep_download(&s.pool, &s.uploads, shop.by()?, id, &body).await?;
+    Ok((StatusCode::CREATED, Json(doc)))
+}
+
+#[utoipa::path(
+    get,
+    path = "/orders/{id}/documents/{document_id}/file",
+    summary = "Download a kept invoice or quote PDF",
+    responses((status = 200, description = "The PDF", content_type = "application/pdf")),
+)]
+async fn document_file(
+    State(s): State<AppState>,
+    shop: InShop,
+    Path((id, document_id)): Path<(Uuid, Uuid)>,
+) -> AppResult<Response> {
+    let (path, name) =
+        orders::document_file(&s.pool, &s.uploads, shop.id(), id, document_id).await?;
+    let bytes = tokio::fs::read(&path)
+        .await
+        .map_err(|_| AppError::NotFound("document file"))?;
+    Response::builder()
+        .header(header::CONTENT_TYPE, "application/pdf")
+        .header(
+            header::CONTENT_DISPOSITION,
+            format!("attachment; filename=\"{name}\""),
+        )
+        .header(
+            header::CACHE_CONTROL,
+            "private, max-age=31536000, immutable",
+        )
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .body(Body::from(bytes))
+        .map_err(|e| AppError::Internal(e.into()))
 }
 
 #[utoipa::path(
@@ -661,18 +742,18 @@ async fn add_payment(
 }
 
 #[utoipa::path(
-    delete,
-    path = "/orders/{id}/payments/{payment_id}",
-    summary = "Delete a payment from an order",
+    post,
+    path = "/orders/{id}/payments/{payment_id}/void",
+    summary = "Void a payment or refund: it stays on the order, but no longer counts",
     responses((status = 200, body = Order)),
 )]
-async fn remove_payment(
+async fn void_payment(
     State(s): State<AppState>,
     shop: InShop,
     Path((id, payment_id)): Path<(Uuid, Uuid)>,
 ) -> AppResult<Json<Order>> {
     Ok(Json(
-        orders::delete_payment(&s.pool, shop.by()?, id, payment_id).await?,
+        orders::void_payment(&s.pool, shop.by()?, id, payment_id).await?,
     ))
 }
 

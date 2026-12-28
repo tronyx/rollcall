@@ -8,7 +8,8 @@ use crate::{
         Address, Customer, CustomerDetails, DeliveryMethod, EmailInvoice, HistoryEntry,
         InvoiceEmailSettings, InvoiceSettings, LinkOrderPrint, MarkPrinted, NewAddress,
         NewCustomer, NewOrder, NewOrderLine, NewPayment, NewPaymentMethod, Order, OrderFilter,
-        OrderLine, OrderPrint, OrderSettings, OrderStatus, Payment, PaymentMethod, ShipTo,
+        OrderLine, OrderPrint, OrderSettings, OrderStatus, Payment, PaymentKind, PaymentMethod,
+        ShipTo,
     },
 };
 use chrono::{DateTime, NaiveDate, Utc};
@@ -46,6 +47,7 @@ pub(super) fn money(v: Decimal, what: &str) -> AppResult<Decimal> {
 
 mod customers;
 mod details;
+mod documents;
 mod history;
 mod members;
 mod payments;
@@ -55,6 +57,9 @@ mod write;
 
 pub use customers::*;
 pub use details::refresh_details;
+pub use documents::{
+    FOLDER as DOCUMENTS_FOLDER, file as document_file, keep_download, list as documents,
+};
 pub use history::{By, order_history};
 pub use members::*;
 pub use payments::*;

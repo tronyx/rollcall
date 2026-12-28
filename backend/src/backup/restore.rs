@@ -335,7 +335,8 @@ impl Plan {
         }
     }
 
-    /// The photos (`photos/…`) and model files (`models/…`) the rows name.
+    /// The photos (`photos/…`), model files (`models/…`) and invoice PDFs
+    /// (`documents/…`) the rows name.
     pub fn files(&self) -> Vec<String> {
         match self {
             Self::Stream(s) => s.files.clone(),
@@ -347,6 +348,7 @@ impl Plan {
                 .filter_map(|r| r.get("file_name")?.as_str())
                 .map(|n| format!("photos/{n}"))
                 .chain(super::model_files(d))
+                .chain(super::document_files(d))
                 .collect(),
         }
     }
@@ -865,6 +867,12 @@ async fn finish_tables(tx: &mut Tx, has_roles: bool, has_delivery: bool) -> Resu
     )))
     .await
     .context("dating older orders")?;
+    // A backup from before refunds: every payment is a payment.
+    tx.run(q(
+        "UPDATE order_payments SET kind = 'payment' WHERE kind IS NULL",
+    ))
+    .await
+    .context("marking older payments")?;
     Ok(())
 }
 
@@ -899,6 +907,8 @@ fn extract_photos(path: &Path, uploads: &Path, unlocked: &Unlocked) -> Result<us
             (uploads.to_path_buf(), n.to_string())
         } else if let Some(n) = full.strip_prefix("models/") {
             (uploads.join("models"), n.to_string())
+        } else if let Some(n) = full.strip_prefix("documents/") {
+            (uploads.join(super::DOCUMENTS), n.to_string())
         } else {
             continue;
         };

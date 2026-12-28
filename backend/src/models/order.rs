@@ -55,6 +55,19 @@ crate::text_enum!(DeliveryMethod {
     Ship => "ship", Pickup => "pickup", Delivery => "delivery"
 });
 
+/// Money paid toward an order, or given back.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PaymentKind {
+    #[default]
+    Payment,
+    Refund,
+}
+
+crate::text_enum!(PaymentKind {
+    Payment => "payment", Refund => "refund"
+});
+
 /// What a login does in a shop: owns it, works it as staff (orders,
 /// customers, payments), or only looks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
@@ -286,7 +299,8 @@ pub struct Order {
     pub profit: Option<Decimal>,
     /// Its status changes, oldest first. Only on `GET /api/orders/{id}`.
     pub events: Vec<OrderEvent>,
-    /// What the customer paid toward it, oldest first.
+    /// What the customer paid toward it and was refunded, oldest first,
+    /// voided ones included.
     pub payments: Vec<Payment>,
     /// The payments added up.
     pub amount_paid: Decimal,
@@ -294,21 +308,28 @@ pub struct Order {
     pub balance: Decimal,
 }
 
-/// Money paid toward an order.
-#[derive(Debug, Clone, Serialize, utoipa::ToSchema, sqlx::FromRow)]
+/// Money paid toward an order, or a refund of some of it. Always positive.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct Payment {
     pub id: Uuid,
-    #[sqlx(try_from = "crate::db::Dec")]
+    pub kind: PaymentKind,
     pub amount: Decimal,
     /// How: the name of one of your payment methods, or any text.
     pub method: Option<String>,
     pub paid_on: NaiveDate,
     pub note: Option<String>,
+    /// When it was voided: it stays, but no longer counts.
+    pub voided_at: Option<DateTime<Utc>>,
+    /// Who voided it.
+    pub voided_by: Option<String>,
 }
 
 /// `POST /api/orders/{id}/payments`.
 #[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct NewPayment {
+    /// A payment unless it says `refund`.
+    #[serde(default)]
+    pub kind: PaymentKind,
     pub amount: Decimal,
     pub method: Option<String>,
     /// Today in UTC unless given: send your own date, since the UTC one is
@@ -571,6 +592,30 @@ pub struct EmailInvoice {
     pub pdf: Option<String>,
     /// The PDF's file name, such as `Invoice 12.pdf`.
     pub pdf_name: Option<String>,
+}
+
+/// A copy of an invoice or quote PDF given out, emailed or downloaded.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema, sqlx::FromRow)]
+pub struct OrderDocument {
+    pub id: Uuid,
+    /// `invoice`, or `quote` for an order still at Quote.
+    pub kind: String,
+    /// The order's number when it was given out.
+    pub number: i32,
+    /// Its size in bytes.
+    pub size: i64,
+    /// Who it was emailed to, or null when it was downloaded.
+    pub sent_to: Option<String>,
+    /// Who gave it out.
+    pub actor_name: Option<String>,
+    pub created_at: DateTime<Utc>,
+}
+
+/// `POST /api/orders/{id}/documents`.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct KeepDocument {
+    /// The PDF, in base64, at most 5 MB.
+    pub pdf: String,
 }
 
 /// `GET`, `PUT /api/orders/settings`.

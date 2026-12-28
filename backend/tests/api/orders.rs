@@ -847,26 +847,48 @@ async fn payments_leave_a_balance() {
     assert_eq!(settled["payments"][1]["amount"], 8.0);
     assert!(settled["paid_at"].is_string());
 
-    // Deleting one owes it again.
+    // Voiding one owes it again; it stays, voided.
     let last = settled["payments"][1]["id"].as_str().unwrap().to_string();
     let (status, _) = call(
         &bob,
-        Method::DELETE,
-        &format!("/orders/{id}/payments/{last}"),
+        Method::POST,
+        &format!("/orders/{id}/payments/{last}/void"),
         None,
     )
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
-    let (status, owed) = call(
+    let (status, _) = call(
         &app,
         Method::DELETE,
         &format!("/orders/{id}/payments/{last}"),
         None,
     )
     .await;
+    // Gone: payments are voided, never deleted.
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, owed) = call(
+        &app,
+        Method::POST,
+        &format!("/orders/{id}/payments/{last}/void"),
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{owed}");
     assert_eq!(owed["balance"], 8.0);
     assert!(owed["paid_at"].is_null());
+    assert_eq!(owed["payments"].as_array().unwrap().len(), 2);
+    assert!(owed["payments"][1]["voided_at"].is_string());
+    assert_eq!(owed["payments"][1]["voided_by"], "alice");
+    assert_eq!(owed["payments"][0]["voided_at"], Value::Null);
+    assert_eq!(owed["payments"][0]["kind"], "payment");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/orders/{id}/payments/{last}/void"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
 
     // Checked.
     for bad in [json!({ "amount": 0 }), json!({ "amount": -5 })] {
@@ -900,6 +922,76 @@ async fn payments_leave_a_balance() {
     assert_eq!(status, StatusCode::NO_CONTENT);
     let (_, o) = call(&app, Method::GET, &format!("/orders/{id}"), None).await;
     assert_eq!(o["payments"][0]["method"], "Venmo");
+}
+
+/// A refund gives money back: it lowers what was paid, up to what was paid,
+/// and the order is owed it again. Refunds and payments are voided, never
+/// deleted.
+#[tokio::test]
+async fn a_refund_gives_money_back() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let (_, o) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(json!({ "status": "confirmed", "items": [{ "description": "Vase", "unit_price": 30 }] })),
+    )
+    .await;
+    let id = o["id"].as_str().unwrap().to_string();
+    let pay = |body: Value| {
+        let (app, id) = (app.clone(), id.clone());
+        async move {
+            call(
+                &app,
+                Method::POST,
+                &format!("/orders/{id}/payments"),
+                Some(body),
+            )
+            .await
+        }
+    };
+    let (_, paid) = pay(json!({ "amount": 30, "method": "Cash", "paid_on": "2026-12-01" })).await;
+    assert_eq!(paid["balance"], 0.0);
+    assert!(paid["paid_at"].is_string());
+
+    // More back than was paid is refused.
+    let (status, body) = pay(json!({ "kind": "refund", "amount": 31 })).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+
+    let (status, back) = pay(json!({ "kind": "refund", "amount": 10, "note": "Chipped" })).await;
+    assert_eq!(status, StatusCode::CREATED, "{back}");
+    assert_eq!(back["amount_paid"], 20.0);
+    assert_eq!(back["balance"], 10.0);
+    assert!(back["paid_at"].is_null());
+    assert_eq!(back["payments"][1]["kind"], "refund");
+    assert_eq!(back["payments"][1]["amount"], 10.0);
+
+    // A payment a refund came out of can't be voided while the refund stands.
+    let cash = back["payments"][0]["id"].as_str().unwrap().to_string();
+    let refund = back["payments"][1]["id"].as_str().unwrap().to_string();
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &format!("/orders/{id}/payments/{cash}/void"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let (status, o) = call(
+        &app,
+        Method::POST,
+        &format!("/orders/{id}/payments/{refund}/void"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{o}");
+    assert_eq!(o["amount_paid"], 30.0);
+    assert_eq!(o["balance"], 0.0);
+    let (_, h) = call(&app, Method::GET, &format!("/orders/{id}/history"), None).await;
+    assert_eq!(h[0]["action"], "voided");
+    assert_eq!(h[1]["action"], "created");
+    assert_eq!(h[1]["changes"]["kind"], json!([null, "refund"]));
 }
 
 #[tokio::test]
@@ -1154,6 +1246,13 @@ async fn invoices_are_emailed_as_a_pdf() {
     assert!(mail.contains("Content-Type: application/pdf"), "{mail}");
     assert!(mail.contains("filename=\"Invoice 1.pdf\""), "{mail}");
     assert!(mail.contains("%PDF-1.4"), "{mail}");
+
+    // A copy of the PDF that was sent is kept on the order.
+    let (_, docs) = call(&app, Method::GET, &format!("/orders/{id}/documents"), None).await;
+    assert_eq!(docs.as_array().unwrap().len(), 1, "{docs}");
+    assert_eq!(docs[0]["kind"], "quote");
+    assert_eq!(docs[0]["sent_to"], "pat@example.com");
+    assert_eq!(docs[0]["actor_name"], "alice");
 
     // What goes wrong is said in plain words.
     let (refusing, _) = mail_catcher(true).await;
@@ -1871,8 +1970,8 @@ async fn an_order_keeps_its_history() {
     let payment = paid["payments"][0]["id"].as_str().unwrap().to_string();
     let (status, _) = call(
         &app,
-        Method::DELETE,
-        &format!("/orders/{id}/payments/{payment}"),
+        Method::POST,
+        &format!("/orders/{id}/payments/{payment}/void"),
         None,
     )
     .await;
@@ -1887,8 +1986,9 @@ async fn an_order_keeps_its_history() {
     assert_eq!(h[1]["changes"]["amount"], json!([null, 5.0]));
     assert_eq!(h[1]["changes"]["method"], json!([null, "Cash"]));
     assert_eq!(h[0]["entity"], "payment");
-    assert_eq!(h[0]["action"], "deleted");
-    assert_eq!(h[0]["changes"]["amount"], json!([5.0, null]));
+    assert_eq!(h[0]["action"], "voided");
+    assert_eq!(h[0]["changes"]["voided"], json!([false, true]));
+    assert_eq!(h[0]["changes"]["amount"], json!([5.0, 5.0]));
 
     // Archiving it is kept too.
     call(
@@ -2307,4 +2407,69 @@ async fn a_customer_counts_its_orders_and_spending() {
     let lee = all.iter().find(|x| x["name"] == "Lee").unwrap();
     assert_eq!(lee["order_count"], 1);
     assert_eq!(lee["spent"]["USD"], 18.0);
+}
+
+/// Each invoice or quote PDF downloaded or emailed is kept on the order, so
+/// what the customer was given can be found again; only its own shop sees
+/// it.
+#[tokio::test]
+async fn an_invoice_given_out_is_kept() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    let (bob, _) = as_user(&pool, "bob").await;
+    let (_, o) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(json!({ "status": "confirmed", "items": [{ "description": "Vase", "unit_price": 12 }] })),
+    )
+    .await;
+    let id = o["id"].as_str().unwrap().to_string();
+    let pdf = json!({ "pdf": "JVBERi0xLjQKJSVFT0YK" });
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/orders/{id}/documents"),
+        Some(json!({ "pdf": "PGh0bWw+" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = call(
+        &bob,
+        Method::POST,
+        &format!("/orders/{id}/documents"),
+        Some(pdf.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, doc) = call(
+        &app,
+        Method::POST,
+        &format!("/orders/{id}/documents"),
+        Some(pdf),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{doc}");
+    assert_eq!(doc["kind"], "invoice");
+    assert_eq!(doc["number"], o["number"]);
+    assert_eq!(doc["sent_to"], Value::Null);
+    assert_eq!(doc["actor_name"], "alice");
+    assert_eq!(doc["size"], 15);
+
+    let (_, docs) = call(&app, Method::GET, &format!("/orders/{id}/documents"), None).await;
+    assert_eq!(docs.as_array().unwrap().len(), 1);
+    let doc_id = doc["id"].as_str().unwrap();
+    let (status, headers, bytes) =
+        get_bytes(&app, &format!("/orders/{id}/documents/{doc_id}/file")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::CONTENT_TYPE], "application/pdf");
+    assert!(bytes.starts_with(b"%PDF-"));
+    let (status, _, _) = get_bytes(&bob, &format!("/orders/{id}/documents/{doc_id}/file")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = call(&bob, Method::GET, &format!("/orders/{id}/documents"), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let (_, h) = call(&app, Method::GET, &format!("/orders/{id}/history"), None).await;
+    assert_eq!(h[0]["action"], "downloaded");
+    assert_eq!(h[0]["entity"], "document");
 }

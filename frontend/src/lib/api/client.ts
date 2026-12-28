@@ -101,6 +101,7 @@ import type {
 	HistoryEntry,
 	NewShopMember,
 	Order,
+	OrderDocument,
 	OrderFilter,
 	OrderStatus,
 	NewOrder,
@@ -1078,10 +1079,13 @@ export const api = {
 		request<Order>('PUT', `/orders/${id}/items/${itemId}/printed`, { pieces }),
 	addPayment: (id: string, body: NewPayment) =>
 		request<Order>('POST', `/orders/${id}/payments`, body),
-	deletePayment: (id: string, paymentId: string) =>
-		request<Order>('DELETE', `/orders/${id}/payments/${paymentId}`),
+	voidPayment: (id: string, paymentId: string) =>
+		request<Order>('POST', `/orders/${id}/payments/${paymentId}/void`),
 	refreshCustomerDetails: (id: string) => request<Order>('POST', `/orders/${id}/customer-details`),
 	orderHistory: (id: string) => request<HistoryEntry[]>('GET', `/orders/${id}/history`),
+	orderDocuments: (id: string) => request<OrderDocument[]>('GET', `/orders/${id}/documents`),
+	keepDocument: (id: string, pdf: string) =>
+		request<OrderDocument>('POST', `/orders/${id}/documents`, { pdf }),
 	invoiceSettings: () => request<InvoiceSettings>('GET', '/orders/invoice'),
 	setInvoiceSettings: (body: InvoiceSettings) =>
 		request<InvoiceSettings>('PUT', '/orders/invoice', body),

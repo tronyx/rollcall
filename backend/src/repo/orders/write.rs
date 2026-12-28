@@ -385,7 +385,17 @@ async fn write(tx: &mut Tx, by: By, id: Uuid, input: &NewOrder, created: bool) -
             // Dated by the caller's own calendar where it says, since late
             // in the evening in America the UTC date is already tomorrow.
             let on = input.paid_on.unwrap_or_else(|| at.date_naive());
-            insert_payment(tx, by, id, total - paid, None, on, None).await?;
+            insert_payment(
+                tx,
+                by,
+                id,
+                PaymentKind::Payment,
+                total - paid,
+                None,
+                on,
+                None,
+            )
+            .await?;
         }
     }
     settle(tx, id, at).await?;

@@ -2259,6 +2259,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/orders/{id}/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The invoice and quote PDFs given out for an order, newest first
+         * @description A copy of each PDF emailed (with who it went to) or downloaded, as the browser made it.
+         */
+        get: operations["orders_list_documents"];
+        put?: never;
+        /**
+         * Keep a copy of an invoice or quote PDF that was downloaded
+         * @description The PDF in base64, at most 5 MB. An invoice, or a quote for an order still at Quote. Noted in the order's history. Emailing one keeps it by itself.
+         */
+        post: operations["orders_keep_document"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/documents/{document_id}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download a kept invoice or quote PDF */
+        get: operations["orders_document_file"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/orders/{id}/email": {
         parameters: {
             query?: never;
@@ -2364,7 +2405,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/orders/{id}/payments/{payment_id}": {
+    "/api/orders/{id}/payments/{payment_id}/void": {
         parameters: {
             query?: never;
             header?: never;
@@ -2373,9 +2414,9 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post?: never;
-        /** Delete a payment from an order */
-        delete: operations["orders_remove_payment"];
+        /** Void a payment or refund: it stays on the order, but no longer counts */
+        post: operations["orders_void_payment"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -5415,6 +5456,11 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
+        /** @description `POST /api/orders/{id}/documents`. */
+        KeepDocument: {
+            /** @description The PDF, in base64, at most 5 MB. */
+            pdf: string;
+        };
         /**
          * @description An empty spool weight from the built-in spoolz list (public domain, from
          *     github.com/jtrmal/spoolz), offered as a suggestion for regular spools.
@@ -6217,6 +6263,8 @@ export interface components {
         NewPayment: {
             /** Format: double */
             amount: number;
+            /** @description A payment unless it says `refund`. */
+            kind?: components["schemas"]["PaymentKind"];
             method?: string | null;
             note?: string | null;
             /**
@@ -6454,7 +6502,10 @@ export interface components {
              *     owed.
              */
             paid_at: string | null;
-            /** @description What the customer paid toward it, oldest first. */
+            /**
+             * @description What the customer paid toward it and was refunded, oldest first,
+             *     voided ones included.
+             */
             payments: components["schemas"]["Payment"][];
             /**
              * Format: int32
@@ -6500,6 +6551,29 @@ export interface components {
              *     save refused if the order changed since.
              */
             version: number;
+        };
+        /** @description A copy of an invoice or quote PDF given out, emailed or downloaded. */
+        OrderDocument: {
+            /** @description Who gave it out. */
+            actor_name: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            /** @description `invoice`, or `quote` for an order still at Quote. */
+            kind: string;
+            /**
+             * Format: int32
+             * @description The order's number when it was given out.
+             */
+            number: number;
+            /** @description Who it was emailed to, or null when it was downloaded. */
+            sent_to: string | null;
+            /**
+             * Format: int64
+             * @description Its size in bytes.
+             */
+            size: number;
         };
         /** @description One change of an order's status. */
         OrderEvent: {
@@ -6750,18 +6824,31 @@ export interface components {
         ParseUrlRequest: {
             url: string;
         };
-        /** @description Money paid toward an order. */
+        /** @description Money paid toward an order, or a refund of some of it. Always positive. */
         Payment: {
             /** Format: double */
             amount: number;
             /** Format: uuid */
             id: string;
+            kind: components["schemas"]["PaymentKind"];
             /** @description How: the name of one of your payment methods, or any text. */
             method: string | null;
             note: string | null;
             /** Format: date */
             paid_on: string;
+            /**
+             * Format: date-time
+             * @description When it was voided: it stays, but no longer counts.
+             */
+            voided_at: string | null;
+            /** @description Who voided it. */
+            voided_by: string | null;
         };
+        /**
+         * @description Money paid toward an order, or given back.
+         * @enum {string}
+         */
+        PaymentKind: "payment" | "refund";
         /** @description A way you take payment, listed on your invoices. */
         PaymentMethod: {
             /** @description What the customer needs to pay this way, such as a username. */
@@ -13373,6 +13460,80 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    orders_list_documents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderDocument"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_keep_document: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KeepDocument"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderDocument"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_document_file: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The PDF */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": unknown;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     orders_email_invoice: {
         parameters: {
             query?: never;
@@ -13531,7 +13692,7 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
-    orders_remove_payment: {
+    orders_void_payment: {
         parameters: {
             query?: never;
             header?: never;

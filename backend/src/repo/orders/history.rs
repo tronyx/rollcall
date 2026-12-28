@@ -103,7 +103,7 @@ pub(super) fn change(field: &str, before: Value, after: Value) -> Map<String, Va
     m
 }
 
-fn num(d: Decimal) -> Value {
+pub(super) fn num(d: Decimal) -> Value {
     json!(d.to_f64())
 }
 
@@ -196,12 +196,13 @@ pub(super) async fn snapshot(tx: &mut Tx, id: Uuid) -> AppResult<Value> {
 
 /// A payment as its history keeps it.
 pub(super) fn payment_fields(
+    kind: PaymentKind,
     amount: Decimal,
     method: Option<&str>,
     paid_on: NaiveDate,
     note: Option<&str>,
 ) -> Value {
-    json!({ "amount": num(amount), "method": method, "paid_on": paid_on, "note": note })
+    json!({ "kind": kind, "amount": num(amount), "method": method, "paid_on": paid_on, "note": note })
 }
 
 /// The order's history, newest first. It's there after the order is

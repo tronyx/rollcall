@@ -274,7 +274,9 @@ fn read_back(path: &Path, unlocked: &Unlocked, progress: &Progress) -> Result<Re
     let mut notes = Vec::new();
     let files = sizes
         .keys()
-        .filter(|n| n.starts_with("photos/") || n.starts_with("models/"))
+        .filter(|n| {
+            n.starts_with("photos/") || n.starts_with("models/") || n.starts_with("documents/")
+        })
         .count();
     match &manifest {
         Some(m) => {

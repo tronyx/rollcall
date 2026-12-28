@@ -22,6 +22,7 @@
 	import OrderHeader from '#lib/components/shop/OrderHeader.svelte';
 	import OrderItems, { filamentLabel } from '#lib/components/shop/OrderItems.svelte';
 	import OrderPrinted from '#lib/components/shop/OrderPrinted.svelte';
+	import OrderDocuments from '#lib/components/shop/OrderDocuments.svelte';
 	import OrderHistory from '#lib/components/shop/OrderHistory.svelte';
 	import OrderStatusCard from '#lib/components/shop/OrderStatusCard.svelte';
 	import { dateOnly, localToday } from '#lib/util/format.ts';
@@ -829,6 +830,7 @@
 					{write}
 					onstatus={(s, n) => setStatus(s, n)}
 				/>
+				<OrderDocuments {order} />
 				<OrderHistory {order} />
 			{/if}
 		</aside>
