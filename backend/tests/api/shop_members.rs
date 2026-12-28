@@ -24,16 +24,18 @@ async fn a_shop_is_shared_with_staff_and_viewers() {
     assert_eq!(mine["role"], "owner");
     assert_eq!(mine["owner_name"], "sam");
 
-    // Only the owner says who is in the shop.
+    // Only the owner says who is in the shop, and only someone who
+    // accepts is in it.
     let add = |who: &str, role: &str| json!({ "username": who, "role": role });
     let (status, _) = call(
         &sam,
         Method::POST,
-        "/orders/members",
+        "/orders/invites",
         Some(add("val", "staff")),
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "sam's own shop");
+    accept(&val, &sam).await;
     let (status, _) = call(
         &sam,
         Method::DELETE,
@@ -50,35 +52,39 @@ async fn a_shop_is_shared_with_staff_and_viewers() {
         (add("alice", "staff"), StatusCode::BAD_REQUEST),
         (add("sam", "boss"), StatusCode::UNPROCESSABLE_ENTITY),
     ] {
-        let (status, e) = call(&alice, Method::POST, "/orders/members", Some(body)).await;
+        let (status, e) = call(&alice, Method::POST, "/orders/invites", Some(body)).await;
         assert_eq!(status, want, "{e}");
     }
     let (status, m) = call(
         &alice,
         Method::POST,
-        "/orders/members",
+        "/orders/invites",
         Some(add("sam", "staff")),
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "{m}");
     assert_eq!(m["username"], "sam");
     assert_eq!(m["role"], "staff");
+    accept(&sam, &alice).await;
     let (status, _) = call(
         &alice,
         Method::POST,
-        "/orders/members",
+        "/orders/invites",
         Some(add("val", "viewer")),
     )
     .await;
     assert_eq!(status, StatusCode::CREATED);
+    accept(&val, &alice).await;
     // One shop per login.
     let (status, _) = call(
         &bob,
         Method::POST,
-        "/orders/members",
+        "/orders/invites",
         Some(add("sam", "staff")),
     )
     .await;
+    assert_eq!(status, StatusCode::CREATED, "an invite waits");
+    let (status, _) = call(&sam, Method::POST, &accept_path(&bob).await, None).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     let (_, members) = call(&alice, Method::GET, "/orders/members", None).await;
     assert_eq!(members.as_array().unwrap().len(), 2);
@@ -187,4 +193,19 @@ async fn a_shop_is_shared_with_staff_and_viewers() {
     assert_eq!(back, json!([]));
     let (status, _) = call(&sam, Method::GET, &format!("/orders/{id}"), None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+/// Where `who` accepts the invite from `owner`'s shop.
+async fn accept_path(owner: &Router) -> String {
+    let (_, shop) = call(owner, Method::GET, "/orders/shop", None).await;
+    format!(
+        "/orders/shop/invites/{}/accept",
+        shop["owner_id"].as_str().unwrap()
+    )
+}
+
+/// `who` accepts the invite from `owner`'s shop.
+async fn accept(who: &Router, owner: &Router) {
+    let (status, body) = call(who, Method::POST, &accept_path(owner).await, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
 }
