@@ -381,6 +381,13 @@ impl Scanner {
                     self.scan.files.push(format!("models/{name}"));
                 }
             }
+            "order_documents" => {
+                let name = text("file_name").unwrap_or("");
+                if !photo_name_ok(name) {
+                    bail!("this backup has an invoice PDF with an unexpected name ({name})");
+                }
+                self.scan.files.push(format!("documents/{name}"));
+            }
             "models" => {
                 if let Some(name) = text("thumbnail") {
                     if !photo_name_ok(name) {

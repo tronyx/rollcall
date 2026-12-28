@@ -161,6 +161,7 @@ pub async fn set_email_settings(
 /// it anywhere.
 pub async fn email(
     pool: &Db,
+    uploads: &std::path::Path,
     by: super::By,
     admin: bool,
     id: Uuid,
@@ -209,15 +210,7 @@ pub async fn email(
     };
     let mut files = Vec::new();
     if let Some(pdf) = input.pdf.as_deref().filter(|p| !p.is_empty()) {
-        use base64::Engine;
-        let bytes = base64::engine::general_purpose::STANDARD
-            .decode(pdf.trim())
-            .ok()
-            .filter(|b| b.starts_with(b"%PDF-"))
-            .ok_or_else(|| AppError::BadRequest("the attachment isn't a PDF".into()))?;
-        if bytes.len() > MAX_PDF {
-            return Err(AppError::BadRequest("the PDF is at most 5 MB".into()));
-        }
+        let bytes = super::documents::decode_pdf(pdf)?;
         let name: String = input
             .pdf_name
             .as_deref()
@@ -255,7 +248,7 @@ pub async fn email(
             text: input.text.clone(),
             reply_to: mine.reply_to,
             from_name: brand.business_name,
-            files,
+            files: files.clone(),
         },
     )
     .await
@@ -289,5 +282,9 @@ pub async fn email(
         super::history::change("to", serde_json::Value::Null, to.email.to_string().into());
     super::history::record(&mut tx, by, "order", id, Some(id), "emailed", changes).await?;
     tx.commit().await?;
+    // A copy of what was sent is kept on the order.
+    if let Some((_, pdf, _)) = files.first() {
+        super::documents::keep(pool, uploads, by, id, pdf, Some(to.email.as_ref())).await?;
+    }
     get(pool, me, id).await
 }

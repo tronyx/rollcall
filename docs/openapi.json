@@ -3952,6 +3952,19 @@
         ],
         "type": "object"
       },
+      "KeepDocument": {
+        "description": "`POST /api/orders/{id}/documents`.",
+        "properties": {
+          "pdf": {
+            "description": "The PDF, in base64, at most 5 MB.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pdf"
+        ],
+        "type": "object"
+      },
       "KnownSpool": {
         "description": "An empty spool weight from the built-in spoolz list (public domain, from\ngithub.com/jtrmal/spoolz), offered as a suggestion for regular spools.",
         "properties": {
@@ -6787,6 +6800,57 @@
           "tracking",
           "updated_at",
           "version"
+        ],
+        "type": "object"
+      },
+      "OrderDocument": {
+        "description": "A copy of an invoice or quote PDF given out, emailed or downloaded.",
+        "properties": {
+          "actor_name": {
+            "description": "Who gave it out.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "description": "`invoice`, or `quote` for an order still at Quote.",
+            "type": "string"
+          },
+          "number": {
+            "description": "The order's number when it was given out.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "sent_to": {
+            "description": "Who it was emailed to, or null when it was downloaded.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "size": {
+            "description": "Its size in bytes.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "actor_name",
+          "created_at",
+          "id",
+          "kind",
+          "number",
+          "sent_to",
+          "size"
         ],
         "type": "object"
       },
@@ -20982,6 +21046,165 @@
           }
         ],
         "summary": "Put the customer's current details on an order past Quote, in place of the ones it kept",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/{id}/documents": {
+      "get": {
+        "description": "A copy of each PDF emailed (with who it went to) or downloaded, as the browser made it.",
+        "operationId": "orders_list_documents",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OrderDocument"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "The invoice and quote PDFs given out for an order, newest first",
+        "tags": [
+          "Orders"
+        ]
+      },
+      "post": {
+        "description": "The PDF in base64, at most 5 MB. An invoice, or a quote for an order still at Quote. Noted in the order's history. Emailing one keeps it by itself.",
+        "operationId": "orders_keep_document",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeepDocument"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderDocument"
+                }
+              }
+            },
+            "description": "Created."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Keep a copy of an invoice or quote PDF that was downloaded",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/{id}/documents/{document_id}/file": {
+      "get": {
+        "operationId": "orders_document_file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {}
+            },
+            "description": "The PDF"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Download a kept invoice or quote PDF",
         "tags": [
           "Orders"
         ]

@@ -2164,6 +2164,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/orders/{id}/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The invoice and quote PDFs given out for an order, newest first
+         * @description A copy of each PDF emailed (with who it went to) or downloaded, as the browser made it.
+         */
+        get: operations["orders_list_documents"];
+        put?: never;
+        /**
+         * Keep a copy of an invoice or quote PDF that was downloaded
+         * @description The PDF in base64, at most 5 MB. An invoice, or a quote for an order still at Quote. Noted in the order's history. Emailing one keeps it by itself.
+         */
+        post: operations["orders_keep_document"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/documents/{document_id}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download a kept invoice or quote PDF */
+        get: operations["orders_document_file"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/orders/{id}/email": {
         parameters: {
             query?: never;
@@ -5314,6 +5355,11 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
+        /** @description `POST /api/orders/{id}/documents`. */
+        KeepDocument: {
+            /** @description The PDF, in base64, at most 5 MB. */
+            pdf: string;
+        };
         /**
          * @description An empty spool weight from the built-in spoolz list (public domain, from
          *     github.com/jtrmal/spoolz), offered as a suggestion for regular spools.
@@ -6389,6 +6435,29 @@ export interface components {
              *     save refused if the order changed since.
              */
             version: number;
+        };
+        /** @description A copy of an invoice or quote PDF given out, emailed or downloaded. */
+        OrderDocument: {
+            /** @description Who gave it out. */
+            actor_name: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            /** @description `invoice`, or `quote` for an order still at Quote. */
+            kind: string;
+            /**
+             * Format: int32
+             * @description The order's number when it was given out.
+             */
+            number: number;
+            /** @description Who it was emailed to, or null when it was downloaded. */
+            sent_to: string | null;
+            /**
+             * Format: int64
+             * @description Its size in bytes.
+             */
+            size: number;
         };
         /** @description One change of an order's status. */
         OrderEvent: {
@@ -13101,6 +13170,80 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Order"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_list_documents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderDocument"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_keep_document: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KeepDocument"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderDocument"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_document_file: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The PDF */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": unknown;
                 };
             };
             default: components["responses"]["Error"];

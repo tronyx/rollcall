@@ -146,6 +146,12 @@ fn files_of(
                 .filter(|n| photo_name_ok(n))
                 .map(str::to_string),
         ),
+        // Already as `documents/<file>`, where they are in the uploads folder.
+        "order_documents" => photos.extend(
+            text("file_name")
+                .filter(|n| photo_name_ok(n))
+                .map(|n| format!("{DOCUMENTS}/{n}")),
+        ),
         _ => {}
     }
 }
@@ -166,6 +172,22 @@ pub(super) fn photo_name_ok(name: &str) -> bool {
             && !ext.is_empty()
             && ext.chars().all(|c| c.is_ascii_alphanumeric())
     })
+}
+
+/// The folder the invoice and quote PDFs are in, in the uploads folder and
+/// in the backup.
+pub(super) const DOCUMENTS: &str = crate::repo::orders::DOCUMENTS_FOLDER;
+
+/// The invoice and quote PDFs given out, as `documents/<file>`.
+pub(super) fn document_files(data: &Data) -> Vec<String> {
+    data.tables
+        .get("order_documents")
+        .into_iter()
+        .flatten()
+        .filter_map(|r| r.get("file_name")?.as_str())
+        .filter(|n| photo_name_ok(n))
+        .map(|n| format!("{DOCUMENTS}/{n}"))
+        .collect()
 }
 
 /// The uploaded model files and thumbnails, as `models/<file>`.
@@ -448,7 +470,7 @@ fn fill_zip<W: Write + std::io::Seek>(
         if progress.cancelled() {
             bail!("cancelled");
         }
-        let zip_name = if name.starts_with("models/") {
+        let zip_name = if name.starts_with("models/") || name.starts_with("documents/") {
             name.clone()
         } else {
             format!("photos/{name}")

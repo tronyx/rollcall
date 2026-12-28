@@ -1091,6 +1091,13 @@ async fn invoices_are_emailed_as_a_pdf() {
     assert!(mail.contains("filename=\"Invoice 1.pdf\""), "{mail}");
     assert!(mail.contains("%PDF-1.4"), "{mail}");
 
+    // A copy of the PDF that was sent is kept on the order.
+    let (_, docs) = call(&app, Method::GET, &format!("/orders/{id}/documents"), None).await;
+    assert_eq!(docs.as_array().unwrap().len(), 1, "{docs}");
+    assert_eq!(docs[0]["kind"], "quote");
+    assert_eq!(docs[0]["sent_to"], "pat@example.com");
+    assert_eq!(docs[0]["actor_name"], "alice");
+
     // What goes wrong is said in plain words.
     let (refusing, _) = mail_catcher(true).await;
     for (port, says) in [
@@ -2237,4 +2244,69 @@ async fn a_customer_counts_its_orders_and_spending() {
     let lee = all.iter().find(|x| x["name"] == "Lee").unwrap();
     assert_eq!(lee["order_count"], 1);
     assert_eq!(lee["spent"]["USD"], 18.0);
+}
+
+/// Each invoice or quote PDF downloaded or emailed is kept on the order, so
+/// what the customer was given can be found again; only its own shop sees
+/// it.
+#[tokio::test]
+async fn an_invoice_given_out_is_kept() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    let (bob, _) = as_user(&pool, "bob").await;
+    let (_, o) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(json!({ "status": "confirmed", "items": [{ "description": "Vase", "unit_price": 12 }] })),
+    )
+    .await;
+    let id = o["id"].as_str().unwrap().to_string();
+    let pdf = json!({ "pdf": "JVBERi0xLjQKJSVFT0YK" });
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/orders/{id}/documents"),
+        Some(json!({ "pdf": "PGh0bWw+" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = call(
+        &bob,
+        Method::POST,
+        &format!("/orders/{id}/documents"),
+        Some(pdf.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, doc) = call(
+        &app,
+        Method::POST,
+        &format!("/orders/{id}/documents"),
+        Some(pdf),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{doc}");
+    assert_eq!(doc["kind"], "invoice");
+    assert_eq!(doc["number"], o["number"]);
+    assert_eq!(doc["sent_to"], Value::Null);
+    assert_eq!(doc["actor_name"], "alice");
+    assert_eq!(doc["size"], 15);
+
+    let (_, docs) = call(&app, Method::GET, &format!("/orders/{id}/documents"), None).await;
+    assert_eq!(docs.as_array().unwrap().len(), 1);
+    let doc_id = doc["id"].as_str().unwrap();
+    let (status, headers, bytes) =
+        get_bytes(&app, &format!("/orders/{id}/documents/{doc_id}/file")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::CONTENT_TYPE], "application/pdf");
+    assert!(bytes.starts_with(b"%PDF-"));
+    let (status, _, _) = get_bytes(&bob, &format!("/orders/{id}/documents/{doc_id}/file")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = call(&bob, Method::GET, &format!("/orders/{id}/documents"), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let (_, h) = call(&app, Method::GET, &format!("/orders/{id}/history"), None).await;
+    assert_eq!(h[0]["action"], "downloaded");
+    assert_eq!(h[0]["entity"], "document");
 }

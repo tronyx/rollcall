@@ -46,6 +46,7 @@ pub(super) fn money(v: Decimal, what: &str) -> AppResult<Decimal> {
 
 mod customers;
 mod details;
+mod documents;
 mod history;
 mod payments;
 mod read;
@@ -54,6 +55,9 @@ mod write;
 
 pub use customers::*;
 pub use details::refresh_details;
+pub use documents::{
+    FOLDER as DOCUMENTS_FOLDER, file as document_file, keep_download, list as documents,
+};
 pub use history::{By, order_history};
 pub use payments::*;
 pub use read::*;
