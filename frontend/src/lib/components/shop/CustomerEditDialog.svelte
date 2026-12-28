@@ -5,7 +5,8 @@
 	import { changed, question, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import Notice from '#lib/components/Notice.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
-	import { customerName, splitTags } from '#lib/util/customers.ts';
+	import { blankTax, cleanTax, customerName, splitTags } from '#lib/util/customers.ts';
+	import CustomerTaxFields from '#lib/components/shop/CustomerTaxFields.svelte';
 	import type {
 		Address,
 		Customer,
@@ -80,6 +81,8 @@
 	const business = $derived(form.kind === 'business');
 	let error = $state<string | null>(null);
 	let busy = $state(false);
+	/** Whether the shop works tax out: then a customer's tax is asked. */
+	let taxOn = $state(false);
 	/** A new customer's first address, saved with them; null for none. */
 	let address = $state<NewAddress | null>(null);
 	let nameInput = $state<HTMLInputElement>();
@@ -113,9 +116,18 @@
 						company: c.company ?? '',
 						email: c.email ?? '',
 						phone: c.phone ?? '',
-						notes: c.notes ?? ''
+						notes: c.notes ?? '',
+						tax: { ...c.tax }
 					}
-				: { name, kind: 'person', company: '', email: '', phone: '', notes: '' };
+				: {
+						name,
+						kind: 'person',
+						company: '',
+						email: '',
+						phone: '',
+						notes: '',
+						tax: blankTax()
+					};
 			tagText = (c?.tags ?? []).join(', ');
 			address = null;
 			matches = [];
@@ -131,6 +143,10 @@
 			opened = $state.snapshot({ form, address, tagText });
 		});
 		tick().then(() => nameInput?.focus());
+		api
+			.taxSettings()
+			.then((t) => (taxOn = !!t.enabled))
+			.catch(() => {});
 	});
 
 	function addAddress() {
@@ -149,12 +165,19 @@
 		error = null;
 		try {
 			if (current) {
-				saved(await api.updateCustomer(current.id, { ...form, tags: splitTags(tagText) }));
+				saved(
+					await api.updateCustomer(current.id, {
+						...form,
+						tags: splitTags(tagText),
+						tax: form.tax && cleanTax(form.tax)
+					})
+				);
 			} else {
 				saved(
 					await api.createCustomer({
 						...form,
 						tags: splitTags(tagText),
+						tax: form.tax && cleanTax(form.tax),
 						addresses: address ? [address] : []
 					}),
 					true
@@ -286,6 +309,9 @@
 				Words of your own to find them by, with commas between.
 			</span>
 		</label>
+		{#if form.tax && (taxOn || form.tax.status !== 'taxable' || form.tax.tax_id)}
+			<CustomerTaxFields bind:tax={form.tax} />
+		{/if}
 		<label class="block sm:col-span-2">
 			<span class="field-label">Notes</span>
 			<textarea bind:value={form.notes} rows="3" class="field mt-1 w-full"></textarea>

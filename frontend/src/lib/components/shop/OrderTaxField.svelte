@@ -83,6 +83,18 @@
 	});
 	/** The suggested rate, when it isn't the one in use. */
 	const suggested = $derived(usingSuggested ? null : (suggestion?.rate ?? null));
+	/** No tax suggested for an exempt customer, and whether it's in use. */
+	const untaxedWhy = $derived(suggestion?.untaxed_reason ?? null);
+	const usingUntaxed = $derived(
+		!!untaxedWhy && choice === 'untaxed' && draft.tax_details?.untaxed_reason === untaxedWhy
+	);
+	function useUntaxed() {
+		draft.tax_details = {
+			mode: 'untaxed',
+			untaxed_reason: untaxedWhy,
+			untaxed_note: suggestion?.untaxed_note ?? null
+		};
+	}
 </script>
 
 <div class="grid gap-3 sm:grid-cols-4">
@@ -214,7 +226,19 @@
 		</p>
 	{/if}
 
-	{#if usingSuggested}
+	{#if suggestion?.warning}
+		<p class="text-sm text-amber-800 sm:col-span-4 dark:text-amber-300" role="status">
+			{suggestion.warning}
+		</p>
+	{/if}
+	{#if usingUntaxed}
+		<p class="{hint} sm:col-span-4">Suggested for this order: the customer is tax exempt.</p>
+	{:else if untaxedWhy}
+		<p class="text-sm sm:col-span-4">
+			Suggested for this order: no tax, as the customer is tax exempt.
+			<button type="button" class="link-action ml-1" onclick={useUntaxed}>Use it</button>
+		</p>
+	{:else if usingSuggested}
 		<p class="{hint} sm:col-span-4">Suggested for this order.</p>
 	{:else if suggested}
 		<p class="text-sm sm:col-span-4">

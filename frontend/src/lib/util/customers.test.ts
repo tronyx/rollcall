@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Customer } from '#lib/api/types.ts';
 import {
+	blankTax,
+	cleanTax,
+	taxText,
 	customerMatches,
 	CUSTOMER_VIEWS,
 	inCustomerView,
@@ -140,5 +143,47 @@ describe('tags', () => {
 		]);
 		expect(hasTag(list[1], 'WHOLESALE')).toBe(true);
 		expect(hasTag(list[2], 'school')).toBe(false);
+	});
+});
+
+describe("a customer's tax", () => {
+	it('sends empty fields as nothing, and no exemption unless exempt', () => {
+		expect(
+			cleanTax({
+				...blankTax(),
+				status: 'exempt',
+				exempt_reason: 'resale',
+				exempt_region: ' TX ',
+				exempt_certificate: '',
+				exempt_until: '',
+				tax_id: ''
+			})
+		).toEqual({
+			...blankTax(),
+			status: 'exempt',
+			exempt_reason: 'resale',
+			exempt_region: 'TX'
+		});
+		expect(
+			cleanTax({ ...blankTax(), exempt_reason: 'resale', exempt_region: 'TX', tax_id: ' 12 ' })
+		).toEqual({ ...blankTax(), tax_id: '12' });
+	});
+
+	it('says in a line whether they pay it', () => {
+		expect(taxText(blankTax())).toBeNull();
+		expect(taxText({ ...blankTax(), tax_id: '12-3456789' })).toBe('Tax ID 12-3456789');
+		expect(
+			taxText({
+				...blankTax(),
+				status: 'exempt',
+				exempt_reason: 'resale',
+				exempt_region: 'TX',
+				exempt_certificate: '4471',
+				exempt_until: '2027-06-30'
+			})
+		).toBe('Tax exempt: buys to resell, in TX, certificate 4471, until Jun 30, 2027');
+		expect(taxText({ ...blankTax(), status: 'reverse_charge', tax_id: 'DE123456789' })).toBe(
+			'Reverse charge · Tax ID DE123456789'
+		);
 	});
 });

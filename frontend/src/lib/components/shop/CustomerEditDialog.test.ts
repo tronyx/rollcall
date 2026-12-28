@@ -216,3 +216,38 @@ describe('the customer form', () => {
 		expect((dialog as HTMLDialogElement).open).toBe(false);
 	});
 });
+
+describe("a customer's tax", () => {
+	afterEach(() => vi.unstubAllGlobals());
+
+	it('is asked only while the shop works tax out', async () => {
+		fakeServer(() => ({}));
+		render(CustomerEditDialog, { open: true, customer: robin as never });
+		await new Promise((r) => setTimeout(r, 20));
+		expect(screen.queryByLabelText('Pays tax')).toBeNull();
+	});
+
+	it('can be an exemption with its certificate', async () => {
+		const asked = fakeServer(({ path }) =>
+			path === '/orders/tax' ? { enabled: true, country: 'US' } : robin
+		);
+		render(CustomerEditDialog, { open: true, customer: robin as never });
+		const user = userEvent.setup();
+		await user.selectOptions(await screen.findByLabelText('Pays tax'), 'exempt');
+		await user.selectOptions(screen.getByLabelText(/^Why they're exempt/), 'resale');
+		await user.type(screen.getByLabelText('Certificate number'), '4471');
+		await user.type(screen.getByLabelText(/^State or region/), 'TX');
+		await user.click(screen.getByRole('button', { name: 'Save' }));
+		await waitFor(() => expect(asked.some((a) => a.method === 'PUT')).toBe(true));
+		expect(asked.find((a) => a.method === 'PUT')!.body).toMatchObject({
+			tax: {
+				status: 'exempt',
+				exempt_reason: 'resale',
+				exempt_certificate: '4471',
+				exempt_region: 'TX',
+				exempt_until: null,
+				tax_id: null
+			}
+		});
+	});
+});

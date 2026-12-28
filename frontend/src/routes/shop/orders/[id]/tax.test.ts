@@ -316,4 +316,52 @@ describe("a new order's tax", () => {
 		expect(await screen.findByText(/No saved rate covers OH/)).toBeTruthy();
 		expect((screen.getByLabelText('Tax') as HTMLSelectElement).value).toBe('manual');
 	});
+
+	it("starts an exempt customer's order with no tax, and why", async () => {
+		const asked = open('new', {
+			totals: (b) =>
+				preview(b, {
+					suggestion: {
+						rate: null,
+						ties: [],
+						message: null,
+						untaxed_reason: 'resale',
+						untaxed_note: 'Certificate 4471',
+						warning: null
+					}
+				})
+		});
+		const how = (await screen.findByLabelText('Tax')) as HTMLSelectElement;
+		await waitFor(() => expect(how.value).toBe('untaxed'));
+		expect((screen.getByLabelText('Why there is no tax') as HTMLSelectElement).value).toBe(
+			'resale'
+		);
+		expect(screen.getByText(/the customer is tax exempt/)).toBeTruthy();
+		await waitFor(() =>
+			expect(
+				asked.some(
+					(a) =>
+						a.path === '/orders/totals' &&
+						(a.body as NewOrder).tax_details?.untaxed_note === 'Certificate 4471'
+				)
+			).toBe(true)
+		);
+	});
+
+	it('says when an exemption has ended', async () => {
+		open('new', {
+			totals: (b) =>
+				preview(b, {
+					suggestion: {
+						rate: rate(),
+						ties: [],
+						message: null,
+						untaxed_reason: null,
+						untaxed_note: null,
+						warning: "Dana's tax exemption ended on Jan 31, 2026."
+					}
+				})
+		});
+		expect(await screen.findByText("Dana's tax exemption ended on Jan 31, 2026.")).toBeTruthy();
+	});
 });

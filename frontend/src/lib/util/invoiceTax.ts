@@ -41,7 +41,9 @@ type Wordable = Pick<
 	| 'tax_details'
 	| 'before_tax'
 	| 'updated_at'
-> & { items: Pick<Order['items'][number], 'id' | 'taxable'>[] };
+> & { customer_details?: { tax_id?: string | null } | null } & {
+	items: Pick<Order['items'][number], 'id' | 'taxable'>[];
+};
 
 export function invoiceTax(order: Wordable, settings: TaxSettings | null): TaxWording {
 	const d = order.tax_details ?? null;
@@ -92,6 +94,10 @@ export function invoiceTax(order: Wordable, settings: TaxSettings | null): TaxWo
 		else if (reason === 'other') out.notes.push(`No tax: ${d.untaxed_note ?? 'see note'}`);
 		// Not registered, it says nothing about tax at all.
 		else if (reason !== 'not_registered') out.notes.push(`No tax: ${reasonText(reason)}${note}`);
+		// Sold to a business that accounts for the VAT: both numbers.
+		const theirs = order.customer_details?.tax_id;
+		if (theirs && (reason === 'reverse_charge' || reason === 'eu_business'))
+			out.notes.push(`Customer's VAT number: ${theirs}`);
 	} else if (order.tax) {
 		out.added = [{ label: by ? `Sales tax${by}` : 'Tax', amount: order.tax }];
 	}
