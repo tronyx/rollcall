@@ -754,8 +754,8 @@ async fn buyer(pool: &Db, me: Uuid, r: &Receipt) -> AppResult<Uuid> {
         let found: Option<Uuid> = pool
             .scalar_opt(
                 q(
-                    "SELECT id FROM customers WHERE owner_id = $1 AND etsy_buyer_id = $2 \
-                   ORDER BY created_at LIMIT 1",
+                    "SELECT customer_id FROM customer_sources WHERE owner_id = $1 \
+                     AND source = 'etsy' AND external_id = $2",
                 )
                 .bind(me)
                 .bind(b),
@@ -773,8 +773,10 @@ async fn buyer(pool: &Db, me: Uuid, r: &Receipt) -> AppResult<Uuid> {
         let found: Option<Uuid> = pool
             .scalar_opt(
                 q(
-                    "SELECT id FROM customers WHERE owner_id = $1 AND lower(trim(email)) = $2 \
-                   AND etsy_buyer_id IS NULL ORDER BY created_at LIMIT 1",
+                    "SELECT id FROM customers c WHERE owner_id = $1 AND lower(trim(email)) = $2 \
+                     AND NOT EXISTS (SELECT 1 FROM customer_sources s \
+                                     WHERE s.customer_id = c.id AND s.source = 'etsy') \
+                     ORDER BY created_at LIMIT 1",
                 )
                 .bind(me)
                 .bind(key),
@@ -782,13 +784,7 @@ async fn buyer(pool: &Db, me: Uuid, r: &Receipt) -> AppResult<Uuid> {
             .await?;
         if let Some(id) = found {
             if let Some(b) = &etsy_id {
-                pool.run(
-                    q("UPDATE customers SET etsy_buyer_id = $3 WHERE id = $1 AND owner_id = $2")
-                        .bind(id)
-                        .bind(me)
-                        .bind(b),
-                )
-                .await?;
+                remember(pool, me, id, b).await?;
             }
             return Ok(id);
         }
@@ -806,15 +802,26 @@ async fn buyer(pool: &Db, me: Uuid, r: &Receipt) -> AppResult<Uuid> {
     )
     .await?;
     if let Some(b) = etsy_id {
-        pool.run(
-            q("UPDATE customers SET etsy_buyer_id = $3 WHERE id = $1 AND owner_id = $2")
-                .bind(c.id)
-                .bind(me)
-                .bind(b),
-        )
-        .await?;
+        remember(pool, me, c.id, &b).await?;
     }
     Ok(c.id)
+}
+
+/// Keeps the Etsy buyer's id on the customer, so their next order finds
+/// them.
+async fn remember(pool: &Db, me: Uuid, customer: Uuid, buyer: &str) -> AppResult<()> {
+    pool.run(
+        q(crate::db::insert_ignore(
+            pool.backend(),
+            "INSERT INTO customer_sources (owner_id, source, external_id, customer_id) \
+             VALUES ($1, 'etsy', $2, $3)",
+        ))
+        .bind(me)
+        .bind(buyer)
+        .bind(customer),
+    )
+    .await?;
+    Ok(())
 }
 
 /// The receipt's address among the customer's, added when it's new. Every

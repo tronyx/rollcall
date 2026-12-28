@@ -1,6 +1,7 @@
 //! Customers and their addresses.
 
-use super::*;
+use super::{By, history, *};
+use crate::db::insert_ignore;
 
 #[derive(sqlx::FromRow)]
 struct CustomerRow {
@@ -63,10 +64,24 @@ pub async fn customer_matches(
     if email.is_none() && phone.is_none() && name.is_none() {
         return Ok(vec![]);
     }
+    // Those said not to be the one being changed.
+    let apart: HashSet<Uuid> = match f.except {
+        Some(id) => pool
+            .all::<(Uuid, Uuid)>(
+                q("SELECT a, b FROM customer_not_same WHERE owner_id = $1 AND (a = $2 OR b = $2)")
+                    .bind(me)
+                    .bind(id),
+            )
+            .await?
+            .into_iter()
+            .map(|(a, b)| if a == id { b } else { a })
+            .collect(),
+        None => HashSet::new(),
+    };
     let mut out: Vec<(u8, CustomerMatch)> = customers(pool, me)
         .await?
         .into_iter()
-        .filter(|c| Some(c.id) != f.except)
+        .filter(|c| Some(c.id) != f.except && !apart.contains(&c.id))
         .filter_map(|c| {
             let mut on = vec![];
             let mut score = 0;
@@ -96,6 +111,108 @@ pub async fn customer_matches(
     // Best first; the list was by name, and the sort keeps that order.
     out.sort_by_key(|m| std::cmp::Reverse(m.0));
     Ok(out.into_iter().map(|(_, m)| m).collect())
+}
+
+/// Merges `from` into `id`: their orders, addresses and ids elsewhere (such
+/// as Etsy's) move to `id`, which takes their email and phone where it has
+/// none and their notes after its own; then `from` is removed. Orders past
+/// Quote keep the details their invoices show.
+pub async fn merge_customers(pool: &Db, by: By, id: Uuid, from: Uuid) -> AppResult<Customer> {
+    let me = by.shop;
+    if id == from {
+        return Err(AppError::BadRequest(
+            "a customer can't be merged into themselves".into(),
+        ));
+    }
+    let keep = customer(pool, me, id).await?;
+    let gone = customer(pool, me, from).await?;
+    let mut tx = pool.begin().await?;
+    let moved = tx
+        .run(
+            q("UPDATE orders SET customer_id = $1 WHERE customer_id = $2 AND owner_id = $3")
+                .bind(id)
+                .bind(from)
+                .bind(me),
+        )
+        .await?;
+    // Their addresses come along; where orders ship and bill by default
+    // stays the kept customer's.
+    tx.run(
+        q(
+            "UPDATE customer_addresses SET customer_id = $1, ships_default = FALSE, \
+           bills_default = FALSE WHERE customer_id = $2",
+        )
+        .bind(id)
+        .bind(from),
+    )
+    .await?;
+    tx.run(
+        q("UPDATE customer_sources SET customer_id = $1 WHERE customer_id = $2 AND owner_id = $3")
+            .bind(id)
+            .bind(from)
+            .bind(me),
+    )
+    .await?;
+    let filled = |a: &Option<String>, b: &Option<String>| {
+        a.clone()
+            .filter(|v| !v.trim().is_empty())
+            .or_else(|| b.clone().filter(|v| !v.trim().is_empty()))
+    };
+    let notes = match (
+        keep.notes
+            .as_deref()
+            .map(str::trim)
+            .filter(|n| !n.is_empty()),
+        gone.notes
+            .as_deref()
+            .map(str::trim)
+            .filter(|n| !n.is_empty()),
+    ) {
+        (Some(a), Some(b)) if a != b => Some(format!("{a}\n\n{b}")),
+        (a, b) => a.or(b).map(str::to_string),
+    };
+    tx.run(
+        q("UPDATE customers SET email = $2, phone = $3, notes = $4 WHERE id = $1")
+            .bind(id)
+            .bind(filled(&keep.email, &gone.email))
+            .bind(filled(&keep.phone, &gone.phone))
+            .bind(notes),
+    )
+    .await?;
+    tx.run(
+        q("DELETE FROM customers WHERE id = $1 AND owner_id = $2")
+            .bind(from)
+            .bind(me),
+    )
+    .await?;
+    let mut changes = serde_json::Map::new();
+    changes.insert("from".into(), serde_json::json!(gone.name));
+    changes.insert("orders".into(), serde_json::json!(moved));
+    history::record(&mut tx, by, "customer", id, None, "merged", changes).await?;
+    tx.commit().await?;
+    customer(pool, me, id).await
+}
+
+/// Says two customers aren't the same person, so neither is offered as
+/// the other's duplicate again.
+pub async fn not_same(pool: &Db, me: Uuid, id: Uuid, other: Uuid) -> AppResult<()> {
+    if id == other {
+        return Err(AppError::BadRequest("that's the same customer".into()));
+    }
+    customer(pool, me, id).await?;
+    customer(pool, me, other).await?;
+    let (a, b) = if id < other { (id, other) } else { (other, id) };
+    pool.run(
+        q(insert_ignore(
+            pool.backend(),
+            "INSERT INTO customer_not_same (owner_id, a, b) VALUES ($1, $2, $3)",
+        ))
+        .bind(me)
+        .bind(a)
+        .bind(b),
+    )
+    .await?;
+    Ok(())
 }
 
 pub async fn customer(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Customer> {

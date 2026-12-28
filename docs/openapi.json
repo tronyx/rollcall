@@ -5137,6 +5137,20 @@
         ],
         "type": "string"
       },
+      "MergeCustomer": {
+        "description": "`POST /api/customers/{id}/merge`.",
+        "properties": {
+          "from": {
+            "description": "The customer merged in, and then removed.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from"
+        ],
+        "type": "object"
+      },
       "MergeSpools": {
         "properties": {
           "spool_ids": {
@@ -6580,6 +6594,20 @@
           "commit",
           "published_at",
           "url"
+        ],
+        "type": "object"
+      },
+      "NotSameCustomer": {
+        "description": "`POST /api/customers/{id}/not-same`.",
+        "properties": {
+          "other": {
+            "description": "The customer they aren't.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "other"
         ],
         "type": "object"
       },
@@ -16040,6 +16068,115 @@
           }
         ],
         "summary": "Archive a customer, leaving them out of the lists; their orders keep them",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/customers/{id}/merge": {
+      "post": {
+        "description": "Moves the other customer's orders, addresses and ids elsewhere (such as Etsy's) to this one, which takes their email and phone where it has none and their notes after its own; then the other is removed. This customer's default addresses stay. Orders past Quote keep the details their invoices show. It can't be undone, and is kept in the shop's history.",
+        "operationId": "orders_merge_customer",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MergeCustomer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Customer"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Merge another customer into this one",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/customers/{id}/not-same": {
+      "post": {
+        "description": "Neither is then among the other's matches (`GET /api/customers/matches` with `except`).",
+        "operationId": "orders_not_same_customer",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotSameCustomer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Done; nothing to send back."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Say two customers aren't the same person",
         "tags": [
           "Orders"
         ]

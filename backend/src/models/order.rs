@@ -194,6 +194,20 @@ pub struct CustomerMatchQuery {
     pub except: Option<Uuid>,
 }
 
+/// `POST /api/customers/{id}/merge`.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct MergeCustomer {
+    /// The customer merged in, and then removed.
+    pub from: Uuid,
+}
+
+/// `POST /api/customers/{id}/not-same`.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct NotSameCustomer {
+    /// The customer they aren't.
+    pub other: Uuid,
+}
+
 /// A customer who may be the same person.
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct CustomerMatch {

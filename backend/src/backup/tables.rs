@@ -1001,6 +1001,23 @@ pub const TABLES: &[Table] = &[
         ],
     },
     Table {
+        name: "customer_sources",
+        columns: &[
+            ("owner_id", Kind::Uuid),
+            ("source", Kind::Text),
+            ("external_id", Kind::Text),
+            ("customer_id", Kind::Uuid),
+        ],
+    },
+    Table {
+        name: "customer_not_same",
+        columns: &[
+            ("owner_id", Kind::Uuid),
+            ("a", Kind::Uuid),
+            ("b", Kind::Uuid),
+        ],
+    },
+    Table {
         name: "orders",
         columns: &[
             ("id", Kind::Uuid),

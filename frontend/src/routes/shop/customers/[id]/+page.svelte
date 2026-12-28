@@ -11,6 +11,7 @@
 	import NotFound from '#lib/components/NotFound.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import CustomerEditDialog from '#lib/components/shop/CustomerEditDialog.svelte';
+	import CustomerDuplicates from '#lib/components/shop/CustomerDuplicates.svelte';
 	import { canWorkShop } from '#lib/state/prefs.svelte.ts';
 	import { costs, dateOnly, money } from '#lib/util/format.ts';
 	import { addressLines, orderName, statusOf } from '#lib/util/orders.ts';
@@ -211,6 +212,15 @@
 				</div>
 			{/if}
 		</div>
+		<CustomerDuplicates
+			customer={c}
+			{write}
+			class="mt-4"
+			onmerged={(merged) => {
+				customer = merged;
+				load(merged.id);
+			}}
+		/>
 		<dl class="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
 			<div class="stat-tile">
 				<dt class="stat-label">Owed</dt>
