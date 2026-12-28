@@ -16,6 +16,7 @@ If you sell what you print, Rollcall can keep your orders and customers next to 
 
 - **Customer**: pick one. While making a new order, **New customer** adds one without leaving it.
 - **Ship to**: one of the customer's [addresses](#-customers), the first one to start with. It says **Deliver to** for an order you drop off, and **Address** for one that's picked up. While making a new order, **New address** adds one in a pop-up.
+- **Ordered**: the day it was placed, today for a new order. The sales report and the invoice go by it.
 - **Due**: the day it should go out, or for one you drop off, the day you drop it off. An open order past it shows its date in red.
 - **Sold on** and **Its order number there**: where the order came from, such as Etsy or a craft fair, and its number on that site.
 - **Items**: what you're making. Each has a description, how many and the price of each, and, if you like, the filament and the [model](models.md) it uses. While you type the description, items from your earlier orders are suggested, with their last price; picking one fills in that price if the item has none yet.
@@ -123,7 +124,7 @@ The PDF uses the fonts every PDF reader has, which cover Western European letter
 
 Your Etsy orders can come into Rollcall by themselves. Every 15 minutes, Rollcall reads your shop's orders:
 
-- A new **paid** order becomes a **Confirmed** order here, already paid, with **Sold on** Etsy and its Etsy order number. Its buyer becomes a [customer](#-customers) (their next order finds them again) with their address as **Ship to**. Each item keeps its title, its options (such as `Color: Blue`), how many and the price, with the SKU in its notes. Etsy's discount, shipping and tax, any gift wrap, the buyer's message (in **Notes**) and the day it should ship by (as **Due**) come too.
+- A new **paid** order becomes a **Confirmed** order here, already paid, with **Sold on** Etsy and its Etsy order number. Its buyer becomes a [customer](#-customers) (their next order finds them again) with their address as **Ship to**. Each item keeps its title, its options (such as `Color: Blue`), how many and the price, with the SKU in its notes. Etsy's discount, shipping and tax, any gift wrap, the buyer's message (in **Notes**), the day it was bought (as **Ordered**) and the day it should ship by (as **Due**) come too.
 - New orders from Etsy ship. An order **shipped** on Etsy is marked shipped here, with its carrier and tracking number. One **cancelled** or fully refunded on Etsy is cancelled here.
 
 Nothing else on an order changes once it's in, so your own edits stay. The first read goes back 90 days. Rollcall only reads your shop: it never changes anything on Etsy.
@@ -143,7 +144,7 @@ The shared secret and the sign-in are kept like Rollcall's other [saved password
 
 ## 📈 Sales
 
-**Sales report** in the Shop's menu shows what your orders came to over the last 3, 6, 12 or 24 months, or all of them. An order counts once it's confirmed; quotes and cancelled orders are left out.
+**Sales report** in the Shop's menu shows what your orders came to over the last 3, 6, 12 or 24 months, or all of them. An order counts once it's confirmed, in the month it was ordered; quotes and cancelled orders are left out.
 
 - **Sold**: what the orders came to, with shipping and tax, and how much of it isn't paid yet.
 - **Profit**: the items, less the discount and what the counted prints cost, over the orders that have prints counted. It says how many of the orders that is, such as "on 1 of 11 orders, after filament and power".

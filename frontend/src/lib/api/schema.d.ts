@@ -5935,6 +5935,12 @@ export interface components {
             items?: components["schemas"]["NewOrderLine"][];
             notes?: string | null;
             /**
+             * Format: date
+             * @description The day it was placed. Left out, a new order has today in UTC and
+             *     one already saved keeps its own.
+             */
+            ordered_on?: string | null;
+            /**
              * @description True records a payment of what is still owed, dated `paid_on`. Leave
              *     it out (or false) to change nothing: payments are added and deleted
              *     under `/api/orders/{id}/payments`.
@@ -6192,6 +6198,12 @@ export interface components {
              * @description 1, 2, 3 for each account: what the order is called, as "#12".
              */
             number: number;
+            /**
+             * Format: date
+             * @description The day it was placed, which sales and its invoice go by: an Etsy
+             *     order's receipt day, otherwise the day it was made unless changed.
+             */
+            ordered_on: string;
             /**
              * Format: date-time
              * @description When the payments first covered the total; None while something is

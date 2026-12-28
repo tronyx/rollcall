@@ -67,6 +67,9 @@ async fn an_order_from_quote_to_completed() {
     assert_eq!(status, StatusCode::CREATED, "{order}");
     assert_eq!(order["number"], 1);
     assert_eq!(order["status"], "quote");
+    // Ordered today unless it says.
+    let made = order["created_at"].as_str().unwrap().to_string();
+    assert_eq!(order["ordered_on"], made[..10]);
     assert_eq!(order["currency"], "USD");
     assert_eq!(order["customer_name"], "Dana Smith");
     assert_eq!(order["subtotal"], 34.0);
@@ -1432,6 +1435,40 @@ async fn a_shared_print_is_charged_by_pieces() {
         three["cost"].as_f64().unwrap(),
     );
     assert!(a > 0.0 && (b - 3.0 * a).abs() < 0.02, "{a} {b}");
+}
+
+/// An order's day can be set, and an edit that leaves it out keeps it.
+#[tokio::test]
+async fn an_order_keeps_the_day_it_was_ordered() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let (status, o) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(json!({ "ordered_on": "2025-11-30", "items": [{ "description": "Vase" }] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{o}");
+    assert_eq!(o["ordered_on"], "2025-11-30");
+    let id = o["id"].as_str().unwrap().to_string();
+    let (status, o) = call(
+        &app,
+        Method::PUT,
+        &format!("/orders/{id}"),
+        Some(json!({ "notes": "Gift", "items": [{ "description": "Vase" }] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{o}");
+    assert_eq!(o["ordered_on"], "2025-11-30");
+    let (_, o) = call(
+        &app,
+        Method::PUT,
+        &format!("/orders/{id}"),
+        Some(json!({ "ordered_on": "2025-12-01", "items": [{ "description": "Vase" }] })),
+    )
+    .await;
+    assert_eq!(o["ordered_on"], "2025-12-01");
 }
 
 /// A print whose pieces you set charges an order only its pieces out of

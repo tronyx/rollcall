@@ -861,6 +861,8 @@ async fn add(pool: &Db, me: Uuid, r: &Receipt) -> AppResult<()> {
             discount: dec(&r.discount_amt),
             shipping: dec(&r.total_shipping_cost),
             tax: dec(&r.total_tax_cost) + dec(&r.total_vat_cost),
+            // The day it was bought, not the day it came in.
+            ordered_on: at(r.created_timestamp).map(|d| d.date_naive()),
             due_date,
             delivery_method: Some(DeliveryMethod::Ship),
             // Etsy took the payment.

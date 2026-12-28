@@ -301,6 +301,8 @@ async fn etsy_orders_come_in_once_and_move_on() {
     assert_eq!(o["currency"], "USD");
     assert_eq!(o["notes"], "Blue please");
     assert_eq!(o["due_date"], "2025-12-09");
+    // Ordered the day of the receipt, not the day it came in.
+    assert_eq!(o["ordered_on"], "2025-12-06");
     let items = o["items"].as_array().unwrap();
     assert_eq!(items.len(), 2);
     assert_eq!(items[0]["description"], "Articulated dragon (Color: Blue)");
