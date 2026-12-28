@@ -1434,6 +1434,56 @@ async fn a_shared_print_is_charged_by_pieces() {
     assert!(a > 0.0 && (b - 3.0 * a).abs() < 0.02, "{a} {b}");
 }
 
+/// A print that used spools bought in two currencies leaves the cost of
+/// an order in one of them unknown, rather than counting only its own
+/// currency and showing a profit too high.
+#[tokio::test]
+async fn a_print_costing_two_currencies_leaves_the_cost_unknown() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let mut spools = Vec::new();
+    for (color, hex, currency) in [("Red", "#FF0000", "USD"), ("Blue", "#0000FF", "EUR")] {
+        let mut body = new_spool(color, hex, 1000.0);
+        body["status"] = json!("active");
+        body["currency"] = json!(currency);
+        let (status, made) = call(&app, Method::POST, "/spools", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        spools.push(made["id"].clone());
+    }
+    let (status, print) = call(
+        &app,
+        Method::POST,
+        "/prints/by-hand",
+        Some(json!({ "name": "Two colours", "filaments": [
+            { "spool_id": spools[0], "grams": 100 },
+            { "spool_id": spools[1], "grams": 100 }
+        ] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{print}");
+    let (_, o) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(json!({ "currency": "USD", "items": [{ "description": "Flag", "unit_price": 30 }] })),
+    )
+    .await;
+    let (id, item) = (
+        o["id"].as_str().unwrap().to_string(),
+        o["items"][0]["id"].as_str().unwrap().to_string(),
+    );
+    let (status, linked) = call(
+        &app,
+        Method::POST,
+        &format!("/orders/{id}/items/{item}/prints"),
+        Some(json!({ "print_id": print["id"], "pieces": 1 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{linked}");
+    assert_eq!(linked["cost"], Value::Null, "{linked}");
+    assert_eq!(linked["profit"], Value::Null, "{linked}");
+}
+
 /// A print whose pieces you set charges an order only its pieces out of
 /// those: 1 earring of a plate of 14 is 1/14 of it. Without them it is as
 /// before, also when Rollcall found the objects on the plate, and pieces
