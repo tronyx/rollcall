@@ -58,6 +58,8 @@ pub const NOT_BACKED_UP: &[(&str, &str)] = &[
     ("etsy_accounts", "shared_secret"),
     ("etsy_accounts", "access_token"),
     ("etsy_accounts", "refresh_token"),
+    // An order's version only tells pages apart: a restore starts it at 1.
+    ("orders", "version"),
     // When the Etsy orders were last read, and how it went.
     ("etsy_accounts", "synced_at"),
     ("etsy_accounts", "last_error"),

@@ -31,6 +31,7 @@ struct OrderRow {
     invoice_note: Option<String>,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
+    version: i32,
 }
 
 #[derive(sqlx::FromRow)]
@@ -163,7 +164,7 @@ pub(super) async fn load(
                o.source,
                o.external_ref, o.currency, o.discount, o.shipping, o.tax, o.due_date,
                o.delivery_method, o.paid_at, o.shipped_at, o.carrier, o.tracking, o.notes,
-               o.invoice_note, o.created_at, o.updated_at
+               o.invoice_note, o.created_at, o.updated_at, o.version
         FROM orders o
         LEFT JOIN customers c ON c.id = o.customer_id
         WHERE o.owner_id = $1 AND ($2 IS NULL OR o.id = $2)
@@ -454,6 +455,7 @@ pub(super) async fn load(
             invoice_note: r.invoice_note,
             created_at: r.created_at,
             updated_at: r.updated_at,
+            version: r.version,
             items: order_items,
             subtotal,
             total,

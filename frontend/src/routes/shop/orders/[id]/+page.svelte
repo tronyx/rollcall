@@ -103,6 +103,25 @@
 			.catch(() => {});
 	});
 
+	/**
+	 * An order this page changed by itself (its status, payments, prints):
+	 * the form now goes from that version, so its next save isn't taken
+	 * for one from a page opened before the change.
+	 */
+	function took(o: Order) {
+		order = o;
+		if (draft) draft.version = o.version;
+	}
+
+	// Set when a save is refused because the order changed after the page
+	// opened: Reload shows it as it is now.
+	let stale = $state(false);
+	async function reload() {
+		stale = false;
+		error = null;
+		await load();
+	}
+
 	const overDiscount = $derived(draft ? discountTooBig(draft) : false);
 
 	/** The form as it's sent: numbers as numbers, blanks as nothing. */
@@ -151,6 +170,7 @@
 		}
 		busy = true;
 		error = null;
+		stale = false;
 		saved = false;
 		try {
 			if (isNew) {
@@ -168,6 +188,7 @@
 		} catch (err) {
 			leaving = false;
 			error = err instanceof ApiError ? err.message : 'Could not save the order.';
+			stale = err instanceof ApiError && err.status === 409;
 			return false;
 		} finally {
 			busy = false;
@@ -203,7 +224,7 @@
 		busy = true;
 		error = null;
 		try {
-			order = await api.setOrderStatus(order.id, status, withNote);
+			took(await api.setOrderStatus(order.id, status, withNote));
 			if (draft) draft.status = order.status;
 			note = '';
 		} catch (err) {
@@ -327,7 +348,7 @@
 		busy = true;
 		error = null;
 		try {
-			order = await api.markOrderPrinted(order.id, item.id, Math.max(0, want - fromPrints));
+			took(await api.markOrderPrinted(order.id, item.id, Math.max(0, want - fromPrints)));
 		} catch (err) {
 			error = err instanceof ApiError ? err.message : 'Could not mark it printed.';
 		} finally {
@@ -341,7 +362,7 @@
 		busy = true;
 		error = null;
 		try {
-			order = await api.linkOrderPrint(order.id, itemId, printId, pieces);
+			took(await api.linkOrderPrint(order.id, itemId, printId, pieces));
 			return true;
 		} catch (err) {
 			error = err instanceof ApiError ? err.message : 'Could not link the print.';
@@ -354,7 +375,7 @@
 		if (!order) return;
 		busy = true;
 		try {
-			order = await api.unlinkOrderPrint(order.id, itemId, printId);
+			took(await api.unlinkOrderPrint(order.id, itemId, printId));
 		} catch (err) {
 			error = err instanceof ApiError ? err.message : 'Could not unlink the print.';
 		} finally {
@@ -389,7 +410,16 @@
 		onstatus={(s) => setStatus(s)}
 	/>
 
-	{#if error}<div class="mb-3"><Notice kind="error">{error}</Notice></div>{/if}
+	{#if error}
+		<div class="mb-3">
+			<Notice kind="error">
+				{error}
+				{#if stale}
+					<button type="button" class="link-action ml-1" onclick={reload}>Reload</button>
+				{/if}
+			</Notice>
+		</div>
+	{/if}
 	<!-- Gone again if the order stops shipping while it's open. -->
 	{#if shipping && order && draft?.delivery_method === 'ship'}
 		<form class="card mb-4 grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end" onsubmit={ship}>
@@ -739,7 +769,7 @@
 			<OrderTotals {draft} {order} />
 
 			{#if order}
-				<OrderPayments {order} {methods} {write} onchanged={(o) => (order = o)} />
+				<OrderPayments {order} {methods} {write} onchanged={took} />
 			{/if}
 
 			{#if order}
@@ -772,5 +802,5 @@
 	<AddressDialog bind:open={addressOpen} customer={chosen} onsaved={addressAdded} />
 {/if}
 {#if order}
-	<EmailInvoiceDialog bind:open={emailing} {order} onsent={(o) => (order = o)} />
+	<EmailInvoiceDialog bind:open={emailing} {order} onsent={took} />
 {/if}

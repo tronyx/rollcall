@@ -218,6 +218,8 @@ export function toDraft(o: Order): NewOrder {
 		tracking: o.tracking ?? '',
 		notes: o.notes ?? '',
 		invoice_note: o.invoice_note ?? '',
+		// The order this was made from: a save is refused if it's changed since.
+		version: o.version,
 		items: o.items.map((i) => ({
 			id: i.id,
 			description: i.description,

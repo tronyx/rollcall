@@ -1484,6 +1484,82 @@ async fn a_print_costing_two_currencies_leaves_the_cost_unknown() {
     assert_eq!(linked["profit"], Value::Null, "{linked}");
 }
 
+/// A save from a page opened before the order last changed is refused,
+/// instead of putting back what the page showed: the order's version says
+/// which state it was made from. A save without a version isn't checked.
+#[tokio::test]
+async fn a_save_from_a_stale_page_is_refused() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let (_, o) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(json!({ "items": [{ "description": "Vase" }] })),
+    )
+    .await;
+    let id = o["id"].as_str().unwrap().to_string();
+    let opened = o["version"].as_i64().unwrap();
+
+    // Saved from the page as it was: fine, and the version moves on.
+    let (status, saved) = call(
+        &app,
+        Method::PUT,
+        &format!("/orders/{id}"),
+        Some(json!({ "version": opened, "notes": "Blue", "items": [{ "description": "Vase" }] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let now = saved["version"].as_i64().unwrap();
+    assert!(now > opened, "{saved}");
+
+    // Another page moves it on; the first page's next save is refused and
+    // changes nothing.
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/orders/{id}/status"),
+        Some(json!({ "status": "confirmed" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, refused) = call(
+        &app,
+        Method::PUT,
+        &format!("/orders/{id}"),
+        Some(json!({ "version": now, "status": "quote", "items": [{ "description": "Vase" }] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+    let (_, o) = call(&app, Method::GET, &format!("/orders/{id}"), None).await;
+    assert_eq!(o["status"], "confirmed");
+    assert_eq!(o["notes"], "Blue");
+    assert!(o["version"].as_i64().unwrap() > now);
+
+    // A payment moves it on too.
+    let before = o["version"].as_i64().unwrap();
+    let (status, paid) = call(
+        &app,
+        Method::POST,
+        &format!("/orders/{id}/payments"),
+        Some(json!({ "amount": 1 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{paid}");
+    let (_, o) = call(&app, Method::GET, &format!("/orders/{id}"), None).await;
+    assert!(o["version"].as_i64().unwrap() > before);
+
+    // Without a version, as from a script, a save isn't checked.
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/orders/{id}"),
+        Some(json!({ "notes": "Red", "items": [{ "description": "Vase" }] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+}
+
 /// A print whose pieces you set charges an order only its pieces out of
 /// those: 1 earring of a plate of 14 is 1/14 of it. Without them it is as
 /// before, also when Rollcall found the objects on the plate, and pieces
