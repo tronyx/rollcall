@@ -1078,6 +1078,12 @@ export const api = {
 	archiveCustomer: (id: string) => request<Customer>('POST', `/customers/${id}/archive`),
 	unarchiveCustomer: (id: string) => request<Customer>('POST', `/customers/${id}/unarchive`),
 	deleteCustomer: (id: string) => request<void>('DELETE', `/customers/${id}`),
+	/** Merges `from` into `id`, and removes `from`; it can't be undone. */
+	mergeCustomer: (id: string, from: string) =>
+		request<Customer>('POST', `/customers/${id}/merge`, { from }),
+	/** Says the two aren't the same person. */
+	notSameCustomer: (id: string, other: string) =>
+		request<void>('POST', `/customers/${id}/not-same`, { other }),
 	addAddress: (customerId: string, body: NewAddress) =>
 		request<Customer>('POST', `/customers/${customerId}/addresses`, body),
 	updateAddress: (customerId: string, id: string, body: NewAddress) =>

@@ -6,9 +6,10 @@ use crate::{
     models::{
         Customer, CustomerMatch, CustomerMatchQuery, EmailInvoice, EtsyCallback, EtsyConnect,
         EtsyConnectUrl, EtsyStatus, EtsySync, HistoryEntry, InvoiceEmailSettings, InvoiceSettings,
-        KeepDocument, LinkOrderPrint, MarkPrinted, NewAddress, NewCustomer, NewOrder, NewPayment,
-        NewPaymentMethod, NewShopMember, Order, OrderDocument, OrderFilter, OrderSettings,
-        PaymentMethod, SaveEtsy, SetOrderStatus, ShopAccess, ShopMember, ShopRole, User,
+        KeepDocument, LinkOrderPrint, MarkPrinted, MergeCustomer, NewAddress, NewCustomer,
+        NewOrder, NewPayment, NewPaymentMethod, NewShopMember, NotSameCustomer, Order,
+        OrderDocument, OrderFilter, OrderSettings, PaymentMethod, SaveEtsy, SetOrderStatus,
+        ShopAccess, ShopMember, ShopRole, User,
     },
     repo::orders,
 };
@@ -122,6 +123,8 @@ pub fn routes() -> OpenApiRouter<AppState> {
             .routes(routes!(customer_matches))
             .routes(routes!(customer, update_customer, remove_customer))
             .routes(routes!(archive_customer))
+            .routes(routes!(merge_customer))
+            .routes(routes!(not_same_customer))
             .routes(routes!(unarchive_customer))
             .routes(routes!(add_address))
             .routes(routes!(update_address, remove_address))
@@ -673,6 +676,49 @@ async fn unarchive_customer(
     Ok(Json(
         orders::archive_customer(&s.pool, me, id, false).await?,
     ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/customers/{id}/merge",
+    summary = "Merge another customer into this one",
+    description = "Moves the other customer's orders, addresses and ids elsewhere (such as \
+                   Etsy's) to this one, which takes their email and phone where it has none \
+                   and their notes after its own; then the other is removed. This customer's \
+                   default addresses stay. Orders past Quote keep the details their invoices \
+                   show. It can't be undone, and is kept in the shop's history.",
+    request_body = MergeCustomer,
+    responses((status = 200, body = Customer)),
+)]
+async fn merge_customer(
+    State(s): State<AppState>,
+    shop: InShop,
+    Path(id): Path<Uuid>,
+    Json(body): Json<MergeCustomer>,
+) -> AppResult<Json<Customer>> {
+    Ok(Json(
+        orders::merge_customers(&s.pool, shop.by()?, id, body.from).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/customers/{id}/not-same",
+    summary = "Say two customers aren't the same person",
+    description = "Neither is then among the other's matches \
+                   (`GET /api/customers/matches` with `except`).",
+    request_body = NotSameCustomer,
+    responses((status = 204)),
+)]
+async fn not_same_customer(
+    State(s): State<AppState>,
+    shop: InShop,
+    Path(id): Path<Uuid>,
+    Json(body): Json<NotSameCustomer>,
+) -> AppResult<StatusCode> {
+    let me = shop.writer()?;
+    orders::not_same(&s.pool, me, id, body.other).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[utoipa::path(

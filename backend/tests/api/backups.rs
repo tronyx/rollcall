@@ -374,6 +374,67 @@ async fn an_older_backup_brings_its_nfc_tag() {
     std::fs::remove_dir_all(backups).ok();
 }
 
+/// A backup from before customer_sources, with each Etsy buyer's id on
+/// their customer, comes back with the id in customer_sources, so their
+/// next Etsy order still finds them.
+#[tokio::test]
+async fn an_older_backup_keeps_its_etsy_buyers() {
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    let backups = test_upload_dir();
+    st.backups = Arc::new(backups.clone());
+    st.uploads = Arc::new(test_upload_dir());
+    let app = signed_in(st).await;
+    let (_, c) = call(
+        &app,
+        Method::POST,
+        "/customers",
+        Some(json!({ "name": "Robin" })),
+    )
+    .await;
+    let id = c["id"].as_str().unwrap().to_string();
+    let (status, file) = call(&app, Method::POST, "/admin/backups", None).await;
+    assert_eq!(status, StatusCode::CREATED, "{file}");
+    let zip = std::fs::read(backups.join(file["name"].as_str().unwrap())).unwrap();
+
+    // As an older version made it: no customer_sources, the id on the row.
+    let files: Vec<_> = unzip(&zip)
+        .into_iter()
+        .filter(|(n, _)| n != "manifest.json")
+        .map(|(n, d)| {
+            if n != "rollcall.json" {
+                return (n, d);
+            }
+            let mut data: Value = serde_json::from_slice(&d).unwrap();
+            let tables = data["tables"].as_object_mut().unwrap();
+            tables.remove("customer_sources");
+            tables.remove("customer_not_same");
+            for c in tables["customers"].as_array_mut().unwrap() {
+                c["etsy_buyer_id"] = json!("42");
+            }
+            (n, data.to_string().into_bytes())
+        })
+        .collect();
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/admin/restore")
+        .header("content-type", "application/zip")
+        .body(Body::from(rezip(&files)))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let status = resp.status();
+    let body = resp.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    let found: Vec<(String, uuid::Uuid)> = pool
+        .all(rollcall::db::q(
+            "SELECT external_id, customer_id FROM customer_sources WHERE source = 'etsy'",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(found, vec![("42".to_string(), id.parse().unwrap())]);
+    std::fs::remove_dir_all(backups).ok();
+}
+
 /// A backup from before default addresses comes back with each customer's
 /// oldest address as their default, and no country code.
 #[tokio::test]

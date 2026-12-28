@@ -873,6 +873,18 @@ async fn finish_tables(tx: &mut Tx, has_roles: bool, has_delivery: bool) -> Resu
     ))
     .await
     .context("marking older payments")?;
+    // A backup from before customer_sources keeps each Etsy buyer's id on
+    // their customer: it moves to customer_sources (one already there is
+    // left as it is, so a newer backup is unchanged).
+    let backend = tx.backend();
+    tx.run(q(crate::db::insert_ignore(
+        backend,
+        "INSERT INTO customer_sources (owner_id, source, external_id, customer_id) \
+         SELECT owner_id, 'etsy', etsy_buyer_id, id FROM customers \
+         WHERE etsy_buyer_id IS NOT NULL",
+    )))
+    .await
+    .context("keeping older Etsy buyers")?;
     Ok(())
 }
 

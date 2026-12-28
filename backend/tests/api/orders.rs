@@ -2563,6 +2563,158 @@ async fn a_customer_has_default_addresses() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
+/// Merging one customer into another moves their orders, addresses and
+/// Etsy ids to the one kept, fills what it lacks, adds their notes, and
+/// removes them. It can't merge someone into themselves or someone else's.
+#[tokio::test]
+async fn a_customer_is_merged_into_another() {
+    let app = app(test_db().await).await;
+    let (_, keep) = call(
+        &app,
+        Method::POST,
+        "/customers",
+        Some(
+            json!({ "name": "Sam Lee", "email": "sam@example.com", "notes": "Likes blue",
+                     "addresses": [{ "label": "Home", "line1": "4 High St" }] }),
+        ),
+    )
+    .await;
+    let (_, gone) = call(
+        &app,
+        Method::POST,
+        "/customers",
+        Some(
+            json!({ "name": "Samuel Lee", "email": "SAM@example.com", "phone": "555-0142",
+                     "notes": "Pays by Venmo",
+                     "addresses": [{ "label": "Work", "line1": "9 Dock Rd" }] }),
+        ),
+    )
+    .await;
+    let keep_id = keep["id"].as_str().unwrap().to_string();
+    let gone_id = gone["id"].as_str().unwrap().to_string();
+    let work = gone["addresses"][0]["id"].as_str().unwrap().to_string();
+    let (_, o) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(
+            json!({ "customer_id": gone_id, "address_id": work, "status": "confirmed",
+                     "items": [{ "description": "Sign", "unit_price": 30 }] }),
+        ),
+    )
+    .await;
+    let order = o["id"].as_str().unwrap().to_string();
+
+    // Not into themselves.
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/customers/{keep_id}/merge"),
+        Some(json!({ "from": keep_id })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let (status, c) = call(
+        &app,
+        Method::POST,
+        &format!("/customers/{keep_id}/merge"),
+        Some(json!({ "from": gone_id })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{c}");
+    assert_eq!(c["name"], "Sam Lee");
+    assert_eq!(c["email"], "sam@example.com");
+    assert_eq!(c["phone"], "555-0142");
+    assert_eq!(c["notes"], "Likes blue\n\nPays by Venmo");
+    assert_eq!(c["order_count"], 1);
+    let labels: Vec<_> = c["addresses"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["label"].clone())
+        .collect();
+    assert_eq!(labels, vec![json!("Home"), json!("Work")]);
+    // The kept one's defaults stay.
+    assert_eq!(c["addresses"][0]["ships_default"], true);
+    assert_eq!(c["addresses"][1]["ships_default"], false);
+    let (_, o) = call(&app, Method::GET, &format!("/orders/{order}"), None).await;
+    assert_eq!(o["customer_id"], keep_id.as_str());
+    assert_eq!(o["address_id"], work.as_str());
+    let (status, _) = call(&app, Method::GET, &format!("/customers/{gone_id}"), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    // Gone, they can't be merged again.
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/customers/{keep_id}/merge"),
+        Some(json!({ "from": gone_id })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+/// Two customers said not to be the same aren't offered as each other's
+/// duplicates again, either way round.
+#[tokio::test]
+async fn customers_said_not_to_be_the_same_stay_apart() {
+    let app = app(test_db().await).await;
+    let add = |name: &'static str| {
+        let app = app.clone();
+        async move {
+            call(
+                &app,
+                Method::POST,
+                "/customers",
+                Some(json!({ "name": name, "phone": "555-014-2000" })),
+            )
+            .await
+            .1["id"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        }
+    };
+    let sam = add("Sam Lee").await;
+    let jo = add("Jo Park").await;
+    let matches = |except: String| {
+        let app = app.clone();
+        async move {
+            call(
+                &app,
+                Method::GET,
+                &format!("/customers/matches?phone=5550142000&except={except}"),
+                None,
+            )
+            .await
+            .1
+            .as_array()
+            .unwrap()
+            .len()
+        }
+    };
+    assert_eq!(matches(sam.clone()).await, 1);
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/customers/{jo}/not-same"),
+        Some(json!({ "other": sam })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(matches(sam.clone()).await, 0);
+    assert_eq!(matches(jo.clone()).await, 0);
+    // Said twice, it's still once.
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/customers/{sam}/not-same"),
+        Some(json!({ "other": jo })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+}
+
 /// Customers who may be the one being added: the same email (in any case),
 /// the same phone (only its digits count) or the same name. `except` leaves
 /// one out, for a customer being changed.

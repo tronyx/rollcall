@@ -763,6 +763,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/customers/{id}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Merge another customer into this one
+         * @description Moves the other customer's orders, addresses and ids elsewhere (such as Etsy's) to this one, which takes their email and phone where it has none and their notes after its own; then the other is removed. This customer's default addresses stay. Orders past Quote keep the details their invoices show. It can't be undone, and is kept in the shop's history.
+         */
+        post: operations["orders_merge_customer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/customers/{id}/not-same": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say two customers aren't the same person
+         * @description Neither is then among the other's matches (`GET /api/customers/matches` with `except`).
+         */
+        post: operations["orders_not_same_customer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/customers/{id}/unarchive": {
         parameters: {
             query?: never;
@@ -5953,6 +5993,14 @@ export interface components {
          * @enum {string}
          */
         MemberRole: "staff" | "viewer";
+        /** @description `POST /api/customers/{id}/merge`. */
+        MergeCustomer: {
+            /**
+             * Format: uuid
+             * @description The customer merged in, and then removed.
+             */
+            from: string;
+        };
         MergeSpools: {
             spool_ids: string[];
         };
@@ -6464,6 +6512,14 @@ export interface components {
             published_at: string | null;
             /** @description The changes on GitHub. */
             url: string;
+        };
+        /** @description `POST /api/customers/{id}/not-same`. */
+        NotSameCustomer: {
+            /**
+             * Format: uuid
+             * @description The customer they aren't.
+             */
+            other: string;
         };
         /** @description A place notifications go. `token` is never sent back. */
         NotificationChannel: {
@@ -10603,6 +10659,58 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Customer"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_merge_customer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergeCustomer"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Customer"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_not_same_customer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotSameCustomer"];
+            };
+        };
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };
