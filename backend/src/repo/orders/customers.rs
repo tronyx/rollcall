@@ -29,6 +29,75 @@ pub async fn customers(pool: &Db, me: Uuid) -> AppResult<Vec<Customer>> {
     with_orders(pool, me, None, rows).await
 }
 
+/// An email as it's compared: trimmed, in lower case; None when empty.
+pub(crate) fn email_key(e: Option<&str>) -> Option<String> {
+    e.map(|e| e.trim().to_lowercase()).filter(|e| !e.is_empty())
+}
+
+/// A phone number as it's compared: its digits, when there are at least 7
+/// (fewer can't tell people apart).
+pub(crate) fn phone_key(p: Option<&str>) -> Option<String> {
+    let d: String = p?.chars().filter(char::is_ascii_digit).collect();
+    (d.len() >= 7).then_some(d)
+}
+
+/// Your customers who may be the one described: the same email, phone or
+/// name. Strongest first: email, then phone, then name alone.
+pub async fn customer_matches(
+    pool: &Db,
+    me: Uuid,
+    f: &CustomerMatchQuery,
+) -> AppResult<Vec<CustomerMatch>> {
+    let email = email_key(f.email.as_deref());
+    let phone = phone_key(f.phone.as_deref());
+    let name = f
+        .name
+        .as_deref()
+        .map(|n| {
+            n.split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .to_lowercase()
+        })
+        .filter(|n| !n.is_empty());
+    if email.is_none() && phone.is_none() && name.is_none() {
+        return Ok(vec![]);
+    }
+    let mut out: Vec<(u8, CustomerMatch)> = customers(pool, me)
+        .await?
+        .into_iter()
+        .filter(|c| Some(c.id) != f.except)
+        .filter_map(|c| {
+            let mut on = vec![];
+            let mut score = 0;
+            if email.is_some() && email_key(c.email.as_deref()) == email {
+                on.push("email".to_string());
+                score += 4;
+            }
+            if phone.is_some() && phone_key(c.phone.as_deref()) == phone {
+                on.push("phone".to_string());
+                score += 2;
+            }
+            if name.is_some()
+                && Some(
+                    c.name
+                        .split_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                        .to_lowercase(),
+                ) == name
+            {
+                on.push("name".to_string());
+                score += 1;
+            }
+            (score > 0).then_some((score, CustomerMatch { customer: c, on }))
+        })
+        .collect();
+    // Best first; the list was by name, and the sort keeps that order.
+    out.sort_by_key(|m| std::cmp::Reverse(m.0));
+    Ok(out.into_iter().map(|(_, m)| m).collect())
+}
+
 pub async fn customer(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Customer> {
     let row: CustomerRow = pool
         .opt(

@@ -672,6 +672,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/customers/matches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Customers who may be the same person
+         * @description Your customers with the same email (in any case), the same phone number (its digits, at least 7) or the same name as the one given, strongest first, each with what is the same. For a warning before adding a customer who is already there.
+         */
+        get: operations["orders_customer_matches"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/customers/{id}": {
         parameters: {
             query?: never;
@@ -4802,6 +4822,12 @@ export interface components {
             email: string | null;
             name: string | null;
             phone: string | null;
+        };
+        /** @description A customer who may be the same person. */
+        CustomerMatch: {
+            customer: components["schemas"]["Customer"];
+            /** @description What's the same: `email`, `phone` or `name`, strongest first. */
+            on: string[];
         };
         /**
          * @description How an order reaches its customer.
@@ -10502,6 +10528,33 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Customer"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_customer_matches: {
+        parameters: {
+            query?: {
+                name?: string;
+                email?: string;
+                phone?: string;
+                /** @description A customer to leave out: the one being changed. */
+                except?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerMatch"][];
                 };
             };
             default: components["responses"]["Error"];

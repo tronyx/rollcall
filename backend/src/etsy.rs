@@ -746,8 +746,8 @@ async fn moved_on(
     Ok(Applied::Updated)
 }
 
-/// The receipt's buyer: the customer an earlier order of theirs made, or a
-/// new one.
+/// The receipt's buyer: the customer an earlier order of theirs made, the
+/// one with their email, or a new one.
 async fn buyer(pool: &Db, me: Uuid, r: &Receipt) -> AppResult<Uuid> {
     let etsy_id = r.buyer_user_id.map(|b| b.to_string());
     if let Some(b) = &etsy_id {
@@ -767,6 +767,32 @@ async fn buyer(pool: &Db, me: Uuid, r: &Receipt) -> AppResult<Uuid> {
     }
     let name = some(&r.name).unwrap_or_else(|| "Etsy buyer".to_string());
     let email = some(&r.buyer_email).filter(|e| e.contains('@'));
+    // Someone already here with their email, and no other Etsy buyer's id,
+    // is them: they become this buyer, rather than a second customer.
+    if let Some(key) = orders::email_key(email.as_deref()) {
+        let found: Option<Uuid> = pool
+            .scalar_opt(
+                q(
+                    "SELECT id FROM customers WHERE owner_id = $1 AND lower(trim(email)) = $2 \
+                   AND etsy_buyer_id IS NULL ORDER BY created_at LIMIT 1",
+                )
+                .bind(me)
+                .bind(key),
+            )
+            .await?;
+        if let Some(id) = found {
+            if let Some(b) = &etsy_id {
+                pool.run(
+                    q("UPDATE customers SET etsy_buyer_id = $3 WHERE id = $1 AND owner_id = $2")
+                        .bind(id)
+                        .bind(me)
+                        .bind(b),
+                )
+                .await?;
+            }
+            return Ok(id);
+        }
+    }
     let c = orders::create_customer(
         pool,
         me,

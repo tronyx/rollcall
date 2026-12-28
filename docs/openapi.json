@@ -2056,6 +2056,26 @@
         ],
         "type": "object"
       },
+      "CustomerMatch": {
+        "description": "A customer who may be the same person.",
+        "properties": {
+          "customer": {
+            "$ref": "#/components/schemas/Customer"
+          },
+          "on": {
+            "description": "What's the same: `email`, `phone` or `name`, strongest first.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "customer",
+          "on"
+        ],
+        "type": "object"
+      },
       "DeliveryMethod": {
         "description": "How an order reaches its customer.",
         "enum": [
@@ -15580,6 +15600,82 @@
           }
         ],
         "summary": "Add a customer",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/customers/matches": {
+      "get": {
+        "description": "Your customers with the same email (in any case), the same phone number (its digits, at least 7) or the same name as the one given, strongest first, each with what is the same. For a warning before adding a customer who is already there.",
+        "operationId": "orders_customer_matches",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "name",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "email",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "phone",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "A customer to leave out: the one being changed.",
+            "in": "query",
+            "name": "except",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CustomerMatch"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Customers who may be the same person",
         "tags": [
           "Orders"
         ]

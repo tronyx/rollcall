@@ -4,11 +4,12 @@ use crate::{
     auth::CurrentUser,
     error::{AppError, AppResult},
     models::{
-        Customer, EmailInvoice, EtsyCallback, EtsyConnect, EtsyConnectUrl, EtsyStatus, EtsySync,
-        HistoryEntry, InvoiceEmailSettings, InvoiceSettings, KeepDocument, LinkOrderPrint,
-        MarkPrinted, NewAddress, NewCustomer, NewOrder, NewPayment, NewPaymentMethod,
-        NewShopMember, Order, OrderDocument, OrderFilter, OrderSettings, PaymentMethod, SaveEtsy,
-        SetOrderStatus, ShopAccess, ShopInvitation, ShopInvite, ShopMember, ShopRole, User,
+        Customer, CustomerMatch, CustomerMatchQuery, EmailInvoice, EtsyCallback, EtsyConnect,
+        EtsyConnectUrl, EtsyStatus, EtsySync, HistoryEntry, InvoiceEmailSettings, InvoiceSettings,
+        KeepDocument, LinkOrderPrint, MarkPrinted, NewAddress, NewCustomer, NewOrder, NewPayment,
+        NewPaymentMethod, NewShopMember, Order, OrderDocument, OrderFilter, OrderSettings,
+        PaymentMethod, SaveEtsy, SetOrderStatus, ShopAccess, ShopInvitation, ShopInvite,
+        ShopMember, ShopRole, User,
     },
     repo::orders,
 };
@@ -124,6 +125,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
             .routes(routes!(mark_printed))
             .routes(routes!(unlink_print))
             .routes(routes!(customers, create_customer))
+            .routes(routes!(customer_matches))
             .routes(routes!(customer, update_customer, remove_customer))
             .routes(routes!(archive_customer))
             .routes(routes!(unarchive_customer))
@@ -668,6 +670,27 @@ async fn unlink_print(
 )]
 async fn customers(State(s): State<AppState>, shop: InShop) -> AppResult<Json<Vec<Customer>>> {
     Ok(Json(orders::customers(&s.pool, shop.id()).await?))
+}
+
+#[utoipa::path(
+    get,
+    path = "/customers/matches",
+    summary = "Customers who may be the same person",
+    description = "Your customers with the same email (in any case), the same phone number \
+                   (its digits, at least 7) or the same name as the one given, strongest \
+                   first, each with what is the same. For a warning before adding a customer \
+                   who is already there.",
+    params(CustomerMatchQuery),
+    responses((status = 200, body = [CustomerMatch])),
+)]
+async fn customer_matches(
+    State(s): State<AppState>,
+    shop: InShop,
+    Query(f): Query<CustomerMatchQuery>,
+) -> AppResult<Json<Vec<CustomerMatch>>> {
+    Ok(Json(
+        orders::customer_matches(&s.pool, shop.id(), &f).await?,
+    ))
 }
 
 #[utoipa::path(

@@ -81,6 +81,8 @@ function open() {
 	session.user = { id: 'u1', username: 'me', role: 'admin' } as never;
 	const asked = fakeServer(({ method, path }) => {
 		if (method === 'POST' && path === '/customers') return person('c9', 'Robin');
+		if (path.startsWith('/customers/matches'))
+			return path.includes('sam%40example.com') ? [{ customer: people[0], on: ['email'] }] : [];
 		if (path === '/customers') return people;
 		if (path.startsWith('/settings')) return { default_currency: 'USD' };
 		return [];
@@ -139,6 +141,21 @@ describe('picking the customer of an order', () => {
 		>;
 		expect(sent.address_id).toBe('a1');
 		expect(sent.billing_address_id).toBe('a2');
+	});
+
+	it('takes someone already here instead of adding them again', async () => {
+		const asked = open();
+		const user = userEvent.setup();
+		const field = await screen.findByRole('combobox', { name: 'Customer' });
+		await user.type(field, 'Samuel');
+		await user.click(screen.getByText('+ Add "Samuel" as a new customer'));
+		const dialog = await screen.findByRole('dialog');
+		await user.type(within(dialog).getByLabelText('Email'), 'sam@example.com');
+		await user.tab();
+		await user.click(await within(dialog).findByRole('button', { name: 'Use Sam Lee' }));
+		await waitFor(() => expect((field as HTMLInputElement).value).toBe('Sam Lee'));
+		expect(screen.getByText('sam@example.com')).toBeTruthy();
+		expect(asked.some((a) => a.method === 'POST')).toBe(false);
 	});
 
 	it('adds someone new from what was typed, without saving the order', async () => {

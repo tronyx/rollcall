@@ -35,6 +35,44 @@ const robin = {
 	owed: {}
 };
 
+describe('a customer who may already be here', () => {
+	afterEach(() => vi.unstubAllGlobals());
+
+	const sam = { ...robin, id: 'c1', name: 'Sam Lee', email: 'sam@example.com', order_count: 2 };
+
+	it('is named, with what is the same, once an email is typed', async () => {
+		const asked = fakeServer(({ path }) => {
+			if (path.startsWith('/customers/matches')) return [{ customer: sam, on: ['email', 'name'] }];
+			return robin;
+		});
+		const onuse = vi.fn();
+		render(CustomerEditDialog, { open: true, onuse });
+		const user = userEvent.setup();
+		await user.type(screen.getByLabelText('Email'), 'SAM@example.com');
+		await user.tab();
+		const note = await screen.findByRole('status', { name: 'Already a customer?' });
+		expect(within(note).getByText(/same email and name/)).toBeTruthy();
+		expect(within(note).getByRole('link', { name: 'Sam Lee' }).getAttribute('href')).toBe(
+			'/shop/customers/[id]'
+		);
+		const ask = asked.find((a) => a.path.startsWith('/customers/matches'))!;
+		expect(ask.path).toContain('email=SAM%40example.com');
+		await user.click(within(note).getByRole('button', { name: 'Use Sam Lee' }));
+		expect(onuse).toHaveBeenCalledWith(sam);
+		// Not one more customer.
+		expect(asked.some((a) => a.method === 'POST')).toBe(false);
+	});
+
+	it('is not looked for while changing a customer with nothing changed', async () => {
+		const asked = fakeServer(() => []);
+		render(CustomerEditDialog, { open: true, customer: sam });
+		const user = userEvent.setup();
+		await user.click(screen.getByLabelText('Email'));
+		await user.tab();
+		expect(asked.some((a) => a.path.startsWith('/customers/matches'))).toBe(false);
+	});
+});
+
 describe('the customer form', () => {
 	afterEach(() => {
 		session.user = null;

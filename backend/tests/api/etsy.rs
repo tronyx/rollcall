@@ -462,6 +462,33 @@ async fn etsy_orders_come_in_once_and_move_on() {
     // Only spacing and capitals differ: the first address again.
     assert_eq!(address_of("9006")["id"], address_of("9001")["id"]);
 
+    // A new buyer whose email is a customer's added here is that customer,
+    // not a second one; their next order finds them by their Etsy id.
+    let (_, hand) = call(
+        &app,
+        Method::POST,
+        "/customers",
+        Some(json!({ "name": "Jordan Lee", "email": "jordan@example.com" })),
+    )
+    .await;
+    let mut by_email = receipt(9007, 77, false);
+    by_email["buyer_email"] = json!(" Jordan@Example.com ");
+    let mut next = receipt(9008, 77, false);
+    next["buyer_email"] = Value::Null;
+    fake.lock().unwrap().receipts = vec![by_email, next];
+    let (_, r) = call(&app, Method::POST, "/orders/etsy/sync", None).await;
+    assert_eq!(r["added"].as_u64(), Some(2), "{r}");
+    let (_, list) = call(&app, Method::GET, "/orders", None).await;
+    for r in ["9007", "9008"] {
+        let o = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["external_ref"] == r)
+            .unwrap();
+        assert_eq!(o["customer_id"], hand["id"], "{r}");
+    }
+
     // Moved back from Shipped here, an order stays put while Etsy still
     // says shipped: only a change on Etsy moves it on.
     let (status, _) = call(
@@ -527,5 +554,5 @@ async fn etsy_orders_come_in_once_and_move_on() {
     assert_eq!(s["keystring"], Value::Null);
     let (_, list) = call(&app, Method::GET, "/orders", None).await;
     // The archived one too.
-    assert_eq!(list.as_array().unwrap().len(), 5);
+    assert_eq!(list.as_array().unwrap().len(), 7);
 }

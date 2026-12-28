@@ -183,6 +183,25 @@ pub struct NewCustomer {
     pub addresses: Vec<NewAddress>,
 }
 
+/// `GET /api/customers/matches`: what a customer being added or changed
+/// has, to find others who may be them.
+#[derive(Debug, Clone, Default, Deserialize, utoipa::IntoParams)]
+pub struct CustomerMatchQuery {
+    pub name: Option<String>,
+    pub email: Option<String>,
+    pub phone: Option<String>,
+    /// A customer to leave out: the one being changed.
+    pub except: Option<Uuid>,
+}
+
+/// A customer who may be the same person.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct CustomerMatch {
+    pub customer: Customer,
+    /// What's the same: `email`, `phone` or `name`, strongest first.
+    pub on: Vec<String>,
+}
+
 /// One of a customer's addresses.
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct Address {

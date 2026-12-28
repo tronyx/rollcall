@@ -858,7 +858,12 @@
 	<AddressDialog bind:open={addressOpen} customer={chosen} onsaved={addressAdded} />
 {/if}
 {#if write}
-	<CustomerEditDialog bind:open={newCustomerOpen} name={newCustomerName} onsaved={customerAdded} />
+	<CustomerEditDialog
+		bind:open={newCustomerOpen}
+		name={newCustomerName}
+		onsaved={customerAdded}
+		onuse={customerAdded}
+	/>
 {/if}
 {#if order}
 	<EmailInvoiceDialog bind:open={emailing} {order} onsent={took} />

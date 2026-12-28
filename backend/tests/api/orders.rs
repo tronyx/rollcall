@@ -2563,6 +2563,71 @@ async fn a_customer_has_default_addresses() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
+/// Customers who may be the one being added: the same email (in any case),
+/// the same phone (only its digits count) or the same name. `except` leaves
+/// one out, for a customer being changed.
+#[tokio::test]
+async fn customers_who_may_be_the_same_are_found() {
+    let app = app(test_db().await).await;
+    let add = |body: Value| {
+        let app = app.clone();
+        async move {
+            call(&app, Method::POST, "/customers", Some(body)).await.1["id"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        }
+    };
+    let sam =
+        add(json!({ "name": "Sam Lee", "email": "Sam@Example.com", "phone": "(555) 014-2000" }))
+            .await;
+    let jo = add(json!({ "name": "Jo Park", "phone": "555-014-2000" })).await;
+    add(json!({ "name": "Robin", "email": "robin@example.com" })).await;
+    let found = |query: &'static str| {
+        let app = app.clone();
+        async move {
+            let (status, v) = call(
+                &app,
+                Method::GET,
+                &format!("/customers/matches?{query}"),
+                None,
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{v}");
+            v.as_array()
+                .unwrap()
+                .iter()
+                .map(|m| {
+                    (
+                        m["customer"]["id"].as_str().unwrap().to_string(),
+                        m["on"].clone(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        }
+    };
+
+    let m = found("email=%20sam@example.COM&phone=5550142000").await;
+    assert_eq!(m.len(), 2, "{m:?}");
+    assert_eq!(m[0], (sam.clone(), json!(["email", "phone"])));
+    assert_eq!(m[1], (jo.clone(), json!(["phone"])));
+    assert_eq!(
+        found("name=%20sam%20LEE").await,
+        vec![(sam.clone(), json!(["name"]))]
+    );
+    // Too few digits to tell anyone apart, and nothing asked: no one.
+    assert!(found("phone=2000").await.is_empty());
+    assert!(found("").await.is_empty());
+    // Leaving out the one being changed.
+    assert_eq!(
+        found(Box::leak(
+            format!("phone=5550142000&except={sam}").into_boxed_str()
+        ))
+        .await,
+        vec![(jo, json!(["phone"]))]
+    );
+}
+
 /// A new customer can come with their addresses, saved with them in one go:
 /// if one address is wrong, nothing is saved.
 #[tokio::test]
