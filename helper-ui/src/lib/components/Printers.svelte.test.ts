@@ -28,13 +28,19 @@ const moved: Suggestion = {
 		model: 'X1 Carbon'
 	},
 	moves: ENTRY,
-	seen: '2026-12-27T09:00:00Z'
+	seen: '2026-12-27T09:00:00Z',
+	via: 'ssdp',
+	sender: null,
+	ports: [8883, 990]
 };
 const voron: Suggestion = {
 	id: NEW,
 	found: { kind: 'moonraker', host: '192.168.1.50', name: 'Voron', serial: null, model: null },
 	moves: null,
-	seen: '2026-12-27T09:00:00Z'
+	seen: '2026-12-27T09:00:00Z',
+	via: 'scan',
+	sender: null,
+	ports: [7125]
 };
 
 afterEach(() => {
@@ -51,18 +57,108 @@ describe('Printers', () => {
 	it('lists the approved printers and what discovery suggests', () => {
 		show();
 		expect(screen.getByText('192.168.1.20')).toBeTruthy();
-		expect(screen.getByText('X1C is now at 192.168.1.44.')).toBeTruthy();
+		expect(screen.getByText('A device using the name X1C answered at 192.168.1.44.')).toBeTruthy();
 		expect(screen.getByText('192.168.1.50')).toBeTruthy();
 	});
 
 	it('moves a listed printer to its new address with Move here', async () => {
 		const asked = fakeServer(() => ({ ...x1c, host: '192.168.1.44' }));
 		const onchange = show();
-		await fireEvent.click(screen.getByRole('button', { name: 'Move X1C to 192.168.1.44' }));
+		await fireEvent.click(
+			screen.getByRole('button', { name: 'Move X1C to the device at 192.168.1.44' })
+		);
 		await waitFor(() => expect(onchange).toHaveBeenCalled());
 		expect(writes(asked)).toEqual([`POST /api/list/${ENTRY}/move`]);
 		expect(asked[0].body).toEqual({ suggestion: MOVE });
 		expect(asked[0].headers['x-requested-with']).toBe('rollcall-helper');
+	});
+
+	it("doesn't ask for the API key line on a Bambu Lab move", () => {
+		show();
+		expect(screen.queryByText(/send it the printer's API key/)).toBeNull();
+	});
+
+	it('warns that a move by name sends the API key', async () => {
+		const voronEntry: Entry = {
+			id: ENTRY,
+			kind: 'moonraker',
+			host: '192.168.1.50',
+			ports: [7125],
+			name: 'Voron'
+		};
+		const renamed: Suggestion = {
+			...voron,
+			id: MOVE,
+			found: { ...voron.found, host: '192.168.1.66' },
+			moves: ENTRY,
+			via: 'mdns'
+		};
+		render(Printers, { list: [voronEntry], suggestions: [renamed], onchange: vi.fn() });
+		expect(
+			screen.getByText('A device using the name Voron answered at 192.168.1.66.')
+		).toBeTruthy();
+		expect(
+			screen.getByText(
+				"Move it only if this is that printer: Rollcall will send it the printer's API key."
+			)
+		).toBeTruthy();
+		expect(
+			screen.getByRole('button', { name: 'Move Voron to the device at 192.168.1.66' })
+		).toBeTruthy();
+	});
+
+	it('says how each suggestion was found', () => {
+		const relayed: Suggestion = {
+			...moved,
+			id: 'd6a1b0c2-4444-4c4c-9d9d-000000000004',
+			found: { ...moved.found, host: '192.168.1.45', name: 'Relayed', serial: null },
+			moves: null,
+			sender: '192.168.1.1'
+		};
+		const answered: Suggestion = {
+			...voron,
+			id: 'e6a1b0c2-5555-4c4c-9d9d-000000000005',
+			found: { ...voron.found, host: '192.168.1.51', name: 'Answered' },
+			via: 'mdns'
+		};
+		render(Printers, { list: [], suggestions: [relayed, answered, voron], onchange: vi.fn() });
+		const card = (name: string) =>
+			(
+				screen.getByRole('button', { name: `Add ${name}` }).closest('li')?.textContent ?? ''
+			).replace(/\s+/g, ' ');
+		expect(card('Relayed')).toContain(
+			"Announced by 192.168.1.1, not by the address above. Check the address is your printer's before you add it."
+		);
+		expect(card('Answered')).toContain(
+			"Any device on your network can send this announcement. Check the address is your printer's before you add it."
+		);
+		// A scan: the helper connected to the address itself.
+		expect(card('Voron')).not.toContain('Check the address');
+		expect(card('Voron')).not.toContain('Announced by');
+	});
+
+	it('warns about a port that is not the usual one for its kind', () => {
+		const odd: Suggestion = {
+			...voron,
+			found: { ...voron.found, host: '192.168.1.50:8080' },
+			via: 'mdns',
+			ports: [8080]
+		};
+		const usual: Suggestion = {
+			...voron,
+			id: MOVE,
+			found: { ...voron.found, host: '192.168.1.52', name: 'Usual' },
+			via: 'mdns'
+		};
+		const scanned: Suggestion = {
+			...voron,
+			id: 'f6a1b0c2-6666-4c4c-9d9d-000000000006',
+			found: { ...voron.found, host: '192.168.1.53:8080', name: 'Scanned' },
+			ports: [8080]
+		};
+		render(Printers, { list: [], suggestions: [odd, usual, scanned], onchange: vi.fn() });
+		expect(screen.getByText('It uses port 8080. Moonraker usually uses port 7125.')).toBeTruthy();
+		expect(screen.getAllByText(/usually uses port/)).toHaveLength(1);
 	});
 
 	it('adds a suggestion with Add', async () => {

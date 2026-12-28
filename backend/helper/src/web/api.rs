@@ -10,7 +10,7 @@
 use super::auth::{Body, failed};
 use super::error;
 use crate::link::LinkStatus;
-use crate::list::{Entry, ListError};
+use crate::list::{Entry, ListError, Via};
 use crate::pair::{self, PairError, Paired};
 use crate::state::Store;
 use crate::{trust, watch};
@@ -157,11 +157,26 @@ async fn state(State(api): State<Api>) -> Json<Value> {
                 serial: clean(&s.found.serial),
                 model: clean(&s.found.model),
             };
+            // Pruning kept only suggestions that make an entry.
+            let heard = Entry::from_found(&s.found);
+            // One kept before the helper wrote down how: by SSDP when its
+            // sender is known, and otherwise as unchecked as mDNS.
+            let via = s.via.unwrap_or(match s.source {
+                Some(_) => Via::Ssdp,
+                None => Via::Mdns,
+            });
+            // Who sent it, when that isn't the address it names.
+            let sender = s
+                .source
+                .filter(|from| heard.as_ref().is_none_or(|e| e.host != *from));
             json!({
                 "id": s.id,
                 "found": found,
                 "moves": s.moves,
                 "seen": rfc3339(s.seen),
+                "via": via,
+                "sender": sender,
+                "ports": heard.map(|e| e.ports).unwrap_or_default(),
             })
         })
         .collect();

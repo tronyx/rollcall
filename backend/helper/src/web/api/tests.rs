@@ -1,6 +1,6 @@
 use super::*;
 use crate::link::tests::{Helper, Tunnel};
-use crate::list::{self, Gate, Suggestion};
+use crate::list::{self, Gate, Suggestion, Via};
 use crate::state::tests::Dir;
 use crate::web::tests::{Page, json_of, message, page_with, request, send};
 use axum::http::StatusCode;
@@ -612,6 +612,7 @@ async fn state_says_how_the_tunnel_is() {
                 found: found(ConnectionKind::Moonraker, "192.168.1.30"),
                 moves: None,
                 source: None,
+                via: Some(Via::Mdns),
                 seen: Utc::now() - chrono::TimeDelta::hours(25),
             });
         })
@@ -860,6 +861,7 @@ async fn state_cleans_what_a_suggestion_says() {
                 },
                 moves: None,
                 source: None,
+                via: Some(Via::Mdns),
                 seen: Utc::now(),
             });
         })
@@ -869,4 +871,75 @@ async fn state_cleans_what_a_suggestion_says() {
     assert_eq!(found["serial"], SERIAL);
     assert_eq!(found["model"], Value::Null);
     assert_eq!(found["host"], "192.168.1.30");
+}
+
+#[tokio::test]
+async fn state_says_how_each_suggestion_was_found() {
+    let (page, cookie) = plain().await;
+    let router: IpAddr = "192.168.1.1".parse().unwrap();
+    page.store
+        .update(|s| {
+            let now = Utc::now();
+            watch::offer_from(
+                s,
+                &[
+                    // Announced by another device than the one it names.
+                    (bambu("192.168.1.20"), Some(router), Via::Ssdp),
+                    // Announced by the printer itself.
+                    (
+                        bambu("192.168.1.21"),
+                        Some("192.168.1.21".parse().unwrap()),
+                        Via::Ssdp,
+                    ),
+                    // An mDNS answer: who sent it isn't known.
+                    (
+                        found(ConnectionKind::Moonraker, "192.168.1.30:8080"),
+                        None,
+                        Via::Mdns,
+                    ),
+                ],
+                now,
+            );
+            // A scan: the helper connected to it itself.
+            watch::offer(
+                s,
+                &[found(ConnectionKind::OctoPrint, "192.168.1.40:5000")],
+                now,
+            );
+            // Kept before suggestions said how they were found.
+            for (host, source) in [("192.168.1.50", Some(router)), ("192.168.1.51", None)] {
+                s.suggestions.push(Suggestion {
+                    id: Uuid::new_v4(),
+                    found: found(ConnectionKind::Moonraker, host),
+                    moves: None,
+                    source,
+                    via: None,
+                    seen: now,
+                });
+            }
+        })
+        .unwrap();
+    let state = page.state(&cookie).await;
+    let s = &state["suggestions"];
+    let pick = |i: usize| {
+        (
+            s[i]["via"].clone(),
+            s[i]["sender"].clone(),
+            s[i]["ports"].clone(),
+        )
+    };
+    assert_eq!(
+        pick(0),
+        (json!("ssdp"), json!("192.168.1.1"), json!([8883, 990]))
+    );
+    assert_eq!(pick(1), (json!("ssdp"), Value::Null, json!([8883, 990])));
+    assert_eq!(pick(2), (json!("mdns"), Value::Null, json!([8080])));
+    assert_eq!(pick(3), (json!("scan"), Value::Null, json!([5000])));
+    // Not known: one with a sender came by SSDP; one without is treated
+    // as unchecked, as mDNS is.
+    assert_eq!(
+        pick(4),
+        (json!("ssdp"), json!("192.168.1.1"), json!([7125]))
+    );
+    assert_eq!(pick(5), (json!("mdns"), Value::Null, json!([7125])));
 }

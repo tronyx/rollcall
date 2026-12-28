@@ -45,6 +45,12 @@
 
 	const title = (e: { kind: Kind; name?: string | null }) => e.name || kindLabel(e.kind);
 	const listed = (id: string | null) => (id ? list.find((e) => e.id === id) : undefined);
+	/** The port a suggestion uses and its kind's usual one, when they differ. */
+	const oddPort = (s: Suggestion) => {
+		const usual = PORTS[s.found.kind];
+		const port = s.ports.length === 1 ? s.ports[0] : null;
+		return usual !== null && port !== null && port !== usual ? { port, usual } : null;
+	};
 
 	async function act(id: string, run: () => Promise<unknown>) {
 		busy = id;
@@ -162,16 +168,24 @@
 					<li class="flex items-start justify-between gap-3 py-2">
 						{#if moves}
 							<div class="min-w-0">
-								<p class="font-medium">{title(moves)} is now at {s.found.host}.</p>
+								<p class="font-medium">
+									A device using the name {title(moves)} answered at {s.found.host}.
+								</p>
 								<p class="text-xs text-slate-500 dark:text-slate-400">
 									Rollcall reaches it at {moves.host} until you move it. After the move, choose the printer
 									again in Rollcall.
 								</p>
+								{#if moves.kind !== 'bambu'}
+									<p class="text-xs text-amber-700 dark:text-amber-400">
+										Move it only if this is that printer: Rollcall will send it the printer's API
+										key.
+									</p>
+								{/if}
 							</div>
 							<button
 								type="button"
 								class="btn-outline shrink-0"
-								aria-label="Move {title(moves)} to {s.found.host}"
+								aria-label="Move {title(moves)} to the device at {s.found.host}"
 								disabled={busy !== null}
 								onclick={() => act(s.id, () => api.move(moves.id, s.id))}
 							>
@@ -185,6 +199,25 @@
 									<span>· {kindLabel(s.found.kind)}</span>
 									{#if s.found.model}<span>· {s.found.model}</span>{/if}
 								</p>
+								{#if s.via !== 'scan'}
+									{@const odd = oddPort(s)}
+									{#if s.sender}
+										<p class="text-xs text-amber-700 dark:text-amber-400">
+											Announced by <span class="font-mono">{s.sender}</span>, not by the address
+											above. Check the address is your printer's before you add it.
+										</p>
+									{:else if s.via === 'mdns'}
+										<p class="text-xs text-amber-700 dark:text-amber-400">
+											Any device on your network can send this announcement. Check the address is
+											your printer's before you add it.
+										</p>
+									{/if}
+									{#if odd}
+										<p class="text-xs text-amber-700 dark:text-amber-400">
+											It uses port {odd.port}. {kindLabel(s.found.kind)} usually uses port {odd.usual}.
+										</p>
+									{/if}
+								{/if}
 							</div>
 							<button
 								type="button"
