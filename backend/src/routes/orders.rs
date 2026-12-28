@@ -8,7 +8,7 @@ use crate::{
         HistoryEntry, InvoiceEmailSettings, InvoiceSettings, KeepDocument, LinkOrderPrint,
         MarkPrinted, NewAddress, NewCustomer, NewOrder, NewPayment, NewPaymentMethod,
         NewShopMember, Order, OrderDocument, OrderFilter, OrderSettings, PaymentMethod, SaveEtsy,
-        SetOrderStatus, ShopAccess, ShopMember, ShopRole, User,
+        SetOrderStatus, ShopAccess, ShopInvitation, ShopInvite, ShopMember, ShopRole, User,
     },
     repo::orders,
 };
@@ -92,9 +92,14 @@ pub fn routes() -> OpenApiRouter<AppState> {
         "Orders",
         OpenApiRouter::default()
             .routes(routes!(get_settings, put_settings))
-            .routes(routes!(shop))
-            .routes(routes!(members, add_member))
+            .routes(routes!(shop, leave_shop))
+            .routes(routes!(invitations))
+            .routes(routes!(accept_invite))
+            .routes(routes!(decline_invite))
+            .routes(routes!(members))
             .routes(routes!(remove_member))
+            .routes(routes!(invites, invite))
+            .routes(routes!(cancel_invite))
             .routes(routes!(get_invoice_settings, put_invoice_settings))
             .routes(routes!(get_email_settings, put_email_settings))
             // A PDF of up to 5 MB, in base64, and the message: more than
@@ -227,13 +232,75 @@ async fn email_invoice(
     get,
     path = "/orders/shop",
     summary = "The shop you work in, and your role in it",
-    description = "Your own, unless its owner added you to theirs: then `role` is `staff` \
-                   (works its orders, customers and payments) or `viewer` (looks only), and \
-                   every Shop route works in that shop.",
+    description = "Your own, unless you accepted an invite into another: then `role` is \
+                   `staff` (works its orders, customers and payments) or `viewer` (looks \
+                   only), and every Shop route works in that shop.",
     responses((status = 200, body = ShopAccess)),
 )]
 async fn shop(shop: InShop) -> AppResult<Json<ShopAccess>> {
     Ok(Json(shop.access))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/orders/shop",
+    summary = "Leave the shop you work in: you're back in your own",
+    description = "400 when it's your own shop.",
+    responses((status = 204)),
+)]
+async fn leave_shop(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+) -> AppResult<StatusCode> {
+    orders::leave(&s.pool, me.id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    get,
+    path = "/orders/shop/invites",
+    summary = "The invites into other shops sent to you",
+    description = "Each waits for your answer, and runs out at `expires_at`, two weeks after \
+                   it was sent.",
+    responses((status = 200, body = [ShopInvitation])),
+)]
+async fn invitations(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+) -> AppResult<Json<Vec<ShopInvitation>>> {
+    Ok(Json(orders::invitations(&s.pool, me.id).await?))
+}
+
+#[utoipa::path(
+    post,
+    path = "/orders/shop/invites/{owner_id}/accept",
+    summary = "Accept an invite: from now on you work in that shop",
+    description = "Your own shop's data stays, untouched, until you leave. 400 when you work \
+                   in another shop, share your own, or its owner now works in another; 404 \
+                   when there's no such invite, or it ran out.",
+    responses((status = 200, body = ShopAccess)),
+)]
+async fn accept_invite(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(owner_id): Path<Uuid>,
+) -> AppResult<Json<ShopAccess>> {
+    Ok(Json(orders::accept(&s.pool, me.id, owner_id).await?))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/orders/shop/invites/{owner_id}",
+    summary = "Say no to an invite into a shop",
+    responses((status = 204)),
+)]
+async fn decline_invite(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(owner_id): Path<Uuid>,
+) -> AppResult<StatusCode> {
+    orders::decline(&s.pool, me.id, owner_id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[utoipa::path(
@@ -249,25 +316,55 @@ async fn members(State(s): State<AppState>, shop: InShop) -> AppResult<Json<Vec<
 }
 
 #[utoipa::path(
-    post,
-    path = "/orders/members",
-    summary = "Share your shop with another login, as staff or a viewer",
-    description = "By their username. Someone works in one shop at a time: 400 when they're \
-                   in one already, or share their own. Their own shop data stays, untouched, \
-                   until they're taken out.",
-    request_body = NewShopMember,
-    responses((status = 201, body = ShopMember)),
+    get,
+    path = "/orders/invites",
+    summary = "The invites your shop sent that wait for an answer",
+    description = "Only the shop's owner sees these. One runs out at `expires_at`, two weeks \
+                   after it was sent.",
+    responses((status = 200, body = [ShopInvite])),
 )]
-async fn add_member(
+async fn invites(State(s): State<AppState>, shop: InShop) -> AppResult<Json<Vec<ShopInvite>>> {
+    let me = shop.owner()?;
+    Ok(Json(orders::invites(&s.pool, me).await?))
+}
+
+#[utoipa::path(
+    post,
+    path = "/orders/invites",
+    summary = "Invite another login into your shop, as staff or a viewer",
+    description = "By their username. They join only when they accept it, under \
+                   `/orders/shop/invites`; asking again sends a fresh invite with the new \
+                   role. 404 for no such login, 400 for yourself or someone already in your \
+                   shop.",
+    request_body = NewShopMember,
+    responses((status = 201, body = ShopInvite)),
+)]
+async fn invite(
     State(s): State<AppState>,
     shop: InShop,
     Json(body): Json<NewShopMember>,
-) -> AppResult<(StatusCode, Json<ShopMember>)> {
+) -> AppResult<(StatusCode, Json<ShopInvite>)> {
     let me = shop.owner()?;
     Ok((
         StatusCode::CREATED,
-        Json(orders::add_member(&s.pool, me, &body).await?),
+        Json(orders::invite(&s.pool, me, &body).await?),
     ))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/orders/invites/{user_id}",
+    summary = "Take back an invite your shop sent",
+    responses((status = 204)),
+)]
+async fn cancel_invite(
+    State(s): State<AppState>,
+    shop: InShop,
+    Path(user_id): Path<Uuid>,
+) -> AppResult<StatusCode> {
+    let me = shop.owner()?;
+    orders::cancel_invite(&s.pool, me, user_id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[utoipa::path(
