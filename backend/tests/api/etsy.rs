@@ -324,6 +324,8 @@ async fn etsy_orders_come_in_once_and_move_on() {
     assert_eq!(o["shipping"], 5.0);
     assert_eq!(o["tax"], 2.49);
     assert_eq!(o["total"], 34.49);
+    // Sold to the US, Etsy collected the sales tax: the shop owes none of it.
+    assert_eq!(o["tax_collected_by"], "marketplace", "{o}");
     assert!(o["paid_at"].is_string(), "{o}");
     assert_eq!(o["balance"], 0.0);
     let order_id = o["id"].as_str().unwrap().to_string();

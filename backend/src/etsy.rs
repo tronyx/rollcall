@@ -15,7 +15,7 @@ use crate::{
     events::{Change, Events},
     models::{
         Address, DeliveryMethod, EtsyStatus, NewAddress, NewCustomer, NewOrder, NewOrderLine,
-        OrderStatus,
+        OrderStatus, TaxCollectedBy,
     },
     repo::{
         etsy as repo,
@@ -983,7 +983,29 @@ async fn add(pool: &Db, me: Uuid, r: &Receipt) -> AppResult<()> {
         },
     )
     .await?;
+    let by = collected_by(r.country_iso.as_deref(), order.tax);
+    if by != TaxCollectedBy::Seller {
+        pool.run(
+            q("UPDATE orders SET tax_collected_by = $2 WHERE id = $1")
+                .bind(order.id)
+                .bind(by),
+        )
+        .await?;
+    }
     note_state(pool, me, order.id, r.state()).await
+}
+
+/// Who collected an Etsy order's tax: Etsy, for a sale to the US, where it
+/// collects the sales tax of every state; not known elsewhere, where it may
+/// or may not have; the seller when there was none.
+fn collected_by(country: Option<&str>, tax: Decimal) -> TaxCollectedBy {
+    if tax <= Decimal::ZERO {
+        TaxCollectedBy::Seller
+    } else if country.is_some_and(|c| c.trim().eq_ignore_ascii_case("US")) {
+        TaxCollectedBy::Marketplace
+    } else {
+        TaxCollectedBy::Unknown
+    }
 }
 
 /// Reads every account's orders on the schedule. Stops with the server.
@@ -1009,4 +1031,24 @@ pub fn spawn(pool: Db, events: &Events) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn etsy_collects_the_tax_on_us_sales() {
+        let tax = Decimal::new(249, 2);
+        assert_eq!(collected_by(Some("US"), tax), TaxCollectedBy::Marketplace);
+        assert_eq!(collected_by(Some("us "), tax), TaxCollectedBy::Marketplace);
+        // Elsewhere it may or may not have.
+        assert_eq!(collected_by(Some("GB"), tax), TaxCollectedBy::Unknown);
+        assert_eq!(collected_by(None, tax), TaxCollectedBy::Unknown);
+        // With no tax, there was none to collect.
+        assert_eq!(
+            collected_by(Some("US"), Decimal::ZERO),
+            TaxCollectedBy::Seller
+        );
+    }
 }
