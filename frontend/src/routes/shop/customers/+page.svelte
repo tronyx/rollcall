@@ -162,7 +162,7 @@
 	const write = $derived(canWorkShop());
 
 	function ordersHref(c: Customer) {
-		return `${resolve('/shop/orders')}?view=all&customer=${encodeURIComponent(c.name)}`;
+		return `${resolve('/shop/orders')}?view=all&customer_id=${encodeURIComponent(c.id)}`;
 	}
 	/** Up to two letters for the circle on a customer's card. */
 	function initials(name: string) {
