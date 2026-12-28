@@ -3559,12 +3559,20 @@
             "type": "object"
           },
           "entity": {
-            "description": "`order` or `payment`.",
+            "description": "`order`, `payment` or `customer`.",
             "type": "string"
           },
           "entity_id": {
             "format": "uuid",
             "type": "string"
+          },
+          "order_id": {
+            "description": "The order it was about; null for a change to the customer itself.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "via": {
             "type": [
@@ -3581,6 +3589,7 @@
           "changes",
           "entity",
           "entity_id",
+          "order_id",
           "via"
         ],
         "type": "object"
@@ -16116,6 +16125,57 @@
           }
         ],
         "summary": "Archive a customer, leaving them out of the lists; their orders keep them",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/customers/{id}/history": {
+      "get": {
+        "description": "What happened to the customer's orders and payments, and to the customer (such as another merged in), the latest 200. Each entry's `order_id` says which order it was about, or is null for the customer itself.",
+        "operationId": "orders_customer_history",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/HistoryEntry"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "A customer's history: their orders' changes and their own, newest first",
         "tags": [
           "Orders"
         ]

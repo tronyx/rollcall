@@ -10,6 +10,7 @@ function entry(over: Partial<HistoryEntry>): HistoryEntry {
 		via: null,
 		entity: 'order',
 		entity_id: 'o1',
+		order_id: 'o1',
 		action: 'changed',
 		changes: {},
 		...over

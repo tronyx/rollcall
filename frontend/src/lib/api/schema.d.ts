@@ -763,6 +763,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/customers/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A customer's history: their orders' changes and their own, newest first
+         * @description What happened to the customer's orders and payments, and to the customer (such as another merged in), the latest 200. Each entry's `order_id` says which order it was about, or is null for the customer itself.
+         */
+        get: operations["orders_customer_history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/customers/{id}/merge": {
         parameters: {
             query?: never;
@@ -5442,10 +5462,15 @@ export interface components {
             changes: {
                 [key: string]: unknown[];
             };
-            /** @description `order` or `payment`. */
+            /** @description `order`, `payment` or `customer`. */
             entity: string;
             /** Format: uuid */
             entity_id: string;
+            /**
+             * Format: uuid
+             * @description The order it was about; null for a change to the customer itself.
+             */
+            order_id: string | null;
             via: string | null;
         };
         /**
@@ -10805,6 +10830,29 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Customer"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_customer_history: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryEntry"][];
                 };
             };
             default: components["responses"]["Error"];

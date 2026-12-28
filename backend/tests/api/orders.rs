@@ -2718,6 +2718,102 @@ async fn a_customer_is_merged_into_another() {
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
+/// A customer's history: what happened to their orders and to them (such
+/// as a merge), newest first, each change saying which order it was.
+#[tokio::test]
+async fn a_customer_has_a_history() {
+    let app = app(test_db().await).await;
+    let add = |name: &'static str| {
+        let app = app.clone();
+        async move {
+            call(
+                &app,
+                Method::POST,
+                "/customers",
+                Some(json!({ "name": name })),
+            )
+            .await
+            .1["id"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        }
+    };
+    let sam = add("Sam").await;
+    let other = add("Samuel").await;
+    let robin = add("Robin").await;
+    let order = |c: String| {
+        let app = app.clone();
+        async move {
+            call(
+                &app,
+                Method::POST,
+                "/orders",
+                Some(json!({ "customer_id": c, "items": [{ "description": "Sign", "unit_price": 30 }] })),
+            )
+            .await
+            .1["id"]
+            .as_str()
+            .unwrap()
+            .to_string()
+        }
+    };
+    let mine = order(sam.clone()).await;
+    let theirs = order(other.clone()).await;
+    order(robin.clone()).await;
+    call(
+        &app,
+        Method::POST,
+        &format!("/orders/{mine}/status"),
+        Some(json!({ "status": "confirmed" })),
+    )
+    .await;
+    call(
+        &app,
+        Method::POST,
+        &format!("/customers/{sam}/merge"),
+        Some(json!({ "from": other })),
+    )
+    .await;
+    let (status, h) = call(
+        &app,
+        Method::GET,
+        &format!("/customers/{sam}/history"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{h}");
+    let h = h.as_array().unwrap();
+    let seen: Vec<_> = h
+        .iter()
+        .map(|e| {
+            (
+                e["entity"].as_str().unwrap(),
+                e["action"].as_str().unwrap(),
+                e["order_id"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        seen,
+        vec![
+            ("customer", "merged", Value::Null),
+            ("order", "status", json!(mine)),
+            ("order", "created", json!(theirs)),
+            ("order", "created", json!(mine)),
+        ]
+    );
+    assert_eq!(h[0]["changes"]["from"], "Samuel");
+    let (status, _) = call(
+        &app,
+        Method::GET,
+        &format!("/customers/{}/history", uuid::Uuid::new_v4()),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
 /// Two customers said not to be the same aren't offered as each other's
 /// duplicates again, either way round.
 #[tokio::test]

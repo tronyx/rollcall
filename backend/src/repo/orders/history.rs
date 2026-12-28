@@ -207,27 +207,75 @@ pub(super) fn payment_fields(
     json!({ "kind": kind, "amount": num(amount), "method": method, "paid_on": paid_on, "note": note })
 }
 
+#[derive(sqlx::FromRow)]
+struct EntryRow {
+    at: DateTime<Utc>,
+    actor_id: Option<Uuid>,
+    actor_name: Option<String>,
+    via: Option<String>,
+    entity: String,
+    entity_id: Uuid,
+    order_id: Option<Uuid>,
+    action: String,
+    changes: String,
+}
+
+const ENTRY_COLUMNS: &str = "h.at, h.actor_id, u.username AS actor_name, h.via, h.entity, \
+     h.entity_id, h.order_id, h.action, h.changes \
+     FROM shop_history h LEFT JOIN users u ON u.id = h.actor_id";
+
+fn entry(r: EntryRow) -> HistoryEntry {
+    HistoryEntry {
+        at: r.at,
+        actor_id: r.actor_id,
+        actor_name: r.actor_name,
+        via: r.via,
+        entity: r.entity,
+        entity_id: r.entity_id,
+        order_id: r.order_id,
+        action: r.action,
+        changes: serde_json::from_str(&r.changes).unwrap_or(Value::Null),
+    }
+}
+
+/// A customer's history, newest first: what happened to their orders, and
+/// to them (such as a merge), the latest 200.
+pub async fn customer_history(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Vec<HistoryEntry>> {
+    let found: Option<Uuid> = pool
+        .scalar_opt(
+            q("SELECT id FROM customers WHERE id = $1 AND owner_id = $2")
+                .bind(id)
+                .bind(me),
+        )
+        .await?;
+    if found.is_none() {
+        return Err(AppError::NotFound("customer"));
+    }
+    let rows: Vec<EntryRow> = pool
+        .all(
+            q(format!(
+                "SELECT {ENTRY_COLUMNS} WHERE h.owner_id = $1 \
+                 AND ((h.entity = 'customer' AND h.entity_id = $2) \
+                      OR h.order_id IN (SELECT o.id FROM orders o \
+                                        WHERE o.owner_id = $1 AND o.customer_id = $2)) \
+                 ORDER BY h.at DESC, h.id DESC LIMIT 200"
+            ))
+            .bind(me)
+            .bind(id),
+        )
+        .await?;
+    Ok(rows.into_iter().map(entry).collect())
+}
+
 /// The order's history, newest first. It's there after the order is
 /// deleted, too.
 pub async fn order_history(pool: &Db, me: Uuid, order: Uuid) -> AppResult<Vec<HistoryEntry>> {
-    #[derive(sqlx::FromRow)]
-    struct Row {
-        at: DateTime<Utc>,
-        actor_id: Option<Uuid>,
-        actor_name: Option<String>,
-        via: Option<String>,
-        entity: String,
-        entity_id: Uuid,
-        action: String,
-        changes: String,
-    }
-    let rows: Vec<Row> = pool
+    let rows: Vec<EntryRow> = pool
         .all(
-            q(
-                "SELECT h.at, h.actor_id, u.username AS actor_name, h.via, h.entity, h.entity_id, \
-               h.action, h.changes FROM shop_history h LEFT JOIN users u ON u.id = h.actor_id \
-               WHERE h.owner_id = $1 AND h.order_id = $2 ORDER BY h.at DESC, h.id DESC",
-            )
+            q(format!(
+                "SELECT {ENTRY_COLUMNS} WHERE h.owner_id = $1 AND h.order_id = $2 \
+                 ORDER BY h.at DESC, h.id DESC"
+            ))
             .bind(me)
             .bind(order),
         )
@@ -245,17 +293,5 @@ pub async fn order_history(pool: &Db, me: Uuid, order: Uuid) -> AppResult<Vec<Hi
             return Err(AppError::NotFound("order"));
         }
     }
-    Ok(rows
-        .into_iter()
-        .map(|r| HistoryEntry {
-            at: r.at,
-            actor_id: r.actor_id,
-            actor_name: r.actor_name,
-            via: r.via,
-            entity: r.entity,
-            entity_id: r.entity_id,
-            action: r.action,
-            changes: serde_json::from_str(&r.changes).unwrap_or(Value::Null),
-        })
-        .collect())
+    Ok(rows.into_iter().map(entry).collect())
 }
