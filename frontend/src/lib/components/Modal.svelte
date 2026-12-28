@@ -11,6 +11,7 @@
 		width = 'xl',
 		padded = true,
 		onclose,
+		canClose,
 		children
 	}: {
 		open: boolean;
@@ -23,6 +24,9 @@
 		padded?: boolean;
 		/** After it closed, however it was closed (the button, Escape, or `open = false`). */
 		onclose?: () => void;
+		/** Asked before × or Escape closes it: false keeps it open, as for
+		 * changes not saved. Not asked when `open` is set false. */
+		canClose?: () => boolean;
 		children: Snippet;
 	} = $props();
 
@@ -50,6 +54,9 @@
 		open = false;
 		onclose?.();
 	}}
+	oncancel={(e) => {
+		if (canClose && !canClose()) e.preventDefault();
+	}}
 	class="{max} m-0 mt-auto max-h-[92dvh] w-full max-w-none overflow-x-hidden overflow-y-auto overscroll-contain rounded-t-2xl bg-slate-50 p-0 text-slate-900 shadow-2xl backdrop:bg-black/50 sm:m-auto sm:rounded-2xl dark:bg-slate-900 dark:text-slate-100"
 	aria-labelledby="{uid}-title"
 >
@@ -61,7 +68,9 @@
 		</h2>
 		<button
 			type="button"
-			onclick={() => (open = false)}
+			onclick={() => {
+				if (!canClose || canClose()) open = false;
+			}}
 			class="-my-1 flex size-11 shrink-0 items-center justify-center rounded-lg text-2xl leading-none text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
 			aria-label="Close"
 		>

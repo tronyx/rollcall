@@ -775,6 +775,7 @@ async fn buyer(pool: &Db, me: Uuid, r: &Receipt) -> AppResult<Uuid> {
             email: email.map(|e| clip(&e, 320)),
             phone: None,
             notes: None,
+            addresses: vec![],
         },
     )
     .await?;

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import Notice from '#lib/components/Notice.svelte';
 	import PageTitle from '#lib/components/PageTitle.svelte';
+	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Customer } from '#lib/api/types.ts';
@@ -26,12 +27,9 @@
 	}
 	onMount(load);
 
-	/** A customer added or changed in the pop-up. */
-	function saved(c: Customer) {
-		const list = customers ?? [];
-		customers = list.some((x) => x.id === c.id)
-			? list.map((x) => (x.id === c.id ? c : x))
-			: [...list, c].sort((a, b) => a.name.localeCompare(b.name));
+	/** A customer just added: on to their page. */
+	function added(c: Customer) {
+		goto(resolve('/shop/customers/[id]', { id: c.id }));
 	}
 
 	const shown = $derived.by(() => {
@@ -152,5 +150,5 @@
 {/if}
 
 {#if write}
-	<CustomerEditDialog bind:open={adding} onsaved={saved} />
+	<CustomerEditDialog bind:open={adding} onsaved={added} />
 {/if}

@@ -6,6 +6,7 @@ import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { session } from '#lib/state/session.svelte.ts';
+import { goto } from '$app/navigation';
 import { fakeServer } from '#lib/testing/server.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import Page from './+page.svelte';
@@ -86,7 +87,7 @@ describe('the customers list', () => {
 		prefs.shop = null;
 	});
 
-	it('adds a customer, then their addresses', async () => {
+	it('adds a customer, then opens their page', async () => {
 		const asked = open();
 		const user = userEvent.setup();
 		await user.click(await screen.findByRole('button', { name: /New customer/ }));
@@ -96,7 +97,6 @@ describe('the customers list', () => {
 		await waitFor(() =>
 			expect(asked.some((a) => a.method === 'POST' && a.path === '/customers')).toBe(true)
 		);
-		expect(await within(dialog).findByRole('button', { name: '+ Add address' })).toBeTruthy();
-		expect(screen.getByText('Robin')).toBeTruthy();
+		await waitFor(() => expect(goto).toHaveBeenCalledWith('/shop/customers/[id]'));
 	});
 });

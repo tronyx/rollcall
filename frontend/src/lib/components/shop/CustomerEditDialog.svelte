@@ -1,15 +1,17 @@
 <script lang="ts">
-	// Adds a customer, or changes one and their addresses, in a pop-up. Used
-	// by the Customers list and a customer's own page.
-	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
+	// Adds a customer with their first address in one save, or changes one
+	// and their addresses, in a pop-up. Used by the Customers list and a
+	// customer's own page. It asks before closing over changes not saved.
+	import { changed, question, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import Notice from '#lib/components/Notice.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
-	import type { Address, Customer, NewCustomer } from '#lib/api/types.ts';
+	import type { Address, Customer, NewAddress, NewCustomer } from '#lib/api/types.ts';
 	import AddressDialog from '#lib/components/AddressDialog.svelte';
+	import AddressFields from '#lib/components/shop/AddressFields.svelte';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import Modal from '#lib/components/Modal.svelte';
-	import { addressLines } from '#lib/util/orders.ts';
-	import { untrack } from 'svelte';
+	import { addressLines, blankAddress } from '#lib/util/orders.ts';
+	import { tick, untrack } from 'svelte';
 
 	let {
 		open = $bindable(false),
@@ -19,8 +21,9 @@
 		open: boolean;
 		/** The one to change; null adds one. */
 		customer?: Customer | null;
-		/** With the customer as saved: after each save, address included. */
-		onsaved?: (customer: Customer) => void;
+		/** With the customer as saved: after each save, address included.
+		 * `added` when this save made them. */
+		onsaved?: (customer: Customer, added: boolean) => void;
 	} = $props();
 
 	/** The customer as last saved here; null until a new one is added. */
@@ -28,6 +31,9 @@
 	let form = $state<NewCustomer>({ name: '' });
 	let error = $state<string | null>(null);
 	let busy = $state(false);
+	/** A new customer's first address, saved with them; null for none. */
+	let address = $state<NewAddress | null>(null);
+	let nameInput = $state<HTMLInputElement>();
 
 	/** The address pop-up, over this one (null adds an address). */
 	let addressEditing = $state<Address | null>(null);
@@ -36,7 +42,13 @@
 
 	// The customer as the form opened or was last saved.
 	let opened: unknown = null;
-	unsaved(() => open && changed(form, opened), 'the customer');
+	const dirty = () => changed({ form, address }, opened);
+	unsaved(() => open && dirty(), 'the customer');
+
+	/** Whether to close: yes with nothing to lose, else what the person says. */
+	function okToClose() {
+		return !dirty() || confirm(question(['the customer'])!);
+	}
 
 	$effect(() => {
 		if (!open) return;
@@ -48,13 +60,19 @@
 			form = c
 				? { name: c.name, email: c.email ?? '', phone: c.phone ?? '', notes: c.notes ?? '' }
 				: { name: '', email: '', phone: '', notes: '' };
-			opened = $state.snapshot(form);
+			address = null;
+			opened = $state.snapshot({ form, address });
 		});
+		tick().then(() => nameInput?.focus());
 	});
 
-	function saved(c: Customer) {
+	function addAddress() {
+		address = { ...blankAddress(), label: 'Home' };
+	}
+
+	function saved(c: Customer, added = false) {
 		current = c;
-		onsaved?.(c);
+		onsaved?.(c, added);
 	}
 
 	async function save(e: SubmitEvent) {
@@ -65,13 +83,11 @@
 		try {
 			if (current) {
 				saved(await api.updateCustomer(current.id, form));
-				opened = $state.snapshot(form);
-				open = false;
 			} else {
-				// Stay here, so their addresses can go in next.
-				saved(await api.createCustomer(form));
-				opened = $state.snapshot(form);
+				saved(await api.createCustomer({ ...form, addresses: address ? [address] : [] }), true);
 			}
+			opened = $state.snapshot({ form, address });
+			open = false;
 		} catch (err) {
 			error = err instanceof ApiError ? err.message : 'Could not save the customer.';
 		} finally {
@@ -99,14 +115,15 @@
 
 <Modal
 	bind:open
-	title={current ? `Edit ${current.name}` : customer ? 'Edit customer' : 'New customer'}
+	title={current ? `Edit ${current.name}` : 'New customer'}
 	width="xl"
+	canClose={okToClose}
 >
 	{#if error}<div class="mb-3"><Notice kind="error">{error}</Notice></div>{/if}
 	<form onsubmit={save} class="grid gap-3 sm:grid-cols-2">
 		<label class="block">
 			<span class="field-label">Name *</span>
-			<input bind:value={form.name} required class="field mt-1 w-full" />
+			<input bind:this={nameInput} bind:value={form.name} required class="field mt-1 w-full" />
 		</label>
 		<label class="block">
 			<span class="field-label">Email</span>
@@ -116,9 +133,9 @@
 			<span class="field-label">Phone</span>
 			<input type="tel" bind:value={form.phone} class="field mt-1 w-full" />
 		</label>
-		<label class="block">
+		<label class="block sm:col-span-2">
 			<span class="field-label">Notes</span>
-			<input bind:value={form.notes} class="field mt-1 w-full" />
+			<textarea bind:value={form.notes} rows="3" class="field mt-1 w-full"></textarea>
 		</label>
 
 		<section class="sm:col-span-2">
@@ -166,10 +183,21 @@
 						</button>
 					</li>
 				</ul>
+			{:else if address}
+				<div class="mt-1 grid grid-cols-6 gap-3">
+					<AddressFields bind:form={address} recipient={form.name} />
+					<button
+						type="button"
+						class="col-span-6 justify-self-start link-action text-sm"
+						onclick={() => (address = null)}
+					>
+						No address
+					</button>
+				</div>
 			{:else}
-				<p class="mt-1 text-sm text-slate-500 dark:text-slate-400">
-					Add the customer first, then their addresses.
-				</p>
+				<button type="button" class="link-action mt-1 text-sm" onclick={addAddress}>
+					+ Add an address
+				</button>
 			{/if}
 		</section>
 
@@ -177,8 +205,14 @@
 			<button type="submit" class="btn-primary" disabled={busy}>
 				{current ? 'Save' : 'Add customer'}
 			</button>
-			<button type="button" class="btn-outline" onclick={() => (open = false)}>
-				{current && !customer ? 'Done' : 'Cancel'}
+			<button
+				type="button"
+				class="btn-outline"
+				onclick={() => {
+					if (okToClose()) open = false;
+				}}
+			>
+				Cancel
 			</button>
 		</div>
 	</form>
