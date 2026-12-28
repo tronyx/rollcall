@@ -8,7 +8,9 @@ import type {
 	OrderStatus,
 	PaymentMethod
 } from '#lib/api/types.ts';
-import { money } from '#lib/util/format.ts';
+import { localToday, money } from '#lib/util/format.ts';
+
+export { localToday };
 
 /** The statuses in the order an order goes through them. */
 export const STATUSES: { value: OrderStatus; label: string; badge: string }[] = [
@@ -276,12 +278,6 @@ export function blankAddress(): NewAddress {
 		postal_code: '',
 		country: ''
 	};
-}
-
-/** Today as "2026-12-10", in this browser's time zone. */
-export function localToday(now = new Date()): string {
-	const p = (n: number) => String(n).padStart(2, '0');
-	return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
 }
 
 /** What paying `amount` this way adds, to the cent; 0 without a surcharge. */

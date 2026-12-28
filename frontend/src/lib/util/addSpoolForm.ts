@@ -10,7 +10,7 @@ import type {
 	ParseDraft,
 	SpoolStatus
 } from '#lib/api/types.ts';
-import { storeName } from '#lib/util/format.ts';
+import { localToday, storeName } from '#lib/util/format.ts';
 import { materialCode } from '#lib/util/finish.ts';
 import { colorList } from '#lib/util/swatch.ts';
 
@@ -51,8 +51,6 @@ export type Form = {
 	notes: string;
 };
 
-const today = () => new Date().toISOString().slice(0, 10);
-
 /** A blank form; `shelfId` is the Shelf, once it's known, or ''. */
 export const emptyForm = (shelfId: string): Form => ({
 	brand_name: '',
@@ -79,7 +77,7 @@ export const emptyForm = (shelfId: string): Form => ({
 	tare_weight_g: null,
 	is_refill: false,
 	purchase_price: null,
-	purchase_date: today(),
+	purchase_date: localToday(),
 	vendor: '',
 	acquisition: 'bought',
 	discounted: false,
