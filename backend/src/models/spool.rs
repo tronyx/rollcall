@@ -206,7 +206,7 @@ pub struct SpoolFilter {
 }
 
 /// A query value of one or more items separated by commas; blanks are skipped.
-fn comma_list<'de, D, T>(d: D) -> Result<Vec<T>, D::Error>
+pub(super) fn comma_list<'de, D, T>(d: D) -> Result<Vec<T>, D::Error>
 where
     D: serde::Deserializer<'de>,
     T: std::str::FromStr,

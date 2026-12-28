@@ -5,7 +5,7 @@ import { fakeServer, type Asked } from '#lib/testing/server.ts';
 vi.mock('$app/paths', () => ({ asset: (p: string) => p }));
 
 import type { Order, Print, PrintOrder } from '#lib/api/types.ts';
-import { PrintsView } from './printsView.svelte.ts';
+import { NO_PRINTER, printerQuery, PrintsView } from './printsView.svelte.ts';
 
 let asked: Asked[];
 
@@ -120,5 +120,35 @@ describe('folding prints', () => {
 		view.openAll(false);
 		expect(view.prints.some((p) => view.isOpen(p))).toBe(false);
 		expect(view.allOpen).toBe(false);
+	});
+});
+
+describe('the printer filter', () => {
+	it('sends the printers picked, and "No printer" as no_printer', () => {
+		expect(printerQuery('')).toEqual({ printer_id: undefined, no_printer: undefined });
+		expect(printerQuery('a,b')).toEqual({ printer_id: 'a,b', no_printer: undefined });
+		expect(printerQuery(`${NO_PRINTER},b`)).toEqual({ printer_id: 'b', no_printer: true });
+		expect(printerQuery(NO_PRINTER)).toEqual({ printer_id: undefined, no_printer: true });
+	});
+
+	it('asks the server for those prints, with the project, on every page and count', async () => {
+		const view = new PrintsView({ onlyPending: false, projectId: 'pj', printers: 'x1c' });
+		await view.loadPrints();
+		const lists = () => asked.filter((a) => a.path.startsWith('/prints?')).map((a) => a.path);
+		expect(lists()).toEqual([
+			'/prints?project_id=pj&printer_id=x1c&limit=50',
+			'/prints?project_id=pj&printer_id=x1c&pending=true&limit=1'
+		]);
+
+		asked.length = 0;
+		view.show({ printers: `x1c,${NO_PRINTER}` });
+		await vi.runAllTimersAsync();
+		expect(view.printers).toBe(`x1c,${NO_PRINTER}`);
+		expect(lists()[0]).toBe('/prints?project_id=pj&printer_id=x1c&no_printer=true&limit=50');
+
+		asked.length = 0;
+		view.show({ printers: '' });
+		await vi.runAllTimersAsync();
+		expect(lists()[0]).toBe('/prints?project_id=pj&limit=50');
 	});
 });

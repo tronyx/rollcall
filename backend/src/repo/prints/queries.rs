@@ -59,6 +59,8 @@ pub async fn page(
         pending: f.pending,
         project: f.project_id,
         model: f.model_id,
+        printers: f.printer_id.clone(),
+        no_printer: f.no_printer,
         after,
     };
     // One more than the page, to learn whether another follows.
@@ -71,16 +73,19 @@ pub async fn page(
         )),
         _ => None,
     };
-    let total: i64 = pool
-        .scalar(
-            q(format!("SELECT count(*) FROM prints p WHERE {WHICH}"))
-                .bind(None::<Uuid>)
-                .bind(which.pending)
-                .bind(me)
-                .bind(which.project)
-                .bind(which.model),
-        )
-        .await?;
+    let mut count = q(format!(
+        "SELECT count(*) FROM prints p WHERE {WHICH}{}",
+        which.printer_test(6)
+    ))
+    .bind(None::<Uuid>)
+    .bind(which.pending)
+    .bind(me)
+    .bind(which.project)
+    .bind(which.model);
+    for id in &which.printers {
+        count = count.bind(*id);
+    }
+    let total: i64 = pool.scalar(count).await?;
     Ok(Page {
         items,
         next_cursor,
@@ -178,9 +183,36 @@ struct Which {
     pending: bool,
     project: Option<Uuid>,
     model: Option<Uuid>,
+    /// Only prints done on one of these printers, or (with `no_printer`)
+    /// on none.
+    printers: Vec<Uuid>,
+    no_printer: bool,
     /// Only prints after this one in the list's order: printed before
     /// this time, or at it with a smaller id.
     after: Option<(chrono::DateTime<chrono::Utc>, Uuid)>,
+}
+
+impl Which {
+    /// The printer part of the filter, which [`WHICH`] leaves out because
+    /// its length varies: ` AND (...)` with the printer ids bound from
+    /// `$first` on, or nothing when every printer is wanted.
+    fn printer_test(&self, first: usize) -> String {
+        let mut either = Vec::new();
+        if !self.printers.is_empty() {
+            let marks: Vec<String> = (0..self.printers.len())
+                .map(|i| format!("${}", first + i))
+                .collect();
+            either.push(format!("p.printer_id IN ({})", marks.join(", ")));
+        }
+        if self.no_printer {
+            either.push("p.printer_id IS NULL".to_string());
+        }
+        if either.is_empty() {
+            String::new()
+        } else {
+            format!(" AND ({})", either.join(" OR "))
+        }
+    }
 }
 
 /// The filter of [`Which`], for the `prints` table as `p`: `$1` the id,
@@ -195,10 +227,9 @@ const WHICH: &str = r#"
 "#;
 
 async fn load(pool: &Db, me: Uuid, which: &Which, limit: i64) -> AppResult<Vec<Print>> {
-    let prints: Vec<PrintRow> = pool
-        .all(
-            q(format!(
-                r#"
+    let printers = which.printer_test(9);
+    let mut query = q(format!(
+        r#"
         SELECT p.id, p.name, p.slicer, p.printer_preset, p.created_at, p.started_at,
                p.finished_at, p.printer_id,
                pr.name AS printer_name, p.project_id, pj.name AS project_name, p.model_id,
@@ -211,22 +242,24 @@ async fn load(pool: &Db, me: Uuid, which: &Which, limit: i64) -> AppResult<Vec<P
         LEFT JOIN printers pr ON pr.id = p.printer_id
         LEFT JOIN projects pj ON pj.id = p.project_id
         LEFT JOIN models md ON md.id = p.model_id
-        WHERE {WHICH}
+        WHERE {WHICH}{printers}
           AND ($6 IS NULL OR {PRINTED_AT} < $6 OR ({PRINTED_AT} = $6 AND p.id < $7))
         ORDER BY {PRINTED_AT} DESC, p.id DESC
         LIMIT $8
         "#
-            ))
-            .bind(which.id)
-            .bind(which.pending)
-            .bind(me)
-            .bind(which.project)
-            .bind(which.model)
-            .bind(which.after.map(|a| a.0))
-            .bind(which.after.map(|a| a.1))
-            .bind(limit),
-        )
-        .await?;
+    ))
+    .bind(which.id)
+    .bind(which.pending)
+    .bind(me)
+    .bind(which.project)
+    .bind(which.model)
+    .bind(which.after.map(|a| a.0))
+    .bind(which.after.map(|a| a.1))
+    .bind(limit);
+    for id in &which.printers {
+        query = query.bind(*id);
+    }
+    let prints: Vec<PrintRow> = pool.all(query).await?;
     if prints.is_empty() {
         return Ok(Vec::new());
     }

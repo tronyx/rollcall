@@ -191,9 +191,8 @@ impl Notifier {
             owner,
             &PrintFilter {
                 pending: true,
-                project_id: None,
-                model_id: None,
                 limit: Some(100),
+                ..PrintFilter::default()
             },
         )
         .await?;

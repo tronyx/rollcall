@@ -956,6 +956,10 @@ export const api = {
 			pending?: boolean;
 			project_id?: string;
 			model_id?: string;
+			/** Printer ids, comma-separated. */
+			printer_id?: string;
+			/** Prints on no printer; with `printer_id`, a print on either matches. */
+			no_printer?: boolean;
 			limit?: number;
 			cursor?: string;
 		} = {},

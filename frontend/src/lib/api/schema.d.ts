@@ -13919,6 +13919,16 @@ export interface operations {
                 /** @description Only the prints of this model. */
                 model_id?: string;
                 /**
+                 * @description Only prints done on one of these printers; comma-separated ids.
+                 *     With `no_printer`, a print on any of them or on none matches.
+                 */
+                printer_id?: string;
+                /**
+                 * @description Only prints with no printer: logged by hand, from a G-code file, or
+                 *     on a printer since removed.
+                 */
+                no_printer?: boolean;
+                /**
                  * @description How many to return: 50 unless given, at most 500. For the ones
                  *     after those, send the answer's `X-Next-Cursor` back as `cursor`.
                  */
