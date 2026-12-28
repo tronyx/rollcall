@@ -81,6 +81,18 @@ describe('what the printer is doing', () => {
 		ams: [],
 		faults: [],
 		last_seen_at: null,
+		telemetry: {
+			nozzles: [],
+			active_tool: null,
+			bed: null,
+			chamber: null,
+			layer: null,
+			layers: null,
+			elapsed_s: null,
+			remaining_s: null,
+			speed: null,
+			active_slot: null
+		},
 		...over
 	});
 
