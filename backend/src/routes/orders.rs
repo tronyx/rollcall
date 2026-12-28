@@ -270,7 +270,7 @@ async fn set_status(
     get,
     path = "/orders/{id}/history",
     summary = "An order's history: every change to it and its payments, newest first",
-    responses((status = 200, body = Vec<HistoryEntry>)),
+    responses((status = 200, body = [HistoryEntry])),
 )]
 async fn history(
     State(s): State<AppState>,
