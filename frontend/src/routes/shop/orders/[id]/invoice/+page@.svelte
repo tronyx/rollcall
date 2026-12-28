@@ -7,7 +7,13 @@
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Customer, InvoiceSettings, Order, PaymentMethod } from '#lib/api/types.ts';
 	import { dateOnly, dayOf, money } from '#lib/util/format.ts';
-	import { addressLines, orderName, surchargeOn, surchargeText } from '#lib/util/orders.ts';
+	import {
+		addressLines,
+		orderName,
+		paymentsOn,
+		surchargeOn,
+		surchargeText
+	} from '#lib/util/orders.ts';
 	import {
 		invoiceBranded,
 		invoiceClosing,
@@ -192,19 +198,22 @@
 					<dd class="tabular-nums">{money(order.tax, order.currency)}</dd>
 				</div>
 			{/if}
-			{#if order.payments.length && order.status !== 'quote'}
+			{#if paymentsOn(order).length && order.status !== 'quote'}
 				<div class="flex justify-between border-t border-slate-300 pt-1 font-semibold">
 					<dt>Total</dt>
 					<dd class="tabular-nums">{money(order.total, order.currency)}</dd>
 				</div>
-				{#each order.payments as p (p.id)}
+				{#each paymentsOn(order) as p (p.id)}
 					<div class="flex justify-between gap-2">
 						<dt>
-							Paid {dateOnly(p.paid_on)}{#if p.method}<span class="text-slate-500">
+							{p.kind === 'refund' ? 'Refunded' : 'Paid'}
+							{dateOnly(p.paid_on)}{#if p.method}<span class="text-slate-500">
 									{' · '}{p.method}
 								</span>{/if}
 						</dt>
-						<dd class="tabular-nums">−{money(p.amount, order.currency)}</dd>
+						<dd class="tabular-nums">
+							{p.kind === 'refund' ? '' : '−'}{money(p.amount, order.currency)}
+						</dd>
 					</div>
 				{/each}
 				<div class="flex justify-between border-t border-slate-300 pt-1 text-base font-bold">

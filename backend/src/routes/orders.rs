@@ -50,7 +50,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
             .routes(routes!(add_address))
             .routes(routes!(update_address, remove_address))
             .routes(routes!(add_payment))
-            .routes(routes!(remove_payment))
+            .routes(routes!(void_payment))
             .routes(routes!(payment_methods, add_payment_method))
             .routes(routes!(update_payment_method, remove_payment_method))
             .routes(routes!(etsy_status, save_etsy, remove_etsy))
@@ -512,18 +512,18 @@ async fn add_payment(
 }
 
 #[utoipa::path(
-    delete,
-    path = "/orders/{id}/payments/{payment_id}",
-    summary = "Delete a payment from an order",
+    post,
+    path = "/orders/{id}/payments/{payment_id}/void",
+    summary = "Void a payment or refund: it stays on the order, but no longer counts",
     responses((status = 200, body = Order)),
 )]
-async fn remove_payment(
+async fn void_payment(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
     Path((id, payment_id)): Path<(Uuid, Uuid)>,
 ) -> AppResult<Json<Order>> {
     Ok(Json(
-        orders::delete_payment(&s.pool, orders::By::user(me.id), id, payment_id).await?,
+        orders::void_payment(&s.pool, orders::By::user(me.id), id, payment_id).await?,
     ))
 }
 

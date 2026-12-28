@@ -3,7 +3,13 @@
 // made.
 import type { Customer, InvoiceSettings, Order, PaymentMethod } from '#lib/api/types.ts';
 import { dateOnly, money } from '#lib/util/format.ts';
-import { addressLines, orderName, surchargeOn, surchargeText } from '#lib/util/orders.ts';
+import {
+	addressLines,
+	orderName,
+	paymentsOn,
+	surchargeOn,
+	surchargeText
+} from '#lib/util/orders.ts';
 import type { jsPDF } from 'jspdf';
 
 export type InvoiceParts = {
@@ -310,11 +316,15 @@ export async function invoicePdf({
 	if (order.discount) row('Discount', `-${m(order.discount)}`);
 	if (order.shipping) row('Shipping', m(order.shipping));
 	if (order.tax) row('Tax', m(order.tax));
-	if (order.payments.length && order.status !== 'quote') {
+	const counted = paymentsOn(order);
+	if (counted.length && order.status !== 'quote') {
 		rule();
 		row('Total', m(order.total), 'bold');
-		for (const p of order.payments)
-			row(`Paid ${dateOnly(p.paid_on)}${p.method ? ` · ${p.method}` : ''}`, `-${m(p.amount)}`);
+		for (const p of counted)
+			row(
+				`${p.kind === 'refund' ? 'Refunded' : 'Paid'} ${dateOnly(p.paid_on)}${p.method ? ` · ${p.method}` : ''}`,
+				p.kind === 'refund' ? m(p.amount) : `-${m(p.amount)}`
+			);
 		rule();
 		row(order.balance < 0 ? 'Overpaid' : 'Balance due', m(Math.abs(order.balance)), 'bold', 12);
 	} else {
