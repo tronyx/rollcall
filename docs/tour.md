@@ -77,7 +77,7 @@ More: [the spool page](spools.md#-the-spool-page), [tuned settings](filament-car
 
 Your printers, and for each one its nozzles, AMS units, build plates, tools and spares. Your dryers have their own section after the printers, with what's drying in each slot and how long is left. Connect a Bambu Lab, Klipper (a Snapmaker U1 among them), Prusa or OctoPrint printer here, and Rollcall logs its prints by itself. Print hours and grams are counted for what's on a printer, and a badge says when something is due for replacement. Each printer has its maintenance jobs and their log, and a spare with a **Keep at least** shows **Running low** when you have fewer.
 
-![The printers and equipment page: a printer with 1 task due, the dryers, a notice that 1 item is running low, and a nozzle marked Running low with 1 left, keep 3 and Used one](images/equipment.png)
+![The printers and equipment page: a printer printing at 64% with 1 task due, a second printing at 23%, a third showing its last print finished, the dryers, a notice that 1 item is running low, and a nozzle marked Running low with 1 left, keep 3 and Used one](images/equipment.png)
 
 Klipper printers, the Snapmaker U1, SpoolPainter and SpoolSense can also use Rollcall as their Spoolman server, with an address you make under **Settings › Apps and printers**.
 

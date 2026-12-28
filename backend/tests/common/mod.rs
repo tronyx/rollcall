@@ -33,7 +33,16 @@ pub(crate) mod fake_helper;
 /// still the way to test the migrations themselves.
 pub(crate) async fn test_db() -> Db {
     let (url, backend) = match rollcall::db::Backend::from_url(&server_url()).unwrap() {
-        rollcall::db::Backend::Postgres => new_database(Some(pg_template().await)).await,
+        rollcall::db::Backend::Postgres => {
+            let template = pg_template().await;
+            drop_finished().await;
+            let made = new_database(Some(template)).await;
+            made_here()
+                .lock()
+                .unwrap()
+                .push((name_of(&made.0), std::time::Instant::now()));
+            made
+        }
         _ => new_database(None).await,
     };
     if backend == rollcall::db::Backend::MySql {
@@ -42,6 +51,69 @@ pub(crate) async fn test_db() -> Db {
     let db = rollcall::db::connect(&url).await.unwrap();
     rollcall::db::migrate(&db).await.unwrap();
     db
+}
+
+/// The PostgreSQL test databases this run made, with when, so finished
+/// tests' copies can go: each holds a full copy of the schema, and the CI
+/// server keeps them in memory, where hundreds of them fill it up.
+fn made_here() -> &'static std::sync::Mutex<Vec<(String, std::time::Instant)>> {
+    static MADE: std::sync::Mutex<Vec<(String, std::time::Instant)>> =
+        std::sync::Mutex::new(Vec::new());
+    &MADE
+}
+
+fn name_of(url: &str) -> String {
+    url::Url::parse(url)
+        .unwrap()
+        .path()
+        .trim_start_matches('/')
+        .to_owned()
+}
+
+/// Drops this run's own test databases that are over ten seconds old and
+/// that no one is connected to: their tests are over. PostgreSQL refuses
+/// to drop one still in use, and that one is tried again later. Only ones
+/// this run made from the template, never the template or another run's.
+async fn drop_finished() {
+    let old: Vec<String> = {
+        let made = made_here().lock().unwrap();
+        made.iter()
+            .filter(|(_, at)| at.elapsed() > std::time::Duration::from_secs(10))
+            .map(|(name, _)| name.clone())
+            .collect()
+    };
+    if old.is_empty() {
+        return;
+    }
+    let Ok(admin) = rollcall::db::connect(&server_url()).await else {
+        return;
+    };
+    let mut gone = Vec::new();
+    for name in old {
+        // Asked first: a DROP of one in use waits seconds before it refuses.
+        let in_use: Result<i64, _> = admin
+            .scalar(
+                rollcall::db::q("SELECT count(*) FROM pg_stat_activity WHERE datname = $1")
+                    .bind(name.as_str()),
+            )
+            .await;
+        if !matches!(in_use, Ok(0)) {
+            continue;
+        }
+        // A name this file made: rc_test_ and a UUID's hex.
+        if admin
+            .run(rollcall::db::q(format!("DROP DATABASE IF EXISTS {name}")))
+            .await
+            .is_ok()
+        {
+            gone.push(name);
+        }
+    }
+    admin.close().await;
+    made_here()
+        .lock()
+        .unwrap()
+        .retain(|(n, _)| !gone.contains(n));
 }
 
 /// A new database for one test, with no migrations applied.
@@ -275,7 +347,7 @@ fn remove_ended_runs(root: &std::path::Path) {
             .and_then(|m| m.modified())
             .ok()
             .and_then(|t| t.elapsed().ok())
-            .is_none_or(|age| age < std::time::Duration::from_secs(60));
+            .is_none_or(|age| age < std::time::Duration::from_secs(10));
         let Ok(file) = std::fs::File::open(&path) else {
             continue;
         };
