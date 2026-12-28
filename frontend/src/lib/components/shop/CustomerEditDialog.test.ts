@@ -86,6 +86,8 @@ describe('a business customer', () => {
 		);
 		expect((screen.getByLabelText(/^Business name/) as HTMLInputElement).value).toBe('Maple & Co.');
 		expect((screen.getByLabelText('Contact') as HTMLInputElement).value).toBe('Jo Park');
+		// Named by the business, as everywhere else.
+		expect(screen.getByRole('dialog', { name: 'Edit Maple & Co.' })).toBeTruthy();
 	});
 });
 

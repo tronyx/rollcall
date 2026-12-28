@@ -2796,7 +2796,8 @@ async fn a_customer_is_erased() {
             "Sam",
             "Quill",
             "example.com",
-            "555",
+            // The whole number: "555" alone turns up in ids and times.
+            "555-0142",
             "Main St",
             "Springfield",
         ] {

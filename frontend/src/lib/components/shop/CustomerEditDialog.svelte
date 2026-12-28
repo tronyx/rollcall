@@ -5,7 +5,7 @@
 	import { changed, question, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import Notice from '#lib/components/Notice.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
-	import { splitTags } from '#lib/util/customers.ts';
+	import { customerName, splitTags } from '#lib/util/customers.ts';
 	import type {
 		Address,
 		Customer,
@@ -189,7 +189,7 @@
 
 <Modal
 	bind:open
-	title={current ? `Edit ${current.name}` : 'New customer'}
+	title={current ? `Edit ${customerName(current)}` : 'New customer'}
 	width="xl"
 	canClose={okToClose}
 >
