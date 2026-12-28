@@ -6647,6 +6647,67 @@
         ],
         "description": "A new Spoolman token, with its secret, which is part of the address\nthe printer is given. The secret is only ever returned here."
       },
+      "NewTaxRate": {
+        "description": "`POST /api/orders/tax-rates`, `PUT /api/orders/tax-rates/{id}`.",
+        "properties": {
+          "checked_on": {
+            "description": "Left out, a new rate is checked today (UTC) and a changed one keeps\nits day.",
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "is_home": {
+            "type": "boolean"
+          },
+          "label": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/TaxRatePart"
+            },
+            "type": "array"
+          },
+          "postal_prefixes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "prices_include": {
+            "type": "boolean"
+          },
+          "region": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "round_each": {
+            "type": "boolean"
+          },
+          "shipping_taxed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "parts"
+        ],
+        "type": "object"
+      },
       "NewUser": {
         "description": "`POST /api/users`: an account an admin adds. A member unless `role`\nsays otherwise.",
         "properties": {
@@ -12035,6 +12096,150 @@
           "id",
           "name"
         ],
+        "type": "object"
+      },
+      "TaxRate": {
+        "description": "A tax rate the shop keeps, as `GET /api/orders/tax-rates` lists it.",
+        "properties": {
+          "archived_at": {
+            "description": "Hidden from new orders; still named on the orders that used it.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "checked_on": {
+            "description": "The day the rate was last checked with the tax authority.",
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "country": {
+            "description": "Where it's suggested for an address: a country's two-letter code,\na region (a state or province), and postcode beginnings. A rate\nwith none of them is only picked by hand.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "is_home": {
+            "description": "For orders collected from the shop.",
+            "type": "boolean"
+          },
+          "label": {
+            "description": "What customers see on an invoice: Sales tax, VAT, GST.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The shop's own name for it, such as \"Austin, TX\" or \"Craft fair\".",
+            "type": "string"
+          },
+          "parts": {
+            "description": "One to eight, in order.",
+            "items": {
+              "$ref": "#/components/schemas/TaxRatePart"
+            },
+            "type": "array"
+          },
+          "postal_prefixes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "prices_include": {
+            "description": "The prices have the tax in them already, as VAT prices usually do.",
+            "type": "boolean"
+          },
+          "region": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "round_each": {
+            "description": "Each part is a tax of its own, rounded by itself (Canada's GST and\nQuebec's QST). Otherwise the parts are added up and rounded once.",
+            "type": "boolean"
+          },
+          "shipping_taxed": {
+            "description": "Shipping is taxed along with the items.",
+            "type": "boolean"
+          },
+          "total": {
+            "description": "The parts added up.",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "archived_at",
+          "checked_on",
+          "country",
+          "id",
+          "is_home",
+          "label",
+          "name",
+          "parts",
+          "postal_prefixes",
+          "prices_include",
+          "region",
+          "round_each",
+          "shipping_taxed",
+          "total"
+        ],
+        "type": "object"
+      },
+      "TaxRatePart": {
+        "description": "One part of a tax rate, such as a state's or a city's.",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "rate": {
+            "description": "A percent, with up to six decimals: 9.975 is 9.975%.",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "rate"
+        ],
+        "type": "object"
+      },
+      "TaxSettings": {
+        "description": "`GET` and `PUT /api/orders/tax`: whether the shop works tax out from\nsaved rates, and what its invoices say about it. Off, an order has the\none Tax amount typed on it and nothing else.",
+        "properties": {
+          "country": {
+            "description": "The two-letter code of the country the shop is registered in for\ntax, such as US or GB.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "tax_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tax_id_label": {
+            "description": "What its tax ID is called there, such as \"VAT number\".",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
         "type": "object"
       },
       "TestEmail": {
@@ -22199,6 +22404,361 @@
           }
         ],
         "summary": "Accept an invite: from now on you work in that shop",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/tax": {
+      "get": {
+        "operationId": "orders_get_tax_settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaxSettings"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Whether the shop works tax out from saved rates, and its tax ID",
+        "tags": [
+          "Orders"
+        ]
+      },
+      "put": {
+        "operationId": "orders_put_tax_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaxSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaxSettings"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Turn working out tax on or off, and set the shop's tax country and ID",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/tax-rates": {
+      "get": {
+        "operationId": "orders_tax_rates",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TaxRate"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "The shop's tax rates, archived ones too, with their parts",
+        "tags": [
+          "Orders"
+        ]
+      },
+      "post": {
+        "operationId": "orders_add_tax_rate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewTaxRate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaxRate"
+                }
+              }
+            },
+            "description": "Created."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Keep a tax rate, in one to eight parts",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/tax-rates/{id}": {
+      "delete": {
+        "operationId": "orders_remove_tax_rate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done; nothing to send back."
+          },
+          "409": {
+            "description": "An order has used it"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Delete a tax rate no order has used; archive one that has",
+        "tags": [
+          "Orders"
+        ]
+      },
+      "put": {
+        "operationId": "orders_update_tax_rate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewTaxRate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaxRate"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Change a tax rate; orders that used it keep their own copy",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/tax-rates/{id}/archive": {
+      "post": {
+        "operationId": "orders_archive_tax_rate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaxRate"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Archive a tax rate, so new orders don't offer it",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/tax-rates/{id}/unarchive": {
+      "post": {
+        "operationId": "orders_unarchive_tax_rate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaxRate"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Bring back an archived tax rate",
         "tags": [
           "Orders"
         ]

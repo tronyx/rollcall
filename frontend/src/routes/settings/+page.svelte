@@ -240,6 +240,10 @@
 							/>{:catch}<LoadFailed inline />{/await}
 					</section>
 					<section class="card mt-4" data-write-all>
+						{#await import('#lib/components/TaxSettings.svelte') then { default: TaxSettings }}<TaxSettings
+							/>{:catch}<LoadFailed inline />{/await}
+					</section>
+					<section class="card mt-4" data-write-all>
 						{#await import('#lib/components/InvoiceEmailSettings.svelte') then { default: InvoiceEmailSettings }}<InvoiceEmailSettings
 							/>{:catch}<LoadFailed inline />{/await}
 					</section>

@@ -53,6 +53,7 @@ mod spoolman;
 mod spools;
 mod stats;
 mod stocktake;
+mod tax;
 mod tunnel;
 
 /// A copy of the MySQL template is the same as the template, which is a

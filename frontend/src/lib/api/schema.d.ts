@@ -2442,6 +2442,94 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/orders/tax": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether the shop works tax out from saved rates, and its tax ID */
+        get: operations["orders_get_tax_settings"];
+        /** Turn working out tax on or off, and set the shop's tax country and ID */
+        put: operations["orders_put_tax_settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/tax-rates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The shop's tax rates, archived ones too, with their parts */
+        get: operations["orders_tax_rates"];
+        put?: never;
+        /** Keep a tax rate, in one to eight parts */
+        post: operations["orders_add_tax_rate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/tax-rates/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change a tax rate; orders that used it keep their own copy */
+        put: operations["orders_update_tax_rate"];
+        post?: never;
+        /** Delete a tax rate no order has used; archive one that has */
+        delete: operations["orders_remove_tax_rate"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/tax-rates/{id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Archive a tax rate, so new orders don't offer it */
+        post: operations["orders_archive_tax_rate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/tax-rates/{id}/unarchive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bring back an archived tax rate */
+        post: operations["orders_unarchive_tax_rate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/orders/{id}": {
         parameters: {
             query?: never;
@@ -6712,6 +6800,25 @@ export interface components {
         NewSpoolmanToken: components["schemas"]["SpoolmanToken"] & {
             secret: string;
         };
+        /** @description `POST /api/orders/tax-rates`, `PUT /api/orders/tax-rates/{id}`. */
+        NewTaxRate: {
+            /**
+             * Format: date
+             * @description Left out, a new rate is checked today (UTC) and a changed one keeps
+             *     its day.
+             */
+            checked_on?: string | null;
+            country?: string | null;
+            is_home?: boolean;
+            label: string;
+            name: string;
+            parts: components["schemas"]["TaxRatePart"][];
+            postal_prefixes?: string[];
+            prices_include?: boolean;
+            region?: string | null;
+            round_each?: boolean;
+            shipping_taxed?: boolean;
+        };
         /**
          * @description `POST /api/users`: an account an admin adds. A member unless `role`
          *     says otherwise.
@@ -8932,6 +9039,76 @@ export interface components {
             id: string;
             /** @description Brand, product, color and label code: "Bambu Lab PLA Basic · Black (A12)". */
             name: string;
+        };
+        /** @description A tax rate the shop keeps, as `GET /api/orders/tax-rates` lists it. */
+        TaxRate: {
+            /**
+             * Format: date-time
+             * @description Hidden from new orders; still named on the orders that used it.
+             */
+            archived_at: string | null;
+            /**
+             * Format: date
+             * @description The day the rate was last checked with the tax authority.
+             */
+            checked_on: string | null;
+            /**
+             * @description Where it's suggested for an address: a country's two-letter code,
+             *     a region (a state or province), and postcode beginnings. A rate
+             *     with none of them is only picked by hand.
+             */
+            country: string | null;
+            /** Format: uuid */
+            id: string;
+            /** @description For orders collected from the shop. */
+            is_home: boolean;
+            /** @description What customers see on an invoice: Sales tax, VAT, GST. */
+            label: string;
+            /** @description The shop's own name for it, such as "Austin, TX" or "Craft fair". */
+            name: string;
+            /** @description One to eight, in order. */
+            parts: components["schemas"]["TaxRatePart"][];
+            postal_prefixes: string[];
+            /** @description The prices have the tax in them already, as VAT prices usually do. */
+            prices_include: boolean;
+            region: string | null;
+            /**
+             * @description Each part is a tax of its own, rounded by itself (Canada's GST and
+             *     Quebec's QST). Otherwise the parts are added up and rounded once.
+             */
+            round_each: boolean;
+            /** @description Shipping is taxed along with the items. */
+            shipping_taxed: boolean;
+            /**
+             * Format: double
+             * @description The parts added up.
+             */
+            total: number;
+        };
+        /** @description One part of a tax rate, such as a state's or a city's. */
+        TaxRatePart: {
+            name: string;
+            /**
+             * Format: double
+             * @description A percent, with up to six decimals: 9.975 is 9.975%.
+             */
+            rate: number;
+        };
+        /**
+         * @description `GET` and `PUT /api/orders/tax`: whether the shop works tax out from
+         *     saved rates, and what its invoices say about it. Off, an order has the
+         *     one Tax amount typed on it and nothing else.
+         */
+        TaxSettings: {
+            /**
+             * @description The two-letter code of the country the shop is registered in for
+             *     tax, such as US or GB.
+             */
+            country?: string | null;
+            enabled?: boolean;
+            tax_id?: string | null;
+            /** @description What its tax ID is called there, such as "VAT number". */
+            tax_id_label?: string | null;
         };
         /** @description `POST /api/admin/integrations/test-email`. */
         TestEmail: {
@@ -14072,6 +14249,199 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ShopAccess"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_get_tax_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaxSettings"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_put_tax_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaxSettings"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaxSettings"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_tax_rates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaxRate"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_add_tax_rate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewTaxRate"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaxRate"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_update_tax_rate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewTaxRate"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaxRate"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_remove_tax_rate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An order has used it */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_archive_tax_rate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaxRate"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_unarchive_tax_rate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaxRate"];
                 };
             };
             default: components["responses"]["Error"];
