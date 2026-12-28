@@ -911,6 +911,7 @@ async fn add(pool: &Db, me: Uuid, r: &Receipt) -> AppResult<()> {
         &NewOrder {
             customer_id: Some(customer),
             address_id,
+            billing_address_id: None,
             status: Some(if r.is_shipped {
                 OrderStatus::Shipped
             } else {

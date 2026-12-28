@@ -1029,6 +1029,7 @@ pub const TABLES: &[Table] = &[
             ("ordered_on", Kind::Date),
             ("archived_at", Kind::Time),
             ("customer_details", Kind::Text),
+            ("billing_address_id", Kind::Uuid),
         ],
     },
     Table {

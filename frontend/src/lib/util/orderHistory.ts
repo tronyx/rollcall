@@ -9,6 +9,7 @@ type Pair = [unknown, unknown];
 const FIELDS: Record<string, string> = {
 	customer_id: 'Customer',
 	address_id: 'Address',
+	billing_address_id: 'Billing address',
 	status: 'Status',
 	source: 'Source',
 	external_ref: 'Reference',
@@ -36,12 +37,13 @@ const DETAILS: Record<string, string> = {
 	city: 'City',
 	region: 'State or region',
 	postal_code: 'Postal code',
-	country: 'Country'
+	country: 'Country',
+	billing: 'Billing address'
 };
 const MONEY = new Set(['discount', 'shipping', 'tax']);
 const DATES = new Set(['ordered_on', 'due_date']);
 /** Ids that say nothing on their own: only that they changed. */
-const IDS = new Set(['customer_id', 'address_id']);
+const IDS = new Set(['customer_id', 'address_id', 'billing_address_id']);
 
 function shown(field: string, v: unknown, currency: string): string {
 	if (v === null || v === undefined || v === '') return 'none';

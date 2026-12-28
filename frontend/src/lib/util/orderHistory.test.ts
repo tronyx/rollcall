@@ -143,6 +143,21 @@ describe('describeEntry', () => {
 		});
 	});
 
+	it('names the billing address, kept or changed', () => {
+		expect(
+			describeEntry(entry({ changes: { billing_address_id: [null, 'a2'] } }), 'USD').lines
+		).toEqual(['Billing address changed']);
+		expect(
+			describeEntry(
+				entry({
+					action: 'details_refreshed',
+					changes: { billing: ['9 Dock Rd', '1 New Rd'] }
+				}),
+				'USD'
+			).lines
+		).toEqual(['Billing address: 9 Dock Rd → 1 New Rd']);
+	});
+
 	it('says what was emailed, printed and deleted', () => {
 		expect(
 			describeEntry(entry({ action: 'emailed', changes: { to: [null, 'a@b.c'] } }), 'USD')

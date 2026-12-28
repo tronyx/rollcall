@@ -146,6 +146,31 @@ describe('invoicePdf', () => {
 		expect(raw).not.toContain('Just for me');
 	});
 
+	it('bills one address and ships to another', async () => {
+		const billed = {
+			...order,
+			customer_details: {
+				...order.customer_details,
+				billing: {
+					label: 'Office',
+					recipient: 'Accounts',
+					line1: '9 Dock Rd',
+					line2: null,
+					city: 'Springfield',
+					region: null,
+					postal_code: null,
+					country: null,
+					country_code: null
+				}
+			}
+		};
+		for (const brand of [{ business_name: "Sam's Prints" }, {}]) {
+			const raw = (await invoicePdf({ order: billed, brand, methods })).output();
+			for (const text of ['SHIP TO', 'Accounts', '9 Dock Rd', '12 Maple Street'])
+				expect(raw).toContain(text);
+		}
+	});
+
 	it('gives the tracking number only for an order that ships', async () => {
 		const tracked = { ...order, carrier: 'UPS', tracking: '1Z999' };
 		const shipped = (await invoicePdf({ order: tracked, brand: {}, methods })).output();

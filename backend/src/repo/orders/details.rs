@@ -24,6 +24,25 @@ async fn current(tx: &mut Tx, id: Uuid) -> AppResult<CustomerDetails> {
             .bind(id),
         )
         .await?;
+    let ships = lines(tx, id, "address_id").await?;
+    let bills = lines(tx, id, "billing_address_id").await?;
+    let who = who.unwrap_or(Who {
+        name: None,
+        email: None,
+        phone: None,
+    });
+    Ok(CustomerDetails {
+        name: who.name,
+        email: who.email,
+        phone: who.phone,
+        address: ships,
+        billing: bills,
+        copied_at: None,
+    })
+}
+
+/// The lines of the address in the order's `column`, as they are now.
+async fn lines(tx: &mut Tx, id: Uuid, column: &str) -> AppResult<Option<ShipTo>> {
     #[derive(sqlx::FromRow)]
     struct Lines {
         label: String,
@@ -38,36 +57,25 @@ async fn current(tx: &mut Tx, id: Uuid) -> AppResult<CustomerDetails> {
     }
     let at: Option<Lines> = tx
         .opt(
-            q(
+            q(format!(
                 "SELECT a.label, a.recipient, a.line1, a.line2, a.city, a.region, a.postal_code, \
-               a.country, a.country_code FROM orders o JOIN customer_addresses a ON a.id = o.address_id \
-               WHERE o.id = $1",
-            )
+                 a.country, a.country_code FROM orders o \
+                 JOIN customer_addresses a ON a.id = o.{column} WHERE o.id = $1"
+            ))
             .bind(id),
         )
         .await?;
-    let who = who.unwrap_or(Who {
-        name: None,
-        email: None,
-        phone: None,
-    });
-    Ok(CustomerDetails {
-        name: who.name,
-        email: who.email,
-        phone: who.phone,
-        address: at.map(|a| ShipTo {
-            label: a.label,
-            recipient: a.recipient,
-            line1: a.line1,
-            line2: a.line2,
-            city: a.city,
-            region: a.region,
-            postal_code: a.postal_code,
-            country: a.country,
-            country_code: a.country_code,
-        }),
-        copied_at: None,
-    })
+    Ok(at.map(|a| ShipTo {
+        label: a.label,
+        recipient: a.recipient,
+        line1: a.line1,
+        line2: a.line2,
+        city: a.city,
+        region: a.region,
+        postal_code: a.postal_code,
+        country: a.country,
+        country_code: a.country_code,
+    }))
 }
 
 /// Copies the customer's current details onto the order.
@@ -94,12 +102,16 @@ pub(super) async fn keep(tx: &mut Tx, id: Uuid, before: &Value) -> AppResult<()>
         status: OrderStatus,
         customer_id: Option<Uuid>,
         address_id: Option<Uuid>,
+        billing_address_id: Option<Uuid>,
         customer_details: Option<String>,
     }
     let o: Now = tx
         .one(
-            q("SELECT status, customer_id, address_id, customer_details FROM orders WHERE id = $1")
-                .bind(id),
+            q(
+                "SELECT status, customer_id, address_id, billing_address_id, customer_details \
+               FROM orders WHERE id = $1",
+            )
+            .bind(id),
         )
         .await?;
     if o.status == OrderStatus::Quote {
@@ -113,7 +125,8 @@ pub(super) async fn keep(tx: &mut Tx, id: Uuid, before: &Value) -> AppResult<()>
         .get("status")
         .is_none_or(|s| s == &json!(OrderStatus::Quote));
     let moved = before.get("customer_id") != Some(&json!(o.customer_id))
-        || before.get("address_id") != Some(&json!(o.address_id));
+        || before.get("address_id") != Some(&json!(o.address_id))
+        || before.get("billing_address_id") != Some(&json!(o.billing_address_id));
     if o.customer_details.is_none() || was_quote || moved {
         copy(tx, id).await?;
     }
@@ -135,6 +148,23 @@ fn fields(d: &CustomerDetails) -> Value {
     ] {
         v[k] = json!(x);
     }
+    // Where it bills, as one line: a change to it shows as one.
+    v["billing"] = json!(d.billing.as_ref().map(|b| {
+        [
+            b.recipient.clone(),
+            Some(b.line1.clone()),
+            b.line2.clone(),
+            b.city.clone(),
+            b.region.clone(),
+            b.postal_code.clone(),
+            b.country.clone(),
+        ]
+        .into_iter()
+        .flatten()
+        .filter(|l| !l.trim().is_empty())
+        .collect::<Vec<_>>()
+        .join(", ")
+    }));
     v
 }
 

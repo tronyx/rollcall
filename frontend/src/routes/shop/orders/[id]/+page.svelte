@@ -29,7 +29,7 @@
 	import CustomerEditDialog from '#lib/components/shop/CustomerEditDialog.svelte';
 	import CustomerPicker from '#lib/components/shop/CustomerPicker.svelte';
 	import { owes } from '#lib/util/customers.ts';
-	import { shipsTo } from '#lib/util/addresses.ts';
+	import { billsTo, shipsTo } from '#lib/util/addresses.ts';
 	import OrderTotals from '#lib/components/shop/OrderTotals.svelte';
 	import { canWorkShop } from '#lib/state/prefs.svelte.ts';
 	import {
@@ -87,7 +87,7 @@
 				const chosen = c.find((x) => x.id === customer);
 				if (chosen) {
 					draft.customer_id = chosen.id;
-					draft.address_id = shipsTo(chosen)?.id ?? null;
+					useDefaults(draft, chosen);
 				}
 				blank = key(draft);
 			} else {
@@ -317,8 +317,13 @@
 		}
 	}
 
-	// Where it ships: one of the customer's addresses, the first one when
-	// the customer changes.
+	// Where it ships and where it bills: the customer's defaults when the
+	// customer changes. Billing where it ships is no billing address.
+	function useDefaults(d: NewOrder, c: Customer | null | undefined) {
+		d.address_id = shipsTo(c)?.id ?? null;
+		const bills = billsTo(c)?.id ?? null;
+		d.billing_address_id = bills === d.address_id ? null : bills;
+	}
 	const chosen = $derived(customers.find((c) => c.id === draft?.customer_id) ?? null);
 	const shipTo = $derived(chosen?.addresses.find((a) => a.id === draft?.address_id) ?? null);
 	let lastCustomer: string | null | undefined = undefined;
@@ -326,7 +331,10 @@
 		const c = draft?.customer_id ?? null;
 		if (!draft) return;
 		if (lastCustomer !== undefined && c !== lastCustomer) {
-			draft.address_id = shipsTo(customers.find((x) => x.id === c))?.id ?? null;
+			useDefaults(
+				draft,
+				customers.find((x) => x.id === c)
+			);
 		}
 		lastCustomer = c;
 	});
@@ -349,7 +357,7 @@
 		);
 		if (draft) {
 			draft.customer_id = c.id;
-			draft.address_id = shipsTo(c)?.id ?? null;
+			useDefaults(draft, c);
 		}
 	}
 
@@ -606,6 +614,19 @@
 							>
 								+ New address
 							</button>
+						{/if}
+						{#if chosen && (chosen.addresses.length > 1 || draft.billing_address_id)}
+							<label class="mt-3 block">
+								<span class="field-label">Bill to</span>
+								<select bind:value={draft.billing_address_id} class="field mt-1 w-full">
+									<option value={null}>Same as where it ships</option>
+									{#each chosen.addresses as a (a.id)}
+										<option value={a.id}>
+											{a.label}: {[a.line1, a.city].filter(Boolean).join(', ')}
+										</option>
+									{/each}
+								</select>
+							</label>
 						{/if}
 					</div>
 					<div class="grid gap-3 sm:col-span-2 sm:grid-cols-2 lg:grid-cols-4">

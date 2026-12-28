@@ -308,6 +308,10 @@ pub struct Order {
     /// The customer's address it ships to.
     pub address_id: Option<Uuid>,
     pub address: Option<Address>,
+    /// The customer's address its invoice is addressed to, when not the one
+    /// it ships to; null bills `address`.
+    pub billing_address_id: Option<Uuid>,
+    pub billing_address: Option<Address>,
     /// Who it's for, as the invoice shows them: the customer as they are
     /// now on a quote; once it's confirmed, as they were then.
     pub customer_details: CustomerDetails,
@@ -467,6 +471,10 @@ pub struct NewOrder {
     pub customer_id: Option<Uuid>,
     /// One of the customer's addresses.
     pub address_id: Option<Uuid>,
+    /// Another of them that its invoice is addressed to; null, or left out,
+    /// bills the one it ships to.
+    #[serde(default)]
+    pub billing_address_id: Option<Uuid>,
     /// A quote unless given.
     pub status: Option<OrderStatus>,
     pub source: Option<String>,
@@ -535,6 +543,9 @@ pub struct CustomerDetails {
     pub email: Option<String>,
     pub phone: Option<String>,
     pub address: Option<ShipTo>,
+    /// Where the invoice is addressed, when not `address`.
+    #[serde(default)]
+    pub billing: Option<ShipTo>,
     /// When they were copied onto the order; null while they follow the
     /// customer (a quote).
     pub copied_at: Option<DateTime<Utc>>,
