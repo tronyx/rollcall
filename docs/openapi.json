@@ -9049,6 +9049,10 @@
             },
             "type": "array"
           },
+          "busy": {
+            "description": "A print is under way, even while it's paused, waiting on the person\nor being cancelled.",
+            "type": "boolean"
+          },
           "faults": {
             "description": "What the printer reports as wrong right now. Each is told once\nthrough the `printer_error` notification.",
             "items": {
@@ -9076,6 +9080,10 @@
               "string",
               "null"
             ]
+          },
+          "paused": {
+            "description": "The print is under way but stopped: paused, pausing, or waiting on\nthe person.",
+            "type": "boolean"
           },
           "print_state": {
             "description": "The printer's own state, like `RUNNING` or `FINISH`.",
@@ -9109,10 +9117,12 @@
         },
         "required": [
           "ams",
+          "busy",
           "faults",
           "job",
           "last_seen_at",
           "message",
+          "paused",
           "print_state",
           "progress",
           "state",

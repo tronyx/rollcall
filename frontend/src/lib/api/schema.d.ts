@@ -7706,6 +7706,11 @@ export interface components {
             /** @description The printer's AMS units, where it has them. */
             ams: components["schemas"]["AmsUnit"][];
             /**
+             * @description A print is under way, even while it's paused, waiting on the person
+             *     or being cancelled.
+             */
+            busy: boolean;
+            /**
              * @description What the printer reports as wrong right now. Each is told once
              *     through the `printer_error` notification.
              */
@@ -7716,6 +7721,11 @@ export interface components {
             last_seen_at: string | null;
             /** @description Why it's offline, in plain words. */
             message: string | null;
+            /**
+             * @description The print is under way but stopped: paused, pausing, or waiting on
+             *     the person.
+             */
+            paused: boolean;
             /** @description The printer's own state, like `RUNNING` or `FINISH`. */
             print_state: string | null;
             /**
