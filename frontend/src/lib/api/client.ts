@@ -1093,6 +1093,9 @@ export const api = {
 	archiveCustomer: (id: string) => request<Customer>('POST', `/customers/${id}/archive`),
 	unarchiveCustomer: (id: string) => request<Customer>('POST', `/customers/${id}/unarchive`),
 	deleteCustomer: (id: string) => request<void>('DELETE', `/customers/${id}`),
+	/** The customer, kept with their orders; nothing when they had none. */
+	eraseCustomer: async (id: string) =>
+		(await request<Customer | undefined>('POST', `/customers/${id}/erase`)) ?? null,
 	/** Merges `from` into `id`, and removes `from`; it can't be undone. */
 	mergeCustomer: (id: string, from: string) =>
 		request<Customer>('POST', `/customers/${id}/merge`, { from }),

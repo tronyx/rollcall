@@ -132,6 +132,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
             .routes(routes!(customer_history))
             .routes(routes!(customers_csv))
             .routes(routes!(customer_data))
+            .routes(routes!(erase_customer))
             .routes(routes!(not_same_customer))
             .routes(routes!(unarchive_customer))
             .routes(routes!(add_address))
@@ -675,6 +676,46 @@ async fn unlink_print(
 )]
 async fn customers(State(s): State<AppState>, shop: InShop) -> AppResult<Json<Vec<Customer>>> {
     Ok(Json(orders::customers(&s.pool, shop.id()).await?))
+}
+
+/// Erases a customer, for one who asks to be forgotten.
+#[utoipa::path(
+    post,
+    path = "/customers/{id}/erase",
+    summary = "Erase a customer",
+    description = "For a customer who asks to be forgotten. One with orders keeps them, for \
+                   your totals, as \"Erased customer\": their email, phone, notes, tags, \
+                   addresses and Etsy id go, and so do the details their orders copied, the \
+                   invoice and quote files kept for those orders, and their name and contact \
+                   in the shop history. They're archived. One with no orders is deleted \
+                   (204). Backups made before still hold them. Can't be undone.",
+    responses(
+        (status = 200, body = Customer, description = "Erased, with their orders kept"),
+        (status = 204, description = "Deleted: they had no orders"),
+    ),
+)]
+async fn erase_customer(
+    State(s): State<AppState>,
+    shop: InShop,
+    Path(id): Path<Uuid>,
+) -> AppResult<axum::response::Response> {
+    use axum::response::IntoResponse;
+    let (kept, files) = orders::erase_customer(&s.pool, shop.by()?, id).await?;
+    for f in files {
+        let path = s.uploads.join(orders::DOCUMENTS_FOLDER).join(&f);
+        if let Err(e) = tokio::fs::remove_file(&path).await
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::warn!(
+                "couldn't remove an erased customer's {}: {e}",
+                path.display()
+            );
+        }
+    }
+    Ok(match kept {
+        Some(c) => Json(c).into_response(),
+        None => StatusCode::NO_CONTENT.into_response(),
+    })
 }
 
 /// Everything kept about one customer, as a file to give them.

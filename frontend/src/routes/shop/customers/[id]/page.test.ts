@@ -106,6 +106,21 @@ describe('a customer page', () => {
 		return fakeServer(({ method, path }) => {
 			if (path === '/customers/c1/archive') now = { ...now, archived_at: '2026-12-28T10:00:00Z' };
 			if (path === '/customers/c1/unarchive') now = { ...now, archived_at: null };
+			if (path === '/customers/c1/erase') {
+				if (!now.order_count) return { status: 204, body: null };
+				now = {
+					...now,
+					name: 'Erased customer',
+					kind: 'person',
+					company: null,
+					email: null,
+					phone: null,
+					notes: null,
+					tags: [],
+					addresses: [],
+					archived_at: '2026-12-28T10:00:00Z'
+				};
+			}
 			if (method === 'DELETE') return { status: 204, body: null };
 			if (path.startsWith('/customers/c1')) return now;
 			if (path.startsWith('/orders'))
@@ -186,6 +201,30 @@ describe('a customer page', () => {
 		await waitFor(() => expect(goto).toHaveBeenCalledWith('/shop/customers'));
 	});
 
+	it('erases one who asks, saying what goes, and keeps their orders', async () => {
+		const asked = open();
+		render(Page);
+		const user = userEvent.setup();
+		const data = await screen.findByRole('region', { name: 'Their data' });
+		await user.click(within(data).getByRole('button', { name: 'Erase Maple & Co.' }));
+		expect(within(data).getByText(/Their 2 orders stay, as .Erased customer./)).toBeTruthy();
+		expect(within(data).getByText(/Backups made before still hold/)).toBeTruthy();
+		await user.click(within(data).getByRole('button', { name: 'Erase' }));
+		await waitFor(() => expect(asked.some((a) => a.path === '/customers/c1/erase')).toBe(true));
+		expect(await screen.findByRole('heading', { name: 'Erased customer' })).toBeTruthy();
+	});
+
+	it('erases one with no orders altogether, back to the list', async () => {
+		open(customer({ order_count: 0, open_orders: 0, spent: {}, paid: {}, owed: {} }));
+		render(Page);
+		const user = userEvent.setup();
+		const data = await screen.findByRole('region', { name: 'Their data' });
+		await user.click(within(data).getByRole('button', { name: /^Erase/ }));
+		expect(within(data).getByText(/They have no orders, so they're deleted/)).toBeTruthy();
+		await user.click(within(data).getByRole('button', { name: 'Erase' }));
+		await waitFor(() => expect(goto).toHaveBeenCalledWith('/shop/customers'));
+	});
+
 	it('lets a viewer of the shop look but not change it', async () => {
 		prefs.shop = { owner_id: 'u9', owner_name: 'alice', role: 'viewer' };
 		open();
@@ -194,6 +233,7 @@ describe('a customer page', () => {
 		expect(screen.queryByRole('button', { name: 'Archive' })).toBeNull();
 		expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
 		expect(screen.queryByRole('link', { name: 'New order' })).toBeNull();
+		expect(screen.queryByRole('button', { name: /^Erase/ })).toBeNull();
 	});
 
 	it('says so when there is no such customer', async () => {

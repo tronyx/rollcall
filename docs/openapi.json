@@ -16227,6 +16227,57 @@
         ]
       }
     },
+    "/api/customers/{id}/erase": {
+      "post": {
+        "description": "For a customer who asks to be forgotten. One with orders keeps them, for your totals, as \"Erased customer\": their email, phone, notes, tags, addresses and Etsy id go, and so do the details their orders copied, the invoice and quote files kept for those orders, and their name and contact in the shop history. They're archived. One with no orders is deleted (204). Backups made before still hold them. Can't be undone.",
+        "operationId": "orders_erase_customer",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Customer"
+                }
+              }
+            },
+            "description": "Erased, with their orders kept"
+          },
+          "204": {
+            "description": "Deleted: they had no orders"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Erase a customer",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
     "/api/customers/{id}/export": {
       "get": {
         "description": "Who they are, their orders in full (items, payments and prints) and what happened to them and their orders, all of it: for a customer who asks what you keep. Sent as a download named after them.",
