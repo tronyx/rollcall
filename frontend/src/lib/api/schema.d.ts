@@ -4940,6 +4940,16 @@ export interface components {
             /** @description `ok` or `unavailable`. */
             status: string;
         };
+        /** @description A heater's temperature and where it is set to. */
+        Heater: {
+            /** Format: double */
+            current_c: number;
+            /**
+             * Format: double
+             * @description None while the heater is off.
+             */
+            target_c: number | null;
+        };
         /**
          * @description A helper: a small program on someone's own network that connects out to
          *     Rollcall, so Rollcall can reach the printers there through it. It
@@ -7024,6 +7034,8 @@ export interface components {
              */
             progress: number | null;
             state: components["schemas"]["LinkState"];
+            /** @description Temperatures and the print's progress, where the printer reports them. */
+            telemetry: components["schemas"]["PrinterTelemetry"];
             trays: components["schemas"]["Tray"][];
         };
         /** @description The spool in one of a printer's slots. */
@@ -7032,6 +7044,45 @@ export interface components {
             slot: number;
             /** Format: uuid */
             spool_id: string;
+        };
+        /**
+         * @description What a printer reports about itself while it runs. Every part is
+         *     optional: a printer fills in what it knows.
+         */
+        PrinterTelemetry: {
+            /**
+             * Format: int32
+             * @description The slot it is printing from.
+             */
+            active_slot: number | null;
+            /**
+             * Format: int32
+             * @description The tool that is printing, counted from 0.
+             */
+            active_tool: number | null;
+            bed: components["schemas"]["Heater"] | null;
+            chamber: components["schemas"]["Heater"] | null;
+            /**
+             * Format: int64
+             * @description Seconds since the print started.
+             */
+            elapsed_s: number | null;
+            /**
+             * Format: int32
+             * @description The layer it is on, and how many the print has.
+             */
+            layer: number | null;
+            /** Format: int32 */
+            layers: number | null;
+            /** @description The nozzle heaters, one for each tool. */
+            nozzles: components["schemas"]["Heater"][];
+            /**
+             * Format: int64
+             * @description Seconds the printer says are left.
+             */
+            remaining_s: number | null;
+            /** @description The speed setting, like `Sport`, as the printer words it. */
+            speed: string | null;
         };
         /** @description A group of prints, to see what one thing took and cost. */
         Project: {

@@ -7,7 +7,7 @@
 use super::{Live, Tray, dial::Dial, ftps::Ftps, mqtt, threemf, tls};
 use crate::{
     gcode::SlicedPrint,
-    models::{AmsUnit, Fault},
+    models::{AmsUnit, Fault, Heater, Telemetry},
     tunnel::mux::BoxIo,
 };
 use rust_decimal::Decimal;
@@ -87,6 +87,8 @@ pub struct Tracker {
     print_error: i64,
     /// The printer's health messages, as (attr, code).
     hms: Vec<(i64, i64)>,
+    /// Temperatures and progress, merged from the reports.
+    telemetry: Telemetry,
 }
 
 /// How much of each tray's spool was left, and what the spool weighs, when
@@ -126,6 +128,36 @@ fn int(v: &Value) -> Option<i64> {
     match v {
         Value::Number(n) => n.as_i64(),
         Value::String(s) => s.trim().parse().ok(),
+        _ => None,
+    }
+}
+
+/// A finite number, from a JSON number or a string of one.
+fn float(v: &Value) -> Option<f64> {
+    match v {
+        Value::Number(n) => n.as_f64(),
+        Value::String(s) => s.trim().parse().ok(),
+        _ => None,
+    }
+    .filter(|f| f.is_finite())
+}
+
+/// The heater with the reported temperature and target put over the last
+/// ones. A report that has neither leaves it as it was.
+fn heater(old: Option<&Heater>, current: Option<f64>, target: Option<f64>) -> Option<Heater> {
+    use rust_decimal::prelude::ToPrimitive;
+    let current = current.or_else(|| old.and_then(|h| h.current_c.to_f64()))?;
+    let target = target.or_else(|| old.and_then(|h| h.target_c?.to_f64()));
+    Some(Heater::new(current, target))
+}
+
+/// The printer's speed setting, as its own app words it.
+fn speed(level: i64) -> Option<&'static str> {
+    match level {
+        1 => Some("Silent"),
+        2 => Some("Standard"),
+        3 => Some("Sport"),
+        4 => Some("Ludicrous"),
         _ => None,
     }
 }
@@ -303,6 +335,41 @@ impl Tracker {
         ))
     }
 
+    /// Takes the temperatures and progress from a report, keeping what the
+    /// report doesn't say. Only the first nozzle is read: the packed form a
+    /// printer with two uses isn't decoded here.
+    fn telemetry(&mut self, p: &Value) {
+        let get = |k: &str| p.get(k).and_then(float);
+        let t = &mut self.telemetry;
+        if (get("nozzle_temper").is_some() || get("nozzle_target_temper").is_some())
+            && let Some(h) = heater(
+                t.nozzles.first(),
+                get("nozzle_temper"),
+                get("nozzle_target_temper"),
+            )
+        {
+            t.nozzles = vec![h];
+        }
+        if let Some(h) = heater(t.bed.as_ref(), get("bed_temper"), get("bed_target_temper")) {
+            t.bed = Some(h);
+        }
+        if let Some(c) = get("chamber_temper") {
+            t.chamber = Some(Heater::new(c, None));
+        }
+        if let Some(n) = p.get("layer_num").and_then(int) {
+            t.layer = i32::try_from(n).ok();
+        }
+        if let Some(n) = p.get("total_layer_num").and_then(int) {
+            t.layers = i32::try_from(n).ok();
+        }
+        if let Some(m) = p.get("mc_remaining_time").and_then(int) {
+            t.remaining_s = Some(m.max(0) * 60);
+        }
+        if let Some(l) = p.get("spd_lvl").and_then(int) {
+            t.speed = speed(l).map(str::to_string);
+        }
+    }
+
     fn merge(&mut self, p: &Value) {
         if let Some(s) = p.get("gcode_state").and_then(text) {
             self.state = Some(s.to_ascii_uppercase());
@@ -329,6 +396,7 @@ impl Tracker {
             self.print_error = e;
         }
         self.skips(p);
+        self.telemetry(p);
         if let Some(list) = p.get("hms").and_then(Value::as_array) {
             self.hms = list
                 .iter()
@@ -654,6 +722,30 @@ impl Tracker {
     }
 
     pub fn live(&self, live: &mut Live) {
+        self.live_at(live, chrono::Utc::now().timestamp());
+    }
+
+    /// Forgets the temperatures and progress, for a new connection. The
+    /// rest is kept across reconnects.
+    pub fn forget_telemetry(&mut self) {
+        self.telemetry = Telemetry::default();
+    }
+
+    /// `live`, with the time it is now in epoch seconds.
+    fn live_at(&self, live: &mut Live, now: i64) {
+        let active = self.state.as_deref().is_some_and(is_active);
+        live.telemetry = self.telemetry.clone();
+        if active {
+            live.telemetry.elapsed_s = self
+                .start_time
+                .as_deref()
+                .and_then(|s| s.parse::<i64>().ok())
+                .filter(|s| *s > 0)
+                .map(|s| (now - s).max(0));
+            live.telemetry.active_slot = self.tray_now.filter(|t| *t != NO_TRAY && *t >= 0);
+        } else {
+            live.telemetry.clear_job();
+        }
         live.print_state = self.state.clone();
         live.job = self.name.clone();
         live.progress = self
@@ -1008,6 +1100,109 @@ mod tests {
             filament_type: Some(ty.into()),
             color_hex: Some(color.into()),
         }
+    }
+
+    const FULL: &str = r#"{"print":{"gcode_state":"RUNNING","nozzle_temper":219.9,"nozzle_target_temper":220,"bed_temper":55.1,"bed_target_temper":55,"chamber_temper":35,"layer_num":63,"total_layer_num":136,"mc_remaining_time":56,"spd_lvl":2,"subtask_name":"ring","ams":{"tray_now":"5"}}}"#;
+
+    fn heat(c: f64, t: Option<f64>) -> Heater {
+        Heater::new(c, t)
+    }
+
+    fn live_of(t: &Tracker) -> Live {
+        let mut live = Live::default();
+        t.live_at(&mut live, 1_764_500_100);
+        live
+    }
+
+    #[test]
+    fn telemetry_from_a_full_report() {
+        let mut t = Tracker::default();
+        t.report(&serde_json::from_str(FULL).unwrap());
+        let tel = live_of(&t).telemetry;
+        assert_eq!(tel.nozzles, vec![heat(219.9, Some(220.0))]);
+        assert_eq!(tel.bed, Some(heat(55.1, Some(55.0))));
+        assert_eq!(tel.chamber, Some(heat(35.0, None)));
+        assert_eq!(tel.layer, Some(63));
+        assert_eq!(tel.layers, Some(136));
+        assert_eq!(tel.remaining_s, Some(3360));
+        assert_eq!(tel.speed.as_deref(), Some("Standard"));
+        assert_eq!(tel.active_slot, Some(5));
+    }
+
+    #[test]
+    fn elapsed_comes_from_the_start_time() {
+        let mut t = Tracker::default();
+        t.report(&serde_json::from_str(FULL).unwrap());
+        assert_eq!(live_of(&t).telemetry.elapsed_s, None);
+        t.report(&json!({"print": {"gcode_start_time": "1764500000"}}));
+        assert_eq!(live_of(&t).telemetry.elapsed_s, Some(100));
+        t.report(&json!({"print": {"gcode_start_time": "0"}}));
+        assert_eq!(live_of(&t).telemetry.elapsed_s, None);
+    }
+
+    #[test]
+    fn partial_report_keeps_temperatures() {
+        let mut t = Tracker::default();
+        t.report(&serde_json::from_str(FULL).unwrap());
+        t.report(&json!({"print": {"mc_percent": 51}}));
+        let tel = live_of(&t).telemetry;
+        assert_eq!(tel.bed, Some(heat(55.1, Some(55.0))));
+        assert_eq!(tel.layer, Some(63));
+        // A new temperature keeps the old target.
+        t.report(&json!({"print": {"bed_temper": 56.0}}));
+        assert_eq!(live_of(&t).telemetry.bed, Some(heat(56.0, Some(55.0))));
+    }
+
+    #[test]
+    fn finished_print_clears_job_fields() {
+        let mut t = Tracker::default();
+        t.report(&serde_json::from_str(FULL).unwrap());
+        t.report(&json!({"print": {"gcode_state": "FINISH"}}));
+        let tel = live_of(&t).telemetry;
+        assert_eq!(tel.layer, None);
+        assert_eq!(tel.remaining_s, None);
+        assert_eq!(tel.active_slot, None);
+        assert!(!tel.nozzles.is_empty());
+    }
+
+    #[test]
+    fn a_new_connection_forgets_the_telemetry() {
+        let mut t = Tracker::default();
+        t.report(&serde_json::from_str(FULL).unwrap());
+        t.forget_telemetry();
+        t.report(&json!({"print": {"mc_percent": 51}}));
+        let tel = live_of(&t).telemetry;
+        assert_eq!(tel.bed, None);
+        assert!(tel.nozzles.is_empty());
+        assert_eq!(tel.layer, None);
+    }
+
+    #[test]
+    fn remaining_time_is_not_negative() {
+        let mut t = Tracker::default();
+        t.report(&json!({"print": {"gcode_state": "RUNNING", "mc_remaining_time": 0}}));
+        assert_eq!(live_of(&t).telemetry.remaining_s, Some(0));
+        t.report(&json!({"print": {"mc_remaining_time": -5}}));
+        assert_eq!(live_of(&t).telemetry.remaining_s, Some(0));
+    }
+
+    #[test]
+    fn unknown_speed_level_is_none() {
+        let mut t = Tracker::default();
+        t.report(&json!({"print": {"gcode_state": "RUNNING", "spd_lvl": 9}}));
+        assert_eq!(live_of(&t).telemetry.speed, None);
+    }
+
+    #[test]
+    fn temperatures_that_are_not_numbers_are_skipped() {
+        let mut t = Tracker::default();
+        t.report(
+            &json!({"print": {"bed_temper": "NaN", "nozzle_temper": "inf", "chamber_temper": "x"}}),
+        );
+        let tel = live_of(&t).telemetry;
+        assert_eq!(tel.bed, None);
+        assert!(tel.nozzles.is_empty());
+        assert_eq!(tel.chamber, None);
     }
 
     #[test]
