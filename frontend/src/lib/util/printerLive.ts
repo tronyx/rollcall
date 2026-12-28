@@ -1,4 +1,12 @@
-import type { Heater, PrinterLive, PrinterTelemetry, Tray } from '#lib/api/types.ts';
+import type {
+	ConnectionKind,
+	Heater,
+	Printer,
+	PrinterLive,
+	PrinterTelemetry,
+	Tray
+} from '#lib/api/types.ts';
+import { dateTime } from '#lib/util/format.ts';
 import { activity } from '#lib/util/printerSlots.ts';
 
 /** A time left: "1m" at the least, "56m", "1h 40m". */
@@ -101,4 +109,86 @@ export function cardMode(l: PrinterLive | null): CardMode {
 	if (l.state !== 'online') return 'offline';
 	const a = activity(l);
 	return a.paused ? 'paused' : a.printing ? 'printing' : 'idle';
+}
+
+export const kindLabels: Record<ConnectionKind, string> = {
+	bambu: 'Bambu Lab',
+	moonraker: 'Moonraker',
+	octoprint: 'OctoPrint',
+	prusalink: 'PrusaLink'
+};
+
+/** The model and connection kind, without the kind when the model already says it ("Bambu Lab H3C"). */
+export function modelLine(p: Pick<Printer, 'model'>, kind: ConnectionKind | null): string {
+	return [
+		p.model,
+		kind && !p.model?.toLowerCase().startsWith(kindLabels[kind].toLowerCase()) && kindLabels[kind]
+	]
+		.filter(Boolean)
+		.join(' · ');
+}
+
+export type StatusPill = { text: string; tone: string; dot: string };
+
+/** The status pill: connected, offline, connecting or not connected; its dot is sky while printing. */
+export function statusPill(l: PrinterLive | null): StatusPill {
+	const text =
+		l?.state === 'online'
+			? 'connected'
+			: l?.state === 'offline'
+				? 'offline'
+				: l
+					? 'connecting'
+					: 'not connected';
+	const tone =
+		l?.state === 'online'
+			? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200'
+			: l
+				? 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200'
+				: 'text-slate-600 ring-1 ring-line-strong dark:text-slate-300';
+	const dot =
+		cardMode(l) === 'printing'
+			? 'bg-sky-500 dark:bg-sky-400'
+			: l?.state === 'online'
+				? 'bg-emerald-500 dark:bg-emerald-400'
+				: l?.state === 'offline'
+					? 'bg-red-500 dark:bg-red-400'
+					: l
+						? 'bg-amber-500 dark:bg-amber-400'
+						: 'bg-slate-400 dark:bg-slate-500';
+	return { text, tone, dot };
+}
+
+/** A slot with nothing in it. */
+export function isEmptyTray(t: Tray): boolean {
+	return !t.color_hex && !t.filament_type;
+}
+
+/** A slot's name as the printer gives it, like "AMS 2 · slot 1", or its place in the row. */
+export function trayName(t: Tray, i: number): string {
+	return t.label || `Slot ${i + 1}`;
+}
+
+/** What a screen reader says for a slot: "AMS 2 · slot 1, PLA, 97% left". */
+export function trayLabel(t: Tray, i: number): string {
+	const name = trayName(t, i);
+	if (isEmptyTray(t)) return `${name}, empty`;
+	const parts = [name, t.filament_type ?? t.name ?? 'Filament'];
+	if (t.remain_pct != null) parts.push(`${t.remain_pct}% left`);
+	return parts.join(', ');
+}
+
+/** When the printer was last heard from: "seen just now", "seen 3 min ago", "seen 2 h ago". */
+export function seenAgo(iso: string | null, now: Date): string | null {
+	if (!iso) return null;
+	const min = Math.floor((now.getTime() - new Date(iso).getTime()) / 60_000);
+	if (min < 1) return 'seen just now';
+	if (min < 60) return `seen ${min} min ago`;
+	if (min < 24 * 60) return `seen ${Math.floor(min / 60)} h ago`;
+	return `seen ${dateTime(iso)}`;
+}
+
+/** A printer's nozzle sizes, tool 0's first: "0.4" or "0.4 + 0.6". */
+export function nozzleSizes(p: Pick<Printer, 'nozzle_diameter_mm' | 'extra_nozzles'>): string {
+	return [p.nozzle_diameter_mm, ...(p.extra_nozzles ?? []).map((n) => n.diameter_mm)].join(' + ');
 }
