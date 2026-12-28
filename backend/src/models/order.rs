@@ -211,6 +211,9 @@ pub struct Order {
     pub invoice_note: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// Moves on with every change: send it back with a `PUT` to have the
+    /// save refused if the order changed since.
+    pub version: i32,
     pub items: Vec<OrderLine>,
     /// The items' prices added up.
     pub subtotal: Decimal,
@@ -365,6 +368,10 @@ pub struct NewOrder {
     pub invoice_note: Option<String>,
     #[serde(default)]
     pub items: Vec<NewOrderLine>,
+    /// The order's `version` this was made from. A `PUT` is refused with
+    /// 409 when the order has changed since; left out, it isn't checked.
+    #[serde(default)]
+    pub version: Option<i32>,
 }
 
 /// `POST /api/orders/{id}/status`.

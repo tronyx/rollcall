@@ -5969,6 +5969,12 @@ export interface components {
             /** Format: double */
             tax?: number;
             tracking?: string | null;
+            /**
+             * Format: int32
+             * @description The order's `version` this was made from. A `PUT` is refused with
+             *     409 when the order has changed since; left out, it isn't checked.
+             */
+            version?: number | null;
         };
         /**
          * @description An order's line, as sent. With the `id` of one of the order's items it
@@ -6260,6 +6266,12 @@ export interface components {
             tracking: string | null;
             /** Format: date-time */
             updated_at: string;
+            /**
+             * Format: int32
+             * @description Moves on with every change: send it back with a `PUT` to have the
+             *     save refused if the order changed since.
+             */
+            version: number;
         };
         /** @description One change of an order's status. */
         OrderEvent: {

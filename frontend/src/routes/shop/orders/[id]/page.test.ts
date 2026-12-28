@@ -2,15 +2,17 @@
 import { render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fakeServer } from '#lib/testing/server.ts';
+import { fakeServer, refusal } from '#lib/testing/server.ts';
 import { session } from '#lib/state/session.svelte.ts';
 import Page from './+page.svelte';
 
 vi.mock('$app/paths', () => ({ resolve: (p: string) => p, asset: (p: string) => p }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn(), beforeNavigate: vi.fn() }));
-vi.mock('$app/state', () => ({
-	page: { params: { id: 'new' }, url: new URL('http://rollcall.test/shop/orders/new') }
+const where = vi.hoisted(() => ({
+	params: { id: 'new' },
+	url: new URL('http://rollcall.test/shop/orders/new')
 }));
+vi.mock('$app/state', () => ({ page: where }));
 
 HTMLDialogElement.prototype.showModal = function () {
 	this.open = true;
@@ -60,5 +62,111 @@ describe('a new customer added from a new order', () => {
 			expect(asked.some((a) => a.method === 'POST' && a.path.startsWith('/customers'))).toBe(true)
 		);
 		expect(asked.some((a) => a.method === 'POST' && a.path.startsWith('/orders'))).toBe(false);
+	});
+});
+
+/** A saved order, as the server gives it (wrapped, since it has a
+ * `status` of its own). */
+function saved(version: number, status = 'quote') {
+	return { status: 200, body: order(version, status) };
+}
+
+function order(version: number, status: string) {
+	return {
+		id: 'o1',
+		number: 1,
+		customer_id: null,
+		customer_name: null,
+		address_id: null,
+		address: null,
+		status,
+		source: null,
+		external_ref: null,
+		currency: 'USD',
+		discount: 0,
+		shipping: 0,
+		tax: 0,
+		ordered_on: '2026-12-01',
+		due_date: null,
+		delivery_method: 'ship',
+		paid_at: null,
+		shipped_at: null,
+		carrier: null,
+		tracking: null,
+		notes: null,
+		invoice_note: null,
+		created_at: '2026-12-01T12:00:00Z',
+		updated_at: '2026-12-01T12:00:00Z',
+		version,
+		items: [],
+		subtotal: 0,
+		total: 0,
+		pieces: 0,
+		printed: 0,
+		grams: 0,
+		cost: null,
+		profit: null,
+		events: [],
+		payments: [],
+		amount_paid: 0,
+		balance: 0
+	};
+}
+
+describe('saving an order that changed after it was opened', () => {
+	afterEach(() => {
+		session.user = null;
+		where.params.id = 'new';
+		vi.unstubAllGlobals();
+	});
+
+	function openSaved(answer: (method: string, path: string, body: unknown) => unknown) {
+		where.params.id = 'o1';
+		session.user = { id: 'u1', username: 'me', role: 'admin' } as never;
+		const asked = fakeServer(({ method, path, body }) => {
+			const got = answer(method, path, body);
+			if (got !== undefined) return got;
+			if (path.startsWith('/settings')) return { default_currency: 'USD' };
+			return [];
+		});
+		render(Page);
+		return asked;
+	}
+
+	it('says so, and Reload shows the order as it is now', async () => {
+		let version = 4;
+		const asked = openSaved((method, path) => {
+			if (method === 'PUT' && path === '/orders/o1')
+				return refusal(409, 'conflict', 'This order changed after you opened it.');
+			if (method === 'GET' && path === '/orders/o1') return saved(version);
+		});
+		const user = userEvent.setup();
+		await user.type(await screen.findByLabelText(/^Notes/), 'Blue');
+		version = 5;
+		await user.click(screen.getByRole('button', { name: 'Save changes' }));
+		expect(await screen.findByText(/changed after you opened it/)).toBeTruthy();
+		const put = asked.find((a) => a.method === 'PUT');
+		expect((put?.body as { version: number }).version).toBe(4);
+		await user.click(screen.getByRole('button', { name: 'Reload' }));
+		await waitFor(() => expect(screen.queryByText(/changed after you opened it/)).toBeNull());
+		expect(asked.filter((a) => a.method === 'GET' && a.path === '/orders/o1')).toHaveLength(2);
+	});
+
+	it('saves from the version its own status change left', async () => {
+		const asked = openSaved((method, path) => {
+			if (method === 'POST' && path === '/orders/o1/status') return saved(5, 'confirmed');
+			if (method === 'PUT' && path === '/orders/o1') return saved(6, 'confirmed');
+			if (method === 'GET' && path === '/orders/o1') return saved(4);
+		});
+		const user = userEvent.setup();
+		await screen.findByLabelText('Move to');
+		await user.selectOptions(screen.getByLabelText('Move to'), 'confirmed');
+		await user.click(screen.getByRole('button', { name: 'Set status' }));
+		await waitFor(() => expect(asked.some((a) => a.path === '/orders/o1/status')).toBe(true));
+		await user.type(screen.getByLabelText(/^Notes/), 'Blue');
+		await user.click(screen.getByRole('button', { name: 'Save changes' }));
+		await waitFor(() => expect(asked.some((a) => a.method === 'PUT')).toBe(true));
+		const put = asked.find((a) => a.method === 'PUT');
+		expect((put?.body as { version: number }).version).toBe(5);
 	});
 });

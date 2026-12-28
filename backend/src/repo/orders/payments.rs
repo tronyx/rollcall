@@ -92,10 +92,12 @@ pub(super) async fn insert_payment(
 pub(super) async fn lock_order(tx: &mut Tx, me: Uuid, id: Uuid) -> AppResult<()> {
     let n = tx
         .run(
-            q("UPDATE orders SET updated_at = $3 WHERE id = $1 AND owner_id = $2")
-                .bind(id)
-                .bind(me)
-                .bind(now()),
+            // Every change moves the version on, so a stale save shows.
+            q("UPDATE orders SET updated_at = $3, version = version + 1 \
+               WHERE id = $1 AND owner_id = $2")
+            .bind(id)
+            .bind(me)
+            .bind(now()),
         )
         .await?;
     if n == 0 {
