@@ -86,6 +86,7 @@ function order(version: number, status: string) {
 		discount: 0,
 		shipping: 0,
 		tax: 0,
+		ordered_on: '2026-12-01',
 		due_date: null,
 		delivery_method: 'ship',
 		paid_at: null,
