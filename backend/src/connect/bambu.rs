@@ -746,7 +746,13 @@ impl Tracker {
         } else {
             live.telemetry.clear_job();
         }
-        live.print_state = self.state.clone();
+        // Bambu Lab reports a print you cancelled as FAILED, with the cancel
+        // error: the person sees it as cancelled. Print logging reads the
+        // tracker's own state, so it's unchanged.
+        live.print_state = match self.state.as_deref() {
+            Some("FAILED") if self.print_error == CANCELLED => Some("CANCELLED".into()),
+            _ => self.state.clone(),
+        };
         live.busy = active;
         live.paused = active && self.state.as_deref() == Some("PAUSE");
         live.job = self.name.clone();
@@ -1114,6 +1120,25 @@ mod tests {
         let mut live = Live::default();
         t.live_at(&mut live, 1_764_500_100);
         live
+    }
+
+    /// A cancelled print reads CANCELLED, a failed one FAILED.
+    #[test]
+    fn a_cancelled_print_is_not_called_failed() {
+        let mut t = Tracker::default();
+        t.report(
+            &json!({"print": {"gcode_state": "RUNNING", "subtask_name": "ring", "print_error": 0}}),
+        );
+        t.report(&json!({"print": {"gcode_state": "FAILED", "print_error": 50348044}}));
+        assert_eq!(live_of(&t).print_state.as_deref(), Some("CANCELLED"));
+        assert_eq!(t.state.as_deref(), Some("FAILED"));
+
+        let mut t = Tracker::default();
+        t.report(
+            &json!({"print": {"gcode_state": "RUNNING", "subtask_name": "ring", "print_error": 0}}),
+        );
+        t.report(&json!({"print": {"gcode_state": "FAILED", "print_error": 117473286}}));
+        assert_eq!(live_of(&t).print_state.as_deref(), Some("FAILED"));
     }
 
     /// A running or paused print is under way; a finished one isn't.
