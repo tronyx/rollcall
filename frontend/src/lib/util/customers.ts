@@ -18,6 +18,18 @@ export const CUSTOMER_SORTS = [
 ] as const;
 export type CustomerSort = (typeof CUSTOMER_SORTS)[number]['id'];
 
+type Named = { name: string; kind?: 'person' | 'business' | null; company?: string | null };
+
+/** What a customer goes by: a business by its name. */
+export function customerName(c: Named): string {
+	return (c.kind === 'business' && c.company) || c.name;
+}
+
+/** The person to deal with at a business, when one is named. */
+export function contactOf(c: Named): string | null {
+	return c.kind === 'business' && c.company && c.name !== c.company ? c.name : null;
+}
+
 /** Whether they owe anything, in any currency. */
 export function owes(c: Customer): boolean {
 	return Object.values(c.owed).some((v) => v > 0);
@@ -37,6 +49,7 @@ export function inCustomerView(c: Customer, view: string): boolean {
 export function customerMatches(c: Customer, q: string): boolean {
 	const hay = [
 		c.name,
+		c.company,
 		c.email,
 		c.phone,
 		c.notes,
@@ -63,7 +76,7 @@ function owedTotal(c: Customer): number {
 
 export function sortCustomers(list: Customer[], sort: CustomerSort): Customer[] {
 	const byName = (a: Customer, b: Customer) =>
-		a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+		customerName(a).localeCompare(customerName(b), undefined, { sensitivity: 'base' });
 	return [...list].sort((a, b) => {
 		if (sort === 'last') {
 			const x = a.last_ordered_on ?? '';

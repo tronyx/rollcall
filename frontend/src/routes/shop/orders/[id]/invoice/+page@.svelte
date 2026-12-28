@@ -84,7 +84,8 @@
 			>
 				{kind === 'Quote' ? 'For' : 'Bill to'}
 			</p>{/if}
-		<p class="font-semibold">{c.name}</p>
+		{#if c.company}<p class="font-semibold">{c.company}</p>{/if}
+		{#if c.name !== c.company}<p class={c.company ? '' : 'font-semibold'}>{c.name}</p>{/if}
 		{#if c.billing ?? c.address}
 			{#each addressLines(c.billing ?? c.address!).filter((l) => l !== c.name) as line, n (n)}
 				<p class="whitespace-pre-line">{line}</p>

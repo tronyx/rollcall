@@ -16,6 +16,7 @@
 	import { costs, dateOnly, money } from '#lib/util/format.ts';
 	import { addressLines, orderName, statusOf } from '#lib/util/orders.ts';
 	import { billsTo, shipsTo } from '#lib/util/addresses.ts';
+	import { contactOf, customerName } from '#lib/util/customers.ts';
 
 	const id = $derived(page.params.id ?? '');
 
@@ -157,12 +158,13 @@
 				class="flex size-12 shrink-0 items-center justify-center rounded-full bg-accent-100 font-mono text-base font-bold text-accent-800 ring-1 ring-accent-200 dark:bg-accent-950 dark:text-accent-200 dark:ring-accent-900"
 				aria-hidden="true"
 			>
-				{initials(c.name)}
+				{initials(customerName(c))}
 			</span>
 			<div class="min-w-0 flex-1">
-				<p class="eyebrow">Customer</p>
-				<h1 class="text-2xl font-semibold tracking-tight break-words">{c.name}</h1>
+				<p class="eyebrow">{c.kind === 'business' ? 'Business customer' : 'Customer'}</p>
+				<h1 class="text-2xl font-semibold tracking-tight break-words">{customerName(c)}</h1>
 				<p class="mt-1 flex flex-wrap gap-x-3 text-sm text-slate-600 dark:text-slate-300">
+					{#if contactOf(c)}<span>{contactOf(c)}</span>{/if}
 					{#if c.email}<a class="link-action" href="mailto:{c.email}">{c.email}</a>{/if}
 					{#if c.phone}<a class="link-action" href="tel:{c.phone}">{c.phone}</a>{/if}
 					{#if c.archived_at}<span>Archived</span>{/if}
@@ -194,7 +196,7 @@
 						</button>
 					{:else if deleting}
 						<ConfirmInline
-							message="Delete {c.name}?"
+							message="Delete {customerName(c)}?"
 							confirm="Delete"
 							{busy}
 							onconfirm={remove}

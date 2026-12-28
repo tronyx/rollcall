@@ -978,6 +978,8 @@ pub const TABLES: &[Table] = &[
             ("updated_at", Kind::Time),
             ("etsy_buyer_id", Kind::Text),
             ("archived_at", Kind::Time),
+            ("kind", Kind::Text),
+            ("company", Kind::Text),
         ],
     },
     Table {

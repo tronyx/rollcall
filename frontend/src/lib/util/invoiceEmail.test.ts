@@ -21,6 +21,15 @@ describe('fillTemplate', () => {
 		);
 	});
 
+	it('greets the person at a business, or the business when there is no one', () => {
+		const brand = {};
+		const maple = { name: 'Jo Park', kind: 'business' as const, company: 'Maple & Co.' };
+		expect(fillTemplate('Hi {customer},', order, maple, brand)).toBe('Hi Jo,');
+		expect(fillTemplate('Hi {customer},', order, { ...maple, name: 'Maple & Co.' }, brand)).toBe(
+			'Hi Maple & Co.,'
+		);
+	});
+
 	it('asks a quote for its total and leaves no gaps where details are missing', () => {
 		const quote = { ...order, status: 'quote' } as Order;
 		expect(fillTemplate(DEFAULT_SUBJECT, quote, null, {})).toBe('Quote #12');

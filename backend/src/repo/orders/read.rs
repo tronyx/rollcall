@@ -10,6 +10,8 @@ struct OrderRow {
     number: i32,
     customer_id: Option<Uuid>,
     customer_name: Option<String>,
+    customer_kind: Option<CustomerKind>,
+    customer_company: Option<String>,
     customer_email: Option<String>,
     customer_phone: Option<String>,
     customer_details: Option<String>,
@@ -175,6 +177,10 @@ fn details(r: &OrderRow, address: Option<&Address>, billing: Option<&Address>) -
     }
     CustomerDetails {
         name: r.customer_name.clone(),
+        company: r
+            .customer_company
+            .clone()
+            .filter(|_| r.customer_kind == Some(CustomerKind::Business)),
         email: r.customer_email.clone(),
         phone: r.customer_phone.clone(),
         address: address.map(ShipTo::from),
@@ -194,7 +200,8 @@ pub(super) async fn load(
     let rows: Vec<OrderRow> = pool
         .all(
             q(r#"
-        SELECT o.id, o.number, o.customer_id, c.name AS customer_name, c.email AS customer_email,
+        SELECT o.id, o.number, o.customer_id, c.name AS customer_name, c.kind AS customer_kind,
+               c.company AS customer_company, c.email AS customer_email,
                c.phone AS customer_phone, o.customer_details, o.address_id,
                o.billing_address_id, o.status,
                o.source,
@@ -486,11 +493,11 @@ pub(super) async fn load(
             id: r.id,
             number: r.number,
             customer_id: r.customer_id,
-            customer_name: if customer_details.copied_at.is_some() {
-                customer_details.name.clone()
-            } else {
-                r.customer_name
-            },
+            // What the order calls them: a business by its name.
+            customer_name: customer_details
+                .company
+                .clone()
+                .or_else(|| customer_details.name.clone()),
             customer_details,
             address,
             address_id: r.address_id,

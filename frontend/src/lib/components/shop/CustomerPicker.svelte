@@ -4,7 +4,7 @@
 	// typed.
 	import type { Customer } from '#lib/api/types.ts';
 	import Combobox from '#lib/components/Combobox.svelte';
-	import { customerMatches } from '#lib/util/customers.ts';
+	import { contactOf, customerMatches, customerName } from '#lib/util/customers.ts';
 	import { shipsTo } from '#lib/util/addresses.ts';
 
 	let {
@@ -48,7 +48,9 @@
 				: c.order_count === 1
 					? '1 order'
 					: `${c.order_count} orders`;
-		return [c.email || c.phone || place(c) || 'no email', orders].join(' · ');
+		return [contactOf(c), c.email || c.phone || place(c) || 'no email', orders]
+			.filter(Boolean)
+			.join(' · ');
 	}
 </script>
 
@@ -59,7 +61,7 @@
 	{value}
 	{onpick}
 	label="Customer"
-	shown={current?.name ?? 'No customer'}
+	shown={current ? customerName(current) : 'No customer'}
 	searching="Type a name, email or phone…"
 	none="No customer"
 	nothing={(q) => `No customer matches "${q}".`}
@@ -69,7 +71,7 @@
 >
 	{#snippet option(c: Customer)}
 		<span class="min-w-0 flex-1">
-			<span class="block truncate">{c.name}</span>
+			<span class="block truncate">{customerName(c)}</span>
 			<span class="block truncate text-xs text-slate-600 dark:text-slate-400">{about(c)}</span>
 		</span>
 	{/snippet}

@@ -2563,6 +2563,70 @@ async fn a_customer_has_default_addresses() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
+/// A business has its name in `company`, and `name` is who to deal with
+/// there, or the business again when no one is given. Orders lead with the
+/// business; an order past Quote keeps it with the rest.
+#[tokio::test]
+async fn a_customer_can_be_a_business() {
+    let app = app(test_db().await).await;
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/customers",
+        Some(json!({ "name": "Jo", "kind": "business" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, c) = call(
+        &app,
+        Method::POST,
+        "/customers",
+        Some(json!({ "name": "", "kind": "business", "company": " Maple & Co. " })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{c}");
+    assert_eq!(c["kind"], "business");
+    assert_eq!(c["company"], "Maple & Co.");
+    assert_eq!(c["name"], "Maple & Co.");
+    let id = c["id"].as_str().unwrap().to_string();
+    // A contact; left out, the kind and business stay.
+    let (_, c) = call(
+        &app,
+        Method::PUT,
+        &format!("/customers/{id}"),
+        Some(json!({ "name": "Jo Park" })),
+    )
+    .await;
+    assert_eq!(
+        (c["kind"].clone(), c["company"].clone()),
+        (json!("business"), json!("Maple & Co."))
+    );
+    assert_eq!(c["name"], "Jo Park");
+    let (_, o) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(json!({ "customer_id": id, "status": "confirmed",
+                     "items": [{ "description": "Sign", "unit_price": 30 }] })),
+    )
+    .await;
+    assert_eq!(o["customer_name"], "Maple & Co.", "{o}");
+    assert_eq!(o["customer_details"]["company"], "Maple & Co.");
+    assert_eq!(o["customer_details"]["name"], "Jo Park");
+    // A person has no business.
+    let (_, c) = call(
+        &app,
+        Method::POST,
+        "/customers",
+        Some(json!({ "name": "Robin", "company": "Ignored Ltd" })),
+    )
+    .await;
+    assert_eq!(
+        (c["kind"].clone(), c["company"].clone()),
+        (json!("person"), Value::Null)
+    );
+}
+
 /// Merging one customer into another moves their orders, addresses and
 /// Etsy ids to the one kept, fills what it lacks, adds their notes, and
 /// removes them. It can't merge someone into themselves or someone else's.

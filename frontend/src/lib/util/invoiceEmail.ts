@@ -19,11 +19,19 @@ export const PLACEHOLDERS = [
 	['{due}', 'what is left to pay']
 ] as const;
 
+/** Who an email greets: a person by their first name, the person at a
+ * business the same way, or the business when no one is named there. */
+function greeted(c: Parameters<typeof fillTemplate>[2]): string {
+	if (!c) return '';
+	if (c.kind === 'business' && c.company && c.name === c.company) return c.company;
+	return c.name.split(' ')[0] ?? '';
+}
+
 /** `template` with the order's details in place of the placeholders. */
 export function fillTemplate(
 	template: string,
 	order: Order,
-	customer: Pick<Customer, 'name'> | null,
+	customer: (Pick<Customer, 'name'> & Partial<Pick<Customer, 'kind' | 'company'>>) | null,
 	brand: Pick<InvoiceSettings, 'business_name'>
 ): string {
 	const kind = invoiceKind(order);
@@ -31,7 +39,7 @@ export function fillTemplate(
 		Kind: kind,
 		kind: kind.toLowerCase(),
 		number: orderName(order),
-		customer: customer?.name?.split(' ')[0] ?? '',
+		customer: greeted(customer),
 		business: brand.business_name ?? '',
 		total: money(order.total, order.currency),
 		due: money(Math.max(0, invoiceDue(order)), order.currency)

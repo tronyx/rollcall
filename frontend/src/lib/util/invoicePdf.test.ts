@@ -146,6 +146,16 @@ describe('invoicePdf', () => {
 		expect(raw).not.toContain('Just for me');
 	});
 
+	it('leads with a business, with who to deal with there', async () => {
+		const business = {
+			...order,
+			customer_details: { ...order.customer_details, company: 'Maple & Co.' }
+		};
+		const raw = (await invoicePdf({ order: business, brand: {}, methods })).output();
+		expect(raw).toContain('Maple & Co.');
+		expect(raw).toContain('Pat Doe');
+	});
+
 	it('bills one address and ships to another', async () => {
 		const billed = {
 			...order,

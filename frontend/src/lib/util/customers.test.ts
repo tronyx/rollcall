@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { Customer } from '#lib/api/types.ts';
-import { customerMatches, CUSTOMER_VIEWS, inCustomerView, sortCustomers } from './customers.ts';
+import {
+	customerMatches,
+	CUSTOMER_VIEWS,
+	inCustomerView,
+	sortCustomers,
+	contactOf,
+	customerName
+} from './customers.ts';
 
 function c(over: Partial<Customer>): Customer {
 	return {
@@ -92,5 +99,21 @@ describe('customer sorting', () => {
 
 	it('by most owed', () => {
 		expect(sortCustomers([b, a, z], 'owed').map((x) => x.id)).toEqual(['z', 'a', 'b']);
+	});
+});
+
+describe('a business customer', () => {
+	const maple = {
+		name: 'Jo Park',
+		kind: 'business' as const,
+		company: 'Maple & Co.'
+	};
+
+	it('goes by the business, with the person to deal with there', () => {
+		expect(customerName(maple)).toBe('Maple & Co.');
+		expect(contactOf(maple)).toBe('Jo Park');
+		expect(contactOf({ ...maple, name: 'Maple & Co.' })).toBeNull();
+		expect(customerName({ name: 'Robin', kind: 'person', company: null })).toBe('Robin');
+		expect(contactOf({ name: 'Robin', kind: 'person', company: null })).toBeNull();
 	});
 });

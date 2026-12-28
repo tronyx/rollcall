@@ -4803,17 +4803,24 @@ export interface components {
              *     if they aren't.
              */
             archived_at: string | null;
+            /** @description A business's name; null for a person. */
+            company: string | null;
             /** Format: date-time */
             created_at: string;
             email: string | null;
             /** Format: uuid */
             id: string;
+            kind: components["schemas"]["CustomerKind"];
             /**
              * Format: date
              * @description The day of their latest order, leaving out quotes and cancelled
              *     orders; null with none.
              */
             last_ordered_on: string | null;
+            /**
+             * @description A person's name; for a business, who to deal with there (the
+             *     business's name again when there's no one in particular).
+             */
             name: string;
             notes: string | null;
             /**
@@ -4853,6 +4860,8 @@ export interface components {
         CustomerDetails: {
             address: components["schemas"]["ShipTo"] | null;
             billing: components["schemas"]["ShipTo"] | null;
+            /** @description The business, for one; the invoice leads with it. */
+            company: string | null;
             /**
              * Format: date-time
              * @description When they were copied onto the order; null while they follow the
@@ -4863,6 +4872,11 @@ export interface components {
             name: string | null;
             phone: string | null;
         };
+        /**
+         * @description Whether a customer is a person or a business.
+         * @enum {string}
+         */
+        CustomerKind: "person" | "business";
         /** @description A customer who may be the same person. */
         CustomerMatch: {
             customer: components["schemas"]["Customer"];
@@ -6276,7 +6290,14 @@ export interface components {
              *     address is changed on its own.
              */
             addresses?: components["schemas"]["NewAddress"][];
+            /** @description A business's name, needed for one; a person's is ignored. */
+            company?: string | null;
             email?: string | null;
+            kind?: components["schemas"]["CustomerKind"] | null;
+            /**
+             * @description For a business, who to deal with there; left empty, the business's
+             *     name.
+             */
             name: string;
             notes?: string | null;
             phone?: string | null;
