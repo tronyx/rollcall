@@ -23,6 +23,13 @@ describe('ShopMenu', () => {
 		expect(screen.getByRole('link', { name: 'Customers' }).getAttribute('aria-current')).toBeNull();
 	});
 
+	it("marks Customers on a customer's own page", () => {
+		render(ShopMenu, { route: '/shop/customers/[id]' });
+		expect(screen.getByRole('link', { name: 'Customers' }).getAttribute('aria-current')).toBe(
+			'page'
+		);
+	});
+
 	it('takes you to Settings for the shop setup', () => {
 		render(ShopMenu, { route: '/shop/sales' });
 		expect(screen.getByRole('link', { name: 'Shop settings' }).getAttribute('href')).toBe(

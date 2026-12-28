@@ -256,3 +256,44 @@ describe("a confirmed order's customer details", () => {
 		expect(await screen.findByText(/keeps Ada Lovelace's details as of/)).toBeTruthy();
 	});
 });
+
+describe("a saved order's customer", () => {
+	afterEach(() => {
+		session.user = null;
+		where.params.id = 'new';
+		vi.unstubAllGlobals();
+	});
+
+	it('links to their page', async () => {
+		where.params.id = 'o1';
+		session.user = { id: 'u1', username: 'me', role: 'admin' } as never;
+		fakeServer(({ method, path }) => {
+			if (method === 'GET' && path === '/orders/o1')
+				return { status: 200, body: { ...order(2, 'confirmed'), customer_id: 'c1' } };
+			if (path === '/customers')
+				return [
+					{
+						id: 'c1',
+						name: 'Dana',
+						email: null,
+						phone: null,
+						notes: null,
+						addresses: [],
+						created_at: '2026-12-01T10:00:00Z',
+						archived_at: null,
+						order_count: 1,
+						open_orders: 1,
+						last_ordered_on: null,
+						spent: {},
+						paid: {},
+						owed: {}
+					}
+				];
+			if (path.startsWith('/settings')) return { default_currency: 'USD' };
+			return [];
+		});
+		render(Page);
+		const link = await screen.findByRole('link', { name: "Dana's page ›" });
+		expect(link.getAttribute('href')).toBe('/shop/customers/[id]');
+	});
+});

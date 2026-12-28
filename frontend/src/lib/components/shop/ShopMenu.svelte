@@ -21,7 +21,7 @@
 			href: resolve('/shop/customers'),
 			label: 'Customers',
 			icon: 'user',
-			on: (id) => id === '/shop/customers'
+			on: (id) => id.startsWith('/shop/customers')
 		},
 		{
 			href: resolve('/shop/sales'),
