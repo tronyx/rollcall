@@ -4637,17 +4637,39 @@ export interface components {
             email: string | null;
             /** Format: uuid */
             id: string;
+            /**
+             * Format: date
+             * @description The day of their latest order, leaving out quotes and cancelled
+             *     orders; null with none.
+             */
+            last_ordered_on: string | null;
             name: string;
             notes: string | null;
+            /**
+             * Format: int64
+             * @description Orders being worked on: confirmed and not yet shipped or completed.
+             */
+            open_orders: number;
             /**
              * Format: int64
              * @description Their orders, quotes and cancelled ones included.
              */
             order_count: number;
+            /**
+             * @description What is left to pay on those orders, by currency. Each order counts
+             *     on its own, so one paid too much doesn't lower this.
+             */
+            owed: {
+                [key: string]: number;
+            };
+            /** @description What was paid on those orders, less refunds, by currency. */
+            paid: {
+                [key: string]: number;
+            };
             phone: string | null;
             /**
              * @description What their orders came to, by currency, leaving out quotes and
-             *     cancelled orders.
+             *     cancelled orders: ordered, whether or not it was paid.
              */
             spent: {
                 [key: string]: number;

@@ -1891,6 +1891,14 @@
             "format": "uuid",
             "type": "string"
           },
+          "last_ordered_on": {
+            "description": "The day of their latest order, leaving out quotes and cancelled\norders; null with none.",
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "name": {
             "type": "string"
           },
@@ -1900,10 +1908,37 @@
               "null"
             ]
           },
+          "open_orders": {
+            "description": "Orders being worked on: confirmed and not yet shipped or completed.",
+            "format": "int64",
+            "type": "integer"
+          },
           "order_count": {
             "description": "Their orders, quotes and cancelled ones included.",
             "format": "int64",
             "type": "integer"
+          },
+          "owed": {
+            "additionalProperties": {
+              "format": "double",
+              "type": "number"
+            },
+            "description": "What is left to pay on those orders, by currency. Each order counts\non its own, so one paid too much doesn't lower this.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "paid": {
+            "additionalProperties": {
+              "format": "double",
+              "type": "number"
+            },
+            "description": "What was paid on those orders, less refunds, by currency.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
           },
           "phone": {
             "type": [
@@ -1916,7 +1951,7 @@
               "format": "double",
               "type": "number"
             },
-            "description": "What their orders came to, by currency, leaving out quotes and\ncancelled orders.",
+            "description": "What their orders came to, by currency, leaving out quotes and\ncancelled orders: ordered, whether or not it was paid.",
             "propertyNames": {
               "type": "string"
             },
@@ -1929,9 +1964,13 @@
           "created_at",
           "email",
           "id",
+          "last_ordered_on",
           "name",
           "notes",
+          "open_orders",
           "order_count",
+          "owed",
+          "paid",
           "phone",
           "spent"
         ],
