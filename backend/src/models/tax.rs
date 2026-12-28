@@ -89,3 +89,200 @@ pub struct NewTaxRate {
     pub checked_on: Option<NaiveDate>,
     pub parts: Vec<TaxRatePart>,
 }
+
+/// How an order's tax is set: typed as one amount, worked out from a rate,
+/// or none, for a reason.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TaxMode {
+    /// The one Tax amount typed on the order, as before tax was turned on.
+    #[default]
+    Manual,
+    /// Worked out from the rate the order copied.
+    Rate,
+    /// No tax, with the reason why.
+    Untaxed,
+}
+
+crate::text_enum!(TaxMode {
+    Manual => "manual", Rate => "rate", Untaxed => "untaxed"
+});
+
+/// Who collects an order's tax and pays it over.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TaxCollectedBy {
+    /// The shop.
+    #[default]
+    Seller,
+    /// The marketplace it was sold on, such as Etsy.
+    Marketplace,
+    /// It can't be told.
+    Unknown,
+}
+
+crate::text_enum!(TaxCollectedBy {
+    Seller => "seller", Marketplace => "marketplace", Unknown => "unknown"
+});
+
+/// Why an order has no tax.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum UntaxedReason {
+    /// Bought to sell on.
+    Resale,
+    /// A charity, school or government.
+    ExemptBuyer,
+    /// Sent to a place the shop isn't registered to collect tax in.
+    NotRegisteredThere,
+    /// The shop isn't registered to collect tax.
+    NotRegistered,
+    /// Sent abroad.
+    Export,
+    /// A business in another EU country.
+    EuBusiness,
+    /// The customer accounts for the tax themselves.
+    ReverseCharge,
+    /// Another reason, said in the note.
+    Other,
+}
+
+crate::text_enum!(UntaxedReason {
+    Resale => "resale", ExemptBuyer => "exempt_buyer",
+    NotRegisteredThere => "not_registered_there", NotRegistered => "not_registered",
+    Export => "export", EuBusiness => "eu_business", ReverseCharge => "reverse_charge",
+    Other => "other"
+});
+
+/// Where an order's rate came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TaxRateSource {
+    /// Copied from one of the shop's saved rates.
+    Saved,
+    /// Typed for this order.
+    Typed,
+}
+
+crate::text_enum!(TaxRateSource { Saved => "saved", Typed => "typed" });
+
+/// `tax_details` on `POST /api/orders` and `PUT /api/orders/{id}`: how the
+/// order's tax is set. Left out, a new order has the `tax` sent (or none),
+/// and a saved one keeps how its tax was set: one worked out from a rate is
+/// worked out again from its copy, unless a different `tax` is sent, which
+/// becomes the order's own typed amount.
+#[derive(Debug, Clone, Default, Deserialize, utoipa::ToSchema)]
+pub struct TaxChoice {
+    pub mode: TaxMode,
+    /// With `rate`: a saved rate to copy as it is now. Left out, the order's
+    /// own copy, or the `parts` sent.
+    #[serde(default)]
+    pub rate_id: Option<Uuid>,
+    /// With `rate`: a rate typed for this order, in one to eight parts.
+    #[serde(default)]
+    pub parts: Option<Vec<TaxRatePart>>,
+    /// With `rate`, in place of the rate's own: its name, what invoices call
+    /// it, and its three switches.
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub label: Option<String>,
+    #[serde(default)]
+    pub prices_include: Option<bool>,
+    #[serde(default)]
+    pub shipping_taxed: Option<bool>,
+    #[serde(default)]
+    pub round_each: Option<bool>,
+    /// With `untaxed`: why. `other` needs a note.
+    #[serde(default)]
+    pub untaxed_reason: Option<UntaxedReason>,
+    #[serde(default)]
+    pub untaxed_note: Option<String>,
+}
+
+/// One part of an order's rate, with what it was worked out on.
+#[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
+pub struct OrderTaxPart {
+    pub name: String,
+    pub rate: Decimal,
+    pub taxable_amount: Decimal,
+    pub tax_amount: Decimal,
+}
+
+/// An order's own copy of the rate it uses, or why it has no tax. Changing
+/// or deleting the saved rate changes none of it.
+#[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
+pub struct OrderTax {
+    /// The saved rate it was copied from, while that's kept.
+    pub rate_id: Option<Uuid>,
+    pub name: String,
+    pub label: String,
+    /// Null for an order with no tax.
+    pub source: Option<TaxRateSource>,
+    pub prices_include: bool,
+    pub shipping_taxed: bool,
+    pub round_each: bool,
+    /// Where it was sold to, when the rate was picked.
+    pub country: Option<String>,
+    pub region: Option<String>,
+    pub postal_code: Option<String>,
+    pub parts: Vec<OrderTaxPart>,
+    /// The parts added up.
+    pub total_rate: Decimal,
+    /// The shipping after its share of the discount, and its tax.
+    pub shipping_net: Option<Decimal>,
+    pub shipping_tax: Option<Decimal>,
+    pub untaxed_reason: Option<UntaxedReason>,
+    pub untaxed_note: Option<String>,
+    /// The shop's tax ID when the tax was set.
+    pub seller_tax_id: Option<String>,
+    /// The tax was typed over the one worked out: the order is `manual`,
+    /// and this is kept to go back to.
+    pub changed_by_hand: bool,
+}
+
+/// The rate `POST /api/orders/totals` suggests for an order's address and
+/// delivery, or why it has none.
+#[derive(Debug, Clone, Default, Serialize, utoipa::ToSchema)]
+pub struct TaxSuggestion {
+    pub rate: Option<TaxRate>,
+    /// Rates that fit as well as each other, for the seller to pick from.
+    pub ties: Vec<TaxRate>,
+    /// Why there's no suggestion, to show.
+    pub message: Option<String>,
+}
+
+/// One item's share in `POST /api/orders/totals`, in the order sent.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct ItemTotals {
+    pub taxable: bool,
+    /// Its share of the discount and of the tax, when worked out.
+    pub discount_share: Option<Decimal>,
+    pub tax_amount: Option<Decimal>,
+}
+
+/// `POST /api/orders/totals`: what an order would come to. Saves nothing.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct OrderTotals {
+    pub subtotal: Decimal,
+    pub discount: Decimal,
+    pub shipping: Decimal,
+    /// Tax added on top.
+    pub tax: Decimal,
+    /// Tax already inside the prices.
+    pub tax_included: Decimal,
+    pub total: Decimal,
+    pub before_tax: Decimal,
+    pub tax_mode: TaxMode,
+    pub tax_details: Option<OrderTax>,
+    pub items: Vec<ItemTotals>,
+    /// Only while tax is on in Shop settings.
+    pub suggestion: Option<TaxSuggestion>,
+}
+
+/// `POST /api/orders/totals?order_id=`: the order being changed, whose own
+/// rate copy a preview uses.
+#[derive(Debug, Clone, Deserialize, utoipa::IntoParams)]
+pub struct TotalsQuery {
+    pub order_id: Option<Uuid>,
+}

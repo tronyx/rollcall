@@ -4053,6 +4053,35 @@
         },
         "type": "object"
       },
+      "ItemTotals": {
+        "description": "One item's share in `POST /api/orders/totals`, in the order sent.",
+        "properties": {
+          "discount_share": {
+            "description": "Its share of the discount and of the tax, when worked out.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "tax_amount": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "taxable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "discount_share",
+          "tax_amount",
+          "taxable"
+        ],
+        "type": "object"
+      },
       "Job": {
         "description": "A background job, as the API gives it.",
         "properties": {
@@ -6307,8 +6336,23 @@
             ]
           },
           "tax": {
+            "description": "Tax added on top, typed. Left out, a new order has none and a saved\none keeps its own (see `tax_details`).",
             "format": "double",
-            "type": "number"
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "tax_details": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TaxChoice",
+                "description": "How the tax is set; see `TaxChoice`."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "tracking": {
             "type": [
@@ -6371,6 +6415,13 @@
           "quantity": {
             "format": "int32",
             "type": "integer"
+          },
+          "taxable": {
+            "description": "Whether a worked-out tax covers it. Left out, a new item is taxed and\none already saved keeps its own.",
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "unit_price": {
             "format": "double",
@@ -6933,6 +6984,11 @@
             "format": "double",
             "type": "number"
           },
+          "before_tax": {
+            "description": "The total without its tax, added or included.",
+            "format": "double",
+            "type": "number"
+          },
           "billing_address": {
             "oneOf": [
               {
@@ -7117,6 +7173,28 @@
             "format": "double",
             "type": "number"
           },
+          "tax_collected_by": {
+            "$ref": "#/components/schemas/TaxCollectedBy"
+          },
+          "tax_details": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OrderTax",
+                "description": "The order's copy of its rate, or why it has no tax. Null for an order\nwhose tax was only ever typed."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tax_included": {
+            "description": "Tax already inside the prices, so not added to the total.",
+            "format": "double",
+            "type": "number"
+          },
+          "tax_mode": {
+            "$ref": "#/components/schemas/TaxMode"
+          },
           "total": {
             "description": "subtotal - discount + shipping + tax.",
             "format": "double",
@@ -7144,6 +7222,7 @@
           "amount_paid",
           "archived_at",
           "balance",
+          "before_tax",
           "billing_address",
           "billing_address_id",
           "carrier",
@@ -7176,6 +7255,10 @@
           "status",
           "subtotal",
           "tax",
+          "tax_collected_by",
+          "tax_details",
+          "tax_included",
+          "tax_mode",
           "total",
           "tracking",
           "updated_at",
@@ -7374,6 +7457,14 @@
           "description": {
             "type": "string"
           },
+          "discount_share": {
+            "description": "Its share of the discount and of the tax, while the order's tax is\nworked out from a rate.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "filament_id": {
             "description": "The filament to print it in, if chosen.",
             "format": "uuid",
@@ -7443,6 +7534,17 @@
             "format": "int32",
             "type": "integer"
           },
+          "tax_amount": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "taxable": {
+            "description": "Whether a worked-out tax covers it.",
+            "type": "boolean"
+          },
           "unit_price": {
             "format": "double",
             "type": "number"
@@ -7451,6 +7553,7 @@
         "required": [
           "color_hex",
           "description",
+          "discount_share",
           "filament_id",
           "filament_name",
           "id",
@@ -7463,6 +7566,8 @@
           "printed_by_hand",
           "prints",
           "quantity",
+          "tax_amount",
+          "taxable",
           "unit_price"
         ],
         "type": "object"
@@ -7562,6 +7667,165 @@
         ],
         "type": "string"
       },
+      "OrderTax": {
+        "description": "An order's own copy of the rate it uses, or why it has no tax. Changing\nor deleting the saved rate changes none of it.",
+        "properties": {
+          "changed_by_hand": {
+            "description": "The tax was typed over the one worked out: the order is `manual`,\nand this is kept to go back to.",
+            "type": "boolean"
+          },
+          "country": {
+            "description": "Where it was sold to, when the rate was picked.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/OrderTaxPart"
+            },
+            "type": "array"
+          },
+          "postal_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "prices_include": {
+            "type": "boolean"
+          },
+          "rate_id": {
+            "description": "The saved rate it was copied from, while that's kept.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "region": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "round_each": {
+            "type": "boolean"
+          },
+          "seller_tax_id": {
+            "description": "The shop's tax ID when the tax was set.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "shipping_net": {
+            "description": "The shipping after its share of the discount, and its tax.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "shipping_tax": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "shipping_taxed": {
+            "type": "boolean"
+          },
+          "source": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TaxRateSource",
+                "description": "Null for an order with no tax."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "total_rate": {
+            "description": "The parts added up.",
+            "format": "double",
+            "type": "number"
+          },
+          "untaxed_note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "untaxed_reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UntaxedReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "changed_by_hand",
+          "country",
+          "label",
+          "name",
+          "parts",
+          "postal_code",
+          "prices_include",
+          "rate_id",
+          "region",
+          "round_each",
+          "seller_tax_id",
+          "shipping_net",
+          "shipping_tax",
+          "shipping_taxed",
+          "source",
+          "total_rate",
+          "untaxed_note",
+          "untaxed_reason"
+        ],
+        "type": "object"
+      },
+      "OrderTaxPart": {
+        "description": "One part of an order's rate, with what it was worked out on.",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "rate": {
+            "format": "double",
+            "type": "number"
+          },
+          "tax_amount": {
+            "format": "double",
+            "type": "number"
+          },
+          "taxable_amount": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "rate",
+          "tax_amount",
+          "taxable_amount"
+        ],
+        "type": "object"
+      },
       "OrderText": {
         "properties": {
           "text": {
@@ -7570,6 +7834,85 @@
         },
         "required": [
           "text"
+        ],
+        "type": "object"
+      },
+      "OrderTotals": {
+        "description": "`POST /api/orders/totals`: what an order would come to. Saves nothing.",
+        "properties": {
+          "before_tax": {
+            "format": "double",
+            "type": "number"
+          },
+          "discount": {
+            "format": "double",
+            "type": "number"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ItemTotals"
+            },
+            "type": "array"
+          },
+          "shipping": {
+            "format": "double",
+            "type": "number"
+          },
+          "subtotal": {
+            "format": "double",
+            "type": "number"
+          },
+          "suggestion": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TaxSuggestion",
+                "description": "Only while tax is on in Shop settings."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tax": {
+            "description": "Tax added on top.",
+            "format": "double",
+            "type": "number"
+          },
+          "tax_details": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OrderTax"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tax_included": {
+            "description": "Tax already inside the prices.",
+            "format": "double",
+            "type": "number"
+          },
+          "tax_mode": {
+            "$ref": "#/components/schemas/TaxMode"
+          },
+          "total": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "before_tax",
+          "discount",
+          "items",
+          "shipping",
+          "subtotal",
+          "suggestion",
+          "tax",
+          "tax_details",
+          "tax_included",
+          "tax_mode",
+          "total"
         ],
         "type": "object"
       },
@@ -12098,6 +12441,102 @@
         ],
         "type": "object"
       },
+      "TaxChoice": {
+        "description": "`tax_details` on `POST /api/orders` and `PUT /api/orders/{id}`: how the\norder's tax is set. Left out, a new order has the `tax` sent (or none),\nand a saved one keeps how its tax was set: one worked out from a rate is\nworked out again from its copy, unless a different `tax` is sent, which\nbecomes the order's own typed amount.",
+        "properties": {
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mode": {
+            "$ref": "#/components/schemas/TaxMode"
+          },
+          "name": {
+            "description": "With `rate`, in place of the rate's own: its name, what invoices call\nit, and its three switches.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "parts": {
+            "description": "With `rate`: a rate typed for this order, in one to eight parts.",
+            "items": {
+              "$ref": "#/components/schemas/TaxRatePart"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "prices_include": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "rate_id": {
+            "description": "With `rate`: a saved rate to copy as it is now. Left out, the order's\nown copy, or the `parts` sent.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "round_each": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "shipping_taxed": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "untaxed_note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "untaxed_reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UntaxedReason",
+                "description": "With `untaxed`: why. `other` needs a note."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "type": "object"
+      },
+      "TaxCollectedBy": {
+        "description": "Who collects an order's tax and pays it over.",
+        "enum": [
+          "seller",
+          "marketplace",
+          "unknown"
+        ],
+        "type": "string"
+      },
+      "TaxMode": {
+        "description": "How an order's tax is set: typed as one amount, worked out from a rate,\nor none, for a reason.",
+        "enum": [
+          "manual",
+          "rate",
+          "untaxed"
+        ],
+        "type": "string"
+      },
       "TaxRate": {
         "description": "A tax rate the shop keeps, as `GET /api/orders/tax-rates` lists it.",
         "properties": {
@@ -12213,6 +12652,14 @@
         ],
         "type": "object"
       },
+      "TaxRateSource": {
+        "description": "Where an order's rate came from.",
+        "enum": [
+          "saved",
+          "typed"
+        ],
+        "type": "string"
+      },
       "TaxSettings": {
         "description": "`GET` and `PUT /api/orders/tax`: whether the shop works tax out from\nsaved rates, and what its invoices say about it. Off, an order has the\none Tax amount typed on it and nothing else.",
         "properties": {
@@ -12240,6 +12687,41 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "TaxSuggestion": {
+        "description": "The rate `POST /api/orders/totals` suggests for an order's address and\ndelivery, or why it has none.",
+        "properties": {
+          "message": {
+            "description": "Why there's no suggestion, to show.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rate": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TaxRate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ties": {
+            "description": "Rates that fit as well as each other, for the seller to pick from.",
+            "items": {
+              "$ref": "#/components/schemas/TaxRate"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "message",
+          "rate",
+          "ties"
+        ],
         "type": "object"
       },
       "TestEmail": {
@@ -12531,6 +13013,20 @@
           "verified_at"
         ],
         "type": "object"
+      },
+      "UntaxedReason": {
+        "description": "Why an order has no tax.",
+        "enum": [
+          "resale",
+          "exempt_buyer",
+          "not_registered_there",
+          "not_registered",
+          "export",
+          "eu_business",
+          "reverse_charge",
+          "other"
+        ],
+        "type": "string"
       },
       "UpdateAdminSettings": {
         "description": "`PUT /api/admin/settings`: the settings to change; the rest stay.",
@@ -22759,6 +23255,64 @@
           }
         ],
         "summary": "Bring back an archived tax rate",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/totals": {
+      "post": {
+        "description": "Takes an order as `POST /api/orders` and `PUT /api/orders/{id}` do, and answers what it would come to: its tax worked out as it would be saved, and, while tax is on, the saved rate its address and delivery suggest. Saves nothing. With `order_id`, the order being changed, whose own copy of its rate it uses.",
+        "operationId": "orders_order_totals",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "order_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewOrder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderTotals"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Preview an order's totals",
         "tags": [
           "Orders"
         ]

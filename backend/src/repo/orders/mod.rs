@@ -50,6 +50,7 @@ mod details;
 mod documents;
 mod history;
 mod members;
+mod order_tax;
 mod payments;
 mod read;
 mod settings;

@@ -366,6 +366,12 @@ pub struct OrderLine {
     /// counted print.
     pub printed_by_hand: i32,
     pub prints: Vec<OrderPrint>,
+    /// Whether a worked-out tax covers it.
+    pub taxable: bool,
+    /// Its share of the discount and of the tax, while the order's tax is
+    /// worked out from a rate.
+    pub discount_share: Option<Decimal>,
+    pub tax_amount: Option<Decimal>,
 }
 
 /// One change of an order's status.
@@ -403,6 +409,13 @@ pub struct Order {
     /// What the customer pays for shipping.
     pub shipping: Decimal,
     pub tax: Decimal,
+    /// Tax already inside the prices, so not added to the total.
+    pub tax_included: Decimal,
+    pub tax_mode: crate::models::TaxMode,
+    pub tax_collected_by: crate::models::TaxCollectedBy,
+    /// The order's copy of its rate, or why it has no tax. Null for an order
+    /// whose tax was only ever typed.
+    pub tax_details: Option<crate::models::OrderTax>,
     /// The day it was placed, which sales and its invoice go by: an Etsy
     /// order's receipt day, otherwise the day it was made unless changed.
     pub ordered_on: NaiveDate,
@@ -429,6 +442,8 @@ pub struct Order {
     pub subtotal: Decimal,
     /// subtotal - discount + shipping + tax.
     pub total: Decimal,
+    /// The total without its tax, added or included.
+    pub before_tax: Decimal,
     /// How many pieces the items ask for, and how many are printed.
     pub pieces: i32,
     pub printed: i32,
@@ -537,6 +552,10 @@ pub struct NewOrderLine {
     #[serde(default)]
     pub unit_price: Decimal,
     pub notes: Option<String>,
+    /// Whether a worked-out tax covers it. Left out, a new item is taxed and
+    /// one already saved keeps its own.
+    #[serde(default)]
+    pub taxable: Option<bool>,
 }
 
 fn one() -> i32 {
@@ -564,8 +583,13 @@ pub struct NewOrder {
     pub discount: Decimal,
     #[serde(default)]
     pub shipping: Decimal,
+    /// Tax added on top, typed. Left out, a new order has none and a saved
+    /// one keeps its own (see `tax_details`).
     #[serde(default)]
-    pub tax: Decimal,
+    pub tax: Option<Decimal>,
+    /// How the tax is set; see `TaxChoice`.
+    #[serde(default)]
+    pub tax_details: Option<crate::models::TaxChoice>,
     /// The day it was placed. Left out, a new order has today in UTC and
     /// one already saved keeps its own.
     #[serde(default)]

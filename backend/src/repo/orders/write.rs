@@ -4,8 +4,10 @@
 use super::{
     details,
     history::{self, By},
+    order_tax::{self, TaxLine},
     *,
 };
+use crate::models::{ItemTotals, OrderTotals};
 use serde_json::json;
 
 struct CleanItem {
@@ -17,6 +19,7 @@ struct CleanItem {
     plates: Option<i32>,
     unit_price: Decimal,
     notes: Option<String>,
+    taxable: Option<bool>,
 }
 
 /// The most plates a piece of an item is printed on.
@@ -44,6 +47,7 @@ fn clean_item(i: &NewOrderLine) -> AppResult<CleanItem> {
         plates: i.plates,
         unit_price: money(i.unit_price, "an item's price")?,
         notes: text(i.notes.as_deref(), "an item's notes", 2000)?,
+        taxable: i.taxable,
     })
 }
 
@@ -202,8 +206,24 @@ async fn write(tx: &mut Tx, by: By, id: Uuid, input: &NewOrder, created: bool) -
         .map(|i| Decimal::from(i.quantity) * i.unit_price)
         .sum();
     let shipping = money(input.shipping, "shipping")?;
-    let tax = money(input.tax, "tax")?;
-    // Up to the whole total, shipping and tax included, so an order can be free.
+    let existing = (!created).then_some(id);
+    let taxable = taxable_items(tx, existing, &items).await?;
+    let (_, place) = order_tax::place_of(tx, existing, input).await?;
+    let worked = order_tax::work_out(
+        tx,
+        me,
+        existing,
+        input,
+        &tax_lines(&items, &taxable),
+        discount,
+        shipping,
+        &currency,
+        place.as_ref(),
+    )
+    .await?;
+    let tax = worked.tax;
+    // Typed, up to the whole total, shipping and tax included, so an order
+    // can be free. (Worked out, it's at most the items and shipping.)
     if discount > subtotal + shipping + tax {
         return Err(AppError::BadRequest(
             "The discount is more than the order comes to, with shipping and tax.".into(),
@@ -344,10 +364,12 @@ async fn write(tx: &mut Tx, by: By, id: Uuid, input: &NewOrder, created: bool) -
         tx.run(q("DELETE FROM order_items WHERE id = $1").bind(*gone))
             .await?;
     }
-    for (n, i) in items.into_iter().enumerate() {
+    let mut item_ids = Vec::with_capacity(items.len());
+    for (n, (i, taxed)) in items.into_iter().zip(taxable).enumerate() {
         let sort_order = n as i32;
         match i.id.filter(|i| kept.contains(i)) {
             Some(item) => {
+                item_ids.push((item, taxed));
                 tx.run(
                     q(r#"
                     UPDATE order_items SET sort_order = $2, description = $3, model_id = $4,
@@ -368,13 +390,15 @@ async fn write(tx: &mut Tx, by: By, id: Uuid, input: &NewOrder, created: bool) -
                 .await?;
             }
             None => {
+                let item = new_id();
+                item_ids.push((item, taxed));
                 tx.run(
                     q(r#"
                     INSERT INTO order_items (id, order_id, sort_order, description, model_id,
                                              filament_id, quantity, unit_price, notes, plates)
                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
                     "#)
-                    .bind(new_id())
+                    .bind(item)
                     .bind(id)
                     .bind(sort_order)
                     .bind(i.description)
@@ -389,6 +413,7 @@ async fn write(tx: &mut Tx, by: By, id: Uuid, input: &NewOrder, created: bool) -
             }
         }
     }
+    order_tax::keep(tx, id, &worked, &item_ids, at).await?;
     if input.paid {
         let (total, paid) = owed(tx, id).await?;
         if total > paid {
@@ -416,6 +441,154 @@ async fn write(tx: &mut Tx, by: By, id: Uuid, input: &NewOrder, created: bool) -
         history::record(tx, by, "order", id, Some(id), action, changes).await?;
     }
     Ok(())
+}
+
+/// Whether each item is taxed: as sent, or else as it was, or else it is.
+async fn taxable_items(
+    tx: &mut Tx,
+    existing: Option<Uuid>,
+    items: &[CleanItem],
+) -> AppResult<Vec<bool>> {
+    let known: HashMap<Uuid, bool> = match existing {
+        Some(id) => tx
+            .all::<(Uuid, Option<bool>)>(
+                q("SELECT id, taxable FROM order_items WHERE order_id = $1").bind(id),
+            )
+            .await?
+            .into_iter()
+            .map(|(i, t)| (i, t.unwrap_or(true)))
+            .collect(),
+        None => HashMap::new(),
+    };
+    Ok(items
+        .iter()
+        .map(|i| {
+            i.taxable
+                .or_else(|| i.id.and_then(|id| known.get(&id).copied()))
+                .unwrap_or(true)
+        })
+        .collect())
+}
+
+fn tax_lines(items: &[CleanItem], taxable: &[bool]) -> Vec<TaxLine> {
+    items
+        .iter()
+        .zip(taxable)
+        .map(|(i, t)| TaxLine {
+            quantity: i.quantity,
+            unit_price: i.unit_price,
+            taxable: *t,
+        })
+        .collect()
+}
+
+/// What an order would come to, saving nothing: `existing` is the order
+/// being changed, whose own copy of its rate it uses.
+pub async fn totals(
+    pool: &Db,
+    me: Uuid,
+    existing: Option<Uuid>,
+    input: &NewOrder,
+) -> AppResult<OrderTotals> {
+    if input.items.len() > MAX_ITEMS {
+        return Err(AppError::BadRequest(format!(
+            "an order holds at most {MAX_ITEMS} items"
+        )));
+    }
+    let items: Vec<CleanItem> = input
+        .items
+        .iter()
+        .map(clean_item)
+        .collect::<AppResult<_>>()?;
+    let mut tx = pool.begin().await?;
+    if let Some(id) = existing {
+        let found: Option<Uuid> = tx
+            .scalar_opt(
+                q("SELECT id FROM orders WHERE id = $1 AND owner_id = $2")
+                    .bind(id)
+                    .bind(me),
+            )
+            .await?;
+        if found.is_none() {
+            return Err(AppError::NotFound("order"));
+        }
+    }
+    if let Some(c) = input.customer_id {
+        yours(&mut tx, "customers", me, c, "customer").await?;
+    }
+    // An address is the order's customer's.
+    if let Some(a) = input.address_id {
+        let found: Option<Uuid> = tx
+            .scalar_opt(
+                q("SELECT id FROM customer_addresses WHERE id = $1 AND customer_id = $2")
+                    .bind(a)
+                    .bind(input.customer_id),
+            )
+            .await?;
+        if found.is_none() {
+            return Err(AppError::BadRequest(
+                "no such address for that customer".into(),
+            ));
+        }
+    }
+    let currency = match input.currency.as_deref().filter(|c| !c.trim().is_empty()) {
+        Some(c) => currency(c)?,
+        None => default_currency(&mut tx, me).await?,
+    };
+    let discount = money(input.discount, "a discount")?;
+    let shipping = money(input.shipping, "shipping")?;
+    let subtotal: Decimal = items
+        .iter()
+        .map(|i| Decimal::from(i.quantity) * i.unit_price)
+        .sum();
+    let taxable = taxable_items(&mut tx, existing, &items).await?;
+    let (delivery, place) = order_tax::place_of(&mut tx, existing, input).await?;
+    let w = order_tax::work_out(
+        &mut tx,
+        me,
+        existing,
+        input,
+        &tax_lines(&items, &taxable),
+        discount,
+        shipping,
+        &currency,
+        place.as_ref(),
+    )
+    .await?;
+    if discount > subtotal + shipping + w.tax {
+        return Err(AppError::BadRequest(
+            "The discount is more than the order comes to, with shipping and tax.".into(),
+        ));
+    }
+    let (enabled, _) = order_tax::shop_tax(&mut tx, me).await?;
+    let suggestion = if enabled {
+        let all = order_tax::all_rates(&mut tx, me).await?;
+        Some(order_tax::suggest(&all, delivery, place.as_ref()))
+    } else {
+        None
+    };
+    let total = subtotal - discount + shipping + w.tax;
+    Ok(OrderTotals {
+        subtotal,
+        discount,
+        shipping,
+        tax: w.tax,
+        tax_included: w.included,
+        total,
+        before_tax: total - w.tax - w.included,
+        tax_mode: w.mode,
+        items: taxable
+            .iter()
+            .enumerate()
+            .map(|(n, t)| ItemTotals {
+                taxable: *t,
+                discount_share: w.shares.as_ref().and_then(|(d, _)| d.get(n).copied()),
+                tax_amount: w.shares.as_ref().and_then(|(_, x)| x.get(n).copied()),
+            })
+            .collect(),
+        tax_details: w.details,
+        suggestion,
+    })
 }
 
 pub async fn create(pool: &Db, by: By, input: &NewOrder) -> AppResult<Order> {

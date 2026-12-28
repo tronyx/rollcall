@@ -914,6 +914,7 @@ fn item(t: &Transaction) -> NewOrderLine {
         plates: None,
         unit_price: t.price.dec(),
         notes: some(&t.sku).map(|s| clip(&format!("SKU {s}"), 2000)),
+        taxable: None,
     }
 }
 
@@ -932,6 +933,7 @@ async fn add(pool: &Db, me: Uuid, r: &Receipt) -> AppResult<()> {
             plates: None,
             unit_price: wrap,
             notes: None,
+            taxable: None,
         });
     }
     let shipment = r.shipment();
@@ -958,7 +960,8 @@ async fn add(pool: &Db, me: Uuid, r: &Receipt) -> AppResult<()> {
             currency: r.currency(),
             discount: dec(&r.discount_amt),
             shipping: dec(&r.total_shipping_cost),
-            tax: dec(&r.total_tax_cost) + dec(&r.total_vat_cost),
+            tax: Some(dec(&r.total_tax_cost) + dec(&r.total_vat_cost)),
+            tax_details: None,
             // The day it was bought, not the day it came in.
             ordered_on: at(r.created_timestamp).map(|d| d.date_naive()),
             due_date,

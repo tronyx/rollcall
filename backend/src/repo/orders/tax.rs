@@ -99,7 +99,7 @@ const RATE_COLUMNS: &str = "id, name, label, country, region, postal_prefixes, i
      prices_include, shipping_taxed, round_each, checked_on, archived_at";
 
 /// The rates of `me`'s shop, or the one `only` names, with their parts.
-async fn rates(pool: &Db, me: Uuid, only: Option<Uuid>) -> AppResult<Vec<TaxRate>> {
+pub(super) async fn rates(tx: &mut Tx, me: Uuid, only: Option<Uuid>) -> AppResult<Vec<TaxRate>> {
     let one = if only.is_some() { " AND id = $2" } else { "" };
     let mut query = q(format!(
         "SELECT {RATE_COLUMNS} FROM tax_rates WHERE owner_id = $1{one} \
@@ -109,8 +109,8 @@ async fn rates(pool: &Db, me: Uuid, only: Option<Uuid>) -> AppResult<Vec<TaxRate
     if let Some(id) = only {
         query = query.bind(id);
     }
-    let rows: Vec<RateRow> = pool.all(query).await?;
-    let parts: Vec<PartRow> = pool
+    let rows: Vec<RateRow> = tx.all(query).await?;
+    let parts: Vec<PartRow> = tx
         .all(
             q(
                 "SELECT p.tax_rate_id, p.name, p.rate FROM tax_rate_parts p \
@@ -155,11 +155,13 @@ async fn rates(pool: &Db, me: Uuid, only: Option<Uuid>) -> AppResult<Vec<TaxRate
 }
 
 pub async fn tax_rates(pool: &Db, me: Uuid) -> AppResult<Vec<TaxRate>> {
-    rates(pool, me, None).await
+    let mut tx = pool.begin().await?;
+    rates(&mut tx, me, None).await
 }
 
 async fn tax_rate(pool: &Db, me: Uuid, id: Uuid) -> AppResult<TaxRate> {
-    rates(pool, me, Some(id))
+    let mut tx = pool.begin().await?;
+    rates(&mut tx, me, Some(id))
         .await?
         .pop()
         .ok_or(AppError::NotFound("tax rate"))
