@@ -34,7 +34,7 @@ pub mod threemf;
 pub mod tls;
 pub mod ws;
 
-pub use crate::models::{LinkState, Live, Tray};
+pub use crate::models::{LinkState, Live, Telemetry, Tray};
 use crate::{
     db::Db,
     events::Events,
@@ -303,6 +303,7 @@ impl Connections {
         {
             let mut l = live.write().await;
             l.state = LinkState::Offline;
+            l.telemetry = Telemetry::default();
             l.message = Some(message.into());
         }
         let running = Running {

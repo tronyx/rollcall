@@ -21,6 +21,8 @@ struct OrderRow {
     shipping: Decimal,
     #[sqlx(try_from = "Dec")]
     tax: Decimal,
+    // Always set, but nullable so an older backup restores.
+    ordered_on: Option<NaiveDate>,
     due_date: Option<NaiveDate>,
     delivery_method: DeliveryMethod,
     paid_at: Option<DateTime<Utc>>,
@@ -162,8 +164,8 @@ pub(super) async fn load(
             q(r#"
         SELECT o.id, o.number, o.customer_id, c.name AS customer_name, o.address_id, o.status,
                o.source,
-               o.external_ref, o.currency, o.discount, o.shipping, o.tax, o.due_date,
-               o.delivery_method, o.paid_at, o.shipped_at, o.carrier, o.tracking, o.notes,
+               o.external_ref, o.currency, o.discount, o.shipping, o.tax, o.ordered_on,
+               o.due_date, o.delivery_method, o.paid_at, o.shipped_at, o.carrier, o.tracking, o.notes,
                o.invoice_note, o.created_at, o.updated_at, o.version
         FROM orders o
         LEFT JOIN customers c ON c.id = o.customer_id
@@ -445,6 +447,7 @@ pub(super) async fn load(
             discount: r.discount,
             shipping: r.shipping,
             tax: r.tax,
+            ordered_on: r.ordered_on.unwrap_or_else(|| r.created_at.date_naive()),
             due_date: r.due_date,
             delivery_method: r.delivery_method,
             paid_at: r.paid_at,

@@ -131,6 +131,7 @@
 			discount: Number(d.discount) || 0,
 			shipping: Number(d.shipping) || 0,
 			tax: Number(d.tax) || 0,
+			ordered_on: d.ordered_on || null,
 			due_date: d.due_date || null,
 			items: (d.items ?? []).map((i) => ({
 				...i,
@@ -581,7 +582,11 @@
 							</button>
 						{/if}
 					</div>
-					<div class="grid gap-3 sm:col-span-2 sm:grid-cols-3">
+					<div class="grid gap-3 sm:col-span-2 sm:grid-cols-2 lg:grid-cols-4">
+						<label class="block">
+							<span class="field-label">Ordered</span>
+							<input type="date" bind:value={draft.ordered_on} required class="field mt-1 w-full" />
+						</label>
 						<label class="block">
 							<span class="field-label">Due</span>
 							<input type="date" bind:value={draft.due_date} class="field mt-1 w-full" />

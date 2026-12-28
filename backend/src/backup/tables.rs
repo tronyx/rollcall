@@ -895,6 +895,16 @@ pub const TABLES: &[Table] = &[
             ("created_at", Kind::Time),
         ],
     },
+    // The Etsy receipts whose orders were deleted, so they don't come in
+    // again. Older backups have none: a restore leaves the table empty.
+    Table {
+        name: "etsy_deleted_receipts",
+        columns: &[
+            ("owner_id", Kind::Uuid),
+            ("receipt_id", Kind::Text),
+            ("deleted_at", Kind::Time),
+        ],
+    },
     Table {
         name: "payment_methods",
         columns: &[
@@ -966,6 +976,8 @@ pub const TABLES: &[Table] = &[
             ("address_id", Kind::Uuid),
             ("invoice_note", Kind::Text),
             ("delivery_method", Kind::Text),
+            ("etsy_state", Kind::Text),
+            ("ordered_on", Kind::Date),
         ],
     },
     Table {

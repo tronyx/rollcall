@@ -301,6 +301,8 @@ async fn etsy_orders_come_in_once_and_move_on() {
     assert_eq!(o["currency"], "USD");
     assert_eq!(o["notes"], "Blue please");
     assert_eq!(o["due_date"], "2025-12-09");
+    // Ordered the day of the receipt, not the day it came in.
+    assert_eq!(o["ordered_on"], "2025-12-06");
     let items = o["items"].as_array().unwrap();
     assert_eq!(items.len(), 2);
     assert_eq!(items[0]["description"], "Articulated dragon (Color: Blue)");
@@ -449,6 +451,45 @@ async fn etsy_orders_come_in_once_and_move_on() {
     // Only spacing and capitals differ: the first address again.
     assert_eq!(address_of("9006")["id"], address_of("9001")["id"]);
 
+    // Moved back from Shipped here, an order stays put while Etsy still
+    // says shipped: only a change on Etsy moves it on.
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/orders/{order_id}/status"),
+        Some(json!({ "status": "printing" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let mut shipped = receipt(9001, 42, true);
+    shipped["updated_timestamp"] = json!(1_765_100_000);
+    fake.lock().unwrap().receipts = vec![shipped];
+    let (_, r) = call(&app, Method::POST, "/orders/etsy/sync", None).await;
+    assert_eq!(
+        (r["added"].as_u64(), r["updated"].as_u64()),
+        (Some(0), Some(0))
+    );
+    let (_, o) = call(&app, Method::GET, &format!("/orders/{order_id}"), None).await;
+    assert_eq!(o["status"], "printing");
+    // Cancelled on Etsy afterwards, it is a change, and it moves on.
+    let mut cancelled = receipt(9001, 42, true);
+    cancelled["status"] = json!("Canceled");
+    fake.lock().unwrap().receipts = vec![cancelled];
+    let (_, r) = call(&app, Method::POST, "/orders/etsy/sync", None).await;
+    assert_eq!(r["updated"].as_u64(), Some(1));
+    let (_, o) = call(&app, Method::GET, &format!("/orders/{order_id}"), None).await;
+    assert_eq!(o["status"], "cancelled");
+
+    // An order deleted here doesn't come back when its receipt is read again.
+    let (status, _) = call(&app, Method::DELETE, &format!("/orders/{order_id}"), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    fake.lock().unwrap().receipts = vec![receipt(9001, 42, true)];
+    let (_, r) = call(&app, Method::POST, "/orders/etsy/sync", None).await;
+    assert_eq!(
+        (r["added"].as_u64(), r["updated"].as_u64()),
+        (Some(0), Some(0))
+    );
+
     // Another app forgets the shop; removing it all keeps the orders.
     let (_, s) = call(
         &app,
@@ -466,5 +507,5 @@ async fn etsy_orders_come_in_once_and_move_on() {
     let (_, s) = call(&app, Method::GET, "/orders/etsy", None).await;
     assert_eq!(s["keystring"], Value::Null);
     let (_, list) = call(&app, Method::GET, "/orders", None).await;
-    assert_eq!(list.as_array().unwrap().len(), 5);
+    assert_eq!(list.as_array().unwrap().len(), 4);
 }

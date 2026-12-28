@@ -267,14 +267,19 @@ async fn write(tx: &mut Tx, me: Uuid, id: Uuid, input: &NewOrder, created: bool)
             record_status(tx, id, status, None, at).await?;
         }
     }
+    // A new order is ordered today unless it says; a saved one keeps its
+    // day unless it says.
+    let ordered_on = input.ordered_on.or(created.then(|| at.date_naive()));
     tx.run(
         // A new order has the column's default, Ship, unless one is sent.
         q("UPDATE orders SET address_id = $2, invoice_note = $3, \
-           delivery_method = coalesce($4, delivery_method) WHERE id = $1")
+           delivery_method = coalesce($4, delivery_method), \
+           ordered_on = coalesce($5, ordered_on) WHERE id = $1")
         .bind(id)
         .bind(input.address_id)
         .bind(invoice_note)
-        .bind(input.delivery_method),
+        .bind(input.delivery_method)
+        .bind(ordered_on),
     )
     .await?;
 
@@ -410,6 +415,39 @@ pub async fn set_status(
 pub async fn delete(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
     let mut tx = pool.begin().await?;
     lock_order(&mut tx, me, id).await?;
+    // An order from Etsy is remembered by its receipt, so reading that
+    // receipt again doesn't bring it back.
+    let receipt: Option<String> = tx
+        .scalar_opt(
+            q("SELECT external_ref FROM orders \
+               WHERE id = $1 AND owner_id = $2 AND source = $3 AND external_ref IS NOT NULL")
+            .bind(id)
+            .bind(me)
+            .bind(crate::etsy::SOURCE),
+        )
+        .await?;
+    if let Some(receipt) = receipt {
+        let known: Option<String> = tx
+            .scalar_opt(
+                q("SELECT receipt_id FROM etsy_deleted_receipts \
+                   WHERE owner_id = $1 AND receipt_id = $2")
+                .bind(me)
+                .bind(&receipt),
+            )
+            .await?;
+        if known.is_none() {
+            tx.run(
+                q(
+                    "INSERT INTO etsy_deleted_receipts (owner_id, receipt_id, deleted_at) \
+                   VALUES ($1, $2, $3)",
+                )
+                .bind(me)
+                .bind(&receipt)
+                .bind(now()),
+            )
+            .await?;
+        }
+    }
     // Not left to ON DELETE CASCADE alone, which keeps every backend the same.
     tx.run(
         q("DELETE FROM order_item_prints WHERE item_id IN \

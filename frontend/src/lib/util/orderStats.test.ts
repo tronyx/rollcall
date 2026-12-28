@@ -53,6 +53,7 @@ function order(o: Partial<Order> & { items: OrderLine[] }): Order {
 		notes: null,
 		created_at: '2026-12-01T12:00:00Z',
 		updated_at: '2026-12-01T12:00:00Z',
+		ordered_on: (o.created_at ?? '2026-12-01').slice(0, 10),
 		pieces: o.items.reduce((s, i) => s + i.quantity, 0),
 		printed: 0,
 		grams: 0,
@@ -123,6 +124,21 @@ describe('orderStats', () => {
 		expect(all.orders).toBe(3);
 		expect(all.months[0].month).toBe('2025-01');
 		expect(all.months).toHaveLength(24);
+	});
+
+	it('counts an order in the month it was ordered, not the month it came in', () => {
+		const s = orderStats(
+			[
+				order({
+					created_at: '2026-12-10T12:00:00Z',
+					ordered_on: '2026-11-28',
+					items: [line('Dragon', 1, 20)]
+				})
+			],
+			3,
+			today
+		);
+		expect(s.months.map((m) => m.amount)).toEqual([0, 20, 0]);
 	});
 
 	it('works in the currency most orders use', () => {
