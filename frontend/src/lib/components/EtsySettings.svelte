@@ -176,12 +176,12 @@
 			<li>
 				At <a
 					class="link-action"
-					href="https://www.etsy.com/developers/register"
+					href="https://www.etsy.com/developers/register-seller-app"
 					target="_blank"
 					rel="noopener"
 				>
 					etsy.com/developers
-				</a>, create an app for your own shop.
+				</a>, create a seller app for your shop.
 			</li>
 			<li>
 				Add this as its callback URL:

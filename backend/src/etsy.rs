@@ -1,7 +1,7 @@
 //! Etsy: the orders of your Etsy shop come into Rollcall by themselves.
 //!
-//! Each account uses its own Etsy app ("personal access", which Etsy
-//! approves for your own shop): its keystring and shared secret are saved
+//! Each account uses its own Etsy app (a "seller app", which Etsy approves
+//! for your own shop): its keystring and shared secret are saved
 //! in Settings › Orders, and signing in to Etsy (OAuth 2 with PKCE) gives
 //! Rollcall a token that reads the shop's receipts. Every 15 minutes, and on
 //! request, the receipts changed since the last read become orders: a new
@@ -922,6 +922,8 @@ async fn add(pool: &Db, me: Uuid, r: &Receipt) -> AppResult<()> {
             discount: dec(&r.discount_amt),
             shipping: dec(&r.total_shipping_cost),
             tax: dec(&r.total_tax_cost) + dec(&r.total_vat_cost),
+            // The day it was bought, not the day it came in.
+            ordered_on: at(r.created_timestamp).map(|d| d.date_naive()),
             due_date,
             delivery_method: Some(DeliveryMethod::Ship),
             // Etsy took the payment.

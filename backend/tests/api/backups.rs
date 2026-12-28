@@ -405,8 +405,10 @@ async fn older_backup_delivery(streamed: bool) {
                 return (n, out.into_bytes());
             }
             let mut data: Value = serde_json::from_slice(&d).unwrap();
+            // Nor the day it was ordered.
             for o in data["tables"]["orders"].as_array_mut().unwrap() {
                 o.as_object_mut().unwrap().remove("delivery_method");
+                o.as_object_mut().unwrap().remove("ordered_on");
             }
             (n, data.to_string().into_bytes())
         })
@@ -425,6 +427,9 @@ async fn older_backup_delivery(streamed: bool) {
     for id in &ids {
         let (_, o) = call(&app, Method::GET, &format!("/orders/{id}"), None).await;
         got.push(o["delivery_method"].clone());
+        // It comes back ordered the day it was made.
+        let made = o["created_at"].as_str().unwrap();
+        assert_eq!(o["ordered_on"], made[..10], "{o}");
     }
     assert_eq!(
         got,

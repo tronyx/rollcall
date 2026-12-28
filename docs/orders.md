@@ -16,6 +16,7 @@ If you sell what you print, Rollcall can keep your orders and customers next to 
 
 - **Customer**: pick one. While making a new order, **New customer** adds one without leaving it.
 - **Ship to**: one of the customer's [addresses](#-customers), the first one to start with. It says **Deliver to** for an order you drop off, and **Address** for one that's picked up. While making a new order, **New address** adds one in a pop-up.
+- **Ordered**: the day it was placed, today for a new order. The sales report and the invoice go by it.
 - **Due**: the day it should go out, or for one you drop off, the day you drop it off. An open order past it shows its date in red.
 - **Sold on** and **Its order number there**: where the order came from, such as Etsy or a craft fair, and its number on that site.
 - **Items**: what you're making. Each has a description, how many and the price of each, and, if you like, the filament and the [model](models.md) it uses. While you type the description, items from your earlier orders are suggested, with their last price; picking one fills in that price if the item has none yet.
@@ -123,15 +124,15 @@ The PDF uses the fonts every PDF reader has, which cover Western European letter
 
 Your Etsy orders can come into Rollcall by themselves. Every 15 minutes, Rollcall reads your shop's orders:
 
-- A new **paid** order becomes a **Confirmed** order here, already paid, with **Sold on** Etsy and its Etsy order number. Its buyer becomes a [customer](#-customers) (their next order finds them again) with their address as **Ship to**. Each item keeps its title, its options (such as `Color: Blue`), how many and the price, with the SKU in its notes. Etsy's discount, shipping and tax, any gift wrap, the buyer's message (in **Notes**) and the day it should ship by (as **Due**) come too.
+- A new **paid** order becomes a **Confirmed** order here, already paid, with **Sold on** Etsy and its Etsy order number. Its buyer becomes a [customer](#-customers) (their next order finds them again) with their address as **Ship to**. Each item keeps its title, its options (such as `Color: Blue`), how many and the price, with the SKU in its notes. Etsy's discount, shipping and tax, any gift wrap, the buyer's message (in **Notes**), the day it was bought (as **Ordered**) and the day it should ship by (as **Due**) come too.
 - New orders from Etsy ship. An order **shipped** on Etsy is marked shipped here, with its carrier and tracking number. One **cancelled** or fully refunded on Etsy is cancelled here.
 
 Nothing else on an order changes once it's in, so your own edits stay. An order only moves on when Etsy says something new: one you moved back from shipped stays where you put it, and one you deleted doesn't come back. The first read goes back 90 days. Rollcall only reads your shop: it never changes anything on Etsy.
 
-To set it up, Etsy asks each shop to use its own app. It's free, and an app for your own shop ("personal access") is approved straight away.
+To set it up, Etsy asks each shop to use its own app, which Etsy calls a **seller app**. It's free, and Etsy approves one for a shop in good standing within minutes. A seller app only works with your own shop, and Etsy allows one active app for each seller: if you already have one, use it.
 
 1. In **Settings › Shop › Etsy**, copy the **callback URL** it shows. It's Rollcall's address with `/etsy` on the end, such as `https://rollcall.example.com/etsy`. Etsy only sends you back to an `https://` address, so open Rollcall at the address people use, behind your [reverse proxy](reverse-proxy.md), when you do this.
-2. At [etsy.com/developers](https://www.etsy.com/developers/register), sign in with your shop's account and create an app. Give it a name and say it's for your own shop. Add the callback URL from step 1 under the app's callback URLs, exactly as shown.
+2. At [etsy.com/developers](https://www.etsy.com/developers/register-seller-app), sign in with your shop's account and choose **Create a seller app**. Under the app's callback URLs, add the callback URL from step 1 exactly as shown. Etsy refuses an address that differs at all, even by a slash at the end or a capital letter.
 3. Copy the app's **keystring** and **shared secret** into Rollcall and **Save**.
 4. **Connect to Etsy**: sign in to Etsy if it asks, and allow the app to read your orders. Etsy sends you back to Settings, connected to your shop.
 
@@ -143,7 +144,7 @@ The shared secret and the sign-in are kept like Rollcall's other [saved password
 
 ## 📈 Sales
 
-**Sales report** in the Shop's menu shows what your orders came to over the last 3, 6, 12 or 24 months, or all of them. An order counts once it's confirmed; quotes and cancelled orders are left out.
+**Sales report** in the Shop's menu shows what your orders came to over the last 3, 6, 12 or 24 months, or all of them. An order counts once it's confirmed, in the month it was ordered; quotes and cancelled orders are left out.
 
 - **Sold**: what the orders came to, with shipping and tax, and how much of it isn't paid yet.
 - **Profit**: the items, less the discount and what the counted prints cost, over the orders that have prints counted. It says how many of the orders that is, such as "on 1 of 11 orders, after filament and power".

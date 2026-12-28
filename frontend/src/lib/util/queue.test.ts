@@ -63,4 +63,50 @@ describe('print queue', () => {
 		// Once that entry is done, the cat is offered again.
 		expect(orderLinesToQueue(orders, [{ model_id: 'm3', copies: 2, done: 2 }])).toHaveLength(2);
 	});
+
+	it('offers what the queue leaves of other orders for a model already queued', () => {
+		const order = (id: string, number: number, quantity: number) => ({
+			id,
+			number,
+			customer_name: null,
+			items: [
+				{
+					id: `${id}-cat`,
+					description: 'Cat',
+					model_id: 'm3',
+					model_name: 'Cat',
+					quantity,
+					printed: 0
+				}
+			]
+		});
+		// Newest first, as the orders come; the oldest is covered first.
+		const orders = [order('o3', 9, 2), order('o2', 8, 2), order('o1', 7, 1)];
+		// Three copies to go: order 7's one and two of order 8's.
+		const queued = [
+			{ model_id: 'm3', copies: 4, done: 2 },
+			{ model_id: 'm3', copies: 1, done: 0 }
+		];
+		expect(orderLinesToQueue(orders, queued).map((l) => [l.number, l.left])).toEqual([[9, 2]]);
+		// With one copy to go, order 8 still needs both and order 7 nothing.
+		expect(
+			orderLinesToQueue(orders, [{ model_id: 'm3', copies: 1, done: 0 }]).map((l) => [
+				l.number,
+				l.left
+			])
+		).toEqual([
+			[9, 2],
+			[8, 2]
+		]);
+		// Two copies to go: order 8 needs one more.
+		expect(
+			orderLinesToQueue(orders, [{ model_id: 'm3', copies: 2, done: 0 }]).map((l) => [
+				l.number,
+				l.left
+			])
+		).toEqual([
+			[9, 2],
+			[8, 1]
+		]);
+	});
 });

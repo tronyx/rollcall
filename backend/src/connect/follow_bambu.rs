@@ -377,6 +377,8 @@ impl Bambu {
         let (pool, events, target) = (&self.pool, &self.events, &self.target);
         let (printer_id, owner) = (self.printer_id, self.owner);
         let (tracker, fetched) = (&mut self.tracker, &self.fetched);
+        // Temperatures from before the connection was lost aren't live.
+        tracker.forget_telemetry();
         let (tags_seen, tags_checked) = (&mut self.tags_seen, &mut self.tags_checked);
         let (air_noted, settling) = (&mut self.air_noted, &mut self.settling);
         let pinned = pin.expected().is_some();

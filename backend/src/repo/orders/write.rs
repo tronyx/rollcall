@@ -253,14 +253,19 @@ async fn write(tx: &mut Tx, me: Uuid, id: Uuid, input: &NewOrder, created: bool)
             record_status(tx, id, status, None, at).await?;
         }
     }
+    // A new order is ordered today unless it says; a saved one keeps its
+    // day unless it says.
+    let ordered_on = input.ordered_on.or(created.then(|| at.date_naive()));
     tx.run(
         // A new order has the column's default, Ship, unless one is sent.
         q("UPDATE orders SET address_id = $2, invoice_note = $3, \
-           delivery_method = coalesce($4, delivery_method) WHERE id = $1")
+           delivery_method = coalesce($4, delivery_method), \
+           ordered_on = coalesce($5, ordered_on) WHERE id = $1")
         .bind(id)
         .bind(input.address_id)
         .bind(invoice_note)
-        .bind(input.delivery_method),
+        .bind(input.delivery_method)
+        .bind(ordered_on),
     )
     .await?;
 

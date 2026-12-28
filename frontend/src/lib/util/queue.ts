@@ -50,18 +50,35 @@ export type OrderLineToQueue = {
 	left: number;
 };
 
-/** Open order items of a model, with pieces still to print, whose model
- * isn't in the queue with copies to go. */
+/** Open order items of a model with pieces still to print, less what the
+ * queue already has to go of that model. Queue entries aren't tied to an
+ * order, so its copies to go cover the oldest orders' pieces first, one
+ * copy a piece, as queueing from here adds them. */
 export function orderLinesToQueue(
 	orders: OrderLike[],
 	queue: { model_id: string; copies: number; done: number }[]
 ): OrderLineToQueue[] {
-	const waiting = new Set(queue.filter((e) => e.done < e.copies).map((e) => e.model_id));
+	const waiting = new Map<string, number>();
+	for (const e of queue) {
+		const toGo = e.copies - e.done;
+		if (toGo > 0) waiting.set(e.model_id, (waiting.get(e.model_id) ?? 0) + toGo);
+	}
+	// What each item still needs once the queue's copies are shared out.
+	const needs = new Map<string, number>();
+	for (const o of [...orders].sort((a, b) => a.number - b.number)) {
+		for (const i of o.items) {
+			const left = i.quantity - i.printed;
+			if (!i.model_id || left <= 0) continue;
+			const covered = Math.min(left, waiting.get(i.model_id) ?? 0);
+			waiting.set(i.model_id, (waiting.get(i.model_id) ?? 0) - covered);
+			needs.set(i.id, left - covered);
+		}
+	}
 	const out: OrderLineToQueue[] = [];
 	for (const o of orders) {
 		for (const i of o.items) {
-			const left = i.quantity - i.printed;
-			if (!i.model_id || left <= 0 || waiting.has(i.model_id)) continue;
+			const left = needs.get(i.id) ?? 0;
+			if (!i.model_id || left <= 0) continue;
 			out.push({
 				order_id: o.id,
 				number: o.number,

@@ -67,6 +67,63 @@ pub struct Fault {
     pub text: String,
 }
 
+/// A heater's temperature and where it is set to.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, utoipa::ToSchema)]
+pub struct Heater {
+    pub current_c: rust_decimal::Decimal,
+    /// None while the heater is off.
+    pub target_c: Option<rust_decimal::Decimal>,
+}
+
+impl Heater {
+    /// Rounds to one decimal place. A target of zero or less means off.
+    pub fn new(current: f64, target: Option<f64>) -> Heater {
+        use rust_decimal::prelude::FromPrimitive;
+        let round = |v: f64| rust_decimal::Decimal::from_f64(v).map(|d| d.round_dp(1));
+        Heater {
+            current_c: round(current).unwrap_or_default(),
+            target_c: target.filter(|t| *t > 0.0).and_then(round),
+        }
+    }
+}
+
+/// What a printer reports about itself while it runs. Every part is
+/// optional: a printer fills in what it knows.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, utoipa::ToSchema)]
+#[schema(as = PrinterTelemetry)]
+pub struct Telemetry {
+    /// The nozzle heaters, one for each tool.
+    pub nozzles: Vec<Heater>,
+    /// The tool that is printing, counted from 0.
+    pub active_tool: Option<i16>,
+    /// The heated bed.
+    pub bed: Option<Heater>,
+    /// The chamber, where the printer measures it.
+    pub chamber: Option<Heater>,
+    /// The layer it is on, and how many the print has.
+    pub layer: Option<i32>,
+    pub layers: Option<i32>,
+    /// Seconds since the print started.
+    pub elapsed_s: Option<i64>,
+    /// Seconds the printer says are left.
+    pub remaining_s: Option<i64>,
+    /// The speed setting, like `Sport`, as the printer words it.
+    pub speed: Option<String>,
+    /// The slot it is printing from.
+    pub active_slot: Option<i16>,
+}
+
+impl Telemetry {
+    /// Forgets the print's progress and keeps the temperatures.
+    pub fn clear_job(&mut self) {
+        self.layer = None;
+        self.layers = None;
+        self.elapsed_s = None;
+        self.remaining_s = None;
+        self.active_slot = None;
+    }
+}
+
 /// What the printer is doing, as last heard.
 #[derive(Debug, Clone, Default, Serialize, utoipa::ToSchema)]
 #[schema(as = PrinterLive)]
@@ -86,6 +143,8 @@ pub struct Live {
     /// What the printer reports as wrong right now. Each is told once
     /// through the `printer_error` notification.
     pub faults: Vec<Fault>,
+    /// Temperatures and the print's progress, where the printer reports them.
+    pub telemetry: Telemetry,
     pub last_seen_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
@@ -199,4 +258,44 @@ pub struct PrinterSlot {
 #[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct SetSlot {
     pub spool_id: Option<Uuid>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rust_decimal::Decimal;
+
+    #[test]
+    fn heater_rounds_and_drops_zero_target() {
+        let h = Heater::new(219.96, Some(220.0));
+        assert_eq!(h.current_c, Decimal::new(2200, 1));
+        assert_eq!(h.target_c, Some(Decimal::new(2200, 1)));
+        assert_eq!(Heater::new(24.3, Some(0.0)).target_c, None);
+    }
+
+    #[test]
+    fn clear_job_keeps_temperatures() {
+        let mut t = Telemetry {
+            bed: Some(Heater::new(60.0, Some(60.0))),
+            layer: Some(3),
+            layers: Some(10),
+            elapsed_s: Some(5),
+            remaining_s: Some(6),
+            active_slot: Some(1),
+            ..Default::default()
+        };
+        t.clear_job();
+        assert!(t.bed.is_some());
+        assert_eq!(t.layer, None);
+        assert_eq!(t.layers, None);
+        assert_eq!(t.elapsed_s, None);
+        assert_eq!(t.remaining_s, None);
+        assert_eq!(t.active_slot, None);
+    }
+
+    #[test]
+    fn live_serializes_telemetry_always() {
+        let v = serde_json::to_value(Live::default()).unwrap();
+        assert_eq!(v["telemetry"]["nozzles"], serde_json::json!([]));
+    }
 }

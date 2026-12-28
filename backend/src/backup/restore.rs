@@ -853,6 +853,18 @@ async fn finish_tables(tx: &mut Tx, has_roles: bool, has_delivery: bool) -> Resu
     if !has_delivery {
         older_delivery(tx).await?;
     }
+    // A backup from before orders had the day they were ordered: the day
+    // they were made, in UTC, as the database migration gives it.
+    let made_on = match tx.backend() {
+        Backend::Sqlite => "substr(created_at, 1, 10)",
+        Backend::Postgres => "(created_at AT TIME ZONE 'UTC')::date",
+        Backend::MySql => "DATE(created_at)",
+    };
+    tx.run(q(format!(
+        "UPDATE orders SET ordered_on = {made_on} WHERE ordered_on IS NULL"
+    )))
+    .await
+    .context("dating older orders")?;
     Ok(())
 }
 
