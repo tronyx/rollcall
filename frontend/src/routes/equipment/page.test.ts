@@ -140,3 +140,80 @@ describe('the equipment page', () => {
 		expect(screen.getByText('Low plate')).toBeTruthy();
 	});
 });
+
+describe('the equipment page polls its printers', () => {
+	const printer = {
+		id: 'p1',
+		name: 'H3C',
+		model: 'Bambu Lab H3C',
+		nozzle_diameter_mm: 0.4,
+		extra_nozzles: [],
+		hardened_nozzle: false,
+		is_default: false,
+		loaded: [],
+		photo_url: null
+	};
+	function connection(printState: string) {
+		return {
+			printer_id: 'p1',
+			kind: 'bambu',
+			enabled: true,
+			host: '192.168.1.20',
+			slots: [],
+			live: {
+				ams: [],
+				faults: [],
+				job: 'flexy_ring',
+				last_seen_at: null,
+				message: null,
+				print_state: printState,
+				progress: 50,
+				state: 'online',
+				telemetry: {
+					active_slot: null,
+					active_tool: null,
+					bed: null,
+					chamber: null,
+					elapsed_s: null,
+					layer: null,
+					layers: null,
+					nozzles: [],
+					remaining_s: null,
+					speed: null
+				},
+				trays: []
+			}
+		};
+	}
+
+	afterEach(() => vi.useRealTimers());
+
+	it('every 5 s while the selected printer prints, else every 10 s', async () => {
+		vi.useFakeTimers();
+		address.url = new URL('http://rollcall.test/equipment?printer=p1');
+		let state = 'RUNNING';
+		const asked = fakeServer(({ path }) => {
+			if (path === '/printers') return [printer];
+			if (path === '/printer-connections') return [connection(state)];
+			if (path === '/settings') return { default_currency: 'USD' };
+			return [];
+		});
+		const polls = () => asked.filter((a) => a.path === '/printer-connections').length;
+		render(Page);
+		await vi.advanceTimersByTimeAsync(0);
+		const first = polls();
+		expect(first).toBe(1);
+
+		await vi.advanceTimersByTimeAsync(5_000);
+		expect(polls()).toBe(first + 1);
+
+		// It finished: back to every 10 s.
+		state = 'FINISH';
+		await vi.advanceTimersByTimeAsync(5_000);
+		expect(polls()).toBe(first + 2);
+		await vi.advanceTimersByTimeAsync(5_000);
+		expect(polls()).toBe(first + 2);
+		await vi.advanceTimersByTimeAsync(5_000);
+		expect(polls()).toBe(first + 3);
+	});
+});
