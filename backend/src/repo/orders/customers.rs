@@ -356,7 +356,7 @@ fn settle_defaults(list: &mut [Address]) {
 }
 
 /// Your customers' addresses, oldest first: all of them, or one
-/// customer's, or the one an order ships to. `archived` ones too only when
+/// customer's, or the ones an order ships to and bills. `archived` ones too only when
 /// asked, for the orders that ship to them.
 pub(super) async fn addresses_of(
     pool: &Db,
@@ -374,7 +374,8 @@ pub(super) async fn addresses_of(
         JOIN customers c ON c.id = a.customer_id
         WHERE c.owner_id = $1
           AND ($2 IS NULL OR a.customer_id = $2)
-          AND ($3 IS NULL OR a.id = (SELECT address_id FROM orders WHERE id = $3))
+          AND ($3 IS NULL OR a.id = (SELECT address_id FROM orders WHERE id = $3)
+               OR a.id = (SELECT billing_address_id FROM orders WHERE id = $3))
           AND ($4 OR a.archived_at IS NULL)
         ORDER BY a.created_at, a.id
         "#)
@@ -385,7 +386,7 @@ pub(super) async fn addresses_of(
         )
         .await?;
     let mut list: Vec<Address> = rows.into_iter().map(Address::from).collect();
-    // The one an order ships to is that address alone, not the customer's.
+    // An order's are those addresses alone, not all the customer's.
     if order.is_none() {
         settle_defaults(&mut list);
     }
@@ -572,9 +573,12 @@ pub async fn delete_address(
 ) -> AppResult<Customer> {
     address_of(pool, me, customer_id, id).await?;
     let mut tx = pool.begin().await?;
-    // One an order ships to is archived, so the order keeps it.
+    // One an order ships to or bills is archived, so the order keeps it.
     let used: i64 = tx
-        .scalar(q("SELECT count(*) FROM orders WHERE address_id = $1").bind(id))
+        .scalar(
+            q("SELECT count(*) FROM orders WHERE address_id = $1 OR billing_address_id = $1")
+                .bind(id),
+        )
         .await?;
     if used > 0 {
         tx.run(

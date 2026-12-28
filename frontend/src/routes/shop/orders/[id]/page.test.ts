@@ -51,9 +51,31 @@ const people = [
 	person('c3', 'Maple & Co.', {
 		email: 'orders@maple.example',
 		owed: { USD: 54 },
-		last_ordered_on: '2026-12-20'
+		last_ordered_on: '2026-12-20',
+		addresses: [
+			place('a1', 'Shop', '4 High St', true, false),
+			place('a2', 'Office', '9 Dock Rd', false, true)
+		]
 	})
 ];
+
+function place(id: string, label: string, line1: string, ships: boolean, bills: boolean) {
+	return {
+		id,
+		customer_id: 'c3',
+		label,
+		recipient: null,
+		line1,
+		line2: null,
+		city: 'Springfield',
+		region: null,
+		postal_code: null,
+		country: null,
+		country_code: null,
+		ships_default: ships,
+		bills_default: bills
+	};
+}
 
 function open() {
 	session.user = { id: 'u1', username: 'me', role: 'admin' } as never;
@@ -94,6 +116,29 @@ describe('picking the customer of an order', () => {
 		await user.type(field, 'maple{Enter}');
 		expect(await screen.findByText(/Owes \$54\.00/)).toBeTruthy();
 		expect(screen.getByText('orders@maple.example')).toBeTruthy();
+	});
+
+	it("ships to and bills the customer's defaults, and sends both", async () => {
+		const asked = open();
+		const user = userEvent.setup();
+		await user.type(await screen.findByRole('combobox', { name: 'Customer' }), 'maple{Enter}');
+		const ship = screen.getByLabelText('Ship to') as HTMLSelectElement;
+		const bill = screen.getByLabelText('Bill to') as HTMLSelectElement;
+		expect(ship.value).toBe('a1');
+		expect(bill.value).toBe('a2');
+		await user.selectOptions(bill, 'Same as where it ships');
+		await user.selectOptions(bill, 'a2');
+		await user.type(screen.getByLabelText('What'), 'Sign');
+		await user.click(screen.getByRole('button', { name: 'Add order' }));
+		await waitFor(() =>
+			expect(asked.some((a) => a.method === 'POST' && a.path === '/orders')).toBe(true)
+		);
+		const sent = asked.find((a) => a.method === 'POST' && a.path === '/orders')!.body as Record<
+			string,
+			unknown
+		>;
+		expect(sent.address_id).toBe('a1');
+		expect(sent.billing_address_id).toBe('a2');
 	});
 
 	it('adds someone new from what was typed, without saving the order', async () => {

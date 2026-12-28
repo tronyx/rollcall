@@ -1754,6 +1754,89 @@ async fn a_save_from_a_stale_page_is_refused() {
     assert_eq!(status, StatusCode::OK);
 }
 
+/// An order can bill one of the customer's addresses and ship to another.
+/// Its invoice keeps both once it's confirmed, an address an order bills
+/// is archived rather than deleted, and someone else's address is refused.
+#[tokio::test]
+async fn an_order_bills_one_address_and_ships_to_another() {
+    let app = app(test_db().await).await;
+    let (_, c) = call(
+        &app,
+        Method::POST,
+        "/customers",
+        Some(json!({
+            "name": "Maple & Co.",
+            "addresses": [
+                { "label": "Shop", "line1": "4 High St" },
+                { "label": "Office", "recipient": "Accounts", "line1": "9 Dock Rd" }
+            ]
+        })),
+    )
+    .await;
+    let cid = c["id"].as_str().unwrap().to_string();
+    let shop = c["addresses"][0]["id"].as_str().unwrap().to_string();
+    let office = c["addresses"][1]["id"].as_str().unwrap().to_string();
+    let (status, o) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(
+            json!({ "customer_id": cid, "address_id": shop, "billing_address_id": office,
+                     "status": "confirmed",
+                     "items": [{ "description": "Sign", "unit_price": 30 }] }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{o}");
+    let id = o["id"].as_str().unwrap().to_string();
+    assert_eq!(o["billing_address_id"], office.as_str());
+    assert_eq!(o["billing_address"]["line1"], "9 Dock Rd");
+    assert_eq!(o["customer_details"]["address"]["line1"], "4 High St");
+    assert_eq!(o["customer_details"]["billing"]["recipient"], "Accounts");
+
+    // Kept as it was when the office moves.
+    call(
+        &app,
+        Method::PUT,
+        &format!("/customers/{cid}/addresses/{office}"),
+        Some(json!({ "label": "Office", "recipient": "Accounts", "line1": "1 New Rd" })),
+    )
+    .await;
+    let (_, o) = call(&app, Method::GET, &format!("/orders/{id}"), None).await;
+    assert_eq!(o["customer_details"]["billing"]["line1"], "9 Dock Rd");
+
+    // Deleted, it is archived: the order still bills it.
+    let (_, c) = call(
+        &app,
+        Method::DELETE,
+        &format!("/customers/{cid}/addresses/{office}"),
+        None,
+    )
+    .await;
+    assert_eq!(c["addresses"].as_array().unwrap().len(), 1, "{c}");
+    let (_, o) = call(&app, Method::GET, &format!("/orders/{id}"), None).await;
+    assert_eq!(o["billing_address_id"], office.as_str());
+
+    // Another customer's address isn't one to bill.
+    let (_, other) = call(
+        &app,
+        Method::POST,
+        "/customers",
+        Some(json!({ "name": "Robin", "addresses": [{ "label": "Home", "line1": "2 Lane" }] })),
+    )
+    .await;
+    let theirs = other["addresses"][0]["id"].as_str().unwrap();
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(json!({ "customer_id": cid, "billing_address_id": theirs,
+                     "items": [{ "description": "Sign", "unit_price": 30 }] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
 /// A quote shows its customer as they are now; once the order is confirmed
 /// it keeps their name, email, phone and address as they were, whatever
 /// happens to the customer, until you ask for their current details.

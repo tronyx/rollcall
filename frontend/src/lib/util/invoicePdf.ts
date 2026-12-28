@@ -190,12 +190,26 @@ export async function invoicePdf({ order, brand, methods }: InvoiceParts): Promi
 		ink('dark');
 		h += write(name, x, at + h, width, 13);
 		font(10);
+		const bills = who.billing ?? who.address;
 		const rest = [
-			...(who.address ? addressLines(who.address).filter((l) => l !== name) : []),
+			...(bills ? addressLines(bills).filter((l) => l !== name) : []),
 			who.email ?? '',
 			who.phone ?? ''
 		].filter(Boolean);
 		for (const l of rest) h += write(l, x, at + h, width, 13);
+		return h;
+	};
+	// Where it goes, when it's billed somewhere else.
+	const shipTo = (x: number, at: number, width: number): number => {
+		const who = order.customer_details;
+		if (!who.name || !who.billing || !who.address) return 0;
+		font(8, 'bold');
+		ink('light');
+		doc.text(order.delivery_method === 'pickup' ? 'ADDRESS' : 'SHIP TO', x, at);
+		let h = 13;
+		font(10);
+		ink('dark');
+		for (const l of addressLines(who.address, who.name)) h += write(l, x, at + h, width, 13);
 		return h;
 	};
 
@@ -240,7 +254,7 @@ export async function invoicePdf({ order, brand, methods }: InvoiceParts): Promi
 		doc.text(pdfText(dated), right, y + 32, { align: 'right' });
 		if (source) doc.text(pdfText(source), right, y + 45, { align: 'right' });
 		y += Math.max(left, source ? 50 : 38) + 18;
-		const h = billTo(M, y + 8, 260);
+		const h = Math.max(billTo(M, y + 8, 240), shipTo(M + 270, y + 8, 240));
 		if (h) y += h + 12;
 	} else {
 		font(20, 'bold');
@@ -250,7 +264,10 @@ export async function invoicePdf({ order, brand, methods }: InvoiceParts): Promi
 		ink('mid');
 		doc.text(pdfText(dated), M, y + 32);
 		if (source) doc.text(pdfText(source), M, y + 45);
-		const h = billTo(W / 2 + 40, y + 8, right - W / 2 - 40);
+		const x = W / 2 + 40;
+		let h = billTo(x, y + 8, right - x);
+		const s = shipTo(x, y + 8 + h + 10, right - x);
+		if (s) h += s + 10;
 		y += Math.max(source ? 50 : 38, h + 8) + 10;
 	}
 

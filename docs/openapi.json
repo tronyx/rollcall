@@ -2008,6 +2008,17 @@
               }
             ]
           },
+          "billing": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ShipTo",
+                "description": "Where the invoice is addressed, when not `address`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "copied_at": {
             "description": "When they were copied onto the order; null while they follow the\ncustomer (a quote).",
             "format": "date-time",
@@ -2037,6 +2048,7 @@
         },
         "required": [
           "address",
+          "billing",
           "copied_at",
           "email",
           "name",
@@ -6036,6 +6048,14 @@
               "null"
             ]
           },
+          "billing_address_id": {
+            "description": "Another of them that its invoice is addressed to; null, or left out,\nbills the one it ships to.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "carrier": {
             "type": [
               "string",
@@ -6696,6 +6716,24 @@
             "format": "double",
             "type": "number"
           },
+          "billing_address": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Address"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "billing_address_id": {
+            "description": "The customer's address its invoice is addressed to, when not the one\nit ships to; null bills `address`.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "carrier": {
             "type": [
               "string",
@@ -6889,6 +6927,8 @@
           "amount_paid",
           "archived_at",
           "balance",
+          "billing_address",
+          "billing_address_id",
           "carrier",
           "cost",
           "created_at",

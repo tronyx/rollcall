@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // The invoice page: Download PDF saves the file and keeps a copy on the
 // order, so what the customer was given can be found again.
-import { render, screen, waitFor } from '@testing-library/svelte';
+import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { fakeServer } from '#lib/testing/server.ts';
@@ -38,6 +38,44 @@ const order = {
 };
 
 describe('the invoice page', () => {
+	it('bills one address and ships to another', async () => {
+		const line = (line1: string, recipient: string | null = null) => ({
+			label: 'x',
+			recipient,
+			line1,
+			line2: null,
+			city: 'Springfield',
+			region: null,
+			postal_code: null,
+			country: null,
+			country_code: null
+		});
+		fakeServer(({ path }) => {
+			if (path === '/orders/o1')
+				return {
+					status: 200,
+					body: {
+						...order,
+						delivery_method: 'ship',
+						customer_details: {
+							...order.customer_details,
+							name: 'Maple & Co.',
+							address: line('4 High St'),
+							billing: line('9 Dock Rd', 'Accounts')
+						}
+					}
+				};
+			if (path === '/payment-methods') return [];
+			return {};
+		});
+		render(Page);
+		const bill = (await screen.findByText('9 Dock Rd')).parentElement!;
+		expect(within(bill).getByText('Accounts')).toBeTruthy();
+		const ship = screen.getByText('Ship to').parentElement!;
+		expect(within(ship).getByText('4 High St')).toBeTruthy();
+		expect(within(bill).queryByText('4 High St')).toBeNull();
+	});
+
 	it('keeps a copy of the PDF it downloads', async () => {
 		const asked = fakeServer(({ method, path }) => {
 			if (method === 'POST' && path === '/orders/o1/documents') return { status: 201, body: {} };

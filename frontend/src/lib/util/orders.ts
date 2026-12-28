@@ -197,6 +197,7 @@ export function blankOrder(currency: string): NewOrder {
 	return {
 		customer_id: null,
 		address_id: null,
+		billing_address_id: null,
 		status: 'quote',
 		source: '',
 		external_ref: '',
@@ -220,6 +221,7 @@ export function toDraft(o: Order): NewOrder {
 	return {
 		customer_id: o.customer_id,
 		address_id: o.address_id,
+		billing_address_id: o.billing_address_id ?? null,
 		status: o.status,
 		source: o.source ?? '',
 		external_ref: o.external_ref ?? '',

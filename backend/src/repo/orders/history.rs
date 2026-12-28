@@ -114,6 +114,7 @@ pub(super) async fn snapshot(tx: &mut Tx, id: Uuid) -> AppResult<Value> {
     struct Row {
         customer_id: Option<Uuid>,
         address_id: Option<Uuid>,
+        billing_address_id: Option<Uuid>,
         status: OrderStatus,
         source: Option<String>,
         external_ref: Option<String>,
@@ -146,7 +147,7 @@ pub(super) async fn snapshot(tx: &mut Tx, id: Uuid) -> AppResult<Value> {
     let Some(o): Option<Row> = tx
         .opt(
             q(
-                "SELECT customer_id, address_id, status, source, external_ref, currency, discount, \
+                "SELECT customer_id, address_id, billing_address_id, status, source, external_ref, currency, discount, \
                shipping, tax, ordered_on, due_date, delivery_method, carrier, tracking, notes, \
                invoice_note FROM orders WHERE id = $1",
             )
@@ -168,6 +169,7 @@ pub(super) async fn snapshot(tx: &mut Tx, id: Uuid) -> AppResult<Value> {
     Ok(json!({
         "customer_id": o.customer_id,
         "address_id": o.address_id,
+        "billing_address_id": o.billing_address_id,
         "status": o.status,
         "source": o.source,
         "external_ref": o.external_ref,

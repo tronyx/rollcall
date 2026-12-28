@@ -4694,6 +4694,7 @@ export interface components {
          */
         CustomerDetails: {
             address: components["schemas"]["ShipTo"] | null;
+            billing: components["schemas"]["ShipTo"] | null;
             /**
              * Format: date-time
              * @description When they were copied onto the order; null while they follow the
@@ -6242,6 +6243,12 @@ export interface components {
              * @description One of the customer's addresses.
              */
             address_id?: string | null;
+            /**
+             * Format: uuid
+             * @description Another of them that its invoice is addressed to; null, or left out,
+             *     bills the one it ships to.
+             */
+            billing_address_id?: string | null;
             carrier?: string | null;
             /** @description Your default currency unless given. */
             currency?: string | null;
@@ -6502,6 +6509,13 @@ export interface components {
              * @description total - amount_paid: what is still owed (below 0 when overpaid).
              */
             balance: number;
+            billing_address: components["schemas"]["Address"] | null;
+            /**
+             * Format: uuid
+             * @description The customer's address its invoice is addressed to, when not the one
+             *     it ships to; null bills `address`.
+             */
+            billing_address_id: string | null;
             carrier: string | null;
             /**
              * Format: double

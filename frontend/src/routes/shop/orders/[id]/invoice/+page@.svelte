@@ -78,18 +78,32 @@
 
 {#snippet billTo(c: CustomerDetails)}
 	<div class="text-sm">
-		{#if branded}<p class="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+		<!-- Named when branded, or when it ships somewhere else. -->
+		{#if branded || (c.billing && c.address)}<p
+				class="text-xs font-semibold tracking-wide text-slate-500 uppercase"
+			>
 				{kind === 'Quote' ? 'For' : 'Bill to'}
 			</p>{/if}
 		<p class="font-semibold">{c.name}</p>
-		{#if c.address}
-			{#each addressLines(c.address).filter((l) => l !== c.name) as line, n (n)}
+		{#if c.billing ?? c.address}
+			{#each addressLines(c.billing ?? c.address!).filter((l) => l !== c.name) as line, n (n)}
 				<p class="whitespace-pre-line">{line}</p>
 			{/each}
 		{/if}
 		{#if c.email}<p>{c.email}</p>{/if}
 		{#if c.phone}<p>{c.phone}</p>{/if}
 	</div>
+	{#if c.billing && c.address}
+		<!-- Billed somewhere else: where it goes is said too. -->
+		<div class="text-sm">
+			<p class="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+				{order?.delivery_method === 'pickup' ? 'Address' : 'Ship to'}
+			</p>
+			{#each addressLines(c.address, c.name) as line, n (n)}
+				<p class="whitespace-pre-line">{line}</p>
+			{/each}
+		</div>
+	{/if}
 {/snippet}
 
 {#if error}
@@ -147,7 +161,9 @@
 			{/if}
 		</header>
 		{#if order.customer_details.name && branded}
-			<div class="mt-6">{@render billTo(order.customer_details)}</div>
+			<div class="mt-6 flex flex-wrap gap-x-12 gap-y-4">
+				{@render billTo(order.customer_details)}
+			</div>
 		{/if}
 
 		<table class="mt-8 w-full text-sm">

@@ -154,7 +154,11 @@ async fn write(tx: &mut Tx, by: By, id: Uuid, input: &NewOrder, created: bool) -
     if let Some(c) = input.customer_id {
         yours(tx, "customers", me, c, "customer").await?;
     }
-    if let Some(a) = input.address_id {
+    // Both addresses are the order's customer's.
+    for a in [input.address_id, input.billing_address_id]
+        .into_iter()
+        .flatten()
+    {
         let Some(c) = input.customer_id else {
             return Err(AppError::BadRequest(
                 "an address needs the order's customer".into(),
@@ -306,12 +310,18 @@ async fn write(tx: &mut Tx, by: By, id: Uuid, input: &NewOrder, created: bool) -
         // A new order has the column's default, Ship, unless one is sent.
         q("UPDATE orders SET address_id = $2, invoice_note = $3, \
            delivery_method = coalesce($4, delivery_method), \
-           ordered_on = coalesce($5, ordered_on) WHERE id = $1")
+           ordered_on = coalesce($5, ordered_on), billing_address_id = $6 WHERE id = $1")
         .bind(id)
         .bind(input.address_id)
         .bind(invoice_note)
         .bind(input.delivery_method)
-        .bind(ordered_on),
+        .bind(ordered_on)
+        // Billing the address it ships to is no billing address of its own.
+        .bind(
+            input
+                .billing_address_id
+                .filter(|b| Some(*b) != input.address_id),
+        ),
     )
     .await?;
 

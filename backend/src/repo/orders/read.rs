@@ -14,6 +14,7 @@ struct OrderRow {
     customer_phone: Option<String>,
     customer_details: Option<String>,
     address_id: Option<Uuid>,
+    billing_address_id: Option<Uuid>,
     status: OrderStatus,
     source: Option<String>,
     external_ref: Option<String>,
@@ -163,7 +164,7 @@ fn share_of(amount: Decimal, here: Decimal, all: Decimal) -> Decimal {
 
 /// Who the order is for: its copy once it's past Quote, else the customer
 /// as they are now.
-fn details(r: &OrderRow, address: Option<&Address>) -> CustomerDetails {
+fn details(r: &OrderRow, address: Option<&Address>, billing: Option<&Address>) -> CustomerDetails {
     if r.status != OrderStatus::Quote
         && let Some(d) = r
             .customer_details
@@ -177,6 +178,7 @@ fn details(r: &OrderRow, address: Option<&Address>) -> CustomerDetails {
         email: r.customer_email.clone(),
         phone: r.customer_phone.clone(),
         address: address.map(ShipTo::from),
+        billing: billing.map(ShipTo::from),
         copied_at: None,
     }
 }
@@ -193,7 +195,8 @@ pub(super) async fn load(
         .all(
             q(r#"
         SELECT o.id, o.number, o.customer_id, c.name AS customer_name, c.email AS customer_email,
-               c.phone AS customer_phone, o.customer_details, o.address_id, o.status,
+               c.phone AS customer_phone, o.customer_details, o.address_id,
+               o.billing_address_id, o.status,
                o.source,
                o.external_ref, o.currency, o.discount, o.shipping, o.tax, o.ordered_on,
                o.due_date, o.delivery_method, o.paid_at, o.shipped_at, o.archived_at, o.carrier, o.tracking, o.notes,
@@ -474,7 +477,10 @@ pub(super) async fn load(
             })
             .sum();
         let address = r.address_id.and_then(|a| addresses.get(&a).cloned());
-        let customer_details = details(&r, address.as_ref());
+        let billing_address = r
+            .billing_address_id
+            .and_then(|a| addresses.get(&a).cloned());
+        let customer_details = details(&r, address.as_ref(), billing_address.as_ref());
         out.push(Order {
             profit: cost.map(|c| subtotal - r.discount - c),
             id: r.id,
@@ -488,6 +494,8 @@ pub(super) async fn load(
             customer_details,
             address,
             address_id: r.address_id,
+            billing_address,
+            billing_address_id: r.billing_address_id,
             status: r.status,
             source: r.source,
             external_ref: r.external_ref,
