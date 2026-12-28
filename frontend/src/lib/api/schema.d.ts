@@ -5007,7 +5007,9 @@ export interface components {
             actor_name: string | null;
             /** Format: date-time */
             at: string;
-            changes: Record<string, never>;
+            changes: {
+                [key: string]: unknown[];
+            };
             /** @description `order` or `payment`. */
             entity: string;
             /** Format: uuid */

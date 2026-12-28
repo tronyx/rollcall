@@ -3350,6 +3350,13 @@
             "type": "string"
           },
           "changes": {
+            "additionalProperties": {
+              "items": {},
+              "type": "array"
+            },
+            "propertyNames": {
+              "type": "string"
+            },
             "type": "object"
           },
           "entity": {

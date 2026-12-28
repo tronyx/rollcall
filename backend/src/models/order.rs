@@ -388,7 +388,7 @@ pub struct HistoryEntry {
     /// `created`, `changed`, `status`, `deleted`, `emailed`, `print_linked`,
     /// `print_unlinked` or `printed_by_hand`.
     pub action: String,
-    #[schema(value_type = Object)]
+    #[schema(value_type = std::collections::HashMap<String, Vec<serde_json::Value>>)]
     pub changes: serde_json::Value,
 }
 
