@@ -19,7 +19,7 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::TcpStream;
-use tokio::time::Sleep;
+use tokio::time::{Instant, Sleep};
 
 /// How long a printer has to take a connection. Under the 10 seconds
 /// Rollcall waits for the helper's answer.
@@ -38,28 +38,85 @@ pub const NO_ANSWER: &str = "The printer didn't answer.";
 /// What Rollcall is told when the printer wouldn't take the connection.
 pub const NO_CONNECTION: &str = "The printer couldn't be reached.";
 
+/// How long after a control connection opens, or after a file
+/// connection beside it ends, the next file connection may open.
+pub const DATA_WINDOW: Duration = Duration::from_secs(30);
+/// File connections open at once for each open control connection.
+const DATA_PER_CONTROL: usize = 2;
+
 /// The FTPS control connections (port 990) open in one tunnel, by
-/// address. While one is open, the printer at that address may be
-/// connected to on the port it picks for a file.
+/// address, and the file connections beside them. FTPS sends a file on a
+/// port the printer picks inside TLS, which the helper can't read, so
+/// while a control connection is open the printer at that address may be
+/// connected to on any port from 1024: at most two at once for each
+/// control connection, and only within 30 seconds of the control
+/// connection opening or of the last file connection ending. So holding a
+/// control connection open doesn't open every port of the printer for
+/// good.
 #[derive(Debug, Clone, Default)]
-pub struct Controls(Arc<Mutex<HashMap<IpAddr, usize>>>);
+pub struct Controls(Arc<Mutex<HashMap<IpAddr, Place>>>);
+
+/// What is open to one address.
+#[derive(Debug)]
+struct Place {
+    controls: usize,
+    data: usize,
+    /// When the window for the next file connection started.
+    since: Instant,
+}
 
 impl Controls {
     /// Whether a control connection to `ip` is open now.
     pub fn is_open(&self, ip: IpAddr) -> bool {
-        self.lock().get(&ip).is_some_and(|open| *open > 0)
+        self.lock().get(&ip).is_some_and(|place| place.controls > 0)
     }
 
-    /// Counts one more for `ip`, until what is returned is dropped.
+    /// Counts one more control connection for `ip`, until what is
+    /// returned is dropped. It opens the window for a file connection.
     fn opened(&self, ip: IpAddr) -> Counted {
-        *self.lock().entry(ip).or_insert(0) += 1;
+        let mut places = self.lock();
+        let place = places.entry(ip).or_insert(Place {
+            controls: 0,
+            data: 0,
+            since: Instant::now(),
+        });
+        place.controls += 1;
+        place.since = Instant::now();
         Counted {
             controls: self.clone(),
             ip,
         }
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<IpAddr, usize>> {
+    /// A place for one file connection to `ip`, if one may open now.
+    fn take_data(&self, ip: IpAddr) -> Option<DataSlot> {
+        let mut places = self.lock();
+        let place = places.get_mut(&ip)?;
+        let room = place.controls > 0 && place.data < DATA_PER_CONTROL * place.controls;
+        if !room || place.since.elapsed() > DATA_WINDOW {
+            return None;
+        }
+        place.data += 1;
+        Some(DataSlot {
+            controls: self.clone(),
+            ip,
+            connected: false,
+        })
+    }
+
+    /// Takes one away from `ip` with `change`, forgetting the address
+    /// once nothing is open to it.
+    fn release(&self, ip: IpAddr, change: impl FnOnce(&mut Place)) {
+        let mut places = self.lock();
+        if let Some(place) = places.get_mut(&ip) {
+            change(place);
+            if place.controls == 0 && place.data == 0 {
+                places.remove(&ip);
+            }
+        }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<IpAddr, Place>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
@@ -73,14 +130,45 @@ struct Counted {
 
 impl Drop for Counted {
     fn drop(&mut self) {
-        let mut open = self.controls.lock();
-        if let Some(count) = open.get_mut(&self.ip) {
-            *count = count.saturating_sub(1);
-            if *count == 0 {
-                open.remove(&self.ip);
-            }
-        }
+        self.controls.release(self.ip, |place| {
+            place.controls = place.controls.saturating_sub(1);
+        });
     }
+}
+
+/// One file connection's place, held from the gate's answer until the
+/// connection ends. Only one that connected starts the window again, so
+/// connection attempts that fail can't keep it open.
+#[derive(Debug)]
+struct DataSlot {
+    controls: Controls,
+    ip: IpAddr,
+    connected: bool,
+}
+
+impl DataSlot {
+    fn connected(&mut self) {
+        self.connected = true;
+    }
+}
+
+impl Drop for DataSlot {
+    fn drop(&mut self) {
+        let connected = self.connected;
+        self.controls.release(self.ip, |place| {
+            place.data = place.data.saturating_sub(1);
+            if connected {
+                place.since = Instant::now();
+            }
+        });
+    }
+}
+
+/// What a relayed connection keeps counted for as long as it lives.
+#[derive(Debug)]
+enum Held {
+    Control(#[allow(dead_code)] Counted),
+    Data(#[allow(dead_code)] DataSlot),
 }
 
 /// Connects to `host:port` for Rollcall, if `gate` allows it, or says why
@@ -92,7 +180,18 @@ pub async fn open(
     host: &str,
     port: u16,
 ) -> Result<BoxIo, Refusal> {
-    let ip = match gate.allows(host, port, &|ip| controls.is_open(ip)) {
+    // A file connection's place is taken when the gate allows it, so
+    // two asked for at once can't both take the last one.
+    let slot = std::cell::Cell::new(None);
+    let allowed = gate.allows(host, port, &|ip| match controls.take_data(ip) {
+        Some(taken) => {
+            slot.set(Some(taken));
+            true
+        }
+        None => false,
+    });
+    let mut slot = slot.into_inner();
+    let ip = match allowed {
         Ok(ip) => ip,
         Err(code) => {
             // What Rollcall sent, which may be no address at all: shown
@@ -116,8 +215,14 @@ pub async fn open(
     // Small writes go out as they come: a printer's protocol is a
     // conversation. A printer that won't have it is still connected.
     let _ = tcp.set_nodelay(true);
-    let counted = (port == FTPS_CONTROL).then(|| controls.opened(ip));
-    Ok(Box::new(TimedIo::new(tcp, WRITE_TIMEOUT, counted)))
+    let held = match slot.take() {
+        Some(mut slot) => {
+            slot.connected();
+            Some(Held::Data(slot))
+        }
+        None => (port == FTPS_CONTROL).then(|| Held::Control(controls.opened(ip))),
+    };
+    Ok(Box::new(TimedIo::new(tcp, WRITE_TIMEOUT, held)))
 }
 
 /// What `connect` gives if it does within `limit`, or the refusal for a
@@ -135,23 +240,23 @@ async fn within<T>(
 
 /// A connection whose writes fail when the other side leaves one waiting
 /// for longer than the limit, so a printer that stopped reading doesn't
-/// hold a stream forever. It also holds the count of an FTPS control
-/// connection for as long as it lives.
+/// hold a stream forever. It also holds the count of an FTPS control or
+/// file connection for as long as it lives.
 struct TimedIo<T> {
     io: T,
     limit: Duration,
     /// Running while a write, a flush or a shutdown waits.
     waiting: Option<Pin<Box<Sleep>>>,
-    _counted: Option<Counted>,
+    _held: Option<Held>,
 }
 
 impl<T> TimedIo<T> {
-    fn new(io: T, limit: Duration, counted: Option<Counted>) -> TimedIo<T> {
+    fn new(io: T, limit: Duration, held: Option<Held>) -> TimedIo<T> {
         TimedIo {
             io,
             limit,
             waiting: None,
-            _counted: counted,
+            _held: held,
         }
     }
 
@@ -364,7 +469,11 @@ mod tests {
         let refusal = refused(open(&gate, &controls, "127.0.0.1", port).await);
         assert_eq!(refusal.code, RefusalCode::NotListed);
 
-        let control = TimedIo::new(tokio::io::empty(), WRITE_TIMEOUT, Some(controls.opened(ip)));
+        let control = TimedIo::new(
+            tokio::io::empty(),
+            WRITE_TIMEOUT,
+            Some(Held::Control(controls.opened(ip))),
+        );
         assert!(open(&gate, &controls, "127.0.0.1", port).await.is_ok());
         // A control connection in another tunnel opens nothing in this one.
         let elsewhere = Controls::default();
@@ -374,6 +483,64 @@ mod tests {
         drop(control);
         let refusal = refused(open(&gate, &controls, "127.0.0.1", port).await);
         assert_eq!(refusal.code, RefusalCode::NotListed);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn file_ports_open_two_at_a_time_and_within_30_seconds() {
+        let controls = Controls::default();
+        let ip: IpAddr = "192.168.1.9".parse().unwrap();
+        assert!(controls.take_data(ip).is_none());
+
+        let control = controls.opened(ip);
+        // Two at once for one control connection, not a third.
+        let mut first = controls.take_data(ip).unwrap();
+        let second = controls.take_data(ip).unwrap();
+        assert!(controls.take_data(ip).is_none());
+        drop(second);
+        // One that never connected opens no more time.
+        tokio::time::advance(DATA_WINDOW + Duration::from_secs(1)).await;
+        assert!(controls.take_data(ip).is_none());
+        // One that connected opens 30 seconds more from its end.
+        first.connected();
+        drop(first);
+        tokio::time::advance(DATA_WINDOW - Duration::from_secs(1)).await;
+        let third = controls.take_data(ip).unwrap();
+        drop(third);
+        tokio::time::advance(Duration::from_secs(2)).await;
+        assert!(controls.take_data(ip).is_none());
+
+        // Another control connection opens 30 seconds and two more.
+        let _again = controls.opened(ip);
+        let a = controls.take_data(ip).unwrap();
+        let b = controls.take_data(ip).unwrap();
+        let c = controls.take_data(ip).unwrap();
+        let d = controls.take_data(ip).unwrap();
+        assert!(controls.take_data(ip).is_none());
+        drop((a, b, c, d, control));
+        drop(_again);
+        assert!(controls.lock().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_file_connection_holds_its_place_until_it_ends() {
+        let data = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = data.local_addr().unwrap().port();
+        let gate = Gate::new(vec![entry(
+            ConnectionKind::Bambu,
+            "127.0.0.1",
+            &[8883, 990],
+        )])
+        .allow_loopback_for_tests();
+        let controls = Controls::default();
+        let ip: IpAddr = "127.0.0.1".parse().unwrap();
+        let _control = controls.opened(ip);
+        let first = open(&gate, &controls, "127.0.0.1", port).await;
+        let second = open(&gate, &controls, "127.0.0.1", port).await;
+        assert!(first.is_ok() && second.is_ok());
+        let refusal = refused(open(&gate, &controls, "127.0.0.1", port).await);
+        assert_eq!(refusal.code, RefusalCode::NotListed);
+        drop(first);
+        assert!(open(&gate, &controls, "127.0.0.1", port).await.is_ok());
     }
 
     #[tokio::test(start_paused = true)]
