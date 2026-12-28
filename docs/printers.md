@@ -23,7 +23,7 @@ Below them are your items:
 
 For an item with a printer, **Where is it?** says whether it's **on the printer now** or **a spare, or just fits it**. The item's card then reads "On X1C now" or "For X1C", and each printer lists what is on it. A nozzle or hotend also has a **Nozzle size**, and a build plate a **Plate surface** such as Textured PEI; both show on the card and with the printer. A nozzle can also say whether it's **Hardened**. When a nozzle that says is on a printer, it sets the printer's nozzle size and **Hardened nozzle**, so the abrasive warning goes by what's fitted; the printer's own checkbox then names that nozzle and can't be changed there. Fitting a brass nozzle in its place turns **Hardened nozzle** off again. Brands are shared with filament, so typing "bambu lab" matches "Bambu Lab".
 
-![The printers and equipment page: a printer with 1 task due, the dryers, a notice that 1 item is running low, and a nozzle marked Running low with 1 left, keep 3 and Used one](images/equipment.png)
+![The printers and equipment page: a printer printing at 64% with 1 task due, a second printing at 23%, a third showing its last print finished, the dryers, a notice that 1 item is running low, and a nozzle marked Running low with 1 left, keep 3 and Used one](images/equipment.png)
 
 Filter the list with the **All**, **Equipment**, and **Accessories** tabs, by brand, and by printer. **Not tied to a printer** shows items for any printer.
 
