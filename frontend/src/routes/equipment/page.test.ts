@@ -188,6 +188,20 @@ describe('the equipment page polls its printers', () => {
 
 	afterEach(() => vi.useRealTimers());
 
+	it('puts the selected printer right under the printer cards, before the dryers', async () => {
+		address.url = new URL('http://rollcall.test/equipment?printer=p1');
+		fakeServer(({ path }) => {
+			if (path === '/printers') return [printer];
+			if (path === '/printer-connections') return [connection('RUNNING')];
+			if (path === '/settings') return { default_currency: 'USD' };
+			return [];
+		});
+		render(Page);
+		const stage = await screen.findByRole('heading', { name: 'H3C', level: 2 });
+		const dryers = screen.getByRole('heading', { name: 'Dryers' });
+		expect(stage.compareDocumentPosition(dryers) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+	});
+
 	it('every 5 s while the selected printer prints, else every 10 s', async () => {
 		vi.useFakeTimers();
 		address.url = new URL('http://rollcall.test/equipment?printer=p1');
