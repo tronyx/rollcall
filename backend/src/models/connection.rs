@@ -96,12 +96,16 @@ pub struct Telemetry {
     pub nozzles: Vec<Heater>,
     /// The tool that is printing, counted from 0.
     pub active_tool: Option<i16>,
+    /// The heated bed.
     pub bed: Option<Heater>,
+    /// The chamber, where the printer measures it.
     pub chamber: Option<Heater>,
     /// The layer it is on, and how many the print has.
     pub layer: Option<i32>,
     pub layers: Option<i32>,
+    /// Seconds since the print started.
     pub elapsed_s: Option<i64>,
+    /// Seconds the printer says are left.
     pub remaining_s: Option<i64>,
     /// The speed setting, like `Sport`, as the printer words it.
     pub speed: Option<String>,

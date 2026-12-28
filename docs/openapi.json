@@ -8597,7 +8597,8 @@
           "bed": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/Heater"
+                "$ref": "#/components/schemas/Heater",
+                "description": "The heated bed."
               },
               {
                 "type": "null"
@@ -8607,7 +8608,8 @@
           "chamber": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/Heater"
+                "$ref": "#/components/schemas/Heater",
+                "description": "The chamber, where the printer measures it."
               },
               {
                 "type": "null"
@@ -8615,6 +8617,7 @@
             ]
           },
           "elapsed_s": {
+            "description": "Seconds since the print started.",
             "format": "int64",
             "type": [
               "integer",
@@ -8644,6 +8647,7 @@
             "type": "array"
           },
           "remaining_s": {
+            "description": "Seconds the printer says are left.",
             "format": "int64",
             "type": [
               "integer",

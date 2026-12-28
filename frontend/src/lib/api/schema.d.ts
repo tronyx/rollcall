@@ -7062,7 +7062,10 @@ export interface components {
             active_tool: number | null;
             bed: components["schemas"]["Heater"] | null;
             chamber: components["schemas"]["Heater"] | null;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Seconds since the print started.
+             */
             elapsed_s: number | null;
             /**
              * Format: int32
@@ -7073,7 +7076,10 @@ export interface components {
             layers: number | null;
             /** @description The nozzle heaters, one for each tool. */
             nozzles: components["schemas"]["Heater"][];
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Seconds the printer says are left.
+             */
             remaining_s: number | null;
             /** @description The speed setting, like `Sport`, as the printer words it. */
             speed: string | null;

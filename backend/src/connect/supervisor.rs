@@ -11,7 +11,7 @@
 //! The task runs inside `Events::spawn`, so it ends where it waits when
 //! Rollcall shuts down.
 
-use crate::models::{Heater, LinkState, Live, Telemetry};
+use crate::models::{LinkState, Live, Telemetry};
 use std::{convert::Infallible, fmt::Display, future::Future, sync::Arc, time::Duration};
 use tokio::{sync::RwLock, time::Instant};
 use uuid::Uuid;
@@ -113,6 +113,7 @@ pub async fn supervise<L: Link>(printer_id: Uuid, live: Arc<RwLock<Live>>, mut l
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::Heater;
 
     #[test]
     fn waits_double_up_to_two_minutes_with_some_spread() {
@@ -146,6 +147,7 @@ mod tests {
         async fn session(&mut self, live: &Arc<RwLock<Live>>) -> Result<Infallible, String> {
             let n = self.tries.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             if n == 0 {
+                live.write().await.telemetry.bed = Some(Heater::new(60.0, Some(60.0)));
                 return Err("no answer".into());
             }
             live.write().await.state = LinkState::Online;
@@ -162,7 +164,6 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_lost_connection_is_shown_and_tried_again() {
         let live = Arc::new(RwLock::new(Live::default()));
-        live.write().await.telemetry.bed = Some(Heater::new(60.0, Some(60.0)));
         let tries = Arc::new(std::sync::atomic::AtomicU32::new(0));
         let task = tokio::spawn(supervise(
             Uuid::nil(),
