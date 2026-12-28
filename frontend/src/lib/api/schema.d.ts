@@ -2151,6 +2151,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/orders/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** An order's history: every change to it and its payments, newest first */
+        get: operations["orders_history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/orders/{id}/items/{item_id}/printed": {
         parameters: {
             query?: never;
@@ -4974,6 +4991,28 @@ export interface components {
             protocol: number | null;
             /** @description The helper's own version, as it said the last time it connected. */
             version: string | null;
+        };
+        /**
+         * @description One change in the Shop's history: who made it (an account, or `via`
+         *     what, such as Etsy), when, and each field changed as `[before, after]`.
+         */
+        HistoryEntry: {
+            /**
+             * @description `created`, `changed`, `status`, `deleted`, `emailed`, `print_linked`,
+             *     `print_unlinked` or `printed_by_hand`.
+             */
+            action: string;
+            /** Format: uuid */
+            actor_id: string | null;
+            actor_name: string | null;
+            /** Format: date-time */
+            at: string;
+            changes: Record<string, never>;
+            /** @description `order` or `payment`. */
+            entity: string;
+            /** Format: uuid */
+            entity_id: string;
+            via: string | null;
         };
         /**
          * @description Cost totals added up in one currency. Each is by currency: your default
@@ -12924,6 +12963,29 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Order"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_history: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryEntry"][];
                 };
             };
             default: components["responses"]["Error"];

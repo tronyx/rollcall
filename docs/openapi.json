@@ -3325,6 +3325,60 @@
         ],
         "type": "object"
       },
+      "HistoryEntry": {
+        "description": "One change in the Shop's history: who made it (an account, or `via`\nwhat, such as Etsy), when, and each field changed as `[before, after]`.",
+        "properties": {
+          "action": {
+            "description": "`created`, `changed`, `status`, `deleted`, `emailed`, `print_linked`,\n`print_unlinked` or `printed_by_hand`.",
+            "type": "string"
+          },
+          "actor_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "actor_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "changes": {
+            "type": "object"
+          },
+          "entity": {
+            "description": "`order` or `payment`.",
+            "type": "string"
+          },
+          "entity_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "via": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "action",
+          "actor_id",
+          "actor_name",
+          "at",
+          "changes",
+          "entity",
+          "entity_id",
+          "via"
+        ],
+        "type": "object"
+      },
       "HomeCosts": {
         "description": "Cost totals added up in one currency. Each is by currency: your default\none, and any currency with no exchange rate, which stays apart.",
         "properties": {
@@ -20674,6 +20728,56 @@
           }
         ],
         "summary": "Email an order's invoice or quote to a customer",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/{id}/history": {
+      "get": {
+        "operationId": "orders_history",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/HistoryEntry"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "An order's history: every change to it and its payments, newest first",
         "tags": [
           "Orders"
         ]

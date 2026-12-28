@@ -1,7 +1,11 @@
 //! Changing orders: create, edit, status, delete, and linking prints to
 //! items.
 
-use super::*;
+use super::{
+    history::{self, By},
+    *,
+};
+use serde_json::json;
 
 struct CleanItem {
     id: Option<Uuid>,
@@ -109,7 +113,8 @@ pub(super) async fn record_status(
 }
 
 /// Writes the order's fields and items; `id` is new when `created`.
-async fn write(tx: &mut Tx, me: Uuid, id: Uuid, input: &NewOrder, created: bool) -> AppResult<()> {
+async fn write(tx: &mut Tx, by: By, id: Uuid, input: &NewOrder, created: bool) -> AppResult<()> {
+    let me = by.shop;
     if input.items.len() > MAX_ITEMS {
         return Err(AppError::BadRequest(format!(
             "an order holds at most {MAX_ITEMS} items"
@@ -140,6 +145,11 @@ async fn write(tx: &mut Tx, me: Uuid, id: Uuid, input: &NewOrder, created: bool)
             }
         }
     }
+    let before = if created {
+        json!({})
+    } else {
+        history::snapshot(tx, id).await?
+    };
     if let Some(c) = input.customer_id {
         yours(tx, "customers", me, c, "customer").await?;
     }
@@ -353,36 +363,42 @@ async fn write(tx: &mut Tx, me: Uuid, id: Uuid, input: &NewOrder, created: bool)
             // Dated by the caller's own calendar where it says, since late
             // in the evening in America the UTC date is already tomorrow.
             let on = input.paid_on.unwrap_or_else(|| at.date_naive());
-            insert_payment(tx, id, total - paid, None, on, None).await?;
+            insert_payment(tx, by, id, total - paid, None, on, None).await?;
         }
     }
     settle(tx, id, at).await?;
+    let changes = history::diff(&before, &history::snapshot(tx, id).await?);
+    if created || !changes.is_empty() {
+        let action = if created { "created" } else { "changed" };
+        history::record(tx, by, "order", id, Some(id), action, changes).await?;
+    }
     Ok(())
 }
 
-pub async fn create(pool: &Db, me: Uuid, input: &NewOrder) -> AppResult<Order> {
+pub async fn create(pool: &Db, by: By, input: &NewOrder) -> AppResult<Order> {
     let id = new_id();
     let mut tx = pool.begin().await?;
-    write(&mut tx, me, id, input, true).await?;
+    write(&mut tx, by, id, input, true).await?;
     tx.commit().await?;
-    get(pool, me, id).await
+    get(pool, by.shop, id).await
 }
 
-pub async fn update(pool: &Db, me: Uuid, id: Uuid, input: &NewOrder) -> AppResult<Order> {
+pub async fn update(pool: &Db, by: By, id: Uuid, input: &NewOrder) -> AppResult<Order> {
     let mut tx = pool.begin().await?;
-    write(&mut tx, me, id, input, false).await?;
+    write(&mut tx, by, id, input, false).await?;
     tx.commit().await?;
-    get(pool, me, id).await
+    get(pool, by.shop, id).await
 }
 
 /// Moves the order on (or back), noting why.
 pub async fn set_status(
     pool: &Db,
-    me: Uuid,
+    by: By,
     id: Uuid,
     status: OrderStatus,
     note: Option<&str>,
 ) -> AppResult<Order> {
+    let me = by.shop;
     let note = text(note, "a note", 2000)?;
     let mut tx = pool.begin().await?;
     lock_order(&mut tx, me, id).await?;
@@ -405,16 +421,57 @@ pub async fn set_status(
                 .bind(at),
         )
         .await?;
-        record_status(&mut tx, id, status, note, at).await?;
+        record_status(&mut tx, id, status, note.clone(), at).await?;
+        let mut changes = history::change("status", json!(before), json!(status));
+        if let Some(n) = &note {
+            changes.insert("note".into(), json!([null, n]));
+        }
+        history::record(&mut tx, by, "order", id, Some(id), "status", changes).await?;
     }
     tx.commit().await?;
     get(pool, me, id).await
 }
 
-/// Its prints stay; they're just no longer for it.
-pub async fn delete(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
+/// Shipped somewhere else (on Etsy): the order ships, with the carrier and
+/// tracking number it was sent with unless it has its own.
+pub async fn shipped_elsewhere(
+    pool: &Db,
+    by: By,
+    id: Uuid,
+    carrier: Option<String>,
+    tracking: Option<String>,
+) -> AppResult<()> {
+    let me = by.shop;
     let mut tx = pool.begin().await?;
     lock_order(&mut tx, me, id).await?;
+    let before = history::snapshot(&mut tx, id).await?;
+    tx.run(
+        q(
+            "UPDATE orders SET delivery_method = 'ship', carrier = coalesce(carrier, $2), \
+           tracking = coalesce(tracking, $3) WHERE id = $1",
+        )
+        .bind(id)
+        .bind(carrier)
+        .bind(tracking),
+    )
+    .await?;
+    let changes = history::diff(&before, &history::snapshot(&mut tx, id).await?);
+    if !changes.is_empty() {
+        history::record(&mut tx, by, "order", id, Some(id), "changed", changes).await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Its prints stay; they're just no longer for it.
+pub async fn delete(pool: &Db, by: By, id: Uuid) -> AppResult<()> {
+    let me = by.shop;
+    let mut tx = pool.begin().await?;
+    lock_order(&mut tx, me, id).await?;
+    // What it was, kept in its history, which outlives it.
+    let was = history::snapshot(&mut tx, id).await?;
+    let changes = history::diff(&was, &json!({}));
+    history::record(&mut tx, by, "order", id, Some(id), "deleted", changes).await?;
     // An order from Etsy is remembered by its receipt, so reading that
     // receipt again doesn't bring it back.
     let receipt: Option<String> = tx
@@ -467,6 +524,19 @@ pub async fn delete(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
     Ok(())
 }
 
+/// The item a change to it is about, for its history.
+async fn item_named(
+    tx: &mut Tx,
+    item: Uuid,
+) -> AppResult<serde_json::Map<String, serde_json::Value>> {
+    let description: String = tx
+        .scalar(q("SELECT description FROM order_items WHERE id = $1").bind(item))
+        .await?;
+    let mut m = history::change("item", json!(null), json!(description));
+    m.insert("item_id".into(), json!(item));
+    Ok(m)
+}
+
 /// The order's item, checked to be yours.
 async fn item_of(tx: &mut Tx, me: Uuid, order: Uuid, item: Uuid) -> AppResult<()> {
     let found: Option<Uuid> = tx
@@ -490,11 +560,12 @@ async fn item_of(tx: &mut Tx, me: Uuid, order: Uuid, item: Uuid) -> AppResult<()
 /// changes the pieces.
 pub async fn link_print(
     pool: &Db,
-    me: Uuid,
+    by: By,
     order: Uuid,
     item: Uuid,
     input: &LinkOrderPrint,
 ) -> AppResult<Order> {
+    let me = by.shop;
     if !(1..=MAX_QUANTITY).contains(&input.pieces) {
         return Err(AppError::BadRequest(format!(
             "a print makes 1 to {MAX_QUANTITY} pieces"
@@ -526,6 +597,19 @@ pub async fn link_print(
             .bind(input.pieces),
     )
     .await?;
+    let mut changes = item_named(&mut tx, item).await?;
+    changes.insert("print_id".into(), json!([null, input.print_id]));
+    changes.insert("pieces".into(), json!([null, input.pieces]));
+    history::record(
+        &mut tx,
+        by,
+        "order",
+        order,
+        Some(order),
+        "print_linked",
+        changes,
+    )
+    .await?;
     tx.commit().await?;
     get(pool, me, order).await
 }
@@ -534,11 +618,12 @@ pub async fn link_print(
 /// toward it.
 pub async fn set_printed_by_hand(
     pool: &Db,
-    me: Uuid,
+    by: By,
     order: Uuid,
     item: Uuid,
     input: &MarkPrinted,
 ) -> AppResult<Order> {
+    let me = by.shop;
     if !(0..=MAX_QUANTITY).contains(&input.pieces) {
         return Err(AppError::BadRequest(format!(
             "pieces printed by hand are 0 to {MAX_QUANTITY}"
@@ -547,23 +632,41 @@ pub async fn set_printed_by_hand(
     let mut tx = pool.begin().await?;
     lock_order(&mut tx, me, order).await?;
     item_of(&mut tx, me, order, item).await?;
+    let was: i32 = tx
+        .scalar(q("SELECT printed_by_hand FROM order_items WHERE id = $1").bind(item))
+        .await?;
     tx.run(
         q("UPDATE order_items SET printed_by_hand = $2 WHERE id = $1")
             .bind(item)
             .bind(input.pieces),
     )
     .await?;
+    if was != input.pieces {
+        let mut changes = item_named(&mut tx, item).await?;
+        changes.insert("printed_by_hand".into(), json!([was, input.pieces]));
+        history::record(
+            &mut tx,
+            by,
+            "order",
+            order,
+            Some(order),
+            "printed_by_hand",
+            changes,
+        )
+        .await?;
+    }
     tx.commit().await?;
     get(pool, me, order).await
 }
 
 pub async fn unlink_print(
     pool: &Db,
-    me: Uuid,
+    by: By,
     order: Uuid,
     item: Uuid,
     print: Uuid,
 ) -> AppResult<Order> {
+    let me = by.shop;
     let mut tx = pool.begin().await?;
     lock_order(&mut tx, me, order).await?;
     item_of(&mut tx, me, order, item).await?;
@@ -577,6 +680,18 @@ pub async fn unlink_print(
     if n == 0 {
         return Err(AppError::NotFound("print"));
     }
+    let mut changes = item_named(&mut tx, item).await?;
+    changes.insert("print_id".into(), json!([print, null]));
+    history::record(
+        &mut tx,
+        by,
+        "order",
+        order,
+        Some(order),
+        "print_unlinked",
+        changes,
+    )
+    .await?;
     tx.commit().await?;
     get(pool, me, order).await
 }

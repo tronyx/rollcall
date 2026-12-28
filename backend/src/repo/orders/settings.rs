@@ -161,11 +161,12 @@ pub async fn set_email_settings(
 /// it anywhere.
 pub async fn email(
     pool: &Db,
-    me: Uuid,
+    by: super::By,
     admin: bool,
     id: Uuid,
     input: &EmailInvoice,
 ) -> AppResult<Order> {
+    let me = by.shop;
     if !settings(pool, me).await?.enabled {
         return Err(AppError::NotFound("order"));
     }
@@ -284,6 +285,9 @@ pub async fn email(
         now(),
     )
     .await?;
+    let changes =
+        super::history::change("to", serde_json::Value::Null, to.email.to_string().into());
+    super::history::record(&mut tx, by, "order", id, Some(id), "emailed", changes).await?;
     tx.commit().await?;
     get(pool, me, id).await
 }

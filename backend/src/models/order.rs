@@ -374,6 +374,24 @@ pub struct NewOrder {
     pub version: Option<i32>,
 }
 
+/// One change in the Shop's history: who made it (an account, or `via`
+/// what, such as Etsy), when, and each field changed as `[before, after]`.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct HistoryEntry {
+    pub at: DateTime<Utc>,
+    pub actor_id: Option<Uuid>,
+    pub actor_name: Option<String>,
+    pub via: Option<String>,
+    /// `order` or `payment`.
+    pub entity: String,
+    pub entity_id: Uuid,
+    /// `created`, `changed`, `status`, `deleted`, `emailed`, `print_linked`,
+    /// `print_unlinked` or `printed_by_hand`.
+    pub action: String,
+    #[schema(value_type = Object)]
+    pub changes: serde_json::Value,
+}
+
 /// `POST /api/orders/{id}/status`.
 #[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct SetOrderStatus {

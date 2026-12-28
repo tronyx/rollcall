@@ -303,6 +303,17 @@ async fn etsy_orders_come_in_once_and_move_on() {
     assert_eq!(o["due_date"], "2025-12-09");
     // Ordered the day of the receipt, not the day it came in.
     assert_eq!(o["ordered_on"], "2025-12-06");
+    // Its history says Etsy brought it in, not an account.
+    let (_, h) = call(
+        &app,
+        Method::GET,
+        &format!("/orders/{}/history", o["id"].as_str().unwrap()),
+        None,
+    )
+    .await;
+    assert_eq!(h[0]["action"], "created", "{h}");
+    assert_eq!(h[0]["via"], "Etsy");
+    assert_eq!(h[0]["actor_id"], Value::Null);
     let items = o["items"].as_array().unwrap();
     assert_eq!(items.len(), 2);
     assert_eq!(items[0]["description"], "Articulated dragon (Color: Blue)");

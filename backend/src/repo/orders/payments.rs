@@ -1,6 +1,10 @@
 //! Payments on an order, and the ways to pay an account offers.
 
-use super::*;
+use super::{
+    history::{self, By},
+    *,
+};
+use serde_json::json;
 
 /// The most payments one order holds.
 const MAX_PAYMENTS: usize = 500;
@@ -59,18 +63,25 @@ pub(super) async fn settle(tx: &mut Tx, id: Uuid, at: DateTime<Utc>) -> AppResul
 
 pub(super) async fn insert_payment(
     tx: &mut Tx,
+    by: By,
     order: Uuid,
     amount: Decimal,
     method: Option<String>,
     paid_on: NaiveDate,
     note: Option<String>,
 ) -> AppResult<()> {
+    let id = new_id();
+    let changes = history::diff(
+        &json!({}),
+        &history::payment_fields(amount, method.as_deref(), paid_on, note.as_deref()),
+    );
+    history::record(tx, by, "payment", id, Some(order), "created", changes).await?;
     tx.run(
         q(
             "INSERT INTO order_payments (id, order_id, amount, method, paid_on, note, created_at) \
            VALUES ($1, $2, $3, $4, $5, $6, $7)",
         )
-        .bind(new_id())
+        .bind(id)
         .bind(order)
         .bind(amount)
         .bind(method)
@@ -116,7 +127,8 @@ pub(super) async fn lock_account(tx: &mut Tx, me: Uuid) -> AppResult<()> {
 }
 
 /// Records money paid toward the order.
-pub async fn add_payment(pool: &Db, me: Uuid, id: Uuid, input: &NewPayment) -> AppResult<Order> {
+pub async fn add_payment(pool: &Db, by: By, id: Uuid, input: &NewPayment) -> AppResult<Order> {
+    let me = by.shop;
     let amount = money(input.amount, "a payment")?;
     if amount <= Decimal::ZERO {
         return Err(AppError::BadRequest("a payment is more than 0".into()));
@@ -135,15 +147,47 @@ pub async fn add_payment(pool: &Db, me: Uuid, id: Uuid, input: &NewPayment) -> A
     }
     let at = now();
     let paid_on = input.paid_on.unwrap_or_else(|| at.date_naive());
-    insert_payment(&mut tx, id, amount, method, paid_on, note).await?;
+    insert_payment(&mut tx, by, id, amount, method, paid_on, note).await?;
     settle(&mut tx, id, at).await?;
     tx.commit().await?;
     get(pool, me, id).await
 }
 
-pub async fn delete_payment(pool: &Db, me: Uuid, id: Uuid, payment: Uuid) -> AppResult<Order> {
+pub async fn delete_payment(pool: &Db, by: By, id: Uuid, payment: Uuid) -> AppResult<Order> {
+    let me = by.shop;
     let mut tx = pool.begin().await?;
     lock_order(&mut tx, me, id).await?;
+    #[derive(sqlx::FromRow)]
+    struct Was {
+        #[sqlx(try_from = "Dec")]
+        amount: Decimal,
+        method: Option<String>,
+        paid_on: NaiveDate,
+        note: Option<String>,
+    }
+    let was: Option<Was> = tx
+        .opt(
+            q("SELECT amount, method, paid_on, note FROM order_payments \
+               WHERE id = $1 AND order_id = $2")
+            .bind(payment)
+            .bind(id),
+        )
+        .await?;
+    if let Some(w) = &was {
+        let fields =
+            history::payment_fields(w.amount, w.method.as_deref(), w.paid_on, w.note.as_deref());
+        let changes = history::diff(&fields, &json!({}));
+        history::record(
+            &mut tx,
+            by,
+            "payment",
+            payment,
+            Some(id),
+            "deleted",
+            changes,
+        )
+        .await?;
+    }
     let gone = tx
         .run(
             q("DELETE FROM order_payments WHERE id = $1 AND order_id = $2")

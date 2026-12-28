@@ -5,9 +5,9 @@ use crate::{
     error::AppResult,
     models::{
         Customer, EmailInvoice, EtsyCallback, EtsyConnect, EtsyConnectUrl, EtsyStatus, EtsySync,
-        InvoiceEmailSettings, InvoiceSettings, LinkOrderPrint, MarkPrinted, NewAddress,
-        NewCustomer, NewOrder, NewPayment, NewPaymentMethod, Order, OrderFilter, OrderSettings,
-        PaymentMethod, SaveEtsy, SetOrderStatus,
+        HistoryEntry, InvoiceEmailSettings, InvoiceSettings, LinkOrderPrint, MarkPrinted,
+        NewAddress, NewCustomer, NewOrder, NewPayment, NewPaymentMethod, Order, OrderFilter,
+        OrderSettings, PaymentMethod, SaveEtsy, SetOrderStatus,
     },
     repo::orders,
 };
@@ -38,6 +38,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
             .routes(routes!(list, create))
             .routes(routes!(show, update, remove))
             .routes(routes!(set_status))
+            .routes(routes!(history))
             .routes(routes!(link_print))
             .routes(routes!(mark_printed))
             .routes(routes!(unlink_print))
@@ -132,7 +133,7 @@ async fn email_invoice(
     Json(body): Json<EmailInvoice>,
 ) -> AppResult<Json<Order>> {
     Ok(Json(
-        orders::email(&s.pool, me.id, me.is_admin, id, &body).await?,
+        orders::email(&s.pool, orders::By::user(me.id), me.is_admin, id, &body).await?,
     ))
 }
 
@@ -191,7 +192,7 @@ async fn create(
 ) -> AppResult<(StatusCode, Json<Order>)> {
     Ok((
         StatusCode::CREATED,
-        Json(orders::create(&s.pool, me.id, &body).await?),
+        Json(orders::create(&s.pool, orders::By::user(me.id), &body).await?),
     ))
 }
 
@@ -221,7 +222,9 @@ async fn update(
     Path(id): Path<Uuid>,
     Json(body): Json<NewOrder>,
 ) -> AppResult<Json<Order>> {
-    Ok(Json(orders::update(&s.pool, me.id, id, &body).await?))
+    Ok(Json(
+        orders::update(&s.pool, orders::By::user(me.id), id, &body).await?,
+    ))
 }
 
 #[utoipa::path(
@@ -235,7 +238,7 @@ async fn remove(
     CurrentUser(me): CurrentUser,
     Path(id): Path<Uuid>,
 ) -> AppResult<StatusCode> {
-    orders::delete(&s.pool, me.id, id).await?;
+    orders::delete(&s.pool, orders::By::user(me.id), id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -252,8 +255,29 @@ async fn set_status(
     Json(body): Json<SetOrderStatus>,
 ) -> AppResult<Json<Order>> {
     Ok(Json(
-        orders::set_status(&s.pool, me.id, id, body.status, body.note.as_deref()).await?,
+        orders::set_status(
+            &s.pool,
+            orders::By::user(me.id),
+            id,
+            body.status,
+            body.note.as_deref(),
+        )
+        .await?,
     ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/orders/{id}/history",
+    summary = "An order's history: every change to it and its payments, newest first",
+    responses((status = 200, body = Vec<HistoryEntry>)),
+)]
+async fn history(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Vec<HistoryEntry>>> {
+    Ok(Json(orders::order_history(&s.pool, me.id, id).await?))
 }
 
 #[utoipa::path(
@@ -269,7 +293,7 @@ async fn link_print(
     Json(body): Json<LinkOrderPrint>,
 ) -> AppResult<Json<Order>> {
     Ok(Json(
-        orders::link_print(&s.pool, me.id, id, item_id, &body).await?,
+        orders::link_print(&s.pool, orders::By::user(me.id), id, item_id, &body).await?,
     ))
 }
 
@@ -286,7 +310,7 @@ async fn mark_printed(
     Json(body): Json<MarkPrinted>,
 ) -> AppResult<Json<Order>> {
     Ok(Json(
-        orders::set_printed_by_hand(&s.pool, me.id, id, item_id, &body).await?,
+        orders::set_printed_by_hand(&s.pool, orders::By::user(me.id), id, item_id, &body).await?,
     ))
 }
 
@@ -302,7 +326,7 @@ async fn unlink_print(
     Path((id, item_id, print_id)): Path<(Uuid, Uuid, Uuid)>,
 ) -> AppResult<Json<Order>> {
     Ok(Json(
-        orders::unlink_print(&s.pool, me.id, id, item_id, print_id).await?,
+        orders::unlink_print(&s.pool, orders::By::user(me.id), id, item_id, print_id).await?,
     ))
 }
 
@@ -447,7 +471,7 @@ async fn add_payment(
 ) -> AppResult<(StatusCode, Json<Order>)> {
     Ok((
         StatusCode::CREATED,
-        Json(orders::add_payment(&s.pool, me.id, id, &body).await?),
+        Json(orders::add_payment(&s.pool, orders::By::user(me.id), id, &body).await?),
     ))
 }
 
@@ -463,7 +487,7 @@ async fn remove_payment(
     Path((id, payment_id)): Path<(Uuid, Uuid)>,
 ) -> AppResult<Json<Order>> {
     Ok(Json(
-        orders::delete_payment(&s.pool, me.id, id, payment_id).await?,
+        orders::delete_payment(&s.pool, orders::By::user(me.id), id, payment_id).await?,
     ))
 }
 
