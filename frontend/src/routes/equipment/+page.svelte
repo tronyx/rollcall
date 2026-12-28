@@ -22,6 +22,7 @@
 		Wear
 	} from '#lib/api/types.ts';
 	import PrinterConnection from '#lib/components/PrinterConnection.svelte';
+	import PrinterStage from '#lib/components/printer/PrinterStage.svelte';
 	import EquipmentForm from '#lib/components/EquipmentForm.svelte';
 	import Modal from '#lib/components/Modal.svelte';
 	import PhotosSection from '#lib/components/PhotosSection.svelte';
@@ -31,8 +32,8 @@
 	import WearSection from '#lib/components/WearSection.svelte';
 	import { lookups } from '#lib/state/lookups.svelte.ts';
 	import { onLiveChange } from '#lib/state/live.ts';
-	import { activity } from '#lib/util/printerSlots.ts';
 	import { dueByPrinter } from '#lib/util/maintenance.ts';
+	import { cardMode } from '#lib/util/printerLive.ts';
 	import {
 		addressFilter,
 		filterEquipment,
@@ -160,19 +161,6 @@
 			.catch(() => (spoolsAsked = false));
 	});
 
-	// What connected printers are doing changes by itself: check now and then.
-	onMount(() => {
-		const timer = setInterval(async () => {
-			if (document.hidden || connections.length === 0) return;
-			try {
-				connections = await api.printerConnections();
-			} catch {
-				// Try again next time.
-			}
-		}, 10_000);
-		return () => clearInterval(timer);
-	});
-
 	// Spools going in and out of a dryer elsewhere, or a dryer changed in another tab.
 	onMount(() =>
 		onLiveChange(['spools', 'dryers'], async () => {
@@ -198,28 +186,28 @@
 		}
 	}
 
-	const linked = $derived(
-		Object.fromEntries(
-			connections.filter((c) => c.enabled).map((c) => [c.printer_id, c.live.state])
-		)
-	);
-	// Connected printers that are printing now, with the percent done.
-	const printing = $derived(
-		Object.fromEntries(
-			connections
-				.filter(
-					(c) =>
-						c.enabled &&
-						c.live.state === 'online' &&
-						activity(c.live).printing &&
-						!activity(c.live).paused
-				)
-				.map((c) => [c.printer_id, c.live.progress])
-		)
-	);
 	const selectedConnection = $derived(
 		connections.find((c) => c.printer_id === filter.printer) ?? null
 	);
+	// A turned-off connection shows as no connection, as on the cards.
+	const liveConnection = $derived(selectedConnection?.enabled ? selectedConnection : null);
+
+	// What connected printers are doing changes by itself: check now and then,
+	// more often while the selected one is printing.
+	const pollMs = $derived(
+		['printing', 'paused'].includes(cardMode(liveConnection?.live ?? null)) ? 5_000 : 10_000
+	);
+	$effect(() => {
+		const timer = setInterval(async () => {
+			if (document.hidden || connections.length === 0) return;
+			try {
+				connections = await api.printerConnections();
+			} catch {
+				// Try again next time.
+			}
+		}, pollMs);
+		return () => clearInterval(timer);
+	});
 
 	// A spool loaded by hand: the printer lists it, and an entry of several
 	// gave one of its spools an entry of its own.
@@ -328,8 +316,7 @@
 			{itemCounts}
 			{fitted}
 			{nozzleFrom}
-			{linked}
-			{printing}
+			{connections}
 			{maintenanceDue}
 			onchange={reloadItems}
 		/>
@@ -338,6 +325,9 @@
 		<Dryers bind:dryers bind:selected={selectedDryer} {spools} onchange={dryingChanged} />
 	</section>
 	{#if selectedPrinter}
+		<section class="card mb-6">
+			<PrinterStage printer={selectedPrinter} connection={liveConnection} {spools} />
+		</section>
 		<section class="card mb-6" data-write-all>
 			<PrinterConnection
 				printer={selectedPrinter}
