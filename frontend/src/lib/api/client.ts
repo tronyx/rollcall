@@ -92,6 +92,7 @@ import type {
 	Project,
 	NewProject,
 	Customer,
+	CustomerMatch,
 	NewCustomer,
 	NewAddress,
 	NewPayment,
@@ -1063,6 +1064,14 @@ export const api = {
 		request<Order>('DELETE', `/orders/${id}/items/${itemId}/prints/${printId}`),
 	customers: () => request<Customer[]>('GET', '/customers'),
 	customer: (id: string) => request<Customer>('GET', `/customers/${id}`),
+	/** Customers who may be the one described: the same email, phone or name. */
+	customerMatches: (q: { name?: string; email?: string; phone?: string; except?: string }) =>
+		request<CustomerMatch[]>(
+			'GET',
+			`/customers/matches?${new URLSearchParams(
+				Object.entries(q).filter((e): e is [string, string] => !!e[1])
+			)}`
+		),
 	createCustomer: (body: NewCustomer) => request<Customer>('POST', '/customers', body),
 	updateCustomer: (id: string, body: NewCustomer) =>
 		request<Customer>('PUT', `/customers/${id}`, body),

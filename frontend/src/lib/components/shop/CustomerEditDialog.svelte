@@ -5,7 +5,14 @@
 	import { changed, question, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import Notice from '#lib/components/Notice.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
-	import type { Address, Customer, NewAddress, NewCustomer } from '#lib/api/types.ts';
+	import type {
+		Address,
+		Customer,
+		CustomerMatch,
+		NewAddress,
+		NewCustomer
+	} from '#lib/api/types.ts';
+	import { resolve } from '$app/paths';
 	import AddressDialog from '#lib/components/AddressDialog.svelte';
 	import AddressFields from '#lib/components/shop/AddressFields.svelte';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
@@ -17,7 +24,8 @@
 		open = $bindable(false),
 		customer = null,
 		name = '',
-		onsaved
+		onsaved,
+		onuse = null
 	}: {
 		open: boolean;
 		/** The one to change; null adds one. */
@@ -27,7 +35,41 @@
 		/** With the customer as saved: after each save, address included.
 		 * `added` when this save made them. */
 		onsaved?: (customer: Customer, added: boolean) => void;
+		/** Takes someone already here instead, when the form says they may
+		 * be who's being added; left out, they can only be opened. */
+		onuse?: ((customer: Customer) => void) | null;
 	} = $props();
+
+	/** Customers who may be this one: the same email, phone or name. */
+	let matches = $state<CustomerMatch[]>([]);
+	let asked = '';
+	async function lookFor() {
+		const q = {
+			name: form.name.trim(),
+			email: form.email?.trim() ?? '',
+			phone: form.phone?.trim() ?? '',
+			except: current?.id ?? ''
+		};
+		const key = JSON.stringify(q);
+		if (key === asked) return;
+		asked = key;
+		try {
+			const found = await api.customerMatches(q);
+			if (asked === key) matches = found;
+		} catch {
+			// Only a hint: without it the form still works.
+		}
+	}
+	const SAME: Record<string, string> = { email: 'email', phone: 'phone', name: 'name' };
+	function same(m: CustomerMatch) {
+		const on = m.on.map((o) => SAME[o] ?? o);
+		return on.length > 1 ? `${on.slice(0, -1).join(', ')} and ${on.at(-1)}` : on[0];
+	}
+	function use(c: Customer) {
+		opened = $state.snapshot({ form, address });
+		open = false;
+		onuse?.(c);
+	}
 
 	/** The customer as last saved here; null until a new one is added. */
 	let current = $state<Customer | null>(null);
@@ -64,6 +106,16 @@
 				? { name: c.name, email: c.email ?? '', phone: c.phone ?? '', notes: c.notes ?? '' }
 				: { name, email: '', phone: '', notes: '' };
 			address = null;
+			matches = [];
+			// A customer being changed is looked for only once something is.
+			asked = c
+				? JSON.stringify({
+						name: form.name.trim(),
+						email: form.email?.trim() ?? '',
+						phone: form.phone?.trim() ?? '',
+						except: c.id
+					})
+				: '';
 			opened = $state.snapshot({ form, address });
 		});
 		tick().then(() => nameInput?.focus());
@@ -126,16 +178,53 @@
 	<form onsubmit={save} class="grid gap-3 sm:grid-cols-2">
 		<label class="block">
 			<span class="field-label">Name *</span>
-			<input bind:this={nameInput} bind:value={form.name} required class="field mt-1 w-full" />
+			<input
+				bind:this={nameInput}
+				bind:value={form.name}
+				onchange={lookFor}
+				required
+				class="field mt-1 w-full"
+			/>
 		</label>
 		<label class="block">
 			<span class="field-label">Email</span>
-			<input type="email" bind:value={form.email} class="field mt-1 w-full" />
+			<input type="email" bind:value={form.email} onchange={lookFor} class="field mt-1 w-full" />
 		</label>
 		<label class="block">
 			<span class="field-label">Phone</span>
-			<input type="tel" bind:value={form.phone} class="field mt-1 w-full" />
+			<input type="tel" bind:value={form.phone} onchange={lookFor} class="field mt-1 w-full" />
 		</label>
+		{#if matches.length}
+			<div
+				role="status"
+				aria-label="Already a customer?"
+				class="rounded-lg bg-amber-50 p-3 text-sm text-amber-900 ring-1 ring-amber-200 sm:col-span-2 dark:bg-amber-950/40 dark:text-amber-100 dark:ring-amber-900"
+			>
+				<p class="font-semibold">Already a customer?</p>
+				<ul class="mt-1 grid gap-1">
+					{#each matches.slice(0, 3) as m (m.customer.id)}
+						<li class="flex flex-wrap items-center gap-x-2">
+							<a
+								class="link-action font-medium"
+								href={resolve('/shop/customers/[id]', { id: m.customer.id })}
+							>
+								{m.customer.name}
+							</a>
+							<span>
+								has the same {same(m)} · {m.customer.order_count === 1
+									? '1 order'
+									: `${m.customer.order_count} orders`}{m.customer.archived_at ? ' · archived' : ''}
+							</span>
+							{#if onuse && !current}
+								<button type="button" class="link-action" onclick={() => use(m.customer)}>
+									Use {m.customer.name}
+								</button>
+							{/if}
+						</li>
+					{/each}
+				</ul>
+			</div>
+		{/if}
 		<label class="block sm:col-span-2">
 			<span class="field-label">Notes</span>
 			<textarea bind:value={form.notes} rows="3" class="field mt-1 w-full"></textarea>

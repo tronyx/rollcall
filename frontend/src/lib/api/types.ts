@@ -138,6 +138,7 @@ export type FailureReasonCount = S['FailureReasonCount'];
 export type Project = S['Project'];
 export type Customer = S['Customer'];
 export type NewCustomer = S['NewCustomer'];
+export type CustomerMatch = S['CustomerMatch'];
 export type Address = S['Address'];
 export type NewAddress = S['NewAddress'];
 export type Payment = S['Payment'];
