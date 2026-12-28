@@ -2784,3 +2784,273 @@ async fn exchange_rates_are_backed_up_and_older_backups_keep_them() {
     assert_eq!(kept, ["GBP", "USD"], "{r}");
     std::fs::remove_dir_all(backups).ok();
 }
+
+/// An amount in a backup, which keeps decimals as text.
+fn amount(v: &Value) -> Option<f64> {
+    v.as_f64().or_else(|| v.as_str()?.parse().ok())
+}
+
+/// A backup's data as JSON: its `tables`, keyed by table.
+fn tables_of(zip: &[u8]) -> Value {
+    let (_, d) = unzip(zip)
+        .into_iter()
+        .find(|(n, _)| n == "rollcall.json")
+        .unwrap();
+    serde_json::from_slice::<Value>(&d).unwrap()["tables"].clone()
+}
+
+/// Makes a backup: the zip's bytes.
+async fn backup_zip(app: &Router, backups: &std::path::Path) -> Vec<u8> {
+    let (status, file) = call(app, Method::POST, "/admin/backups", None).await;
+    assert_eq!(status, StatusCode::CREATED, "{file}");
+    std::fs::read(backups.join(file["name"].as_str().unwrap())).unwrap()
+}
+
+/// Saved tax rates, an order's copy of one, and the tax on its items come
+/// back from a backup as they were.
+#[tokio::test]
+async fn tax_is_backed_up_and_restored() {
+    use rollcall::db::q;
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    let backups = test_upload_dir();
+    st.backups = Arc::new(backups.clone());
+    st.uploads = Arc::new(test_upload_dir());
+    let app = signed_in(st).await;
+    let (status, order) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(
+            json!({ "items": [{ "description": "Clip", "quantity": 3, "unit_price": 12 }],
+                     "discount": 3.6, "shipping": 3.95 }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{order}");
+    let oid: uuid::Uuid = order["id"].as_str().unwrap().parse().unwrap();
+
+    // A new order's tax is typed, by the seller, with its items taxable.
+    let before = tables_of(&backup_zip(&app, &backups).await);
+    let o = &before["orders"][0];
+    assert_eq!(o["tax_mode"], "manual", "{o}");
+    assert_eq!(o["tax_collected_by"], "seller", "{o}");
+    assert_eq!(amount(&o["tax_included"]), Some(0.0), "{o}");
+    assert_eq!(before["order_items"][0]["taxable"], true);
+    assert_eq!(before["tax_rates"], json!([]));
+
+    // A saved rate in two parts, and the order worked out with a copy of it.
+    let (rate, part1, part2, line) = (
+        uuid::Uuid::now_v7(),
+        uuid::Uuid::now_v7(),
+        uuid::Uuid::now_v7(),
+        uuid::Uuid::now_v7(),
+    );
+    let now = rollcall::db::now();
+    let day = now.date_naive();
+    pool.run(
+        q(
+            "INSERT INTO tax_rates (id, owner_id, name, label, country, region, postal_prefixes, \
+           is_home, prices_include, shipping_taxed, round_each, checked_on, sort_order, \
+           created_at, updated_at) \
+           SELECT $1, owner_id, 'UK VAT', 'VAT', 'GB', NULL, 'BS1, BS2', $2, $2, $2, $3, $4, 0, \
+           $5, $5 FROM orders WHERE id = $6",
+        )
+        .bind(rate)
+        .bind(true)
+        .bind(false)
+        .bind(day)
+        .bind(now)
+        .bind(oid),
+    )
+    .await
+    .unwrap();
+    for (id, name, pct, n) in [(part1, "Standard", "17.5", 0), (part2, "Extra", "2.5", 1)] {
+        pool.run(
+            q(
+                "INSERT INTO tax_rate_parts (id, tax_rate_id, name, rate, sort_order) \
+               VALUES ($1, $2, $3, $4, $5)",
+            )
+            .bind(id)
+            .bind(rate)
+            .bind(name)
+            .bind(pct.parse::<rust_decimal::Decimal>().unwrap())
+            .bind(n),
+        )
+        .await
+        .unwrap();
+    }
+    pool.run(
+        q(
+            "INSERT INTO order_tax (order_id, tax_rate_id, name, label, rate_source, \
+           prices_include, shipping_taxed, round_each, country, postal_code, shipping_net, \
+           shipping_tax, customer_tax_id, seller_tax_id, changed_by_hand, calculation_version, \
+           created_at, updated_at) \
+           VALUES ($1, $2, 'UK VAT', 'VAT', 'saved', $3, $3, $4, 'GB', 'BS1 4DJ', $5, $6, \
+           'GB123', 'GB999', $4, 1, $7, $7)",
+        )
+        .bind(oid)
+        .bind(rate)
+        .bind(true)
+        .bind(false)
+        .bind("3.95".parse::<rust_decimal::Decimal>().unwrap())
+        .bind("0.66".parse::<rust_decimal::Decimal>().unwrap())
+        .bind(now),
+    )
+    .await
+    .unwrap();
+    pool.run(
+        q(
+            "INSERT INTO order_taxes (id, order_id, name, rate, taxable_amount, tax_amount, \
+           sort_order) VALUES ($1, $2, 'VAT', $3, $4, $5, 0)",
+        )
+        .bind(line)
+        .bind(oid)
+        .bind("20".parse::<rust_decimal::Decimal>().unwrap())
+        .bind("36.35".parse::<rust_decimal::Decimal>().unwrap())
+        .bind("6.06".parse::<rust_decimal::Decimal>().unwrap()),
+    )
+    .await
+    .unwrap();
+    pool.run(
+        q("UPDATE orders SET tax_mode = 'rate', tax_included = $2, \
+           tax_collected_by = 'marketplace' WHERE id = $1")
+        .bind(oid)
+        .bind("6.06".parse::<rust_decimal::Decimal>().unwrap()),
+    )
+    .await
+    .unwrap();
+    pool.run(
+        q(
+            "UPDATE order_items SET taxable = $2, discount_share = $3, tax_amount = $4 \
+           WHERE order_id = $1",
+        )
+        .bind(oid)
+        .bind(false)
+        .bind("3.60".parse::<rust_decimal::Decimal>().unwrap())
+        .bind("5.40".parse::<rust_decimal::Decimal>().unwrap()),
+    )
+    .await
+    .unwrap();
+    pool.run(
+        q(
+            "UPDATE user_settings SET tax_enabled = $1, tax_country = 'GB', \
+           tax_id_label = 'VAT number', tax_id = 'GB999'",
+        )
+        .bind(true),
+    )
+    .await
+    .unwrap();
+
+    let zip = backup_zip(&app, &backups).await;
+    let saved = tables_of(&zip);
+    assert_eq!(
+        saved["tax_rate_parts"].as_array().unwrap().len(),
+        2,
+        "{saved}"
+    );
+
+    // Changed after the backup, then restored.
+    pool.run(q("DELETE FROM tax_rate_parts")).await.unwrap();
+    pool.run(q("UPDATE orders SET tax_mode = 'manual'"))
+        .await
+        .unwrap();
+    let files = edit_data(&zip, |text| text);
+    let (status, answer) = restore_upload(&app, &files).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+
+    let back = tables_of(&backup_zip(&app, &backups).await);
+    for table in [
+        "tax_rates",
+        "tax_rate_parts",
+        "order_tax",
+        "order_taxes",
+        "orders",
+        "order_items",
+        "user_settings",
+    ] {
+        assert_same(&saved[table], &back[table]);
+    }
+    assert_eq!(back["orders"][0]["tax_mode"], "rate");
+    assert_eq!(back["order_tax"][0]["seller_tax_id"], "GB999");
+    std::fs::remove_dir_all(backups).ok();
+}
+
+/// A backup from before tax rates: its orders' tax stays as it was typed,
+/// collected by the seller, with every item taxable, and tax stays off.
+#[tokio::test]
+async fn an_older_backup_keeps_its_typed_tax() {
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    let backups = test_upload_dir();
+    st.backups = Arc::new(backups.clone());
+    st.uploads = Arc::new(test_upload_dir());
+    let app = signed_in(st).await;
+    let (status, order) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(
+            json!({ "items": [{ "description": "Sign", "quantity": 1, "unit_price": 30 }],
+                     "tax": 2.4 }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{order}");
+    let id = order["id"].as_str().unwrap().to_string();
+    let zip = backup_zip(&app, &backups).await;
+
+    // As an older version made it: none of the tax tables or columns.
+    let files: Vec<_> = unzip(&zip)
+        .into_iter()
+        .filter(|(n, _)| n != "manifest.json")
+        .map(|(n, d)| {
+            if n != "rollcall.json" {
+                return (n, d);
+            }
+            let mut data: Value = serde_json::from_slice(&d).unwrap();
+            let tables = data["tables"].as_object_mut().unwrap();
+            for t in ["tax_rates", "tax_rate_parts", "order_tax", "order_taxes"] {
+                assert!(tables.remove(t).is_some(), "{t}");
+            }
+            for (t, cols) in [
+                (
+                    "orders",
+                    &["tax_included", "tax_mode", "tax_collected_by"][..],
+                ),
+                (
+                    "order_items",
+                    &["taxable", "discount_share", "tax_amount"][..],
+                ),
+                (
+                    "user_settings",
+                    &["tax_enabled", "tax_country", "tax_id_label", "tax_id"][..],
+                ),
+            ] {
+                for row in tables[t].as_array_mut().unwrap() {
+                    for c in cols {
+                        assert!(row.as_object_mut().unwrap().remove(*c).is_some(), "{t}.{c}");
+                    }
+                }
+            }
+            (n, data.to_string().into_bytes())
+        })
+        .collect();
+    let (status, answer) = restore_upload(&app, &files).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+
+    let (_, o) = call(&app, Method::GET, &format!("/orders/{id}"), None).await;
+    assert_eq!(
+        (o["tax"].as_f64(), o["total"].as_f64()),
+        (Some(2.4), Some(32.4)),
+        "{o}"
+    );
+    let back = tables_of(&backup_zip(&app, &backups).await);
+    let row = &back["orders"][0];
+    assert_eq!(row["tax_mode"], "manual", "{row}");
+    assert_eq!(row["tax_collected_by"], "seller", "{row}");
+    assert_eq!(amount(&row["tax_included"]), Some(0.0), "{row}");
+    assert_eq!(back["order_items"][0]["taxable"], true);
+    assert_eq!(back["user_settings"][0]["tax_enabled"], false);
+    std::fs::remove_dir_all(backups).ok();
+}

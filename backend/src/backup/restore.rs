@@ -873,6 +873,26 @@ async fn finish_tables(tx: &mut Tx, has_roles: bool, has_delivery: bool) -> Resu
     ))
     .await
     .context("marking older payments")?;
+    // A backup from before tax rates: every order's tax stays as it was
+    // typed, collected by the seller, every item taxable, and tax is off,
+    // as the database migration gives them.
+    for (sql, what) in [
+        (
+            "UPDATE orders SET tax_included = 0, tax_mode = 'manual', \
+             tax_collected_by = 'seller' WHERE tax_mode IS NULL",
+            "keeping older orders' typed tax",
+        ),
+        (
+            "UPDATE order_items SET taxable = TRUE WHERE taxable IS NULL",
+            "making older items taxable",
+        ),
+        (
+            "UPDATE user_settings SET tax_enabled = FALSE WHERE tax_enabled IS NULL",
+            "leaving tax off for older settings",
+        ),
+    ] {
+        tx.run(q(sql)).await.context(what)?;
+    }
     // A backup from before customer_sources keeps each Etsy buyer's id on
     // their customer: it moves to customer_sources (one already there is
     // left as it is, so a newer backup is unchanged).
