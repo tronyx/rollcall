@@ -1,0 +1,141 @@
+// How an order's history reads: each change as a title and a few short
+// lines saying what it was.
+import type { HistoryEntry, OrderStatus } from '#lib/api/types.ts';
+import { dateOnly, money } from '#lib/util/format.ts';
+import { DELIVERY_METHODS, statusOf } from '#lib/util/orders.ts';
+
+type Pair = [unknown, unknown];
+
+const FIELDS: Record<string, string> = {
+	customer_id: 'Customer',
+	address_id: 'Address',
+	status: 'Status',
+	source: 'Source',
+	external_ref: 'Reference',
+	currency: 'Currency',
+	discount: 'Discount',
+	shipping: 'Shipping',
+	tax: 'Tax',
+	ordered_on: 'Ordered',
+	due_date: 'Due',
+	delivery_method: 'Delivery',
+	carrier: 'Carrier',
+	tracking: 'Tracking number',
+	notes: 'Notes',
+	invoice_note: 'Invoice note',
+	items: 'Items'
+};
+const MONEY = new Set(['discount', 'shipping', 'tax']);
+const DATES = new Set(['ordered_on', 'due_date']);
+/** Ids that say nothing on their own: only that they changed. */
+const IDS = new Set(['customer_id', 'address_id']);
+
+function shown(field: string, v: unknown, currency: string): string {
+	if (v === null || v === undefined || v === '') return 'none';
+	if (MONEY.has(field)) return money(Number(v), currency);
+	if (DATES.has(field)) return dateOnly(String(v));
+	if (field === 'status') return statusOf(v as OrderStatus).label;
+	if (field === 'delivery_method')
+		return DELIVERY_METHODS.find((m) => m.value === v)?.label ?? String(v);
+	return String(v);
+}
+
+function pairs(e: HistoryEntry): [string, Pair][] {
+	return Object.entries((e.changes ?? {}) as Record<string, Pair>);
+}
+
+function after(e: HistoryEntry, field: string): unknown {
+	return ((e.changes ?? {}) as Record<string, Pair>)[field]?.[1] ?? null;
+}
+
+function before(e: HistoryEntry, field: string): unknown {
+	return ((e.changes ?? {}) as Record<string, Pair>)[field]?.[0] ?? null;
+}
+
+/** One changed order field, as "Shipping: $5.00 → $7.50". */
+function fieldLine(field: string, [b, a]: Pair, currency: string): string | null {
+	const label = FIELDS[field];
+	if (!label) return null;
+	if (field === 'items') {
+		const n = (v: unknown) => (Array.isArray(v) ? v.length : 0);
+		return n(b) === n(a) ? 'Items changed' : `Items: ${n(b)} → ${n(a)}`;
+	}
+	if (IDS.has(field)) return `${label} changed`;
+	if (b === null) return `${label}: ${shown(field, a, currency)}`;
+	return `${label}: ${shown(field, b, currency)} → ${shown(field, a, currency)}`;
+}
+
+/** A payment as "$5.00 by Cash on Dec 20, 2026". */
+function paymentLine(amount: unknown, method: unknown, on: unknown, currency: string): string {
+	let s = money(Number(amount), currency);
+	if (method) s += ` by ${method}`;
+	if (on) s += ` on ${dateOnly(String(on))}`;
+	return s;
+}
+
+const pieces = (n: unknown) => `${n} ${n === 1 ? 'piece' : 'pieces'}`;
+
+/** What one entry of an order's history says. */
+export function describeEntry(
+	e: HistoryEntry,
+	currency: string
+): { title: string; lines: string[] } {
+	if (e.entity === 'payment') {
+		if (e.action === 'deleted')
+			return {
+				title: 'Payment removed',
+				lines: [
+					paymentLine(before(e, 'amount'), before(e, 'method'), before(e, 'paid_on'), currency)
+				]
+			};
+		const lines = [
+			paymentLine(after(e, 'amount'), after(e, 'method'), after(e, 'paid_on'), currency)
+		];
+		const note = after(e, 'note');
+		if (note) lines.push(String(note));
+		return { title: 'Payment', lines };
+	}
+	const item = String(after(e, 'item') ?? '');
+	switch (e.action) {
+		case 'created':
+			return {
+				title: 'Created',
+				lines: [`Status: ${shown('status', after(e, 'status'), currency)}`]
+			};
+		case 'status': {
+			const lines = [
+				`${shown('status', before(e, 'status'), currency)} → ${shown('status', after(e, 'status'), currency)}`
+			];
+			const note = after(e, 'note');
+			if (note) lines.push(String(note));
+			return { title: 'Status', lines };
+		}
+		case 'deleted':
+			return { title: 'Deleted', lines: [] };
+		case 'emailed':
+			return { title: 'Emailed', lines: [`To ${after(e, 'to')}`] };
+		case 'print_linked':
+			return { title: 'Print counted', lines: [`${item}: ${pieces(after(e, 'pieces'))}`] };
+		case 'print_unlinked':
+			return { title: 'Print removed', lines: [item] };
+		case 'printed_by_hand':
+			return {
+				title: 'Marked printed',
+				lines: [`${item}: ${before(e, 'printed_by_hand')} → ${pieces(after(e, 'printed_by_hand'))}`]
+			};
+		default:
+			return {
+				title: 'Changed',
+				lines: pairs(e)
+					.map(([f, p]) => fieldLine(f, p, currency))
+					.filter((l): l is string => l !== null)
+			};
+	}
+}
+
+/** Who made a change: the account, or what made it (Etsy). */
+export function whoMade(e: HistoryEntry): string {
+	if (e.actor_name) return e.actor_name;
+	if (e.via) return e.via;
+	return 'A removed account';
+}
