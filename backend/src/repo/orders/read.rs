@@ -30,6 +30,7 @@ struct OrderRow {
     delivery_method: DeliveryMethod,
     paid_at: Option<DateTime<Utc>>,
     shipped_at: Option<DateTime<Utc>>,
+    archived_at: Option<DateTime<Utc>>,
     carrier: Option<String>,
     tracking: Option<String>,
     notes: Option<String>,
@@ -189,7 +190,7 @@ pub(super) async fn load(
                c.phone AS customer_phone, o.customer_details, o.address_id, o.status,
                o.source,
                o.external_ref, o.currency, o.discount, o.shipping, o.tax, o.ordered_on,
-               o.due_date, o.delivery_method, o.paid_at, o.shipped_at, o.carrier, o.tracking, o.notes,
+               o.due_date, o.delivery_method, o.paid_at, o.shipped_at, o.archived_at, o.carrier, o.tracking, o.notes,
                o.invoice_note, o.created_at, o.updated_at, o.version
         FROM orders o
         LEFT JOIN customers c ON c.id = o.customer_id
@@ -483,6 +484,7 @@ pub(super) async fn load(
             delivery_method: r.delivery_method,
             paid_at: r.paid_at,
             shipped_at: r.shipped_at,
+            archived_at: r.archived_at,
             carrier: r.carrier,
             tracking: r.tracking,
             notes: r.notes,

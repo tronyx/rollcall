@@ -168,6 +168,14 @@ describe('order tabs', () => {
 		expect(inView(o('completed', -5), 'done')).toBe(true);
 	});
 
+	it('shows an archived order only under Archived', () => {
+		const done = { status: 'completed' as const, balance: 0, archived_at: '2026-12-20T10:00:00Z' };
+		for (const v of ['open', 'quotes', 'done', 'cancelled', 'all'])
+			expect(inView(done, v)).toBe(false);
+		expect(inView(done, 'archived')).toBe(true);
+		expect(inView(o('completed', 0), 'archived')).toBe(false);
+	});
+
 	it('leaves quotes and cancelled orders where they are, owed or not', () => {
 		expect(inView(o('quote', 50), 'open')).toBe(false);
 		expect(inView(o('quote', 50), 'quotes')).toBe(true);

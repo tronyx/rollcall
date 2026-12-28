@@ -18,7 +18,6 @@
 	} from '#lib/api/types.ts';
 	import AddressDialog from '#lib/components/AddressDialog.svelte';
 	import EmailInvoiceDialog from '#lib/components/EmailInvoiceDialog.svelte';
-	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import OrderPayments from '#lib/components/OrderPayments.svelte';
 	import OrderHeader from '#lib/components/shop/OrderHeader.svelte';
 	import OrderItems, { filamentLabel } from '#lib/components/shop/OrderItems.svelte';
@@ -56,7 +55,6 @@
 	let error = $state<string | null>(null);
 	let busy = $state(false);
 	let saved = $state(false);
-	let confirmDelete = $state(false);
 	// A new order's form as it was first shown, to tell whether it's changed.
 	let blank = $state('');
 	// Set while the page moves on by itself (after adding or deleting the
@@ -279,15 +277,20 @@
 		setStatus(status);
 	}
 
-	async function remove() {
+	// Orders are never deleted: one that's done with is archived, which
+	// hides it from the lists until it's unarchived.
+	const archivable = $derived(
+		!!order && ['quote', 'shipped', 'completed', 'cancelled'].includes(order.status)
+	);
+	async function archive(on: boolean) {
 		if (!order) return;
 		busy = true;
+		error = null;
 		try {
-			await api.deleteOrder(order.id);
-			leaving = true;
-			await goto(resolve('/shop/orders'));
+			took(await (on ? api.archiveOrder(order.id) : api.unarchiveOrder(order.id)));
 		} catch (err) {
-			error = err instanceof ApiError ? err.message : 'Could not delete the order.';
+			error = err instanceof ApiError ? err.message : 'Could not archive the order.';
+		} finally {
 			busy = false;
 		}
 	}
@@ -749,21 +752,24 @@
 						</span>{/if}
 					{#if order && !dirty}
 						<span class="mr-auto"></span>
-						{#if confirmDelete}
-							<ConfirmInline
-								message="Delete this order? Its prints stay."
-								confirm="Delete order"
-								{busy}
-								onconfirm={remove}
-								oncancel={() => (confirmDelete = false)}
-							/>
-						{:else}
+						{#if order.archived_at}
+							<span class="text-sm text-slate-500 dark:text-slate-400">Archived</span>
 							<button
 								type="button"
-								class="text-sm font-medium text-red-700 hover:underline dark:text-red-400"
-								onclick={() => (confirmDelete = true)}
+								class="link-action text-sm"
+								disabled={busy}
+								onclick={() => archive(false)}
 							>
-								Delete order
+								Unarchive
+							</button>
+						{:else if archivable}
+							<button
+								type="button"
+								class="link-action text-sm"
+								disabled={busy}
+								onclick={() => archive(true)}
+							>
+								Archive order
 							</button>
 						{/if}
 					{/if}
