@@ -126,7 +126,7 @@ Your Etsy orders can come into Rollcall by themselves. Every 15 minutes, Rollcal
 - A new **paid** order becomes a **Confirmed** order here, already paid, with **Sold on** Etsy and its Etsy order number. Its buyer becomes a [customer](#-customers) (their next order finds them again) with their address as **Ship to**. Each item keeps its title, its options (such as `Color: Blue`), how many and the price, with the SKU in its notes. Etsy's discount, shipping and tax, any gift wrap, the buyer's message (in **Notes**) and the day it should ship by (as **Due**) come too.
 - New orders from Etsy ship. An order **shipped** on Etsy is marked shipped here, with its carrier and tracking number. One **cancelled** or fully refunded on Etsy is cancelled here.
 
-Nothing else on an order changes once it's in, so your own edits stay. The first read goes back 90 days. Rollcall only reads your shop: it never changes anything on Etsy.
+Nothing else on an order changes once it's in, so your own edits stay. An order only moves on when Etsy says something new: one you moved back from shipped stays where you put it, and one you deleted doesn't come back. The first read goes back 90 days. Rollcall only reads your shop: it never changes anything on Etsy.
 
 To set it up, Etsy asks each shop to use its own app. It's free, and an app for your own shop ("personal access") is approved straight away.
 

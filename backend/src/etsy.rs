@@ -478,6 +478,17 @@ impl Receipt {
         )
     }
 
+    /// Where Etsy has it: `cancelled`, `shipped` or `paid`.
+    fn state(&self) -> &'static str {
+        if self.cancelled() {
+            "cancelled"
+        } else if self.is_shipped {
+            "shipped"
+        } else {
+            "paid"
+        }
+    }
+
     fn shipment(&self) -> Option<&Shipment> {
         self.shipments
             .iter()
@@ -631,10 +642,11 @@ async fn apply(pool: &Db, me: Uuid, r: &Receipt) -> AppResult<Applied> {
     struct Existing {
         id: Uuid,
         status: OrderStatus,
+        etsy_state: Option<String>,
     }
     let existing: Option<Existing> = pool
         .opt(
-            q("SELECT id, status FROM orders \
+            q("SELECT id, status, etsy_state FROM orders \
                WHERE owner_id = $1 AND external_ref = $2 AND source = $3")
             .bind(me)
             .bind(&reference)
@@ -642,25 +654,63 @@ async fn apply(pool: &Db, me: Uuid, r: &Receipt) -> AppResult<Applied> {
         )
         .await?;
     if let Some(o) = existing {
-        return moved_on(pool, me, o.id, o.status, r).await;
+        return moved_on(pool, me, o.id, o.status, o.etsy_state.as_deref(), r).await;
     }
     if r.cancelled() || !r.is_paid {
+        return Ok(Applied::Nothing);
+    }
+    // An order you deleted stays deleted.
+    let deleted: Option<String> = pool
+        .scalar_opt(
+            q("SELECT receipt_id FROM etsy_deleted_receipts \
+               WHERE owner_id = $1 AND receipt_id = $2")
+            .bind(me)
+            .bind(&reference),
+        )
+        .await?;
+    if deleted.is_some() {
         return Ok(Applied::Nothing);
     }
     add(pool, me, r).await?;
     Ok(Applied::Added)
 }
 
+/// Remembers where Etsy had the order when it was last moved on.
+async fn note_state(pool: &Db, me: Uuid, id: Uuid, state: &str) -> AppResult<()> {
+    pool.run(
+        q("UPDATE orders SET etsy_state = $3 WHERE id = $1 AND owner_id = $2")
+            .bind(id)
+            .bind(me)
+            .bind(state),
+    )
+    .await?;
+    Ok(())
+}
+
 /// A receipt shipped or cancelled on Etsy moves its order on; nothing else
-/// on an order is changed once it is in, so your own edits stay.
+/// on an order is changed once it is in, so your own edits stay. It moves
+/// on only when Etsy says something new: an order you moved back from
+/// Shipped stays where you put it while Etsy still says shipped. Orders
+/// from before Rollcall remembered this go by their status.
 async fn moved_on(
     pool: &Db,
     me: Uuid,
     id: Uuid,
     status: OrderStatus,
+    known: Option<&str>,
     r: &Receipt,
 ) -> AppResult<Applied> {
     use OrderStatus::*;
+    let known = known.unwrap_or(match status {
+        Cancelled => "cancelled",
+        Shipped | Completed => "shipped",
+        _ => "paid",
+    });
+    let state = r.state();
+    if state == known {
+        return Ok(Applied::Nothing);
+    }
+    note_state(pool, me, id, state).await?;
     let to = if r.cancelled() {
         if matches!(status, Cancelled) {
             return Ok(Applied::Nothing);
@@ -855,7 +905,7 @@ async fn add(pool: &Db, me: Uuid, r: &Receipt) -> AppResult<()> {
         .filter_map(|t| t.expected_ship_date.and_then(at))
         .max()
         .map(|d| d.date_naive());
-    orders::create(
+    let order = orders::create(
         pool,
         me,
         &NewOrder {
@@ -889,7 +939,7 @@ async fn add(pool: &Db, me: Uuid, r: &Receipt) -> AppResult<()> {
         },
     )
     .await?;
-    Ok(())
+    note_state(pool, me, order.id, r.state()).await
 }
 
 /// Reads every account's orders on the schedule. Stops with the server.

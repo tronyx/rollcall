@@ -396,6 +396,39 @@ pub async fn set_status(
 pub async fn delete(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
     let mut tx = pool.begin().await?;
     lock_order(&mut tx, me, id).await?;
+    // An order from Etsy is remembered by its receipt, so reading that
+    // receipt again doesn't bring it back.
+    let receipt: Option<String> = tx
+        .scalar_opt(
+            q("SELECT external_ref FROM orders \
+               WHERE id = $1 AND owner_id = $2 AND source = $3 AND external_ref IS NOT NULL")
+            .bind(id)
+            .bind(me)
+            .bind(crate::etsy::SOURCE),
+        )
+        .await?;
+    if let Some(receipt) = receipt {
+        let known: Option<String> = tx
+            .scalar_opt(
+                q("SELECT receipt_id FROM etsy_deleted_receipts \
+                   WHERE owner_id = $1 AND receipt_id = $2")
+                .bind(me)
+                .bind(&receipt),
+            )
+            .await?;
+        if known.is_none() {
+            tx.run(
+                q(
+                    "INSERT INTO etsy_deleted_receipts (owner_id, receipt_id, deleted_at) \
+                   VALUES ($1, $2, $3)",
+                )
+                .bind(me)
+                .bind(&receipt)
+                .bind(now()),
+            )
+            .await?;
+        }
+    }
     // Not left to ON DELETE CASCADE alone, which keeps every backend the same.
     tx.run(
         q("DELETE FROM order_item_prints WHERE item_id IN \
