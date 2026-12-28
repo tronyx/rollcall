@@ -1,7 +1,7 @@
 // An order's invoice or quote as a PDF file, laid out like the invoice page:
 // to download, or to attach to an email. jsPDF is loaded only when a PDF is
 // made.
-import type { Customer, InvoiceSettings, Order, PaymentMethod } from '#lib/api/types.ts';
+import type { InvoiceSettings, Order, PaymentMethod } from '#lib/api/types.ts';
 import { dateOnly, money } from '#lib/util/format.ts';
 import {
 	addressLines,
@@ -13,8 +13,8 @@ import {
 import type { jsPDF } from 'jspdf';
 
 export type InvoiceParts = {
+	/** Says who it's for, in its customer_details. */
 	order: Order;
-	customer: Customer | null;
 	brand: InvoiceSettings;
 	methods: PaymentMethod[];
 };
@@ -128,12 +128,7 @@ async function pngOf(src: string): Promise<{ data: string; w: number; h: number 
 }
 
 /** The invoice or quote as a PDF. */
-export async function invoicePdf({
-	order,
-	customer,
-	brand,
-	methods
-}: InvoiceParts): Promise<jsPDF> {
+export async function invoicePdf({ order, brand, methods }: InvoiceParts): Promise<jsPDF> {
 	const { jsPDF } = await import('jspdf');
 	// Letter paper where it's the custom, A4 elsewhere.
 	const letter = ['USD', 'CAD', 'MXN'].includes(order.currency);
@@ -181,7 +176,9 @@ export async function invoicePdf({
 
 	// Who it's for.
 	const billTo = (x: number, at: number, width: number): number => {
-		if (!customer) return 0;
+		const who = order.customer_details;
+		if (!who.name) return 0;
+		const name = who.name;
 		let h = 0;
 		if (branded) {
 			font(8, 'bold');
@@ -191,12 +188,12 @@ export async function invoicePdf({
 		}
 		font(10, 'bold');
 		ink('dark');
-		h += write(customer.name, x, at + h, width, 13);
+		h += write(name, x, at + h, width, 13);
 		font(10);
 		const rest = [
-			...(order.address ? addressLines(order.address).filter((l) => l !== customer.name) : []),
-			customer.email ?? '',
-			customer.phone ?? ''
+			...(who.address ? addressLines(who.address).filter((l) => l !== name) : []),
+			who.email ?? '',
+			who.phone ?? ''
 		].filter(Boolean);
 		for (const l of rest) h += write(l, x, at + h, width, 13);
 		return h;

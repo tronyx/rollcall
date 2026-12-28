@@ -1071,6 +1071,7 @@ export const api = {
 		request<Order>('POST', `/orders/${id}/payments`, body),
 	voidPayment: (id: string, paymentId: string) =>
 		request<Order>('POST', `/orders/${id}/payments/${paymentId}/void`),
+	refreshCustomerDetails: (id: string) => request<Order>('POST', `/orders/${id}/customer-details`),
 	orderHistory: (id: string) => request<HistoryEntry[]>('GET', `/orders/${id}/history`),
 	invoiceSettings: () => request<InvoiceSettings>('GET', '/orders/invoice'),
 	setInvoiceSettings: (body: InvoiceSettings) =>

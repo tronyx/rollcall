@@ -25,6 +25,19 @@ const FIELDS: Record<string, string> = {
 	invoice_note: 'Invoice note',
 	items: 'Items'
 };
+/** The customer's details an order keeps, as its history names them. */
+const DETAILS: Record<string, string> = {
+	name: 'Name',
+	email: 'Email',
+	phone: 'Phone',
+	recipient: 'Recipient',
+	line1: 'Street',
+	line2: 'Apartment or suite',
+	city: 'City',
+	region: 'State or region',
+	postal_code: 'Postal code',
+	country: 'Country'
+};
 const MONEY = new Set(['discount', 'shipping', 'tax']);
 const DATES = new Set(['ordered_on', 'due_date']);
 /** Ids that say nothing on their own: only that they changed. */
@@ -116,6 +129,13 @@ export function describeEntry(
 		}
 		case 'deleted':
 			return { title: 'Deleted', lines: [] };
+		case 'details_refreshed':
+			return {
+				title: "Customer's details updated",
+				lines: pairs(e)
+					.filter(([f]) => DETAILS[f])
+					.map(([f, [b, a]]) => `${DETAILS[f]}: ${b ?? 'none'} → ${a ?? 'none'}`)
+			};
 		case 'emailed':
 			return { title: 'Emailed', lines: [`To ${after(e, 'to')}`] };
 		case 'print_linked':
