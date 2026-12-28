@@ -4,10 +4,10 @@ use crate::{
     auth::CurrentUser,
     error::{AppError, AppResult},
     models::{
-        Customer, CustomerMatch, CustomerMatchQuery, EmailInvoice, EtsyCallback, EtsyConnect,
-        EtsyConnectUrl, EtsyStatus, EtsySync, HistoryEntry, InvoiceEmailSettings, InvoiceSettings,
-        KeepDocument, LinkOrderPrint, MarkPrinted, MergeCustomer, NewAddress, NewCustomer,
-        NewOrder, NewPayment, NewPaymentMethod, NewShopMember, NotSameCustomer, Order,
+        Customer, CustomerData, CustomerMatch, CustomerMatchQuery, EmailInvoice, EtsyCallback,
+        EtsyConnect, EtsyConnectUrl, EtsyStatus, EtsySync, HistoryEntry, InvoiceEmailSettings,
+        InvoiceSettings, KeepDocument, LinkOrderPrint, MarkPrinted, MergeCustomer, NewAddress,
+        NewCustomer, NewOrder, NewPayment, NewPaymentMethod, NewShopMember, NotSameCustomer, Order,
         OrderDocument, OrderFilter, OrderSettings, PaymentMethod, SaveEtsy, SetOrderStatus,
         ShopAccess, ShopInvitation, ShopInvite, ShopMember, ShopRole, User,
     },
@@ -131,6 +131,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
             .routes(routes!(merge_customer))
             .routes(routes!(customer_history))
             .routes(routes!(customers_csv))
+            .routes(routes!(customer_data))
             .routes(routes!(not_same_customer))
             .routes(routes!(unarchive_customer))
             .routes(routes!(add_address))
@@ -674,6 +675,61 @@ async fn unlink_print(
 )]
 async fn customers(State(s): State<AppState>, shop: InShop) -> AppResult<Json<Vec<Customer>>> {
     Ok(Json(orders::customers(&s.pool, shop.id()).await?))
+}
+
+/// Everything kept about one customer, as a file to give them.
+#[utoipa::path(
+    get,
+    path = "/customers/{id}/export",
+    summary = "Everything kept about a customer, as a file",
+    description = "Who they are, their orders in full (items, payments and prints) and \
+                   what happened to them and their orders, all of it: for a customer who \
+                   asks what you keep. Sent as a download named after them.",
+    responses((status = 200, body = CustomerData)),
+)]
+async fn customer_data(
+    State(s): State<AppState>,
+    shop: InShop,
+    Path(id): Path<Uuid>,
+) -> AppResult<impl axum::response::IntoResponse> {
+    let data = orders::customer_data(&s.pool, shop.id(), id).await?;
+    let name = format!(
+        "rollcall-customer-{}-{}.json",
+        file_slug(&data.customer.name),
+        chrono::Utc::now().format("%Y-%m-%d")
+    );
+    let body = serde_json::to_vec_pretty(&data).map_err(|e| AppError::Internal(e.into()))?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/json".to_string()),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{name}\""),
+            ),
+        ],
+        body,
+    ))
+}
+
+/// A name as it goes in a file name: its ASCII letters and digits, lower
+/// case, with a dash for what's between them, at most 40; "data" when
+/// nothing is left.
+fn file_slug(name: &str) -> String {
+    let mut slug = String::new();
+    for ch in name.to_lowercase().chars() {
+        if ch.is_ascii_alphanumeric() {
+            slug.push(ch);
+        } else if !slug.is_empty() && !slug.ends_with('-') {
+            slug.push('-');
+        }
+    }
+    slug.truncate(40);
+    let slug = slug.trim_end_matches('-');
+    if slug.is_empty() {
+        "data".into()
+    } else {
+        slug.into()
+    }
 }
 
 /// Your customers as CSV, for a spreadsheet.

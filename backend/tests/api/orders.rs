@@ -2718,6 +2718,66 @@ async fn a_customer_is_merged_into_another() {
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
+/// Everything kept about a customer, in one file to give them: who they
+/// are, their orders in full, and what happened to them.
+#[tokio::test]
+async fn a_customer_s_data_comes_out_in_one_file() {
+    let app = app(test_db().await).await;
+    let (_, sam) = call(
+        &app,
+        Method::POST,
+        "/customers",
+        Some(json!({ "name": "Sam", "email": "sam@example.com", "tags": ["school"] })),
+    )
+    .await;
+    let id = sam["id"].as_str().unwrap().to_string();
+    let (_, order) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(json!({ "customer_id": id, "items": [{ "description": "Sign", "unit_price": 30 }] })),
+    )
+    .await;
+    call(
+        &app,
+        Method::POST,
+        "/customers",
+        Some(json!({ "name": "Robin" })),
+    )
+    .await;
+    let req = Request::builder()
+        .uri(format!("/customers/{id}/export"))
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let disposition = resp.headers()[axum::http::header::CONTENT_DISPOSITION]
+        .to_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        disposition.starts_with("attachment; filename=\"rollcall-customer-sam-"),
+        "{disposition}"
+    );
+    let body = resp.into_body().collect().await.unwrap().to_bytes();
+    let data: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(data["customer"]["email"], "sam@example.com");
+    assert_eq!(data["customer"]["tags"], json!(["school"]));
+    assert_eq!(data["orders"].as_array().unwrap().len(), 1);
+    assert_eq!(data["orders"][0]["id"], order["id"]);
+    assert_eq!(data["orders"][0]["items"][0]["description"], "Sign");
+    assert_eq!(data["history"][0]["action"], "created");
+    assert!(data["exported_at"].is_string());
+    let (status, _) = call(
+        &app,
+        Method::GET,
+        &format!("/customers/{}/export", uuid::Uuid::new_v4()),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
 /// Tags of your own on a customer: trimmed, each once whatever its case,
 /// kept by a PUT that leaves them out, and brought along by a merge.
 #[tokio::test]

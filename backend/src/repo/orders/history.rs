@@ -241,6 +241,16 @@ fn entry(r: EntryRow) -> HistoryEntry {
 /// A customer's history, newest first: what happened to their orders, and
 /// to them (such as a merge), the latest 200.
 pub async fn customer_history(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Vec<HistoryEntry>> {
+    customer_entries(pool, me, id, Some(200)).await
+}
+
+/// A customer's history, newest first: the latest `limit`, or all of it.
+pub(super) async fn customer_entries(
+    pool: &Db,
+    me: Uuid,
+    id: Uuid,
+    limit: Option<u32>,
+) -> AppResult<Vec<HistoryEntry>> {
     let found: Option<Uuid> = pool
         .scalar_opt(
             q("SELECT id FROM customers WHERE id = $1 AND owner_id = $2")
@@ -258,7 +268,8 @@ pub async fn customer_history(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Vec<Hi
                  AND ((h.entity = 'customer' AND h.entity_id = $2) \
                       OR h.order_id IN (SELECT o.id FROM orders o \
                                         WHERE o.owner_id = $1 AND o.customer_id = $2)) \
-                 ORDER BY h.at DESC, h.id DESC LIMIT 200"
+                 ORDER BY h.at DESC, h.id DESC{}",
+                limit.map(|n| format!(" LIMIT {n}")).unwrap_or_default()
             ))
             .bind(me)
             .bind(id),

@@ -2016,6 +2016,39 @@
         ],
         "type": "object"
       },
+      "CustomerData": {
+        "description": "`GET /api/customers/{id}/export`: everything kept about a customer, to\ngive them when they ask.",
+        "properties": {
+          "customer": {
+            "$ref": "#/components/schemas/Customer"
+          },
+          "exported_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "history": {
+            "description": "What happened to them and their orders, newest first.",
+            "items": {
+              "$ref": "#/components/schemas/HistoryEntry"
+            },
+            "type": "array"
+          },
+          "orders": {
+            "description": "Their orders in full: items, payments and prints, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/Order"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "customer",
+          "exported_at",
+          "history",
+          "orders"
+        ],
+        "type": "object"
+      },
       "CustomerDetails": {
         "description": "Who an order is for: the customer's name, email, phone and the address\nit ships to.",
         "properties": {
@@ -16189,6 +16222,54 @@
           }
         ],
         "summary": "Archive a customer, leaving them out of the lists; their orders keep them",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/customers/{id}/export": {
+      "get": {
+        "description": "Who they are, their orders in full (items, payments and prints) and what happened to them and their orders, all of it: for a customer who asks what you keep. Sent as a download named after them.",
+        "operationId": "orders_customer_data",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerData"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Everything kept about a customer, as a file",
         "tags": [
           "Orders"
         ]

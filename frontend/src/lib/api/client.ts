@@ -751,6 +751,7 @@ export const api = {
 	/** Where the browser downloads your spools as CSV. */
 	spoolsCsvUrl: () => serverUrl('/api/spools/export.csv'),
 	customersCsvUrl: () => serverUrl('/api/customers/export.csv'),
+	customerDataUrl: (id: string) => serverUrl(`/api/customers/${id}/export`),
 	hueforgeCsvUrl: () => serverUrl('/api/filaments/hueforge.csv'),
 	updateSpool: (id: string, body: UpdateSpool) => request<Spool>('PUT', `/spools/${id}`, body),
 	/** Sets custom field values by field id; null clears one. */

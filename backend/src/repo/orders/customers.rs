@@ -635,6 +635,25 @@ pub async fn customers_csv(pool: &Db, me: Uuid) -> AppResult<String> {
     .map_err(|e| AppError::Internal(e.into()))
 }
 
+/// Everything kept about a customer: them, their orders in full and their
+/// history, for a file to give them.
+pub async fn customer_data(pool: &Db, me: Uuid, id: Uuid) -> AppResult<CustomerData> {
+    let customer = customer(pool, me, id).await?;
+    let filter = OrderFilter {
+        customer_id: Some(id),
+        ..Default::default()
+    };
+    let mut orders = super::list(pool, me, &filter).await?;
+    orders.sort_by_key(|o| (o.created_at, o.number));
+    let history = history::customer_entries(pool, me, id, None).await?;
+    Ok(CustomerData {
+        exported_at: Utc::now(),
+        customer,
+        orders,
+        history,
+    })
+}
+
 /// Only a customer with no orders: one with orders is archived instead,
 /// so their orders keep them.
 pub async fn delete_customer(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {

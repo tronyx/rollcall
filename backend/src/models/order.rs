@@ -217,6 +217,18 @@ pub struct NewCustomer {
     pub tags: Option<Vec<String>>,
 }
 
+/// `GET /api/customers/{id}/export`: everything kept about a customer, to
+/// give them when they ask.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct CustomerData {
+    pub exported_at: DateTime<Utc>,
+    pub customer: Customer,
+    /// Their orders in full: items, payments and prints, oldest first.
+    pub orders: Vec<Order>,
+    /// What happened to them and their orders, newest first.
+    pub history: Vec<HistoryEntry>,
+}
+
 /// `GET /api/customers/matches`: what a customer being added or changed
 /// has, to find others who may be them.
 #[derive(Debug, Clone, Default, Deserialize, utoipa::IntoParams)]

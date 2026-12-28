@@ -389,6 +389,16 @@
 				</section>
 			{/if}
 			<CustomerHistory customerId={c.id} orders={orders ?? []} />
+			<section class="card" aria-label="Their data">
+				<h2 class="mb-1 text-base font-semibold">Their data</h2>
+				<p class="text-sm text-slate-600 dark:text-slate-300">
+					Everything kept about {customerName(c)}, with their orders in full, in one file to give
+					them if they ask.
+				</p>
+				<a href={api.customerDataUrl(c.id)} download class="btn-outline mt-3 inline-block">
+					Download their data
+				</a>
+			</section>
 		</div>
 	</div>
 
