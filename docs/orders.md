@@ -56,7 +56,7 @@ A ready order goes on the way it reaches the customer:
 - **Pickup**: **Ready for Pickup** makes it pending pickup, and **Mark Picked Up** completes it.
 - **Delivery**: **Ready for Delivery** makes it pending delivery, and **Mark Delivered** completes it.
 
-Each of the buttons that complete an order asks first if some pieces aren't marked printed yet. The **Status** card moves it to any step, with an optional note. **History** lists each change, when it happened and its note.
+Each of the buttons that complete an order asks first if some pieces aren't marked printed yet. The **Status** card moves it to any step, with an optional note. **History** lists every change to the order and its payments, newest first: what changed, who changed it (or Etsy, for what came from there) and when. An order from before Rollcall kept this shows the statuses it had until then.
 
 ## 💵 Payments
 

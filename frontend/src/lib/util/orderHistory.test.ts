@@ -1,0 +1,131 @@
+import { describe, expect, it } from 'vitest';
+import type { HistoryEntry } from '#lib/api/types.ts';
+import { describeEntry, whoMade } from './orderHistory.ts';
+
+function entry(over: Partial<HistoryEntry>): HistoryEntry {
+	return {
+		at: '2026-12-20T10:00:00Z',
+		actor_id: 'u1',
+		actor_name: 'sam',
+		via: null,
+		entity: 'order',
+		entity_id: 'o1',
+		action: 'changed',
+		changes: {},
+		...over
+	};
+}
+
+describe('describeEntry', () => {
+	it('says what changed on an order, field by field', () => {
+		const d = describeEntry(
+			entry({
+				changes: {
+					notes: [null, 'Blue'],
+					shipping: [5, 7.5],
+					due_date: ['2026-12-01', null],
+					delivery_method: ['ship', 'pickup']
+				}
+			}),
+			'USD'
+		);
+		expect(d.title).toBe('Changed');
+		expect(d.lines).toEqual([
+			'Notes: Blue',
+			'Shipping: $5.00 → $7.50',
+			'Due: Dec 1, 2026 → none',
+			'Delivery: Ship → Pickup'
+		]);
+	});
+
+	it('counts the items rather than listing them', () => {
+		const one = { description: 'Vase', quantity: 1, unit_price: 10 };
+		const d = describeEntry(
+			entry({ changes: { items: [[one], [one, { ...one, description: 'Cup' }]] } }),
+			'USD'
+		);
+		expect(d.lines).toEqual(['Items: 1 → 2']);
+		const same = describeEntry(
+			entry({ changes: { items: [[one], [{ ...one, unit_price: 12 }]] } }),
+			'USD'
+		);
+		expect(same.lines).toEqual(['Items changed']);
+	});
+
+	it('names a status by its label, with its note', () => {
+		const d = describeEntry(
+			entry({
+				action: 'status',
+				changes: { status: ['quote', 'confirmed'], note: [null, 'Paid'] }
+			}),
+			'USD'
+		);
+		expect(d.title).toBe('Status');
+		expect(d.lines).toEqual(['Quote → Confirmed', 'Paid']);
+	});
+
+	it('gives a new order its first status and nothing else', () => {
+		const d = describeEntry(
+			entry({ action: 'created', changes: { status: [null, 'quote'], notes: [null, 'x'] } }),
+			'USD'
+		);
+		expect(d.title).toBe('Created');
+		expect(d.lines).toEqual(['Status: Quote']);
+	});
+
+	it('says what a payment was', () => {
+		const made = describeEntry(
+			entry({
+				entity: 'payment',
+				action: 'created',
+				changes: { amount: [null, 5], method: [null, 'Cash'], paid_on: [null, '2026-12-20'] }
+			}),
+			'USD'
+		);
+		expect(made).toEqual({ title: 'Payment', lines: ['$5.00 by Cash on Dec 20, 2026'] });
+		const gone = describeEntry(
+			entry({
+				entity: 'payment',
+				action: 'deleted',
+				changes: { amount: [5, null], method: [null, null], paid_on: ['2026-12-20', null] }
+			}),
+			'USD'
+		);
+		expect(gone).toEqual({ title: 'Payment removed', lines: ['$5.00 on Dec 20, 2026'] });
+	});
+
+	it('says what was emailed, printed and deleted', () => {
+		expect(
+			describeEntry(entry({ action: 'emailed', changes: { to: [null, 'a@b.c'] } }), 'USD')
+		).toEqual({ title: 'Emailed', lines: ['To a@b.c'] });
+		expect(
+			describeEntry(
+				entry({ action: 'print_linked', changes: { item: [null, 'Vase'], pieces: [null, 2] } }),
+				'USD'
+			)
+		).toEqual({ title: 'Print counted', lines: ['Vase: 2 pieces'] });
+		expect(
+			describeEntry(entry({ action: 'print_unlinked', changes: { item: [null, 'Vase'] } }), 'USD')
+		).toEqual({ title: 'Print removed', lines: ['Vase'] });
+		expect(
+			describeEntry(
+				entry({
+					action: 'printed_by_hand',
+					changes: { item: [null, 'Vase'], printed_by_hand: [0, 3] }
+				}),
+				'USD'
+			)
+		).toEqual({ title: 'Marked printed', lines: ['Vase: 0 → 3 pieces'] });
+		expect(
+			describeEntry(entry({ action: 'deleted', changes: { notes: ['x', null] } }), 'USD')
+		).toEqual({ title: 'Deleted', lines: [] });
+	});
+});
+
+describe('whoMade', () => {
+	it('names the account, or what made it', () => {
+		expect(whoMade(entry({}))).toBe('sam');
+		expect(whoMade(entry({ actor_id: null, actor_name: null, via: 'Etsy' }))).toBe('Etsy');
+		expect(whoMade(entry({ actor_id: null, actor_name: null }))).toBe('A removed account');
+	});
+});
