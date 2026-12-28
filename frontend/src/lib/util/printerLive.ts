@@ -92,7 +92,7 @@ export function readouts(l: PrinterLive): Readout[] {
 		if (tray.remain_pct != null) parts.push(`${tray.remain_pct}%`);
 		out.push({
 			key: 'filament',
-			label: `Filament · ${tray.label}`,
+			label: `Filament · ${trayName(tray, l.trays.indexOf(tray))}`,
 			value: parts.join(' · '),
 			target: null
 		});
@@ -132,6 +132,14 @@ export type StatusPill = { text: string; tone: string; dot: string };
 
 /** The status pill: connected, offline, connecting or not connected; its dot is sky while printing. */
 export function statusPill(l: PrinterLive | null): StatusPill {
+	// A connection that is turned off is no connection at all.
+	if (l?.state === 'off') {
+		return {
+			text: 'not connected',
+			tone: 'text-slate-600 ring-1 ring-line-strong dark:text-slate-300',
+			dot: 'bg-slate-400 dark:bg-slate-500'
+		};
+	}
 	const text =
 		l?.state === 'online'
 			? 'connected'

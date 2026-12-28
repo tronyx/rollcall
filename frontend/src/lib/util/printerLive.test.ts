@@ -7,6 +7,7 @@ import {
 	duration,
 	finishAt,
 	readouts,
+	statusPill,
 	temp
 } from './printerLive.ts';
 
@@ -182,5 +183,24 @@ describe('cardMode', () => {
 		expect(cardMode(live())).toBe('idle');
 		expect(cardMode(live({ print_state: 'RUNNING', job: 'x' }))).toBe('printing');
 		expect(cardMode(live({ print_state: 'PAUSE', job: 'x' }))).toBe('paused');
+	});
+});
+
+describe('readouts filament label', () => {
+	it('numbers a slot the printer gives no name', () => {
+		const l = live({ trays: [tray(0), tray(1, { label: '' })] }, { active_slot: 1 });
+		expect(readouts(l).find((r) => r.key === 'filament')?.label).toBe('Filament · Slot 2');
+	});
+});
+
+describe('statusPill', () => {
+	it('a turned-off connection is not connected, in the neutral tone', () => {
+		expect(statusPill(live({ state: 'off' }))).toEqual(statusPill(null));
+		expect(statusPill(live({ state: 'off' })).text).toBe('not connected');
+	});
+	it('names the other states', () => {
+		expect(statusPill(live()).text).toBe('connected');
+		expect(statusPill(live({ state: 'offline' })).text).toBe('offline');
+		expect(statusPill(live({ state: 'connecting' })).text).toBe('connecting');
 	});
 });

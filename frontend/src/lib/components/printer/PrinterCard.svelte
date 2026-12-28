@@ -127,7 +127,13 @@
 				</span>
 				{#if busyPrinting}
 					<span class="absolute -inset-1">
-						<ProgressRing percent={live?.progress ?? null} size={100} stroke={4} />
+						<!-- The job panel's bar says the same, when it shows. -->
+						<ProgressRing
+							percent={live?.progress ?? null}
+							size={100}
+							stroke={4}
+							decorative={live?.progress != null}
+						/>
 					</span>
 				{/if}
 			</span>
@@ -242,7 +248,7 @@
 						{r.label}
 						<b class="font-mono font-semibold tabular-nums">{r.value}</b>
 						{#if r.target}
-							<span class="font-mono text-slate-500 tabular-nums dark:text-slate-400">
+							<span class="font-mono text-slate-600 tabular-nums dark:text-slate-400">
 								/{r.target}
 							</span>
 						{/if}

@@ -189,11 +189,13 @@
 	const selectedConnection = $derived(
 		connections.find((c) => c.printer_id === filter.printer) ?? null
 	);
+	// A turned-off connection shows as no connection, as on the cards.
+	const liveConnection = $derived(selectedConnection?.enabled ? selectedConnection : null);
 
 	// What connected printers are doing changes by itself: check now and then,
 	// more often while the selected one is printing.
 	const pollMs = $derived(
-		['printing', 'paused'].includes(cardMode(selectedConnection?.live ?? null)) ? 5_000 : 10_000
+		['printing', 'paused'].includes(cardMode(liveConnection?.live ?? null)) ? 5_000 : 10_000
 	);
 	$effect(() => {
 		const timer = setInterval(async () => {
@@ -324,7 +326,7 @@
 	</section>
 	{#if selectedPrinter}
 		<section class="card mb-6">
-			<PrinterStage printer={selectedPrinter} connection={selectedConnection} {spools} />
+			<PrinterStage printer={selectedPrinter} connection={liveConnection} {spools} />
 		</section>
 		<section class="card mb-6" data-write-all>
 			<PrinterConnection

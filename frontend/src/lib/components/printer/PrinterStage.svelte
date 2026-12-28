@@ -40,7 +40,12 @@
 		spools: Spool[];
 	} = $props();
 
-	const live = $derived(connection?.live ?? null);
+	// A turned-off connection shows as none, as on the cards.
+	const live = $derived(
+		connection && connection.enabled !== false && connection.live.state !== 'off'
+			? connection.live
+			: null
+	);
 	const mode = $derived(cardMode(live));
 	const busy = $derived(mode === 'printing' || mode === 'paused');
 	const pill = $derived(statusPill(live));
@@ -273,7 +278,7 @@
 			>
 				{r.value}
 				{#if r.target}
-					<small class="font-mono text-xs font-semibold text-slate-500 dark:text-slate-400">
+					<small class="font-mono text-xs font-semibold text-slate-600 dark:text-slate-400">
 						/ {r.target}
 					</small>
 				{/if}

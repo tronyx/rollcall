@@ -320,4 +320,15 @@ describe('PrinterStage', () => {
 		expect(text).toContain('Connecting…');
 		expect(text).not.toContain('Connection refused.');
 	});
+	it('a turned-off connection shows as not connected', () => {
+		const off = {
+			...connection(live({ state: 'off', message: 'Turned off.' })),
+			enabled: false
+		};
+		const { container } = stage(off);
+		const text = container.textContent ?? '';
+		expect(text).toContain('Connect it below');
+		expect(text).toContain('not connected');
+		expect(text).not.toContain('Connecting');
+	});
 });
