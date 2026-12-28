@@ -606,11 +606,11 @@ async fn octoprint_through_a_helper() {
     let client = octoprint::Client::new(target("octo-key"));
     assert_eq!(client.job().await.unwrap().state, "Operational");
     assert_eq!(client.tools().await.unwrap(), 2);
-    let state = client.printer_state().await.unwrap();
+    let state = client.printer().await.unwrap().state;
     assert_eq!(state.as_deref(), Some("Operational"));
     // A 409 is an answer, not an error, through a helper too.
     *sim.connected.lock().unwrap() = false;
-    assert_eq!(client.printer_state().await.unwrap(), None);
+    assert_eq!(client.printer().await.unwrap().state, None);
     *sim.connected.lock().unwrap() = true;
     let wrong = octoprint::Client::new(target("nope")).job().await;
     assert!(matches!(wrong, Err(http::Error::Denied)), "{wrong:?}");

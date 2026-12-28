@@ -170,7 +170,7 @@ impl Link for OctoPrint {
         }
         loop {
             let job = client.job().await?;
-            let printer = client.printer_state().await?;
+            let printer = client.printer().await?;
             let mut ended = None;
             if job.busy() {
                 let path = job.path.clone().unwrap_or_default();
@@ -218,12 +218,7 @@ impl Link for OctoPrint {
             {
                 let mut l = live.write().await;
                 l.state = LinkState::Online;
-                octoprint::live(
-                    &mut l,
-                    &job,
-                    printer.as_deref(),
-                    http::tool_trays(tools, None),
-                );
+                octoprint::live(&mut l, &job, &printer, http::tool_trays(tools, None));
                 l.last_seen_at = Some(chrono::Utc::now());
             }
             if let Some((prev, done)) = ended {

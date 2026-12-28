@@ -6,6 +6,7 @@
 
 use super::{
     dial::Dial,
+    moonraker::Klipper,
     ws::{Incoming, OpenError, Socket},
 };
 use crate::logging::mask;
@@ -56,6 +57,31 @@ fn notice(v: &Value) -> Notice {
         Some(m) if m == SET_SPOOL => Notice::SetSpool(params),
         _ => Notice::Nothing,
     }
+}
+
+/// What to ask for: the print's state as it changes, with the objects in its
+/// file and those excluded, the heaters and the speed the printer has, and
+/// on a Snapmaker U1 its toolheads' filament too.
+fn subscription(klipper: &Klipper) -> Value {
+    let mut objects = json!({ "objects": {
+        "print_stats": null,
+        "virtual_sdcard": null,
+        "exclude_object": ["objects", "excluded_objects"],
+    } });
+    for (name, fields) in klipper.telemetry_objects() {
+        objects["objects"][name] = json!(fields);
+    }
+    if klipper.snapmaker {
+        objects["objects"]["print_task_config"] = json!([
+            "filament_type",
+            "filament_vendor",
+            "filament_sub_type",
+            "filament_color_rgba",
+            "filament_exist"
+        ]);
+        objects["objects"]["filament_detect"] = json!(["info"]);
+    }
+    objects
 }
 
 /// An open socket to one Moonraker.
@@ -179,26 +205,10 @@ impl Feed {
 
     /// Asks to be told when the print's state changes, and returns the
     /// state as it is now. Klipper forgets this when it restarts.
-    /// Asks for the print's state as it changes, with the objects in its
-    /// file and those excluded, and on a Snapmaker U1 (`snapmaker`) for its
-    /// toolheads' filament too.
-    pub async fn subscribe(&mut self, snapmaker: bool) -> Result<Value, String> {
-        let mut objects = json!({ "objects": {
-            "print_stats": null,
-            "virtual_sdcard": null,
-            "exclude_object": ["objects", "excluded_objects"],
-        } });
-        if snapmaker {
-            objects["objects"]["print_task_config"] = json!([
-                "filament_type",
-                "filament_vendor",
-                "filament_sub_type",
-                "filament_color_rgba",
-                "filament_exist"
-            ]);
-            objects["objects"]["filament_detect"] = json!(["info"]);
-        }
-        let result = self.call("printer.objects.subscribe", objects).await??;
+    pub async fn subscribe(&mut self, klipper: &Klipper) -> Result<Value, String> {
+        let result = self
+            .call("printer.objects.subscribe", subscription(klipper))
+            .await??;
         Ok(result.get("status").cloned().unwrap_or(Value::Null))
     }
 
@@ -226,6 +236,35 @@ impl Feed {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn subscribe_asks_for_heaters() {
+        let klipper = Klipper {
+            tools: 2,
+            extruders: 0b11,
+            bed: true,
+            toolhead: true,
+            gcode_move: true,
+            chamber: Some("heater_generic chamber"),
+            ..Default::default()
+        };
+        let o = &subscription(&klipper)["objects"];
+        for name in [
+            "extruder",
+            "extruder1",
+            "heater_bed",
+            "heater_generic chamber",
+        ] {
+            assert_eq!(o[name], json!(["temperature", "target"]), "{name}");
+        }
+        assert_eq!(o["toolhead"], json!(["extruder"]));
+        assert_eq!(o["gcode_move"], json!(["speed_factor"]));
+        assert!(o["print_stats"].is_null() && o.get("print_stats").is_some());
+        // Only what Klipper lists.
+        let o = &subscription(&Klipper::default())["objects"];
+        assert!(o.get("extruder").is_none() && o.get("heater_bed").is_none());
+        assert!(o.get("print_task_config").is_none());
+    }
 
     #[test]
     fn notices_are_told_apart() {
