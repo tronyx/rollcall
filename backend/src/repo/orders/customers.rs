@@ -471,6 +471,88 @@ pub async fn archive_customer(
     customer(pool, me, id).await
 }
 
+/// Your customers as CSV, for a spreadsheet: archived ones too, each with
+/// the address orders ship to, their orders, what they spent and owe.
+/// Text goes through [`guard`], so no cell runs as a formula.
+pub async fn customers_csv(pool: &Db, me: Uuid) -> AppResult<String> {
+    use crate::repo::spool_csv::guard;
+    let list = customers(pool, me).await?;
+    let mut w = csv::Writer::from_writer(Vec::new());
+    let csv_err = |e: csv::Error| AppError::Internal(e.into());
+    w.write_record([
+        "name",
+        "kind",
+        "company",
+        "email",
+        "phone",
+        "ships_to",
+        "orders",
+        "last_ordered_on",
+        "spent",
+        "owed",
+        "notes",
+        "added_on",
+        "archived_on",
+    ])
+    .map_err(csv_err)?;
+    let opt = |v: &Option<String>| v.as_deref().map(guard).unwrap_or_default();
+    // "35 USD; 10 EUR": every currency they bought in.
+    let money = |m: &std::collections::BTreeMap<String, Decimal>| {
+        m.iter()
+            .filter(|(_, v)| !v.is_zero())
+            .map(|(c, v)| format!("{} {}", v.normalize(), guard(c)))
+            .collect::<Vec<_>>()
+            .join("; ")
+    };
+    for c in &list {
+        let ships = c
+            .addresses
+            .iter()
+            .find(|a| a.ships_default)
+            .or(c.addresses.first())
+            .map(|a| {
+                [
+                    Some(a.line1.as_str()),
+                    a.line2.as_deref(),
+                    a.city.as_deref(),
+                    a.region.as_deref(),
+                    a.postal_code.as_deref(),
+                    a.country.as_deref().or(a.country_code.as_deref()),
+                ]
+                .into_iter()
+                .flatten()
+                .filter(|s| !s.trim().is_empty())
+                .map(guard)
+                .collect::<Vec<_>>()
+                .join(", ")
+            })
+            .unwrap_or_default();
+        w.write_record([
+            guard(&c.name),
+            c.kind.as_str().to_string(),
+            opt(&c.company),
+            opt(&c.email),
+            opt(&c.phone),
+            ships,
+            c.order_count.to_string(),
+            c.last_ordered_on.map(|d| d.to_string()).unwrap_or_default(),
+            money(&c.spent),
+            money(&c.owed),
+            opt(&c.notes),
+            c.created_at.date_naive().to_string(),
+            c.archived_at
+                .map(|d| d.date_naive().to_string())
+                .unwrap_or_default(),
+        ])
+        .map_err(csv_err)?;
+    }
+    String::from_utf8(
+        w.into_inner()
+            .map_err(|e| AppError::Internal(e.into_error().into()))?,
+    )
+    .map_err(|e| AppError::Internal(e.into()))
+}
+
 /// Only a customer with no orders: one with orders is archived instead,
 /// so their orders keep them.
 pub async fn delete_customer(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {

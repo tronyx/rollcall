@@ -128,11 +128,15 @@
 
 <header class="mb-4 flex flex-wrap items-end justify-between gap-3">
 	<PageTitle eyebrow="Shop" title="Customers" />
-	{#if write}
-		<button type="button" class="btn-primary" onclick={() => (adding = true)}>
-			+ New customer
-		</button>
-	{/if}
+	<div class="flex flex-wrap gap-2">
+		<!-- Everyone, archived too, whatever the list shows. -->
+		<a href={api.customersCsvUrl()} download class="btn-outline">Download CSV</a>
+		{#if write}
+			<button type="button" class="btn-primary" onclick={() => (adding = true)}>
+				+ New customer
+			</button>
+		{/if}
+	</div>
 </header>
 
 {#if error}
