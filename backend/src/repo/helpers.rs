@@ -3,7 +3,7 @@
 //! once for its own key; only the SHA-256 of either is kept.
 
 use crate::{
-    db::{Db, Tx, for_update, new_id, now, q},
+    db::{Db, Tx, for_update, insert_ignore, new_id, now, q},
     error::{AppError, AppResult},
     models::Helper,
 };
@@ -281,18 +281,28 @@ pub async fn remove(pool: &Db, id: Uuid) -> AppResult<Vec<Uuid>> {
     // slip in between the read and the update below, and be turned off
     // without being returned.
     let mut tx = pool.begin_write().await?;
-    let there: Option<Uuid> = tx
-        .scalar_opt(
+    let printers = remove_in(&mut tx, id).await?;
+    tx.commit().await?;
+    Ok(printers)
+}
+
+/// [`remove`], as part of a transaction. A paired helper's key is
+/// remembered (in `removed_helper_keys`, which backups leave out), so a
+/// restore of a backup made before now can't make the key work again: see
+/// [`drop_removed_in`].
+pub(crate) async fn remove_in(tx: &mut Tx, id: Uuid) -> AppResult<Vec<Uuid>> {
+    let there: Option<(Uuid, Option<Vec<u8>>)> = tx
+        .opt(
             q(format!(
-                "SELECT id FROM helpers WHERE id = $1{}",
+                "SELECT id, key_hash FROM helpers WHERE id = $1{}",
                 for_update(tx.backend())
             ))
             .bind(id),
         )
         .await?;
-    if there.is_none() {
+    let Some((_, key_hash)) = there else {
         return Err(AppError::NotFound("helper"));
-    }
+    };
     let printers: Vec<Uuid> = tx
         .column(
             q(
@@ -315,10 +325,36 @@ pub async fn remove(pool: &Db, id: Uuid) -> AppResult<Vec<Uuid>> {
         .bind(true),
     )
     .await?;
+    // One that never paired has no key to revoke. A key remembered already
+    // (a helper a restore brought back and drops again) stays as it was.
+    if let Some(key_hash) = key_hash {
+        let insert = "INSERT INTO removed_helper_keys (key_hash, removed_at) VALUES ($1, $2)";
+        tx.run(
+            q(insert_ignore(tx.backend(), insert))
+                .bind(key_hash)
+                .bind(now()),
+        )
+        .await?;
+    }
     tx.run(q("DELETE FROM helpers WHERE id = $1").bind(id))
         .await?;
-    tx.commit().await?;
     Ok(printers)
+}
+
+/// After a restore has put the backup's helpers in: drops each one whose
+/// key was revoked by removing it, as [`remove`] does, printers and all.
+/// Its key may have been removed because it leaked; the customer pairs the
+/// helper again, which gives it a new key. Returns how many went.
+pub(crate) async fn drop_removed_in(tx: &mut Tx) -> AppResult<usize> {
+    let ids: Vec<Uuid> = tx
+        .column(q("SELECT h.id FROM helpers h \
+             JOIN removed_helper_keys r ON r.key_hash = h.key_hash \
+             ORDER BY h.id"))
+        .await?;
+    for id in &ids {
+        remove_in(tx, *id).await?;
+    }
+    Ok(ids.len())
 }
 
 /// Drops the helpers that can never be paired: those with no key whose

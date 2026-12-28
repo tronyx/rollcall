@@ -598,6 +598,96 @@ async fn a_restore_without_the_key_closes_the_tunnel() {
     again.stop().await;
 }
 
+/// A helper removed since a backup was made doesn't come back with it: its
+/// key may have been revoked because it leaked. The restore drops it as a
+/// removal would, and its printers lose their helper. A helper that wasn't
+/// removed comes back as usual.
+#[tokio::test]
+async fn a_restore_doesnt_bring_back_a_removed_helper() {
+    use super::helpers::{bambu_printer, through};
+    use rollcall::repo::{connections, helpers};
+    let st = state(test_db().await);
+    let admin = signed_in(st.clone()).await;
+    let nobody = routes::api(st.clone());
+    let url = serve(st.clone()).await;
+    let (gone, gone_key) = paired_helper(&admin, &nobody, "Workshop").await;
+    let (kept, kept_key) = paired_helper(&admin, &nobody, "Garage").await;
+    let (gone, kept): (Uuid, Uuid) = (gone.parse().unwrap(), kept.parse().unwrap());
+    let printer = bambu_printer(&admin, "X1C").await;
+    let elsewhere = bambu_printer(&admin, "P1S").await;
+    through(&st.pool, printer, gone).await;
+    through(&st.pool, elsewhere, kept).await;
+    let (status, file) = call(&admin, Method::POST, "/admin/backups", None).await;
+    assert_eq!(status, StatusCode::CREATED, "{file}");
+    let name = file["name"].as_str().unwrap().to_string();
+
+    let (status, body) = call(&admin, Method::DELETE, &format!("/helpers/{gone}"), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, r) = call(
+        &admin,
+        Method::POST,
+        &format!("/admin/backups/{name}/restore"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+
+    // Only the one that wasn't removed is listed, and only its key works.
+    let (status, list) = call(&admin, Method::GET, "/helpers", None).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    let ids: Vec<_> = list.as_array().unwrap().iter().map(|h| &h["id"]).collect();
+    assert_eq!(ids, vec![&json!(kept.to_string())]);
+    let gone_hash = rollcall::auth::hash_secret(&gone_key);
+    assert!(
+        helpers::by_key(&st.pool, &gone_hash)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let unauthorized = tokio_tungstenite::tungstenite::http::StatusCode::UNAUTHORIZED;
+    assert_eq!(dial(&url, Some(&gone_key)).await.err(), Some(unauthorized));
+    let again = fake_helper(&url, &kept_key, Allow::default()).await;
+    soon("connected again", || st.helpers.connected(kept)).await;
+    again.stop().await;
+
+    // The printer that went through it is off and has lost its helper, as
+    // a removal leaves it; whether it was on in the backup is kept.
+    let c = connections::get(&st.pool, printer).await.unwrap().unwrap();
+    assert_eq!(
+        (c.enabled, c.helper_id, c.helper_removed),
+        (false, None, true)
+    );
+    assert!(c.enabled_before_removal, "{c:?}");
+    let c = connections::get(&st.pool, elsewhere)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((c.enabled, c.helper_id), (true, Some(kept)));
+
+    // Its key is still remembered after the restore: a second restore of
+    // the same backup drops it again.
+    let (status, r) = call(
+        &admin,
+        Method::POST,
+        &format!("/admin/backups/{name}/restore"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    assert!(
+        helpers::by_key(&st.pool, &gone_hash)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        helpers::by_key(&st.pool, &rollcall::auth::hash_secret(&kept_key))
+            .await
+            .unwrap()
+            .is_some()
+    );
+}
+
 #[tokio::test]
 async fn the_helpers_list_reaches_the_server() {
     let (st, admin, id, key, url) = setup().await;

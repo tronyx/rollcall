@@ -37,7 +37,7 @@ async fn paired(pool: &Db, name: &str, key: &str) -> Uuid {
 }
 
 /// A printer with a Bambu Lab connection saved, turned off so nothing dials.
-async fn bambu_printer(app: &Router, name: &str) -> Uuid {
+pub(crate) async fn bambu_printer(app: &Router, name: &str) -> Uuid {
     let (_, printer) = call(app, Method::POST, "/printers", Some(json!({"name": name}))).await;
     let id: Uuid = printer["id"].as_str().unwrap().parse().unwrap();
     let (status, body) = call(
@@ -56,7 +56,7 @@ async fn bambu_printer(app: &Router, name: &str) -> Uuid {
 
 /// Turns the printer's connection on and sends it through `helper`, as
 /// stored.
-async fn through(pool: &Db, printer: Uuid, helper: Uuid) {
+pub(crate) async fn through(pool: &Db, printer: Uuid, helper: Uuid) {
     pool.run(
         q("UPDATE printer_connections SET enabled = $2, helper_id = $3 WHERE printer_id = $1")
             .bind(printer)
@@ -221,6 +221,27 @@ async fn removing_a_helper_turns_its_printers_off() {
     assert!(helpers::remove(&pool, helper).await.is_err());
 }
 
+/// Removing a paired helper remembers its key, so a restore can't bring
+/// it back. One that never paired has no key: nothing is remembered.
+#[tokio::test]
+async fn removing_a_helper_remembers_its_key() {
+    let pool = test_db().await;
+    let remembered = || async {
+        let keys: Vec<Vec<u8>> = pool
+            .column(q("SELECT key_hash FROM removed_helper_keys"))
+            .await
+            .unwrap();
+        keys
+    };
+    let waiting = pending(&pool, "Garage", "7KQ2-MX9P-4TRD").await;
+    assert!(helpers::remove(&pool, waiting).await.unwrap().is_empty());
+    assert!(remembered().await.is_empty());
+
+    let helper = paired(&pool, "Workshop", "rch_key").await;
+    assert!(helpers::remove(&pool, helper).await.unwrap().is_empty());
+    assert_eq!(remembered().await, vec![hash_secret("rch_key").to_vec()]);
+}
+
 #[tokio::test]
 async fn changing_only_the_helper_keeps_the_pin() {
     let pool = test_db().await;
@@ -314,8 +335,23 @@ async fn helpers_are_backed_up_without_codes() {
     assert_eq!(status, StatusCode::CREATED, "{file}");
     let name = file["name"].as_str().unwrap().to_string();
 
-    // Since the backup: the helper was removed, and another was added.
-    assert_eq!(helpers::remove(&pool, helper).await.unwrap(), vec![printer]);
+    // Since the backup: the helper was renamed and said it is something
+    // else, its printer was moved off it, and another was added. (One
+    // removed since doesn't come back: see `tunnel.rs`.)
+    helpers::rename(&pool, helper, "Barn").await.unwrap();
+    helpers::seen(&pool, helper, "linux-x86_64", "0.2.0", 2, now())
+        .await
+        .unwrap();
+    pool.run(
+        q(
+            "UPDATE printer_connections SET helper_id = NULL, helper_removed = $2 \
+           WHERE printer_id = $1",
+        )
+        .bind(printer)
+        .bind(true),
+    )
+    .await
+    .unwrap();
     let later = paired(&pool, "Shed", "rch_later").await;
 
     let (status, r) = call(
