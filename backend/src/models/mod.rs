@@ -21,6 +21,7 @@ mod print;
 mod queue;
 mod spool;
 mod stats;
+mod tax;
 mod tuned;
 
 pub use account::*;
@@ -42,4 +43,5 @@ pub use print::*;
 pub use queue::*;
 pub use spool::*;
 pub use stats::*;
+pub use tax::*;
 pub use tuned::*;

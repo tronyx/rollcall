@@ -139,21 +139,27 @@ fn refuse<T>(why: &str) -> AppResult<T> {
     Err(AppError::BadRequest(why.into()))
 }
 
-/// The tax on `order` at `rate`.
-pub fn calculate(order: &Order, rate: &Rate) -> AppResult<Tax> {
-    let hundred = Decimal::ONE_HUNDRED;
-    if rate.parts.is_empty() || rate.parts.len() > MOST_PARTS {
+/// Refuses a rate without one to eight parts, each from 0 to 100% with
+/// six decimals at most.
+pub fn check_parts(parts: &[Decimal]) -> AppResult<()> {
+    if parts.is_empty() || parts.len() > MOST_PARTS {
         return refuse("A tax rate has one to eight parts.");
     }
-    if rate
-        .parts
+    if parts
         .iter()
-        .any(|&x| x < Decimal::ZERO || x > hundred || x.normalize().scale() > 6)
+        .any(|&x| x < Decimal::ZERO || x > Decimal::ONE_HUNDRED || x.normalize().scale() > 6)
     {
         return refuse(
             "Each part of a tax rate is from 0 to 100 percent, with six decimals at most.",
         );
     }
+    Ok(())
+}
+
+/// The tax on `order` at `rate`.
+pub fn calculate(order: &Order, rate: &Rate) -> AppResult<Tax> {
+    let hundred = Decimal::ONE_HUNDRED;
+    check_parts(&rate.parts)?;
     let p = order.places.min(2);
     if order.discount < Decimal::ZERO
         || order.shipping < Decimal::ZERO

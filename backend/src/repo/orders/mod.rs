@@ -53,6 +53,7 @@ mod members;
 mod payments;
 mod read;
 mod settings;
+mod tax;
 mod write;
 
 pub use customers::*;
@@ -65,4 +66,5 @@ pub use members::*;
 pub use payments::*;
 pub use read::*;
 pub use settings::*;
+pub use tax::*;
 pub use write::*;

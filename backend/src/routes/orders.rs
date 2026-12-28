@@ -7,9 +7,10 @@ use crate::{
         Customer, CustomerData, CustomerMatch, CustomerMatchQuery, EmailInvoice, EtsyCallback,
         EtsyConnect, EtsyConnectUrl, EtsyStatus, EtsySync, HistoryEntry, InvoiceEmailSettings,
         InvoiceSettings, KeepDocument, LinkOrderPrint, MarkPrinted, MergeCustomer, NewAddress,
-        NewCustomer, NewOrder, NewPayment, NewPaymentMethod, NewShopMember, NotSameCustomer, Order,
-        OrderDocument, OrderFilter, OrderSettings, PaymentMethod, SaveEtsy, SetOrderStatus,
-        ShopAccess, ShopInvitation, ShopInvite, ShopMember, ShopRole, User,
+        NewCustomer, NewOrder, NewPayment, NewPaymentMethod, NewShopMember, NewTaxRate,
+        NotSameCustomer, Order, OrderDocument, OrderFilter, OrderSettings, PaymentMethod, SaveEtsy,
+        SetOrderStatus, ShopAccess, ShopInvitation, ShopInvite, ShopMember, ShopRole, TaxRate,
+        TaxSettings, User,
     },
     repo::orders,
 };
@@ -102,6 +103,11 @@ pub fn routes() -> OpenApiRouter<AppState> {
             .routes(routes!(invites, invite))
             .routes(routes!(cancel_invite))
             .routes(routes!(get_invoice_settings, put_invoice_settings))
+            .routes(routes!(get_tax_settings, put_tax_settings))
+            .routes(routes!(tax_rates, add_tax_rate))
+            .routes(routes!(update_tax_rate, remove_tax_rate))
+            .routes(routes!(archive_tax_rate))
+            .routes(routes!(unarchive_tax_rate))
             .routes(routes!(get_email_settings, put_email_settings))
             // A PDF of up to 5 MB, in base64, and the message: more than
             // the 2 MB every other JSON body is held to.
@@ -1065,6 +1071,125 @@ async fn void_payment(
 ) -> AppResult<Json<Order>> {
     Ok(Json(
         orders::void_payment(&s.pool, shop.by()?, id, payment_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/orders/tax",
+    summary = "Whether the shop works tax out from saved rates, and its tax ID",
+    responses((status = 200, body = TaxSettings)),
+)]
+async fn get_tax_settings(State(s): State<AppState>, shop: InShop) -> AppResult<Json<TaxSettings>> {
+    Ok(Json(orders::tax_settings(&s.pool, shop.id()).await?))
+}
+
+#[utoipa::path(
+    put,
+    path = "/orders/tax",
+    summary = "Turn working out tax on or off, and set the shop's tax country and ID",
+    responses((status = 200, body = TaxSettings)),
+)]
+async fn put_tax_settings(
+    State(s): State<AppState>,
+    shop: InShop,
+    Json(body): Json<TaxSettings>,
+) -> AppResult<Json<TaxSettings>> {
+    let me = shop.owner()?;
+    Ok(Json(orders::set_tax_settings(&s.pool, me, &body).await?))
+}
+
+#[utoipa::path(
+    get,
+    path = "/orders/tax-rates",
+    summary = "The shop's tax rates, archived ones too, with their parts",
+    responses((status = 200, body = [TaxRate])),
+)]
+async fn tax_rates(State(s): State<AppState>, shop: InShop) -> AppResult<Json<Vec<TaxRate>>> {
+    Ok(Json(orders::tax_rates(&s.pool, shop.id()).await?))
+}
+
+#[utoipa::path(
+    post,
+    path = "/orders/tax-rates",
+    summary = "Keep a tax rate, in one to eight parts",
+    responses((status = 201, body = TaxRate)),
+)]
+async fn add_tax_rate(
+    State(s): State<AppState>,
+    shop: InShop,
+    Json(body): Json<NewTaxRate>,
+) -> AppResult<(StatusCode, Json<TaxRate>)> {
+    let me = shop.owner()?;
+    Ok((
+        StatusCode::CREATED,
+        Json(orders::add_tax_rate(&s.pool, me, &body).await?),
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/orders/tax-rates/{id}",
+    summary = "Change a tax rate; orders that used it keep their own copy",
+    responses((status = 200, body = TaxRate)),
+)]
+async fn update_tax_rate(
+    State(s): State<AppState>,
+    shop: InShop,
+    Path(id): Path<Uuid>,
+    Json(body): Json<NewTaxRate>,
+) -> AppResult<Json<TaxRate>> {
+    let me = shop.owner()?;
+    Ok(Json(orders::update_tax_rate(&s.pool, me, id, &body).await?))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/orders/tax-rates/{id}",
+    summary = "Delete a tax rate no order has used; archive one that has",
+    responses((status = 204), (status = 409, description = "An order has used it")),
+)]
+async fn remove_tax_rate(
+    State(s): State<AppState>,
+    shop: InShop,
+    Path(id): Path<Uuid>,
+) -> AppResult<StatusCode> {
+    let me = shop.owner()?;
+    orders::delete_tax_rate(&s.pool, me, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    post,
+    path = "/orders/tax-rates/{id}/archive",
+    summary = "Archive a tax rate, so new orders don't offer it",
+    responses((status = 200, body = TaxRate)),
+)]
+async fn archive_tax_rate(
+    State(s): State<AppState>,
+    shop: InShop,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<TaxRate>> {
+    let me = shop.owner()?;
+    Ok(Json(
+        orders::set_tax_rate_archived(&s.pool, me, id, true).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/orders/tax-rates/{id}/unarchive",
+    summary = "Bring back an archived tax rate",
+    responses((status = 200, body = TaxRate)),
+)]
+async fn unarchive_tax_rate(
+    State(s): State<AppState>,
+    shop: InShop,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<TaxRate>> {
+    let me = shop.owner()?;
+    Ok(Json(
+        orders::set_tax_rate_archived(&s.pool, me, id, false).await?,
     ))
 }
 
