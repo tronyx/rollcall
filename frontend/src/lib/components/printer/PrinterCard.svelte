@@ -6,9 +6,20 @@
 	import MachinePicture from '#lib/components/MachinePicture.svelte';
 	import ProgressRing from './ProgressRing.svelte';
 	import SpoolRing from './SpoolRing.svelte';
-	import type { ConnectionKind, Printer, PrinterLive, Tray } from '#lib/api/types.ts';
+	import type { ConnectionKind, Printer, PrinterLive } from '#lib/api/types.ts';
 	import { dateTime } from '#lib/util/format.ts';
-	import { activeTray, cardMode, duration, finishAt, readouts } from '#lib/util/printerLive.ts';
+	import {
+		activeTray,
+		cardMode,
+		duration,
+		finishAt,
+		isEmptyTray,
+		modelLine as modelOf,
+		nozzleSizes,
+		readouts,
+		statusPill,
+		trayLabel
+	} from '#lib/util/printerLive.ts';
 
 	let {
 		printer: p,
@@ -48,13 +59,6 @@
 		oncancel?: () => void;
 	} = $props();
 
-	const kinds: Record<ConnectionKind, string> = {
-		bambu: 'Bambu Lab',
-		moonraker: 'Moonraker',
-		octoprint: 'OctoPrint',
-		prusalink: 'PrusaLink'
-	};
-
 	const mode = $derived(cardMode(live));
 	const busyPrinting = $derived(mode === 'printing' || mode === 'paused');
 	const t = $derived(live?.telemetry);
@@ -85,56 +89,11 @@
 		line: 'text-slate-600 ring-1 ring-line-strong dark:text-slate-300'
 	};
 
-	const status = $derived(
-		live?.state === 'online'
-			? 'connected'
-			: live?.state === 'offline'
-				? 'offline'
-				: live
-					? 'connecting'
-					: 'not connected'
-	);
-	const statusTone = $derived(
-		live?.state === 'online'
-			? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200'
-			: live
-				? 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200'
-				: 'text-slate-600 ring-1 ring-line-strong dark:text-slate-300'
-	);
-	// The dot in the status pill: printing, connected, offline, connecting or not connected.
-	const dot = $derived(
-		mode === 'printing'
-			? 'bg-sky-500 dark:bg-sky-400'
-			: live?.state === 'online'
-				? 'bg-emerald-500 dark:bg-emerald-400'
-				: live?.state === 'offline'
-					? 'bg-red-500 dark:bg-red-400'
-					: live
-						? 'bg-amber-500 dark:bg-amber-400'
-						: 'bg-slate-400 dark:bg-slate-500'
-	);
+	const pill = $derived(statusPill(live));
 
-	const nozzles = $derived(
-		[p.nozzle_diameter_mm, ...(p.extra_nozzles ?? []).map((n) => n.diameter_mm)].join(' + ')
-	);
+	const nozzles = $derived(nozzleSizes(p));
 
-	// The model line, without the kind when the model already says it ("Bambu Lab H3C").
-	const modelLine = $derived(
-		[p.model, kind && !p.model?.toLowerCase().startsWith(kinds[kind].toLowerCase()) && kinds[kind]]
-			.filter(Boolean)
-			.join(' · ')
-	);
-
-	const isEmpty = (s: Tray) => !s.color_hex && !s.filament_type;
-
-	/** The slot's name as the printer gives it, like "AMS 2 · slot 1", or its place in the row. */
-	function slotLabel(s: Tray, i: number): string {
-		const name = s.label || `Slot ${i + 1}`;
-		if (isEmpty(s)) return `${name}, empty`;
-		const parts = [name, s.filament_type ?? s.name ?? 'Filament'];
-		if (s.remain_pct != null) parts.push(`${s.remain_pct}% left`);
-		return parts.join(', ');
-	}
+	const modelLine = $derived(modelOf(p, kind));
 </script>
 
 <div
@@ -168,7 +127,13 @@
 				</span>
 				{#if busyPrinting}
 					<span class="absolute -inset-1">
-						<ProgressRing percent={live?.progress ?? null} size={100} stroke={4} />
+						<!-- The job panel's bar says the same, when it shows. -->
+						<ProgressRing
+							percent={live?.progress ?? null}
+							size={100}
+							stroke={4}
+							decorative={live?.progress != null}
+						/>
 					</span>
 				{/if}
 			</span>
@@ -181,10 +146,10 @@
 				{/if}
 				<span class="mt-2 flex flex-wrap gap-1.5">
 					<span
-						class="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap {statusTone}"
+						class="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap {pill.tone}"
 					>
-						<span class="size-2 rounded-full {dot}" aria-hidden="true"></span>
-						{status}
+						<span class="size-2 rounded-full {pill.dot}" aria-hidden="true"></span>
+						{pill.text}
 					</span>
 					{#if maintenanceDue}
 						<span
@@ -283,7 +248,7 @@
 						{r.label}
 						<b class="font-mono font-semibold tabular-nums">{r.value}</b>
 						{#if r.target}
-							<span class="font-mono text-slate-500 tabular-nums dark:text-slate-400">
+							<span class="font-mono text-slate-600 tabular-nums dark:text-slate-400">
 								/{r.target}
 							</span>
 						{/if}
@@ -296,11 +261,11 @@
 			<span class="mt-3 flex flex-wrap items-center gap-2">
 				{#each live.trays as s, i (s.slot)}
 					<SpoolRing
-						color={isEmpty(s) ? null : (s.color_hex ?? '')}
+						color={isEmptyTray(s) ? null : (s.color_hex ?? '')}
 						remain={s.remain_pct}
 						size="sm"
 						active={active?.slot === s.slot}
-						label={slotLabel(s, i)}
+						label={trayLabel(s, i)}
 					/>
 				{/each}
 			</span>

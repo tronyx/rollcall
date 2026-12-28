@@ -4,7 +4,8 @@
 		percent,
 		size,
 		stroke,
-		label = 'Print progress'
+		label = 'Print progress',
+		decorative = false
 	}: {
 		/** Percent done, 0 to 100, or null when the printer doesn't say: no fill. */
 		percent: number | null;
@@ -13,6 +14,8 @@
 		/** The ring's thickness in pixels. */
 		stroke: number;
 		label?: string;
+		/** Hidden from screen readers, where a bar beside it says the same. */
+		decorative?: boolean;
 	} = $props();
 
 	const id = $props.id();
@@ -26,11 +29,12 @@
 	height={size}
 	viewBox="0 0 {size} {size}"
 	class="-rotate-90"
-	role="progressbar"
-	aria-label={label}
-	aria-valuemin={0}
-	aria-valuemax={100}
-	aria-valuenow={value ?? undefined}
+	role={decorative ? undefined : 'progressbar'}
+	aria-label={decorative ? undefined : label}
+	aria-valuemin={decorative ? undefined : 0}
+	aria-valuemax={decorative ? undefined : 100}
+	aria-valuenow={decorative ? undefined : (value ?? undefined)}
+	aria-hidden={decorative ? 'true' : undefined}
 >
 	<defs>
 		<linearGradient id="{id}-fill" x1="0" y1="0" x2="1" y2="1">

@@ -223,4 +223,10 @@ describe('PrinterCard', () => {
 		expect(text).toContain('cable_clip');
 		expect(text).toContain('Finished');
 	});
+	it('gives screen readers one progress bar while the job bar shows', () => {
+		card(live({ job: 'flexy_ring', print_state: 'RUNNING', progress: 50 }));
+		const bars = screen.getAllByRole('progressbar', { name: 'Print progress' });
+		expect(bars).toHaveLength(1);
+		expect(bars[0].getAttribute('aria-valuenow')).toBe('50');
+	});
 });
