@@ -1928,6 +1928,55 @@
         ],
         "type": "object"
       },
+      "CustomerDetails": {
+        "description": "Who an order is for: the customer's name, email, phone and the address\nit ships to.",
+        "properties": {
+          "address": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ShipTo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "copied_at": {
+            "description": "When they were copied onto the order; null while they follow the\ncustomer (a quote).",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "address",
+          "copied_at",
+          "email",
+          "name",
+          "phone"
+        ],
+        "type": "object"
+      },
       "DeliveryMethod": {
         "description": "How an order reaches its customer.",
         "enum": [
@@ -6532,6 +6581,10 @@
           "currency": {
             "type": "string"
           },
+          "customer_details": {
+            "$ref": "#/components/schemas/CustomerDetails",
+            "description": "Who it's for, as the invoice shows them: the customer as they are\nnow on a quote; once it's confirmed, as they were then."
+          },
           "customer_id": {
             "format": "uuid",
             "type": [
@@ -6704,6 +6757,7 @@
           "cost",
           "created_at",
           "currency",
+          "customer_details",
           "customer_id",
           "customer_name",
           "delivery_method",
@@ -10347,6 +10401,64 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "ShipTo": {
+        "description": "The lines of an address an order ships to.",
+        "properties": {
+          "city": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "line1": {
+            "type": "string"
+          },
+          "line2": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "postal_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recipient": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "region": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "city",
+          "country",
+          "label",
+          "line1",
+          "line2",
+          "postal_code",
+          "recipient",
+          "region"
+        ],
         "type": "object"
       },
       "SlicedFilament": {
@@ -20823,6 +20935,53 @@
           }
         ],
         "summary": "Archive an order that's a quote, shipped, completed or cancelled, hiding it from the lists",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/{id}/customer-details": {
+      "post": {
+        "operationId": "orders_refresh_details",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Put the customer's current details on an order past Quote, in place of the ones it kept",
         "tags": [
           "Orders"
         ]

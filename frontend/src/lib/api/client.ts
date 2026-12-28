@@ -96,6 +96,7 @@ import type {
 	NewPaymentMethod,
 	InvoiceSettings,
 	PaymentMethod,
+	HistoryEntry,
 	Order,
 	OrderFilter,
 	OrderStatus,
@@ -1070,6 +1071,7 @@ export const api = {
 		request<Order>('POST', `/orders/${id}/payments`, body),
 	deletePayment: (id: string, paymentId: string) =>
 		request<Order>('DELETE', `/orders/${id}/payments/${paymentId}`),
+	orderHistory: (id: string) => request<HistoryEntry[]>('GET', `/orders/${id}/history`),
 	invoiceSettings: () => request<InvoiceSettings>('GET', '/orders/invoice'),
 	setInvoiceSettings: (body: InvoiceSettings) =>
 		request<InvoiceSettings>('PUT', '/orders/invoice', body),

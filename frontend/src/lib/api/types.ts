@@ -154,6 +154,7 @@ export type Order = S['Order'];
 export type OrderLine = S['OrderLine'];
 export type OrderPrint = S['OrderPrint'];
 export type OrderEvent = S['OrderEvent'];
+export type HistoryEntry = S['HistoryEntry'];
 export type OrderStatus = S['OrderStatus'];
 export type DeliveryMethod = S['DeliveryMethod'];
 export type NewOrder = S['NewOrder'];

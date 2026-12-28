@@ -186,6 +186,9 @@ pub struct Order {
     /// The customer's address it ships to.
     pub address_id: Option<Uuid>,
     pub address: Option<Address>,
+    /// Who it's for, as the invoice shows them: the customer as they are
+    /// now on a quote; once it's confirmed, as they were then.
+    pub customer_details: CustomerDetails,
     pub status: OrderStatus,
     /// Where it came from, such as Etsy, and its number there.
     pub source: Option<String>,
@@ -392,6 +395,47 @@ pub struct HistoryEntry {
     pub action: String,
     #[schema(value_type = std::collections::HashMap<String, Vec<serde_json::Value>>)]
     pub changes: serde_json::Value,
+}
+
+/// Who an order is for: the customer's name, email, phone and the address
+/// it ships to.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct CustomerDetails {
+    pub name: Option<String>,
+    pub email: Option<String>,
+    pub phone: Option<String>,
+    pub address: Option<ShipTo>,
+    /// When they were copied onto the order; null while they follow the
+    /// customer (a quote).
+    pub copied_at: Option<DateTime<Utc>>,
+}
+
+/// The lines of an address an order ships to.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct ShipTo {
+    pub label: String,
+    pub recipient: Option<String>,
+    pub line1: String,
+    pub line2: Option<String>,
+    pub city: Option<String>,
+    pub region: Option<String>,
+    pub postal_code: Option<String>,
+    pub country: Option<String>,
+}
+
+impl From<&Address> for ShipTo {
+    fn from(a: &Address) -> Self {
+        Self {
+            label: a.label.clone(),
+            recipient: a.recipient.clone(),
+            line1: a.line1.clone(),
+            line2: a.line2.clone(),
+            city: a.city.clone(),
+            region: a.region.clone(),
+            postal_code: a.postal_code.clone(),
+            country: a.country.clone(),
+        }
+    }
 }
 
 /// `POST /api/orders/{id}/status`.

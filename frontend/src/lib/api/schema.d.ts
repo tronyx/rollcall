@@ -2147,6 +2147,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/orders/{id}/customer-details": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Put the customer's current details on an order past Quote, in place of the ones it kept */
+        post: operations["orders_refresh_details"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/orders/{id}/email": {
         parameters: {
             query?: never;
@@ -4495,6 +4512,22 @@ export interface components {
             };
         };
         /**
+         * @description Who an order is for: the customer's name, email, phone and the address
+         *     it ships to.
+         */
+        CustomerDetails: {
+            address: components["schemas"]["ShipTo"] | null;
+            /**
+             * Format: date-time
+             * @description When they were copied onto the order; null while they follow the
+             *     customer (a quote).
+             */
+            copied_at: string | null;
+            email: string | null;
+            name: string | null;
+            phone: string | null;
+        };
+        /**
          * @description How an order reaches its customer.
          * @enum {string}
          */
@@ -6266,6 +6299,11 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             currency: string;
+            /**
+             * @description Who it's for, as the invoice shows them: the customer as they are
+             *     now on a quote; once it's confirmed, as they were then.
+             */
+            customer_details: components["schemas"]["CustomerDetails"];
             /** Format: uuid */
             customer_id: string | null;
             customer_name: string | null;
@@ -7826,6 +7864,17 @@ export interface components {
              *     printer's.
              */
             location_id?: string | null;
+        };
+        /** @description The lines of an address an order ships to. */
+        ShipTo: {
+            city: string | null;
+            country: string | null;
+            label: string;
+            line1: string;
+            line2: string | null;
+            postal_code: string | null;
+            recipient: string | null;
+            region: string | null;
         };
         SlicedFilament: {
             color_hex: string | null;
@@ -13012,6 +13061,29 @@ export interface operations {
         };
     };
     orders_archive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_refresh_details: {
         parameters: {
             query?: never;
             header?: never;
