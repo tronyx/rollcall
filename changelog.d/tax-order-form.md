@@ -1,0 +1,4 @@
+### Added
+
+- **Shop › Orders**: with tax turned on in Shop settings, an order's Tax is picked from your saved rates. A new order takes the rate its address (or pickup) suggests, and says when no saved rate covers the address. The order keeps its own copy of the rate, and says when the saved rate has changed since ("Austin, TX is now 8.5%. This order uses 8.25%."), with **Use the new rate**. You can turn Tax on shipping or Prices include tax on or off for one order, leave an item out with **Taxed**, type a rate for one order, choose **No tax** with a reason, or type the amount yourself and later **Go back to the calculated tax**. The totals show the tax by name and rate, worked out by the server, and say so while they're being worked out or can't be.
+- **Shop › Orders**: an order's history says how its tax changed: the rate, how it was set, and tax inside the prices.

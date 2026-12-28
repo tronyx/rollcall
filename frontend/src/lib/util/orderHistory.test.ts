@@ -18,6 +18,25 @@ function entry(over: Partial<HistoryEntry>): HistoryEntry {
 }
 
 describe('describeEntry', () => {
+	it("says how an order's tax changed", () => {
+		const d = describeEntry(
+			entry({
+				changes: {
+					tax: [1.9, 3],
+					tax_mode: ['rate', 'manual'],
+					tax_included: [0, 2],
+					tax_rate: ['Austin, TX 8.25%', 'Austin, TX 8.5%']
+				}
+			}),
+			'USD'
+		);
+		expect(d.lines).toEqual([
+			'Tax: $1.90 → $3.00',
+			'Tax set by: Rate → Typed',
+			'Tax in prices: $0.00 → $2.00',
+			'Tax rate: Austin, TX 8.25% → Austin, TX 8.5%'
+		]);
+	});
 	it('says what changed on an order, field by field', () => {
 		const d = describeEntry(
 			entry({

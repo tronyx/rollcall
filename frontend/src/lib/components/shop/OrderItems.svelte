@@ -24,7 +24,8 @@
 		past,
 		busy,
 		write,
-		onprinted
+		onprinted,
+		taxOn = false
 	}: {
 		/** The order's form. */
 		draft: NewOrder;
@@ -38,6 +39,8 @@
 		write: boolean;
 		/** A saved item was ticked printed, or not: how many of it are now. */
 		onprinted: (item: OrderLine, printed: number) => void;
+		/** Tax is worked out: each item can be left out of it. */
+		taxOn?: boolean;
 	} = $props();
 
 	const uid = $props.id();
@@ -169,6 +172,17 @@
 						/>
 					</div>
 				</div>
+				{#if taxOn}
+					<label class="mt-2 flex w-fit items-center gap-2 text-sm">
+						<input
+							type="checkbox"
+							class="size-4 rounded accent-accent-600"
+							checked={item.taxable !== false}
+							onchange={(e) => (item.taxable = e.currentTarget.checked)}
+						/>
+						<span class="font-medium">Taxed</span>
+					</label>
+				{/if}
 				{#if saved}
 					<label class="mt-2 flex w-fit items-center gap-2 text-sm">
 						<input

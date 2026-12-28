@@ -17,6 +17,9 @@ const FIELDS: Record<string, string> = {
 	discount: 'Discount',
 	shipping: 'Shipping',
 	tax: 'Tax',
+	tax_mode: 'Tax set by',
+	tax_included: 'Tax in prices',
+	tax_rate: 'Tax rate',
 	ordered_on: 'Ordered',
 	due_date: 'Due',
 	delivery_method: 'Delivery',
@@ -41,7 +44,8 @@ const DETAILS: Record<string, string> = {
 	country: 'Country',
 	billing: 'Billing address'
 };
-const MONEY = new Set(['discount', 'shipping', 'tax']);
+const MONEY = new Set(['discount', 'shipping', 'tax', 'tax_included']);
+const TAX_MODES: Record<string, string> = { manual: 'Typed', rate: 'Rate', untaxed: 'No tax' };
 const DATES = new Set(['ordered_on', 'due_date']);
 /** Ids that say nothing on their own: only that they changed. */
 const IDS = new Set(['customer_id', 'address_id', 'billing_address_id']);
@@ -51,6 +55,7 @@ function shown(field: string, v: unknown, currency: string): string {
 	if (MONEY.has(field)) return money(Number(v), currency);
 	if (DATES.has(field)) return dateOnly(String(v));
 	if (field === 'status') return statusOf(v as OrderStatus).label;
+	if (field === 'tax_mode') return TAX_MODES[String(v)] ?? String(v);
 	if (field === 'delivery_method')
 		return DELIVERY_METHODS.find((m) => m.value === v)?.label ?? String(v);
 	return String(v);
