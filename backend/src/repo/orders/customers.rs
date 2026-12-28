@@ -10,9 +10,10 @@ struct CustomerRow {
     phone: Option<String>,
     notes: Option<String>,
     created_at: DateTime<Utc>,
+    archived_at: Option<DateTime<Utc>>,
 }
 
-const CUSTOMER_COLUMNS: &str = "id, name, email, phone, notes, created_at";
+const CUSTOMER_COLUMNS: &str = "id, name, email, phone, notes, created_at, archived_at";
 
 /// Yours, by name, with how many orders each has and what they came to.
 pub async fn customers(pool: &Db, me: Uuid) -> AppResult<Vec<Customer>> {
@@ -85,7 +86,7 @@ async fn with_orders(
         )
         .await?;
     let mut addresses: HashMap<Uuid, Vec<Address>> = HashMap::new();
-    for a in addresses_of(pool, me, one, None).await? {
+    for a in addresses_of(pool, me, one, None, false).await? {
         addresses.entry(a.customer_id).or_default().push(a);
     }
     let mut count: HashMap<Uuid, i64> = HashMap::new();
@@ -114,6 +115,7 @@ async fn with_orders(
             addresses: addresses.remove(&r.id).unwrap_or_default(),
             notes: r.notes,
             created_at: r.created_at,
+            archived_at: r.archived_at,
         })
         .collect())
 }
@@ -182,15 +184,46 @@ pub async fn update_customer(
     customer(pool, me, id).await
 }
 
-/// Their orders stay, without a customer.
+/// Archives a customer (or brings them back), leaving them out of the
+/// lists and pickers. Their orders keep them either way.
+pub async fn archive_customer(
+    pool: &Db,
+    me: Uuid,
+    id: Uuid,
+    archived: bool,
+) -> AppResult<Customer> {
+    let n = pool
+        .run(
+            q("UPDATE customers SET archived_at = CASE WHEN $3 THEN coalesce(archived_at, $4) END \
+               WHERE id = $1 AND owner_id = $2")
+            .bind(id)
+            .bind(me)
+            .bind(archived)
+            .bind(now()),
+        )
+        .await?;
+    if n == 0 {
+        return Err(AppError::NotFound("customer"));
+    }
+    customer(pool, me, id).await
+}
+
+/// Only a customer with no orders: one with orders is archived instead,
+/// so their orders keep them.
 pub async fn delete_customer(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
     let mut tx = pool.begin().await?;
-    tx.run(
-        q("UPDATE orders SET customer_id = NULL WHERE customer_id = $1 AND owner_id = $2")
-            .bind(id)
-            .bind(me),
-    )
-    .await?;
+    let orders: i64 = tx
+        .scalar(
+            q("SELECT count(*) FROM orders WHERE customer_id = $1 AND owner_id = $2")
+                .bind(id)
+                .bind(me),
+        )
+        .await?;
+    if orders > 0 {
+        return Err(AppError::BadRequest(
+            "This customer has orders, so they're archived, not deleted.".into(),
+        ));
+    }
     let n = tx
         .run(
             q("DELETE FROM customers WHERE id = $1 AND owner_id = $2")
@@ -241,12 +274,14 @@ impl From<AddressRow> for Address {
 }
 
 /// Your customers' addresses, oldest first: all of them, or one
-/// customer's, or the one an order ships to.
+/// customer's, or the one an order ships to. `archived` ones too only when
+/// asked, for the orders that ship to them.
 pub(super) async fn addresses_of(
     pool: &Db,
     me: Uuid,
     customer: Option<Uuid>,
     order: Option<Uuid>,
+    archived: bool,
 ) -> AppResult<Vec<Address>> {
     let rows: Vec<AddressRow> = pool
         .all(
@@ -258,11 +293,13 @@ pub(super) async fn addresses_of(
         WHERE c.owner_id = $1
           AND ($2 IS NULL OR a.customer_id = $2)
           AND ($3 IS NULL OR a.id = (SELECT address_id FROM orders WHERE id = $3))
+          AND ($4 OR a.archived_at IS NULL)
         ORDER BY a.created_at, a.id
         "#)
             .bind(me)
             .bind(customer)
-            .bind(order),
+            .bind(order)
+            .bind(archived),
         )
         .await?;
     Ok(rows.into_iter().map(Address::from).collect())
@@ -379,10 +416,21 @@ pub async fn delete_address(
 ) -> AppResult<Customer> {
     address_of(pool, me, customer_id, id).await?;
     let mut tx = pool.begin().await?;
-    tx.run(q("UPDATE orders SET address_id = NULL WHERE address_id = $1").bind(id))
+    // One an order ships to is archived, so the order keeps it.
+    let used: i64 = tx
+        .scalar(q("SELECT count(*) FROM orders WHERE address_id = $1").bind(id))
         .await?;
-    tx.run(q("DELETE FROM customer_addresses WHERE id = $1").bind(id))
+    if used > 0 {
+        tx.run(
+            q("UPDATE customer_addresses SET archived_at = coalesce(archived_at, $2) WHERE id = $1")
+                .bind(id)
+                .bind(now()),
+        )
         .await?;
+    } else {
+        tx.run(q("DELETE FROM customer_addresses WHERE id = $1").bind(id))
+            .await?;
+    }
     tx.commit().await?;
     customer(pool, me, customer_id).await
 }

@@ -301,16 +301,6 @@ async fn an_order_from_quote_to_completed() {
     assert_eq!(unlinked["cost"], Value::Null);
     let (_, p) = call(&app, Method::GET, &format!("/prints/{print_id}"), None).await;
     assert_eq!(p["orders"], json!([]), "{p}");
-    let (status, _) = call(
-        &app,
-        Method::DELETE,
-        &format!("/customers/{customer_id}"),
-        None,
-    )
-    .await;
-    assert_eq!(status, StatusCode::NO_CONTENT);
-    let (_, o) = call(&app, Method::GET, &format!("/orders/{id}"), None).await;
-    assert_eq!(o["customer_id"], Value::Null);
 
     // The print is still there.
     let (status, _) = call(&app, Method::GET, &format!("/prints/{print_id}"), None).await;
@@ -644,8 +634,11 @@ async fn customers_have_named_addresses() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(dana["addresses"].as_array().unwrap().len(), 1);
+    // An order ships there, so the address is archived, not deleted: the
+    // order keeps it, and Dana's list no longer offers it.
     let (_, order) = call(&app, Method::GET, &format!("/orders/{id}"), None).await;
-    assert_eq!(order["address_id"], Value::Null);
+    assert_eq!(order["address_id"], work.as_str());
+    assert_eq!(order["address"]["label"], "Work");
     assert_eq!(order["customer_id"], dana_id.as_str());
 
     // Another account can't see or add to Dana's addresses.
@@ -659,13 +652,84 @@ async fn customers_have_named_addresses() {
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 
-    // Deleting the customer deletes their addresses.
-    call(&app, Method::DELETE, &format!("/customers/{dana_id}"), None).await;
+    // A customer with no orders is deleted, with their addresses.
+    let (_, kim) = call(
+        &app,
+        Method::POST,
+        "/customers",
+        Some(json!({ "name": "Kim" })),
+    )
+    .await;
+    let kim_id = kim["id"].as_str().unwrap().to_string();
+    call(
+        &app,
+        Method::POST,
+        &format!("/customers/{kim_id}/addresses"),
+        Some(json!({ "label": "Home", "line1": "3 Elm" })),
+    )
+    .await;
+    let (status, _) = call(&app, Method::DELETE, &format!("/customers/{kim_id}"), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
     let left: i64 = pool
-        .scalar(rollcall::db::q("SELECT count(*) FROM customer_addresses"))
+        .scalar(
+            rollcall::db::q("SELECT count(*) FROM customer_addresses WHERE customer_id = $1")
+                .bind(uuid::Uuid::parse_str(&kim_id).unwrap()),
+        )
         .await
         .unwrap();
     assert_eq!(left, 0);
+}
+
+/// A customer with orders is archived, never deleted, so their orders keep
+/// them: archived, they're hidden from the lists until unarchived.
+#[tokio::test]
+async fn a_customer_with_orders_is_archived_not_deleted() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let (_, dana) = call(
+        &app,
+        Method::POST,
+        "/customers",
+        Some(json!({ "name": "Dana" })),
+    )
+    .await;
+    let dana_id = dana["id"].as_str().unwrap().to_string();
+    assert_eq!(dana["archived_at"], Value::Null);
+    let (_, o) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(json!({ "customer_id": dana_id, "items": [{ "description": "Vase" }] })),
+    )
+    .await;
+    let id = o["id"].as_str().unwrap().to_string();
+
+    let (status, body) = call(&app, Method::DELETE, &format!("/customers/{dana_id}"), None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let (status, dana) = call(
+        &app,
+        Method::POST,
+        &format!("/customers/{dana_id}/archive"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{dana}");
+    assert_ne!(dana["archived_at"], Value::Null);
+    let (_, list) = call(&app, Method::GET, "/customers", None).await;
+    assert_ne!(list[0]["archived_at"], Value::Null);
+    let (_, o) = call(&app, Method::GET, &format!("/orders/{id}"), None).await;
+    assert_eq!(o["customer_id"], dana_id.as_str());
+    assert_eq!(o["customer_name"], "Dana");
+
+    let (status, dana) = call(
+        &app,
+        Method::POST,
+        &format!("/customers/{dana_id}/unarchive"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(dana["archived_at"], Value::Null);
 }
 
 #[tokio::test]
@@ -783,26 +847,48 @@ async fn payments_leave_a_balance() {
     assert_eq!(settled["payments"][1]["amount"], 8.0);
     assert!(settled["paid_at"].is_string());
 
-    // Deleting one owes it again.
+    // Voiding one owes it again; it stays, voided.
     let last = settled["payments"][1]["id"].as_str().unwrap().to_string();
     let (status, _) = call(
         &bob,
-        Method::DELETE,
-        &format!("/orders/{id}/payments/{last}"),
+        Method::POST,
+        &format!("/orders/{id}/payments/{last}/void"),
         None,
     )
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
-    let (status, owed) = call(
+    let (status, _) = call(
         &app,
         Method::DELETE,
         &format!("/orders/{id}/payments/{last}"),
         None,
     )
     .await;
+    // Gone: payments are voided, never deleted.
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, owed) = call(
+        &app,
+        Method::POST,
+        &format!("/orders/{id}/payments/{last}/void"),
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{owed}");
     assert_eq!(owed["balance"], 8.0);
     assert!(owed["paid_at"].is_null());
+    assert_eq!(owed["payments"].as_array().unwrap().len(), 2);
+    assert!(owed["payments"][1]["voided_at"].is_string());
+    assert_eq!(owed["payments"][1]["voided_by"], "alice");
+    assert_eq!(owed["payments"][0]["voided_at"], Value::Null);
+    assert_eq!(owed["payments"][0]["kind"], "payment");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/orders/{id}/payments/{last}/void"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
 
     // Checked.
     for bad in [json!({ "amount": 0 }), json!({ "amount": -5 })] {
@@ -836,6 +922,76 @@ async fn payments_leave_a_balance() {
     assert_eq!(status, StatusCode::NO_CONTENT);
     let (_, o) = call(&app, Method::GET, &format!("/orders/{id}"), None).await;
     assert_eq!(o["payments"][0]["method"], "Venmo");
+}
+
+/// A refund gives money back: it lowers what was paid, up to what was paid,
+/// and the order is owed it again. Refunds and payments are voided, never
+/// deleted.
+#[tokio::test]
+async fn a_refund_gives_money_back() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let (_, o) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(json!({ "status": "confirmed", "items": [{ "description": "Vase", "unit_price": 30 }] })),
+    )
+    .await;
+    let id = o["id"].as_str().unwrap().to_string();
+    let pay = |body: Value| {
+        let (app, id) = (app.clone(), id.clone());
+        async move {
+            call(
+                &app,
+                Method::POST,
+                &format!("/orders/{id}/payments"),
+                Some(body),
+            )
+            .await
+        }
+    };
+    let (_, paid) = pay(json!({ "amount": 30, "method": "Cash", "paid_on": "2026-12-01" })).await;
+    assert_eq!(paid["balance"], 0.0);
+    assert!(paid["paid_at"].is_string());
+
+    // More back than was paid is refused.
+    let (status, body) = pay(json!({ "kind": "refund", "amount": 31 })).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+
+    let (status, back) = pay(json!({ "kind": "refund", "amount": 10, "note": "Chipped" })).await;
+    assert_eq!(status, StatusCode::CREATED, "{back}");
+    assert_eq!(back["amount_paid"], 20.0);
+    assert_eq!(back["balance"], 10.0);
+    assert!(back["paid_at"].is_null());
+    assert_eq!(back["payments"][1]["kind"], "refund");
+    assert_eq!(back["payments"][1]["amount"], 10.0);
+
+    // A payment a refund came out of can't be voided while the refund stands.
+    let cash = back["payments"][0]["id"].as_str().unwrap().to_string();
+    let refund = back["payments"][1]["id"].as_str().unwrap().to_string();
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &format!("/orders/{id}/payments/{cash}/void"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let (status, o) = call(
+        &app,
+        Method::POST,
+        &format!("/orders/{id}/payments/{refund}/void"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{o}");
+    assert_eq!(o["amount_paid"], 30.0);
+    assert_eq!(o["balance"], 0.0);
+    let (_, h) = call(&app, Method::GET, &format!("/orders/{id}/history"), None).await;
+    assert_eq!(h[0]["action"], "voided");
+    assert_eq!(h[1]["action"], "created");
+    assert_eq!(h[1]["changes"]["kind"], json!([null, "refund"]));
 }
 
 #[tokio::test]
@@ -1703,9 +1859,15 @@ async fn a_confirmed_order_keeps_its_customers_details() {
     assert_eq!(h[0]["action"], "details_refreshed", "{h}");
     assert_eq!(h[0]["changes"]["name"], json!(["Dana Smith", "Dana Jones"]));
 
-    // The customer gone, the order still has them.
-    let (s, _) = call(&app, Method::DELETE, &format!("/customers/{dana_id}"), None).await;
-    assert_eq!(s, StatusCode::NO_CONTENT);
+    // The customer's address gone, the order still has it.
+    let (s, _) = call(
+        &app,
+        Method::DELETE,
+        &format!("/customers/{dana_id}/addresses/{home}"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
     let d = details(id.clone()).await;
     assert_eq!(d["name"], "Dana Jones");
     assert_eq!(d["address"]["city"], "Springfield");
@@ -1808,8 +1970,8 @@ async fn an_order_keeps_its_history() {
     let payment = paid["payments"][0]["id"].as_str().unwrap().to_string();
     let (status, _) = call(
         &app,
-        Method::DELETE,
-        &format!("/orders/{id}/payments/{payment}"),
+        Method::POST,
+        &format!("/orders/{id}/payments/{payment}/void"),
         None,
     )
     .await;
@@ -1824,8 +1986,9 @@ async fn an_order_keeps_its_history() {
     assert_eq!(h[1]["changes"]["amount"], json!([null, 5.0]));
     assert_eq!(h[1]["changes"]["method"], json!([null, "Cash"]));
     assert_eq!(h[0]["entity"], "payment");
-    assert_eq!(h[0]["action"], "deleted");
-    assert_eq!(h[0]["changes"]["amount"], json!([5.0, null]));
+    assert_eq!(h[0]["action"], "voided");
+    assert_eq!(h[0]["changes"]["voided"], json!([false, true]));
+    assert_eq!(h[0]["changes"]["amount"], json!([5.0, 5.0]));
 
     // Archiving it is kept too.
     call(

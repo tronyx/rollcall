@@ -55,6 +55,19 @@ crate::text_enum!(DeliveryMethod {
     Ship => "ship", Pickup => "pickup", Delivery => "delivery"
 });
 
+/// Money paid toward an order, or given back.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PaymentKind {
+    #[default]
+    Payment,
+    Refund,
+}
+
+crate::text_enum!(PaymentKind {
+    Payment => "payment", Refund => "refund"
+});
+
 /// Someone you sell to.
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct Customer {
@@ -66,6 +79,9 @@ pub struct Customer {
     /// Where to ship to: Home, Work and so on, oldest first.
     pub addresses: Vec<Address>,
     pub created_at: DateTime<Utc>,
+    /// When they were archived, which leaves them out of the lists; null
+    /// if they aren't.
+    pub archived_at: Option<DateTime<Utc>>,
     /// Their orders, quotes and cancelled ones included.
     pub order_count: i64,
     /// What their orders came to, by currency, leaving out quotes and
@@ -237,7 +253,8 @@ pub struct Order {
     pub profit: Option<Decimal>,
     /// Its status changes, oldest first. Only on `GET /api/orders/{id}`.
     pub events: Vec<OrderEvent>,
-    /// What the customer paid toward it, oldest first.
+    /// What the customer paid toward it and was refunded, oldest first,
+    /// voided ones included.
     pub payments: Vec<Payment>,
     /// The payments added up.
     pub amount_paid: Decimal,
@@ -245,21 +262,28 @@ pub struct Order {
     pub balance: Decimal,
 }
 
-/// Money paid toward an order.
-#[derive(Debug, Clone, Serialize, utoipa::ToSchema, sqlx::FromRow)]
+/// Money paid toward an order, or a refund of some of it. Always positive.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct Payment {
     pub id: Uuid,
-    #[sqlx(try_from = "crate::db::Dec")]
+    pub kind: PaymentKind,
     pub amount: Decimal,
     /// How: the name of one of your payment methods, or any text.
     pub method: Option<String>,
     pub paid_on: NaiveDate,
     pub note: Option<String>,
+    /// When it was voided: it stays, but no longer counts.
+    pub voided_at: Option<DateTime<Utc>>,
+    /// Who voided it.
+    pub voided_by: Option<String>,
 }
 
 /// `POST /api/orders/{id}/payments`.
 #[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct NewPayment {
+    /// A payment unless it says `refund`.
+    #[serde(default)]
+    pub kind: PaymentKind,
     pub amount: Decimal,
     pub method: Option<String>,
     /// Today in UTC unless given: send your own date, since the UTC one is

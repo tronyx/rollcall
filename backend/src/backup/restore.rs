@@ -867,6 +867,12 @@ async fn finish_tables(tx: &mut Tx, has_roles: bool, has_delivery: bool) -> Resu
     )))
     .await
     .context("dating older orders")?;
+    // A backup from before refunds: every payment is a payment.
+    tx.run(q(
+        "UPDATE order_payments SET kind = 'payment' WHERE kind IS NULL",
+    ))
+    .await
+    .context("marking older payments")?;
     Ok(())
 }
 

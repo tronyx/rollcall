@@ -25,7 +25,7 @@ struct Charges {
     tax: Decimal,
 }
 
-/// The order's total and what has been paid toward it.
+/// The order's total and what has been paid toward it, less refunds.
 pub(super) async fn owed(tx: &mut Tx, id: Uuid) -> AppResult<(Decimal, Decimal)> {
     let items: Sum = tx
         .one(
@@ -36,8 +36,15 @@ pub(super) async fn owed(tx: &mut Tx, id: Uuid) -> AppResult<(Decimal, Decimal)>
     let c: Charges = tx
         .one(q("SELECT discount, shipping, tax FROM orders WHERE id = $1").bind(id))
         .await?;
+    // Paid less refunded, leaving out what was voided.
     let paid: Sum = tx
-        .one(q("SELECT sum(amount) AS v FROM order_payments WHERE order_id = $1").bind(id))
+        .one(
+            q(
+                "SELECT sum(CASE WHEN kind = 'refund' THEN -amount ELSE amount END) AS v \
+               FROM order_payments WHERE order_id = $1 AND voided_at IS NULL",
+            )
+            .bind(id),
+        )
         .await?;
     let total = (items.v.unwrap_or_default() - c.discount + c.shipping + c.tax).round_dp(2);
     Ok((total, paid.v.unwrap_or_default().round_dp(2)))
@@ -61,10 +68,12 @@ pub(super) async fn settle(tx: &mut Tx, id: Uuid, at: DateTime<Utc>) -> AppResul
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn insert_payment(
     tx: &mut Tx,
     by: By,
     order: Uuid,
+    kind: PaymentKind,
     amount: Decimal,
     method: Option<String>,
     paid_on: NaiveDate,
@@ -73,13 +82,13 @@ pub(super) async fn insert_payment(
     let id = new_id();
     let changes = history::diff(
         &json!({}),
-        &history::payment_fields(amount, method.as_deref(), paid_on, note.as_deref()),
+        &history::payment_fields(kind, amount, method.as_deref(), paid_on, note.as_deref()),
     );
     history::record(tx, by, "payment", id, Some(order), "created", changes).await?;
     tx.run(
         q(
-            "INSERT INTO order_payments (id, order_id, amount, method, paid_on, note, created_at) \
-           VALUES ($1, $2, $3, $4, $5, $6, $7)",
+            "INSERT INTO order_payments (id, order_id, amount, method, paid_on, note, created_at, \
+                                         kind) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
         )
         .bind(id)
         .bind(order)
@@ -87,7 +96,8 @@ pub(super) async fn insert_payment(
         .bind(method)
         .bind(paid_on)
         .bind(note)
-        .bind(now()),
+        .bind(now())
+        .bind(kind),
     )
     .await?;
     Ok(())
@@ -126,7 +136,8 @@ pub(super) async fn lock_account(tx: &mut Tx, me: Uuid) -> AppResult<()> {
     Ok(())
 }
 
-/// Records money paid toward the order.
+/// Records money paid toward the order, or a refund of some of what was
+/// paid (at most all of it).
 pub async fn add_payment(pool: &Db, by: By, id: Uuid, input: &NewPayment) -> AppResult<Order> {
     let me = by.shop;
     let amount = money(input.amount, "a payment")?;
@@ -145,60 +156,76 @@ pub async fn add_payment(pool: &Db, by: By, id: Uuid, input: &NewPayment) -> App
             "an order holds at most {MAX_PAYMENTS} payments"
         )));
     }
+    if input.kind == PaymentKind::Refund {
+        let (_, paid) = owed(&mut tx, id).await?;
+        if amount > paid {
+            return Err(AppError::BadRequest(format!(
+                "A refund is at most what was paid: {paid}."
+            )));
+        }
+    }
     let at = now();
     let paid_on = input.paid_on.unwrap_or_else(|| at.date_naive());
-    insert_payment(&mut tx, by, id, amount, method, paid_on, note).await?;
+    insert_payment(&mut tx, by, id, input.kind, amount, method, paid_on, note).await?;
     settle(&mut tx, id, at).await?;
     tx.commit().await?;
     get(pool, me, id).await
 }
 
-pub async fn delete_payment(pool: &Db, by: By, id: Uuid, payment: Uuid) -> AppResult<Order> {
+/// Voids a payment or refund: it stays on the order, but no longer counts.
+/// A payment can't be voided while the refunds would come to more than
+/// what's left paid.
+pub async fn void_payment(pool: &Db, by: By, id: Uuid, payment: Uuid) -> AppResult<Order> {
     let me = by.shop;
     let mut tx = pool.begin().await?;
     lock_order(&mut tx, me, id).await?;
     #[derive(sqlx::FromRow)]
     struct Was {
+        kind: PaymentKind,
         #[sqlx(try_from = "Dec")]
         amount: Decimal,
-        method: Option<String>,
-        paid_on: NaiveDate,
-        note: Option<String>,
+        voided_at: Option<DateTime<Utc>>,
     }
     let was: Option<Was> = tx
         .opt(
-            q("SELECT amount, method, paid_on, note FROM order_payments \
-               WHERE id = $1 AND order_id = $2")
+            q(
+                "SELECT coalesce(kind, 'payment') AS kind, amount, voided_at FROM order_payments \
+               WHERE id = $1 AND order_id = $2",
+            )
             .bind(payment)
             .bind(id),
         )
         .await?;
-    if let Some(w) = &was {
-        let fields =
-            history::payment_fields(w.amount, w.method.as_deref(), w.paid_on, w.note.as_deref());
-        let changes = history::diff(&fields, &json!({}));
-        history::record(
-            &mut tx,
-            by,
-            "payment",
-            payment,
-            Some(id),
-            "deleted",
-            changes,
-        )
-        .await?;
-    }
-    let gone = tx
-        .run(
-            q("DELETE FROM order_payments WHERE id = $1 AND order_id = $2")
-                .bind(payment)
-                .bind(id),
-        )
-        .await?;
-    if gone == 0 {
+    let Some(was) = was else {
         return Err(AppError::NotFound("payment"));
+    };
+    if was.voided_at.is_some() {
+        return Err(AppError::BadRequest(
+            "That payment is already voided.".into(),
+        ));
+    }
+    if was.kind == PaymentKind::Payment {
+        let (_, paid) = owed(&mut tx, id).await?;
+        if paid - was.amount < Decimal::ZERO {
+            return Err(AppError::BadRequest(
+                "Refunds came out of this payment. Void them first.".into(),
+            ));
+        }
     }
     let at = now();
+    tx.run(
+        q("UPDATE order_payments SET voided_at = $2, voided_by = $3 WHERE id = $1")
+            .bind(payment)
+            .bind(at)
+            .bind(by.actor),
+    )
+    .await?;
+    // Which one it was, as well as that it was voided.
+    let mut changes = history::change("voided", json!(false), json!(true));
+    let amount = json!(history::num(was.amount));
+    changes.insert("amount".into(), json!([amount, amount]));
+    changes.insert("kind".into(), json!([was.kind, was.kind]));
+    history::record(&mut tx, by, "payment", payment, Some(id), "voided", changes).await?;
     settle(&mut tx, id, at).await?;
     tx.commit().await?;
     get(pool, me, id).await

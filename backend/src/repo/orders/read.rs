@@ -81,11 +81,14 @@ struct LinkRow {
 struct PaymentRow {
     order_id: Uuid,
     id: Uuid,
+    kind: PaymentKind,
     #[sqlx(try_from = "Dec")]
     amount: Decimal,
     method: Option<String>,
     paid_on: NaiveDate,
     note: Option<String>,
+    voided_at: Option<DateTime<Utc>>,
+    voided_by: Option<String>,
 }
 
 impl PaymentRow {
@@ -94,10 +97,13 @@ impl PaymentRow {
             self.order_id,
             Payment {
                 id: self.id,
+                kind: self.kind,
                 amount: self.amount,
                 method: self.method,
                 paid_on: self.paid_on,
                 note: self.note,
+                voided_at: self.voided_at,
+                voided_by: self.voided_by,
             },
         )
     }
@@ -347,9 +353,11 @@ pub(super) async fn load(
     for (order_id, p) in pool
         .all::<PaymentRow>(
             q(r#"
-        SELECT p.order_id, p.id, p.amount, p.method, p.paid_on, p.note
+        SELECT p.order_id, p.id, coalesce(p.kind, 'payment') AS kind, p.amount, p.method,
+               p.paid_on, p.note, p.voided_at, u.username AS voided_by
         FROM order_payments p
         JOIN orders o ON o.id = p.order_id
+        LEFT JOIN users u ON u.id = p.voided_by
         WHERE o.owner_id = $1 AND ($2 IS NULL OR o.id = $2)
         ORDER BY p.paid_on, p.created_at, p.id
         "#)
@@ -363,7 +371,7 @@ pub(super) async fn load(
         payments_by_order.entry(order_id).or_default().push(p);
     }
 
-    let addresses: HashMap<Uuid, Address> = addresses_of(pool, me, f.customer_id, only)
+    let addresses: HashMap<Uuid, Address> = addresses_of(pool, me, f.customer_id, only, true)
         .await?
         .into_iter()
         .map(|a| (a.id, a))
@@ -456,7 +464,15 @@ pub(super) async fn load(
         let cost = cost.filter(|_| cost_known).map(|c| c.round_dp(2));
         let total = subtotal - r.discount + r.shipping + r.tax;
         let payments = payments_by_order.remove(&r.id).unwrap_or_default();
-        let amount_paid: Decimal = payments.iter().map(|p| p.amount).sum();
+        // Paid less refunded, leaving out what was voided.
+        let amount_paid: Decimal = payments
+            .iter()
+            .filter(|p| p.voided_at.is_none())
+            .map(|p| match p.kind {
+                PaymentKind::Payment => p.amount,
+                PaymentKind::Refund => -p.amount,
+            })
+            .sum();
         let address = r.address_id.and_then(|a| addresses.get(&a).cloned());
         let customer_details = details(&r, address.as_ref());
         out.push(Order {

@@ -8,7 +8,8 @@ use crate::{
         Address, Customer, CustomerDetails, DeliveryMethod, EmailInvoice, HistoryEntry,
         InvoiceEmailSettings, InvoiceSettings, LinkOrderPrint, MarkPrinted, NewAddress,
         NewCustomer, NewOrder, NewOrderLine, NewPayment, NewPaymentMethod, Order, OrderFilter,
-        OrderLine, OrderPrint, OrderSettings, OrderStatus, Payment, PaymentMethod, ShipTo,
+        OrderLine, OrderPrint, OrderSettings, OrderStatus, Payment, PaymentKind, PaymentMethod,
+        ShipTo,
     },
 };
 use chrono::{DateTime, NaiveDate, Utc};
