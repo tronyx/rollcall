@@ -2303,7 +2303,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/orders/{id}/payments/{payment_id}": {
+    "/api/orders/{id}/payments/{payment_id}/void": {
         parameters: {
             query?: never;
             header?: never;
@@ -2312,9 +2312,9 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post?: never;
-        /** Delete a payment from an order */
-        delete: operations["orders_remove_payment"];
+        /** Void a payment or refund: it stays on the order, but no longer counts */
+        post: operations["orders_void_payment"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -6151,6 +6151,8 @@ export interface components {
         NewPayment: {
             /** Format: double */
             amount: number;
+            /** @description A payment unless it says `refund`. */
+            kind?: components["schemas"]["PaymentKind"];
             method?: string | null;
             note?: string | null;
             /**
@@ -6383,7 +6385,10 @@ export interface components {
              *     owed.
              */
             paid_at: string | null;
-            /** @description What the customer paid toward it, oldest first. */
+            /**
+             * @description What the customer paid toward it and was refunded, oldest first,
+             *     voided ones included.
+             */
             payments: components["schemas"]["Payment"][];
             /**
              * Format: int32
@@ -6679,18 +6684,31 @@ export interface components {
         ParseUrlRequest: {
             url: string;
         };
-        /** @description Money paid toward an order. */
+        /** @description Money paid toward an order, or a refund of some of it. Always positive. */
         Payment: {
             /** Format: double */
             amount: number;
             /** Format: uuid */
             id: string;
+            kind: components["schemas"]["PaymentKind"];
             /** @description How: the name of one of your payment methods, or any text. */
             method: string | null;
             note: string | null;
             /** Format: date */
             paid_on: string;
+            /**
+             * Format: date-time
+             * @description When it was voided: it stays, but no longer counts.
+             */
+            voided_at: string | null;
+            /** @description Who voided it. */
+            voided_by: string | null;
         };
+        /**
+         * @description Money paid toward an order, or given back.
+         * @enum {string}
+         */
+        PaymentKind: "payment" | "refund";
         /** @description A way you take payment, listed on your invoices. */
         PaymentMethod: {
             /** @description What the customer needs to pay this way, such as a username. */
@@ -13350,7 +13368,7 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
-    orders_remove_payment: {
+    orders_void_payment: {
         parameters: {
             query?: never;
             header?: never;

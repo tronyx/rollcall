@@ -141,6 +141,7 @@ export type NewCustomer = S['NewCustomer'];
 export type Address = S['Address'];
 export type NewAddress = S['NewAddress'];
 export type Payment = S['Payment'];
+export type PaymentKind = S['PaymentKind'];
 export type NewPayment = S['NewPayment'];
 export type PaymentMethod = S['PaymentMethod'];
 export type InvoiceSettings = S['InvoiceSettings'];

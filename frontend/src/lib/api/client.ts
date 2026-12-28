@@ -1071,8 +1071,8 @@ export const api = {
 		request<Order>('PUT', `/orders/${id}/items/${itemId}/printed`, { pieces }),
 	addPayment: (id: string, body: NewPayment) =>
 		request<Order>('POST', `/orders/${id}/payments`, body),
-	deletePayment: (id: string, paymentId: string) =>
-		request<Order>('DELETE', `/orders/${id}/payments/${paymentId}`),
+	voidPayment: (id: string, paymentId: string) =>
+		request<Order>('POST', `/orders/${id}/payments/${paymentId}/void`),
 	refreshCustomerDetails: (id: string) => request<Order>('POST', `/orders/${id}/customer-details`),
 	orderHistory: (id: string) => request<HistoryEntry[]>('GET', `/orders/${id}/history`),
 	invoiceSettings: () => request<InvoiceSettings>('GET', '/orders/invoice'),

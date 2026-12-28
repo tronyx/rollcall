@@ -94,6 +94,10 @@ export function describeEntry(
 	currency: string
 ): { title: string; lines: string[] } {
 	if (e.entity === 'payment') {
+		const kind = after(e, 'kind') ?? before(e, 'kind');
+		const what = kind === 'refund' ? 'Refund' : 'Payment';
+		if (e.action === 'voided')
+			return { title: `${what} voided`, lines: [money(Number(after(e, 'amount')), currency)] };
 		if (e.action === 'deleted')
 			return {
 				title: 'Payment removed',
@@ -106,7 +110,7 @@ export function describeEntry(
 		];
 		const note = after(e, 'note');
 		if (note) lines.push(String(note));
-		return { title: 'Payment', lines };
+		return { title: what, lines };
 	}
 	const item = String(after(e, 'item') ?? '');
 	switch (e.action) {

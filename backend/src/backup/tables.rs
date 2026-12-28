@@ -1017,6 +1017,9 @@ pub const TABLES: &[Table] = &[
             ("paid_on", Kind::Date),
             ("note", Kind::Text),
             ("created_at", Kind::Time),
+            ("kind", Kind::Text),
+            ("voided_at", Kind::Time),
+            ("voided_by", Kind::Uuid),
         ],
     },
     Table {

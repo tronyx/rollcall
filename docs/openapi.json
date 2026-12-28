@@ -6120,6 +6120,10 @@
             "format": "double",
             "type": "number"
           },
+          "kind": {
+            "$ref": "#/components/schemas/PaymentKind",
+            "description": "A payment unless it says `refund`."
+          },
           "method": {
             "type": [
               "string",
@@ -6681,7 +6685,7 @@
             ]
           },
           "payments": {
-            "description": "What the customer paid toward it, oldest first.",
+            "description": "What the customer paid toward it and was refunded, oldest first,\nvoided ones included.",
             "items": {
               "$ref": "#/components/schemas/Payment"
             },
@@ -7455,7 +7459,7 @@
         "type": "object"
       },
       "Payment": {
-        "description": "Money paid toward an order.",
+        "description": "Money paid toward an order, or a refund of some of it. Always positive.",
         "properties": {
           "amount": {
             "format": "double",
@@ -7464,6 +7468,9 @@
           "id": {
             "format": "uuid",
             "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PaymentKind"
           },
           "method": {
             "description": "How: the name of one of your payment methods, or any text.",
@@ -7481,16 +7488,42 @@
           "paid_on": {
             "format": "date",
             "type": "string"
+          },
+          "voided_at": {
+            "description": "When it was voided: it stays, but no longer counts.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "voided_by": {
+            "description": "Who voided it.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
           "amount",
           "id",
+          "kind",
           "method",
           "note",
-          "paid_on"
+          "paid_on",
+          "voided_at",
+          "voided_by"
         ],
         "type": "object"
+      },
+      "PaymentKind": {
+        "description": "Money paid toward an order, or given back.",
+        "enum": [
+          "payment",
+          "refund"
+        ],
+        "type": "string"
       },
       "PaymentMethod": {
         "description": "A way you take payment, listed on your invoices.",
@@ -21452,9 +21485,9 @@
         ]
       }
     },
-    "/api/orders/{id}/payments/{payment_id}": {
-      "delete": {
-        "operationId": "orders_remove_payment",
+    "/api/orders/{id}/payments/{payment_id}/void": {
+      "post": {
+        "operationId": "orders_void_payment",
         "parameters": [
           {
             "in": "path",
@@ -21502,7 +21535,7 @@
             ]
           }
         ],
-        "summary": "Delete a payment from an order",
+        "summary": "Void a payment or refund: it stays on the order, but no longer counts",
         "tags": [
           "Orders"
         ]
