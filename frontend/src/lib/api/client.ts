@@ -63,6 +63,8 @@ import type {
 	LocationShare,
 	ShareAccess,
 	ShopAccess,
+	ShopInvitation,
+	ShopInvite,
 	ShopMember,
 	Material,
 	MaterialDefaults,
@@ -1041,9 +1043,20 @@ export const api = {
 	/** Whether Orders is turned on for this account. */
 	orderSettings: () => request<{ enabled: boolean }>('GET', '/orders/settings'),
 	orderShop: () => request<ShopAccess>('GET', '/orders/shop'),
+	/** Leaves the shop this login was invited into: it's back in its own. */
+	leaveShop: () => request<void>('DELETE', '/orders/shop'),
+	/** The invites into other shops sent to this login. */
+	shopInvitations: () => request<ShopInvitation[]>('GET', '/orders/shop/invites'),
+	acceptShopInvite: (ownerId: string) =>
+		request<ShopAccess>('POST', `/orders/shop/invites/${ownerId}/accept`),
+	declineShopInvite: (ownerId: string) =>
+		request<void>('DELETE', `/orders/shop/invites/${ownerId}`),
 	shopMembers: () => request<ShopMember[]>('GET', '/orders/members'),
-	addShopMember: (body: NewShopMember) => request<ShopMember>('POST', '/orders/members', body),
 	removeShopMember: (userId: string) => request<void>('DELETE', `/orders/members/${userId}`),
+	/** The invites this shop sent that wait for an answer. */
+	shopInvites: () => request<ShopInvite[]>('GET', '/orders/invites'),
+	inviteToShop: (body: NewShopMember) => request<ShopInvite>('POST', '/orders/invites', body),
+	cancelShopInvite: (userId: string) => request<void>('DELETE', `/orders/invites/${userId}`),
 	setOrderSettings: (enabled: boolean) =>
 		request<{ enabled: boolean }>('PUT', '/orders/settings', { enabled }),
 	orders: (filter: OrderFilter = {}) => request<Order[]>('GET', `/orders${toQuery(filter)}`),

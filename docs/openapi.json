@@ -6411,7 +6411,7 @@
         "type": "object"
       },
       "NewShopMember": {
-        "description": "`POST /api/orders/members`.",
+        "description": "`POST /api/orders/invites`.",
         "properties": {
           "role": {
             "$ref": "#/components/schemas/MemberRole"
@@ -10655,6 +10655,70 @@
           "owner_id",
           "owner_name",
           "role"
+        ],
+        "type": "object"
+      },
+      "ShopInvitation": {
+        "description": "An invite into someone's shop, for the login it was sent to.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expires_at": {
+            "description": "When it runs out, unanswered.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "owner_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "owner_name": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/ShopRole"
+          }
+        },
+        "required": [
+          "created_at",
+          "expires_at",
+          "owner_id",
+          "owner_name",
+          "role"
+        ],
+        "type": "object"
+      },
+      "ShopInvite": {
+        "description": "An invite the shop sent that hasn't been answered yet.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expires_at": {
+            "description": "When it runs out, unanswered.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/ShopRole"
+          },
+          "user_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "created_at",
+          "expires_at",
+          "role",
+          "user_id",
+          "username"
         ],
         "type": "object"
       },
@@ -20911,6 +20975,131 @@
         ]
       }
     },
+    "/api/orders/invites": {
+      "get": {
+        "description": "Only the shop's owner sees these. One runs out at `expires_at`, two weeks after it was sent.",
+        "operationId": "orders_invites",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ShopInvite"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "The invites your shop sent that wait for an answer",
+        "tags": [
+          "Orders"
+        ]
+      },
+      "post": {
+        "description": "By their username. They join only when they accept it, under `/orders/shop/invites`; asking again sends a fresh invite with the new role. 404 for no such login, 400 for yourself or someone already in your shop.",
+        "operationId": "orders_invite",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewShopMember"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShopInvite"
+                }
+              }
+            },
+            "description": "Created."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Invite another login into your shop, as staff or a viewer",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/invites/{user_id}": {
+      "delete": {
+        "operationId": "orders_cancel_invite",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done; nothing to send back."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Take back an invite your shop sent",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
     "/api/orders/invoice": {
       "get": {
         "operationId": "orders_get_invoice_settings",
@@ -21026,51 +21215,6 @@
           }
         ],
         "summary": "Who your shop is shared with",
-        "tags": [
-          "Orders"
-        ]
-      },
-      "post": {
-        "description": "By their username. Someone works in one shop at a time: 400 when they're in one already, or share their own. Their own shop data stays, untouched, until they're taken out.",
-        "operationId": "orders_add_member",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/NewShopMember"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ShopMember"
-                }
-              }
-            },
-            "description": "Created."
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {
-            "session": [
-              "write"
-            ]
-          },
-          {
-            "token": [
-              "write"
-            ]
-          }
-        ],
-        "summary": "Share your shop with another login, as staff or a viewer",
         "tags": [
           "Orders"
         ]
@@ -21243,8 +21387,36 @@
       }
     },
     "/api/orders/shop": {
+      "delete": {
+        "description": "400 when it's your own shop.",
+        "operationId": "orders_leave_shop",
+        "responses": {
+          "204": {
+            "description": "Done; nothing to send back."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Leave the shop you work in: you're back in your own",
+        "tags": [
+          "Orders"
+        ]
+      },
       "get": {
-        "description": "Your own, unless its owner added you to theirs: then `role` is `staff` (works its orders, customers and payments) or `viewer` (looks only), and every Shop route works in that shop.",
+        "description": "Your own, unless you accepted an invite into another: then `role` is `staff` (works its orders, customers and payments) or `viewer` (looks only), and every Shop route works in that shop.",
         "operationId": "orders_shop",
         "responses": {
           "200": {
@@ -21274,6 +21446,134 @@
           }
         ],
         "summary": "The shop you work in, and your role in it",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/shop/invites": {
+      "get": {
+        "description": "Each waits for your answer, and runs out at `expires_at`, two weeks after it was sent.",
+        "operationId": "orders_invitations",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ShopInvitation"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "The invites into other shops sent to you",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/shop/invites/{owner_id}": {
+      "delete": {
+        "operationId": "orders_decline_invite",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "owner_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done; nothing to send back."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Say no to an invite into a shop",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/shop/invites/{owner_id}/accept": {
+      "post": {
+        "description": "Your own shop's data stays, untouched, until you leave. 400 when you work in another shop, share your own, or its owner now works in another; 404 when there's no such invite, or it ran out.",
+        "operationId": "orders_accept_invite",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "owner_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShopAccess"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Accept an invite: from now on you work in that shop",
         "tags": [
           "Orders"
         ]
