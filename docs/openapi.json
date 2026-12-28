@@ -1993,6 +1993,10 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "tax": {
+            "$ref": "#/components/schemas/CustomerTax",
+            "description": "Whether they pay tax, and their tax ID."
           }
         },
         "required": [
@@ -2012,7 +2016,8 @@
           "paid",
           "phone",
           "spent",
-          "tags"
+          "tags",
+          "tax"
         ],
         "type": "object"
       },
@@ -2105,6 +2110,13 @@
               "string",
               "null"
             ]
+          },
+          "tax_id": {
+            "description": "Their tax ID (EIN, VAT or GST number), for the invoice.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -2114,7 +2126,8 @@
           "copied_at",
           "email",
           "name",
-          "phone"
+          "phone",
+          "tax_id"
         ],
         "type": "object"
       },
@@ -2145,6 +2158,64 @@
           "on"
         ],
         "type": "object"
+      },
+      "CustomerTax": {
+        "description": "A customer's tax: whether they pay it, an exemption, and their tax ID.",
+        "properties": {
+          "exempt_certificate": {
+            "description": "The certificate's number.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "exempt_reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ExemptReason",
+                "description": "Why they're exempt: needed for an exempt customer, and kept only for\none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "exempt_region": {
+            "description": "The state or region the exemption is for; null for anywhere.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "exempt_until": {
+            "description": "The last day it counts; null if it doesn't end.",
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/CustomerTaxStatus"
+          },
+          "tax_id": {
+            "description": "Their EIN, VAT or GST number. A reverse-charge customer needs one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "CustomerTaxStatus": {
+        "description": "Whether a customer pays tax.",
+        "enum": [
+          "taxable",
+          "exempt",
+          "reverse_charge"
+        ],
+        "type": "string"
       },
       "DeliveryMethod": {
         "description": "How an order reaches its customer.",
@@ -2900,6 +2971,16 @@
           "rates"
         ],
         "type": "object"
+      },
+      "ExemptReason": {
+        "description": "Why a customer is exempt.",
+        "enum": [
+          "resale",
+          "nonprofit",
+          "government",
+          "other"
+        ],
+        "type": "string"
       },
       "FacetCount": {
         "properties": {
@@ -5826,6 +5907,17 @@
             "type": [
               "array",
               "null"
+            ]
+          },
+          "tax": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CustomerTax",
+                "description": "Whether they pay tax, and their tax ID. Left out, a change keeps\nthem; a taxable customer keeps no exemption."
+              },
+              {
+                "type": "null"
+              }
             ]
           }
         },
@@ -12715,12 +12807,39 @@
               "$ref": "#/components/schemas/TaxRate"
             },
             "type": "array"
+          },
+          "untaxed_note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "untaxed_reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UntaxedReason",
+                "description": "For an exempt or reverse-charge customer: no tax, and why. Comes in\nplace of a rate."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "warning": {
+            "description": "To show with the suggestion, such as an exemption that has ended.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
           "message",
           "rate",
-          "ties"
+          "ties",
+          "untaxed_note",
+          "untaxed_reason",
+          "warning"
         ],
         "type": "object"
       },

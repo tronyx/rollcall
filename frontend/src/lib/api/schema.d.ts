@@ -5039,6 +5039,8 @@ export interface components {
             };
             /** @description Words of your own to group them by, in alphabetical order. */
             tags: string[];
+            /** @description Whether they pay tax, and their tax ID. */
+            tax: components["schemas"]["CustomerTax"];
         };
         /**
          * @description `GET /api/customers/{id}/export`: everything kept about a customer, to
@@ -5071,6 +5073,8 @@ export interface components {
             email: string | null;
             name: string | null;
             phone: string | null;
+            /** @description Their tax ID (EIN, VAT or GST number), for the invoice. */
+            tax_id: string | null;
         };
         /**
          * @description Whether a customer is a person or a business.
@@ -5083,6 +5087,27 @@ export interface components {
             /** @description What's the same: `email`, `phone` or `name`, strongest first. */
             on: string[];
         };
+        /** @description A customer's tax: whether they pay it, an exemption, and their tax ID. */
+        CustomerTax: {
+            /** @description The certificate's number. */
+            exempt_certificate?: string | null;
+            exempt_reason?: components["schemas"]["ExemptReason"] | null;
+            /** @description The state or region the exemption is for; null for anywhere. */
+            exempt_region?: string | null;
+            /**
+             * Format: date
+             * @description The last day it counts; null if it doesn't end.
+             */
+            exempt_until?: string | null;
+            status?: components["schemas"]["CustomerTaxStatus"];
+            /** @description Their EIN, VAT or GST number. A reverse-charge customer needs one. */
+            tax_id?: string | null;
+        };
+        /**
+         * @description Whether a customer pays tax.
+         * @enum {string}
+         */
+        CustomerTaxStatus: "taxable" | "exempt" | "reverse_charge";
         /**
          * @description How an order reaches its customer.
          * @enum {string}
@@ -5382,6 +5407,11 @@ export interface components {
             /** @description Every currency with a rate, A to Z. EUR needs none. */
             rates: components["schemas"]["ExchangeRate"][];
         };
+        /**
+         * @description Why a customer is exempt.
+         * @enum {string}
+         */
+        ExemptReason: "resale" | "nonprofit" | "government" | "other";
         FacetCount: {
             /** Format: int64 */
             count: number;
@@ -6522,6 +6552,7 @@ export interface components {
              *     its case. Left out, a change keeps the tags they have.
              */
             tags?: string[] | null;
+            tax?: components["schemas"]["CustomerTax"] | null;
         };
         /** @description `POST /api/dryers` and `PUT /api/dryers/{id}`. */
         NewDryer: {
@@ -9309,6 +9340,10 @@ export interface components {
             rate: components["schemas"]["TaxRate"] | null;
             /** @description Rates that fit as well as each other, for the seller to pick from. */
             ties: components["schemas"]["TaxRate"][];
+            untaxed_note: string | null;
+            untaxed_reason: components["schemas"]["UntaxedReason"] | null;
+            /** @description To show with the suggestion, such as an exemption that has ended. */
+            warning: string | null;
         };
         /** @description `POST /api/admin/integrations/test-email`. */
         TestEmail: {

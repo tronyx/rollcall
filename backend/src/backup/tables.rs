@@ -984,6 +984,12 @@ pub const TABLES: &[Table] = &[
             ("archived_at", Kind::Time),
             ("kind", Kind::Text),
             ("company", Kind::Text),
+            ("tax_status", Kind::Text),
+            ("exempt_reason", Kind::Text),
+            ("exempt_region", Kind::Text),
+            ("exempt_certificate", Kind::Text),
+            ("exempt_until", Kind::Date),
+            ("tax_id", Kind::Text),
         ],
     },
     Table {

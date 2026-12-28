@@ -2,6 +2,7 @@
 
 use super::{By, history, *};
 use crate::db::insert_ignore;
+use crate::models::{CustomerTax, CustomerTaxStatus, ExemptReason};
 
 #[derive(sqlx::FromRow)]
 struct CustomerRow {
@@ -14,10 +15,16 @@ struct CustomerRow {
     archived_at: Option<DateTime<Utc>>,
     kind: Option<CustomerKind>,
     company: Option<String>,
+    tax_status: Option<CustomerTaxStatus>,
+    exempt_reason: Option<ExemptReason>,
+    exempt_region: Option<String>,
+    exempt_certificate: Option<String>,
+    exempt_until: Option<NaiveDate>,
+    tax_id: Option<String>,
 }
 
-const CUSTOMER_COLUMNS: &str =
-    "id, name, email, phone, notes, created_at, archived_at, kind, company";
+const CUSTOMER_COLUMNS: &str = "id, name, email, phone, notes, created_at, archived_at, kind, \
+     company, tax_status, exempt_reason, exempt_region, exempt_certificate, exempt_until, tax_id";
 
 /// Yours, by name, with how many orders each has and what they came to.
 pub async fn customers(pool: &Db, me: Uuid) -> AppResult<Vec<Customer>> {
@@ -354,6 +361,14 @@ async fn with_orders(
             phone: r.phone,
             addresses: addresses.remove(&r.id).unwrap_or_default(),
             tags: tags.remove(&r.id).unwrap_or_default(),
+            tax: CustomerTax {
+                status: r.tax_status.unwrap_or_default(),
+                exempt_reason: r.exempt_reason,
+                exempt_region: r.exempt_region,
+                exempt_certificate: r.exempt_certificate,
+                exempt_until: r.exempt_until,
+                tax_id: r.tax_id,
+            },
             notes: r.notes,
             created_at: r.created_at,
             archived_at: r.archived_at,
@@ -371,6 +386,58 @@ struct CleanCustomer {
     notes: Option<String>,
     /// None keeps the tags a customer has.
     tags: Option<Vec<String>>,
+    /// None keeps the tax a customer has.
+    tax: Option<CustomerTax>,
+}
+
+/// A customer's tax as it's kept: an exemption only for an exempt
+/// customer, who needs a reason; a tax ID for a reverse-charge one.
+fn clean_tax(input: Option<&CustomerTax>) -> AppResult<Option<CustomerTax>> {
+    let Some(t) = input else { return Ok(None) };
+    let tax_id = text(t.tax_id.as_deref(), "a tax ID", 200)?;
+    Ok(Some(match t.status {
+        CustomerTaxStatus::Exempt => CustomerTax {
+            status: t.status,
+            exempt_reason: Some(t.exempt_reason.ok_or_else(|| {
+                AppError::BadRequest("Say why the customer is tax exempt.".into())
+            })?),
+            exempt_region: text(t.exempt_region.as_deref(), "the exemption's region", 200)?,
+            exempt_certificate: text(t.exempt_certificate.as_deref(), "a certificate number", 200)?,
+            exempt_until: t.exempt_until,
+            tax_id,
+        },
+        _ => {
+            if t.status == CustomerTaxStatus::ReverseCharge && tax_id.is_none() {
+                return Err(AppError::BadRequest(
+                    "A reverse-charge customer needs their VAT number.".into(),
+                ));
+            }
+            CustomerTax {
+                status: t.status,
+                tax_id,
+                ..CustomerTax::default()
+            }
+        }
+    }))
+}
+
+/// Saves a customer's tax.
+async fn set_tax(tx: &mut Tx, id: Uuid, t: &CustomerTax) -> AppResult<()> {
+    tx.run(
+        q(
+            "UPDATE customers SET tax_status = $2, exempt_reason = $3, exempt_region = $4, \
+           exempt_certificate = $5, exempt_until = $6, tax_id = $7 WHERE id = $1",
+        )
+        .bind(id)
+        .bind(t.status)
+        .bind(t.exempt_reason)
+        .bind(t.exempt_region.as_deref())
+        .bind(t.exempt_certificate.as_deref())
+        .bind(t.exempt_until)
+        .bind(t.tax_id.as_deref()),
+    )
+    .await?;
+    Ok(())
 }
 
 /// Tags trimmed, empty ones dropped, and each once whatever its case,
@@ -450,6 +517,7 @@ fn clean_customer(input: &NewCustomer) -> AppResult<CleanCustomer> {
         phone: text(input.phone.as_deref(), "a phone number", 100)?,
         notes: text(input.notes.as_deref(), "notes", 5000)?,
         tags: clean_tags(input.tags.as_ref())?,
+        tax: clean_tax(input.tax.as_ref())?,
     })
 }
 
@@ -484,6 +552,9 @@ pub async fn create_customer(pool: &Db, me: Uuid, input: &NewCustomer) -> AppRes
         insert_address(&mut tx, id, a).await?;
     }
     set_tags(&mut tx, me, id, c.tags.as_deref().unwrap_or_default()).await?;
+    if let Some(t) = &c.tax {
+        set_tax(&mut tx, id, t).await?;
+    }
     tx.commit().await?;
     customer(pool, me, id).await
 }
@@ -518,6 +589,9 @@ pub async fn update_customer(
     .await?;
     if let Some(tags) = &c.tags {
         set_tags(&mut tx, me, id, tags).await?;
+    }
+    if let Some(t) = &c.tax {
+        set_tax(&mut tx, id, t).await?;
     }
     tx.commit().await?;
     customer(pool, me, id).await
@@ -662,6 +736,7 @@ pub const ERASED_NAME: &str = "Erased customer";
 /// and the name of one merged in.
 const PERSONAL_KEYS: &[&str] = &[
     "name",
+    "tax_id",
     "company",
     "email",
     "phone",
@@ -732,7 +807,9 @@ pub async fn erase_customer(
     tx.run(
         q(
             "UPDATE customers SET name = $2, kind = 'person', company = NULL, email = NULL, \
-             phone = NULL, notes = NULL, etsy_buyer_id = NULL, \
+             phone = NULL, notes = NULL, etsy_buyer_id = NULL, tax_status = 'taxable', \
+             exempt_reason = NULL, exempt_region = NULL, exempt_certificate = NULL, \
+             exempt_until = NULL, tax_id = NULL, \
              archived_at = coalesce(archived_at, $3), updated_at = $3 WHERE id = $1",
         )
         .bind(id)

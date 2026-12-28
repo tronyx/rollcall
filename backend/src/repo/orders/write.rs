@@ -563,7 +563,15 @@ pub async fn totals(
     let (enabled, _) = order_tax::shop_tax(&mut tx, me).await?;
     let suggestion = if enabled {
         let all = order_tax::all_rates(&mut tx, me).await?;
-        Some(order_tax::suggest(&all, delivery, place.as_ref()))
+        let buyer = order_tax::buyer(&mut tx, input.customer_id).await?;
+        let on = input.ordered_on.unwrap_or_else(|| Utc::now().date_naive());
+        Some(order_tax::suggest(
+            &all,
+            delivery,
+            place.as_ref(),
+            buyer.as_ref(),
+            on,
+        ))
     } else {
         None
     };

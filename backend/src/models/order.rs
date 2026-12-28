@@ -167,6 +167,8 @@ pub struct Customer {
     pub notes: Option<String>,
     /// Words of your own to group them by, in alphabetical order.
     pub tags: Vec<String>,
+    /// Whether they pay tax, and their tax ID.
+    pub tax: crate::models::CustomerTax,
     /// Where to ship to: Home, Work and so on, oldest first.
     pub addresses: Vec<Address>,
     pub created_at: DateTime<Utc>,
@@ -215,6 +217,10 @@ pub struct NewCustomer {
     /// its case. Left out, a change keeps the tags they have.
     #[serde(default)]
     pub tags: Option<Vec<String>>,
+    /// Whether they pay tax, and their tax ID. Left out, a change keeps
+    /// them; a taxable customer keeps no exemption.
+    #[serde(default)]
+    pub tax: Option<crate::models::CustomerTax>,
 }
 
 /// `GET /api/customers/{id}/export`: everything kept about a customer, to
@@ -654,6 +660,9 @@ pub struct CustomerDetails {
     /// Where the invoice is addressed, when not `address`.
     #[serde(default)]
     pub billing: Option<ShipTo>,
+    /// Their tax ID (EIN, VAT or GST number), for the invoice.
+    #[serde(default)]
+    pub tax_id: Option<String>,
     /// When they were copied onto the order; null while they follow the
     /// customer (a quote).
     pub copied_at: Option<DateTime<Utc>>,

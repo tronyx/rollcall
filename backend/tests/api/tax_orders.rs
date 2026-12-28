@@ -626,3 +626,203 @@ async fn an_order_s_preview_uses_its_own_copy() {
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+/// Dana with a resale exemption in Texas, and an address in Austin and one
+/// in Ohio: their ids.
+async fn exempt_customer(app: &Router, until: &str) -> (String, String, String) {
+    let (cid, tx_home, oh_work) = customer(app).await;
+    exempt_until(app, &cid, until).await;
+    (cid, tx_home, oh_work)
+}
+
+/// Gives customer `cid` the Texas resale exemption, ending `until`.
+async fn exempt_until(app: &Router, cid: &str, until: &str) {
+    let (status, c) = call(
+        app,
+        Method::PUT,
+        &format!("/customers/{cid}"),
+        Some(json!({
+            "name": "Dana",
+            "tax": {
+                "status": "exempt", "exempt_reason": "resale", "exempt_region": "TX",
+                "exempt_certificate": "4471", "exempt_until": until, "tax_id": "12-3456789"
+            }
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{c}");
+}
+
+#[tokio::test]
+async fn a_customer_keeps_their_tax_details() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "sam").await;
+    let (cid, _, _) = customer(&app).await;
+    let (_, c) = call(&app, Method::GET, &format!("/customers/{cid}"), None).await;
+    assert_eq!(c["tax"]["status"], "taxable", "{c}");
+    assert_eq!(c["tax"]["tax_id"], Value::Null);
+
+    exempt_until(&app, &cid, "2099-06-30").await;
+    let (_, c) = call(&app, Method::GET, &format!("/customers/{cid}"), None).await;
+    assert_eq!(
+        c["tax"],
+        json!({
+            "status": "exempt", "exempt_reason": "resale", "exempt_region": "TX",
+            "exempt_certificate": "4471", "exempt_until": "2099-06-30", "tax_id": "12-3456789"
+        })
+    );
+
+    // Left out, they're kept; taxable again, the exemption goes.
+    let (_, c) = call(
+        &app,
+        Method::PUT,
+        &format!("/customers/{cid}"),
+        Some(json!({ "name": "Dana R." })),
+    )
+    .await;
+    assert_eq!(c["tax"]["status"], "exempt", "{c}");
+    let (_, c) = call(
+        &app,
+        Method::PUT,
+        &format!("/customers/{cid}"),
+        Some(
+            json!({ "name": "Dana", "tax": { "status": "taxable", "exempt_reason": "resale",
+                                              "tax_id": "12-3456789" } }),
+        ),
+    )
+    .await;
+    assert_eq!(
+        c["tax"],
+        json!({
+            "status": "taxable", "exempt_reason": null, "exempt_region": null,
+            "exempt_certificate": null, "exempt_until": null, "tax_id": "12-3456789"
+        })
+    );
+
+    for (tax, says) in [
+        (
+            json!({ "status": "exempt" }),
+            "Say why the customer is tax exempt.",
+        ),
+        (
+            json!({ "status": "reverse_charge" }),
+            "A reverse-charge customer needs their VAT number.",
+        ),
+    ] {
+        let (status, e) = call(
+            &app,
+            Method::PUT,
+            &format!("/customers/{cid}"),
+            Some(json!({ "name": "Dana", "tax": tax })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{e}");
+        assert_eq!(e["error"]["message"], says);
+    }
+
+    // Erased, their tax ID and exemption go with them. (With an order, so
+    // they're kept, as "Erased customer".)
+    exempt_until(&app, &cid, "2099-06-30").await;
+    let mut body = signs(Value::Null);
+    body["customer_id"] = json!(cid);
+    post_order(&app, body).await;
+    let (_, erased) = call(&app, Method::POST, &format!("/customers/{cid}/erase"), None).await;
+    assert_eq!(erased["tax"]["status"], "taxable", "{erased}");
+    assert_eq!(erased["tax"]["tax_id"], Value::Null);
+    assert_eq!(erased["tax"]["exempt_certificate"], Value::Null);
+}
+
+#[tokio::test]
+async fn an_exempt_customer_is_suggested_no_tax() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "sam").await;
+    let rate = austin(&app).await;
+    let (cid, tx_home, oh_work) = exempt_customer(&app, "2099-06-30").await;
+
+    // In Texas, where the exemption is: no tax, with the certificate.
+    let mut body = signs(Value::Null);
+    body["customer_id"] = json!(cid);
+    body["address_id"] = json!(tx_home);
+    let (status, p) = call(&app, Method::POST, "/orders/totals", Some(body.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{p}");
+    assert_eq!(p["suggestion"]["rate"], Value::Null, "{p}");
+    assert_eq!(p["suggestion"]["untaxed_reason"], "resale");
+    assert_eq!(p["suggestion"]["untaxed_note"], "Certificate 4471");
+    assert_eq!(p["suggestion"]["warning"], Value::Null);
+
+    // Shipped to Ohio, the Texas exemption doesn't count.
+    body["address_id"] = json!(oh_work);
+    let (_, p) = call(&app, Method::POST, "/orders/totals", Some(body.clone())).await;
+    assert_eq!(p["suggestion"]["untaxed_reason"], Value::Null, "{p}");
+    assert!(p["suggestion"]["message"].as_str().unwrap().contains("OH"));
+
+    // Ended, it's said, and the rate is suggested as for anyone.
+    exempt_until(&app, &cid, "2026-01-31").await;
+    body["address_id"] = json!(tx_home);
+    body["ordered_on"] = json!("2026-03-01");
+    let (_, p) = call(&app, Method::POST, "/orders/totals", Some(body.clone())).await;
+    assert_eq!(p["suggestion"]["rate"]["id"], json!(rate), "{p}");
+    assert_eq!(p["suggestion"]["untaxed_reason"], Value::Null);
+    assert_eq!(
+        p["suggestion"]["warning"],
+        "Dana's tax exemption ended on Jan 31, 2026."
+    );
+    // An order from before it ended still counts it.
+    body["ordered_on"] = json!("2026-01-15");
+    let (_, p) = call(&app, Method::POST, "/orders/totals", Some(body)).await;
+    assert_eq!(p["suggestion"]["untaxed_reason"], "resale", "{p}");
+}
+
+#[tokio::test]
+async fn a_reverse_charge_customer_is_suggested_no_vat() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "sam").await;
+    austin(&app).await;
+    let (cid, tx_home, _) = customer(&app).await;
+    let (status, c) = call(
+        &app,
+        Method::PUT,
+        &format!("/customers/{cid}"),
+        Some(json!({ "name": "Dana", "tax": { "status": "reverse_charge",
+                                              "tax_id": "DE123456789" } })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{c}");
+    let mut body = signs(Value::Null);
+    body["customer_id"] = json!(cid);
+    body["address_id"] = json!(tx_home);
+    let (_, p) = call(&app, Method::POST, "/orders/totals", Some(body)).await;
+    assert_eq!(p["suggestion"]["rate"], Value::Null, "{p}");
+    assert_eq!(p["suggestion"]["untaxed_reason"], "reverse_charge");
+}
+
+#[tokio::test]
+async fn an_order_keeps_the_customer_s_tax_id_as_it_was() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "sam").await;
+    let (cid, tx_home, _) = exempt_customer(&app, "2099-06-30").await;
+    let mut body = signs(Value::Null);
+    body["customer_id"] = json!(cid);
+    body["address_id"] = json!(tx_home);
+    let o = post_order(&app, body).await;
+    let id = o["id"].as_str().unwrap();
+    // A quote follows the customer.
+    assert_eq!(o["customer_details"]["tax_id"], "12-3456789", "{o}");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/orders/{id}/status"),
+        Some(json!({ "status": "confirmed" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/customers/{cid}"),
+        Some(json!({ "name": "Dana", "tax": { "status": "taxable", "tax_id": "99-0000000" } })),
+    )
+    .await;
+    let (_, o) = call(&app, Method::GET, &format!("/orders/{id}"), None).await;
+    assert_eq!(o["customer_details"]["tax_id"], "12-3456789", "{o}");
+}
