@@ -206,9 +206,30 @@ async fn write(tx: &mut Tx, by: By, id: Uuid, input: &NewOrder, created: bool) -
     }
 
     if created {
-        let last: i32 = tx
+        // The shop's count of the numbers it has given out, or its highest
+        // order where that's behind (an older backup restored).
+        let highest: i32 = tx
             .scalar(q("SELECT coalesce(max(number), 0) FROM orders WHERE owner_id = $1").bind(me))
             .await?;
+        let counted: Option<i32> = tx
+            .scalar_opt(q("SELECT last_number FROM order_numbers WHERE owner_id = $1").bind(me))
+            .await?;
+        let last = highest.max(counted.unwrap_or(0));
+        if counted.is_some() {
+            tx.run(
+                q("UPDATE order_numbers SET last_number = $2 WHERE owner_id = $1")
+                    .bind(me)
+                    .bind(last + 1),
+            )
+            .await?;
+        } else {
+            tx.run(
+                q("INSERT INTO order_numbers (owner_id, last_number) VALUES ($1, $2)")
+                    .bind(me)
+                    .bind(last + 1),
+            )
+            .await?;
+        }
         let status = input.status.unwrap_or(OrderStatus::Quote);
         tx.run(
             q(r#"
@@ -463,65 +484,42 @@ pub async fn shipped_elsewhere(
     Ok(())
 }
 
-/// Its prints stay; they're just no longer for it.
-pub async fn delete(pool: &Db, by: By, id: Uuid) -> AppResult<()> {
+/// Archives an order (or brings it back), hiding it from the lists. Orders
+/// are never deleted; one still being made is finished or cancelled first.
+pub async fn archive(pool: &Db, by: By, id: Uuid, archived: bool) -> AppResult<Order> {
     let me = by.shop;
     let mut tx = pool.begin().await?;
     lock_order(&mut tx, me, id).await?;
-    // What it was, kept in its history, which outlives it.
-    let was = history::snapshot(&mut tx, id).await?;
-    let changes = history::diff(&was, &json!({}));
-    history::record(&mut tx, by, "order", id, Some(id), "deleted", changes).await?;
-    // An order from Etsy is remembered by its receipt, so reading that
-    // receipt again doesn't bring it back.
-    let receipt: Option<String> = tx
-        .scalar_opt(
-            q("SELECT external_ref FROM orders \
-               WHERE id = $1 AND owner_id = $2 AND source = $3 AND external_ref IS NOT NULL")
-            .bind(id)
-            .bind(me)
-            .bind(crate::etsy::SOURCE),
+    let (status, at): (OrderStatus, Option<DateTime<Utc>>) = tx
+        .one(q("SELECT status, archived_at FROM orders WHERE id = $1").bind(id))
+        .await?;
+    if archived
+        && !matches!(
+            status,
+            OrderStatus::Quote
+                | OrderStatus::Shipped
+                | OrderStatus::Completed
+                | OrderStatus::Cancelled
+        )
+    {
+        return Err(AppError::BadRequest(
+            "This order is still being made. Finish it or cancel it, then archive it.".into(),
+        ));
+    }
+    if at.is_some() != archived {
+        let when = archived.then(now);
+        tx.run(
+            q("UPDATE orders SET archived_at = $2 WHERE id = $1")
+                .bind(id)
+                .bind(when),
         )
         .await?;
-    if let Some(receipt) = receipt {
-        let known: Option<String> = tx
-            .scalar_opt(
-                q("SELECT receipt_id FROM etsy_deleted_receipts \
-                   WHERE owner_id = $1 AND receipt_id = $2")
-                .bind(me)
-                .bind(&receipt),
-            )
-            .await?;
-        if known.is_none() {
-            tx.run(
-                q(
-                    "INSERT INTO etsy_deleted_receipts (owner_id, receipt_id, deleted_at) \
-                   VALUES ($1, $2, $3)",
-                )
-                .bind(me)
-                .bind(&receipt)
-                .bind(now()),
-            )
-            .await?;
-        }
+        let action = if archived { "archived" } else { "unarchived" };
+        let changes = history::change("archived_at", json!(at), json!(when));
+        history::record(&mut tx, by, "order", id, Some(id), action, changes).await?;
     }
-    // Not left to ON DELETE CASCADE alone, which keeps every backend the same.
-    tx.run(
-        q("DELETE FROM order_item_prints WHERE item_id IN \
-           (SELECT id FROM order_items WHERE order_id = $1)")
-        .bind(id),
-    )
-    .await?;
-    tx.run(q("DELETE FROM order_items WHERE order_id = $1").bind(id))
-        .await?;
-    tx.run(q("DELETE FROM order_events WHERE order_id = $1").bind(id))
-        .await?;
-    tx.run(q("DELETE FROM order_payments WHERE order_id = $1").bind(id))
-        .await?;
-    tx.run(q("DELETE FROM orders WHERE id = $1").bind(id))
-        .await?;
     tx.commit().await?;
-    Ok(())
+    get(pool, me, id).await
 }
 
 /// The item a change to it is about, for its history.

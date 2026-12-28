@@ -2124,8 +2124,24 @@ export interface paths {
         /** Change an order and its items */
         put: operations["orders_update"];
         post?: never;
-        /** Delete an order */
-        delete: operations["orders_remove"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Archive an order that's a quote, shipped, completed or cancelled, hiding it from the lists */
+        post: operations["orders_archive"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2264,6 +2280,23 @@ export interface paths {
         put?: never;
         /** Move an order to another status, with a note */
         post: operations["orders_set_status"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/unarchive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bring an archived order back to the lists */
+        post: operations["orders_unarchive"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6213,6 +6246,11 @@ export interface components {
              * @description The payments added up.
              */
             amount_paid: number;
+            /**
+             * Format: date-time
+             * @description When it was archived, which hides it from the lists; null if it isn't.
+             */
+            archived_at: string | null;
             /**
              * Format: double
              * @description total - amount_paid: what is still owed (below 0 when overpaid).
@@ -12973,7 +13011,7 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
-    orders_remove: {
+    orders_archive: {
         parameters: {
             query?: never;
             header?: never;
@@ -12984,12 +13022,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Done; nothing to send back. */
-            204: {
+            /** @description OK. */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
             };
             default: components["responses"]["Error"];
         };
@@ -13190,6 +13230,29 @@ export interface operations {
                 "application/json": components["schemas"]["SetOrderStatus"];
             };
         };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_unarchive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description OK. */
             200: {

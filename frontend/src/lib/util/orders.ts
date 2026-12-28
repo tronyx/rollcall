@@ -99,7 +99,9 @@ export const VIEWS: { id: string; label: string; statuses: OrderStatus[] }[] = [
 	{ id: 'quotes', label: 'Quotes', statuses: ['quote'] },
 	{ id: 'done', label: 'Shipped and done', statuses: ['shipped', 'completed'] },
 	{ id: 'cancelled', label: 'Cancelled', statuses: ['cancelled'] },
-	{ id: 'all', label: 'All', statuses: [] }
+	{ id: 'all', label: 'All', statuses: [] },
+	// Archived orders show only here.
+	{ id: 'archived', label: 'Archived', statuses: [] }
 ];
 
 /**
@@ -107,7 +109,11 @@ export const VIEWS: { id: string; label: string; statuses: OrderStatus[] }[] = [
  * whatever its status, until it's paid; quotes and cancelled orders
  * aren't owed anything, so they keep their own tabs.
  */
-export function inView(o: Pick<Order, 'status' | 'balance'>, view: string): boolean {
+export function inView(
+	o: Pick<Order, 'status' | 'balance'> & { archived_at?: string | null },
+	view: string
+): boolean {
+	if (view === 'archived' || o.archived_at) return view === 'archived' && !!o.archived_at;
 	const unpaid = o.balance > 0 && o.status !== 'quote' && o.status !== 'cancelled';
 	if (view === 'open' && unpaid) return true;
 	if (view === 'done' && unpaid) return false;

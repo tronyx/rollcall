@@ -204,6 +204,8 @@ pub struct Order {
     /// owed.
     pub paid_at: Option<DateTime<Utc>>,
     pub shipped_at: Option<DateTime<Utc>>,
+    /// When it was archived, which hides it from the lists; null if it isn't.
+    pub archived_at: Option<DateTime<Utc>>,
     pub carrier: Option<String>,
     pub tracking: Option<String>,
     pub notes: Option<String>,

@@ -312,9 +312,7 @@ async fn an_order_from_quote_to_completed() {
     let (_, o) = call(&app, Method::GET, &format!("/orders/{id}"), None).await;
     assert_eq!(o["customer_id"], Value::Null);
 
-    // Deleting the order keeps the print.
-    let (status, _) = call(&app, Method::DELETE, &format!("/orders/{id}"), None).await;
-    assert_eq!(status, StatusCode::NO_CONTENT);
+    // The print is still there.
     let (status, _) = call(&app, Method::GET, &format!("/prints/{print_id}"), None).await;
     assert_eq!(status, StatusCode::OK);
 }
@@ -483,7 +481,7 @@ async fn each_account_sees_only_its_own_orders() {
     assert_eq!(list, json!([]));
     for (method, path) in [
         (Method::GET, format!("/orders/{id}")),
-        (Method::DELETE, format!("/orders/{id}")),
+        (Method::POST, format!("/orders/{id}/archive")),
         (Method::GET, format!("/customers/{customer}")),
         (Method::DELETE, format!("/customers/{customer}")),
     ] {
@@ -838,10 +836,6 @@ async fn payments_leave_a_balance() {
     assert_eq!(status, StatusCode::NO_CONTENT);
     let (_, o) = call(&app, Method::GET, &format!("/orders/{id}"), None).await;
     assert_eq!(o["payments"][0]["method"], "Venmo");
-
-    // Deleting the order takes its payments with it.
-    let (status, _) = call(&app, Method::DELETE, &format!("/orders/{id}"), None).await;
-    assert_eq!(status, StatusCode::NO_CONTENT);
 }
 
 #[tokio::test]
@@ -1693,17 +1687,82 @@ async fn an_order_keeps_its_history() {
     assert_eq!(h[0]["action"], "deleted");
     assert_eq!(h[0]["changes"]["amount"], json!([5.0, null]));
 
-    // Deleting the order is kept too, and the history stays.
+    // Archiving it is kept too.
+    call(
+        &app,
+        Method::POST,
+        &format!("/orders/{id}/status"),
+        Some(json!({ "status": "cancelled" })),
+    )
+    .await;
+    let (status, _) = call(&app, Method::POST, &format!("/orders/{id}/archive"), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let h = history(id.clone()).await;
+    assert_eq!(h.len(), 7, "{h:?}");
+    assert_eq!(h[0]["action"], "archived");
+}
+
+/// An order is never deleted: once it's done with, it's archived, which
+/// hides it from the lists until it's unarchived. Its number is never
+/// given to another order.
+#[tokio::test]
+async fn an_order_is_archived_not_deleted() {
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+    let new = || {
+        let app = app.clone();
+        async move {
+            let (_, o) = call(
+                &app,
+                Method::POST,
+                "/orders",
+                Some(json!({ "status": "confirmed", "items": [{ "description": "Vase" }] })),
+            )
+            .await;
+            o
+        }
+    };
+    let o = new().await;
+    let id = o["id"].as_str().unwrap().to_string();
+    assert_eq!(o["archived_at"], Value::Null);
+
     let (status, _) = call(&app, Method::DELETE, &format!("/orders/{id}"), None).await;
-    assert_eq!(status, StatusCode::NO_CONTENT);
-    let kept: i64 = pool
-        .scalar(
-            rollcall::db::q("SELECT count(*) FROM shop_history WHERE order_id = $1")
-                .bind(uuid::Uuid::parse_str(&id).unwrap()),
-        )
-        .await
-        .unwrap();
-    assert_eq!(kept, 6);
+    assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
+
+    // Still being made: finished or cancelled first.
+    let (status, body) = call(&app, Method::POST, &format!("/orders/{id}/archive"), None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    call(
+        &app,
+        Method::POST,
+        &format!("/orders/{id}/status"),
+        Some(json!({ "status": "completed" })),
+    )
+    .await;
+    let (status, o) = call(&app, Method::POST, &format!("/orders/{id}/archive"), None).await;
+    assert_eq!(status, StatusCode::OK, "{o}");
+    assert_ne!(o["archived_at"], Value::Null);
+    let (_, list) = call(&app, Method::GET, "/orders", None).await;
+    assert_ne!(list[0]["archived_at"], Value::Null);
+
+    let (status, o) = call(&app, Method::POST, &format!("/orders/{id}/unarchive"), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(o["archived_at"], Value::Null);
+    let (_, h) = call(&app, Method::GET, &format!("/orders/{id}/history"), None).await;
+    assert_eq!(h[0]["action"], "unarchived");
+    assert_eq!(h[1]["action"], "archived");
+
+    // Even if the newest order's row goes (an older backup, say), its
+    // number isn't given out again.
+    let second = new().await;
+    assert_eq!(second["number"], 2);
+    pool.run(
+        rollcall::db::q("DELETE FROM orders WHERE id = $1")
+            .bind(uuid::Uuid::parse_str(second["id"].as_str().unwrap()).unwrap()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(new().await["number"], 3);
 }
 
 /// A print whose pieces you set charges an order only its pieces out of

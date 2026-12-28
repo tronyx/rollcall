@@ -905,6 +905,12 @@ pub const TABLES: &[Table] = &[
             ("deleted_at", Kind::Time),
         ],
     },
+    // How many order numbers each shop has given out. Older backups have
+    // none: new orders then number on from the highest one.
+    Table {
+        name: "order_numbers",
+        columns: &[("owner_id", Kind::Uuid), ("last_number", Kind::I32)],
+    },
     // The Shop's history of changes to orders and payments. Older backups
     // have none: a restore leaves it empty.
     Table {
@@ -995,6 +1001,7 @@ pub const TABLES: &[Table] = &[
             ("delivery_method", Kind::Text),
             ("etsy_state", Kind::Text),
             ("ordered_on", Kind::Date),
+            ("archived_at", Kind::Time),
         ],
     },
     Table {
