@@ -38,6 +38,51 @@ const order = {
 };
 
 describe('the invoice page', () => {
+	it('says the VAT inside its prices, and never adds it again', async () => {
+		fakeServer(({ path }) => {
+			if (path === '/orders/o1')
+				return {
+					status: 200,
+					body: {
+						...order,
+						items: [
+							{ id: 'i1', description: 'Vase', quantity: 1, unit_price: 36.35, taxable: true },
+							{ id: 'i2', description: 'Gift card', quantity: 1, unit_price: 10, taxable: false }
+						],
+						currency: 'GBP',
+						subtotal: 46.35,
+						total: 46.35,
+						balance: 46.35,
+						tax: 0,
+						tax_included: 6.06,
+						before_tax: 40.29,
+						tax_mode: 'rate',
+						updated_at: '2026-12-27T10:00:00Z',
+						tax_details: {
+							label: 'VAT',
+							prices_include: true,
+							round_each: false,
+							parts: [{ name: 'VAT', rate: 20, taxable_amount: 36.35, tax_amount: 6.06 }],
+							total_rate: 20,
+							seller_tax_id: 'GB123456789'
+						}
+					}
+				};
+			if (path === '/orders/tax')
+				return { enabled: true, country: 'GB', tax_id_label: 'VAT number', tax_id: 'GB123456789' };
+			if (path === '/payment-methods') return [];
+			return {};
+		});
+		render(Page);
+		expect(await screen.findByText('Includes VAT (20%)')).toBeTruthy();
+		expect(screen.getByText('£6.06')).toBeTruthy();
+		expect(screen.getByText('Total before VAT')).toBeTruthy();
+		expect(await screen.findByText('VAT number: GB123456789')).toBeTruthy();
+		// The gift card is left out of the VAT.
+		const card = screen.getByText('Gift card').closest('td')!;
+		expect(within(card).getByText('No tax')).toBeTruthy();
+		expect(screen.queryByText(/^Tax$/)).toBeNull();
+	});
 	it('bills one address and ships to another', async () => {
 		const line = (line1: string, recipient: string | null = null) => ({
 			label: 'x',

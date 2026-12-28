@@ -5,7 +5,14 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api/client.ts';
-	import type { CustomerDetails, InvoiceSettings, Order, PaymentMethod } from '#lib/api/types.ts';
+	import type {
+		CustomerDetails,
+		InvoiceSettings,
+		Order,
+		PaymentMethod,
+		TaxSettings
+	} from '#lib/api/types.ts';
+	import { invoiceTax } from '#lib/util/invoiceTax.ts';
 	import { dateOnly, dayOf, money } from '#lib/util/format.ts';
 	import {
 		addressLines,
@@ -30,13 +37,15 @@
 	let error = $state<string | null>(null);
 	let methods = $state<PaymentMethod[]>([]);
 	let brand = $state<InvoiceSettings>({});
+	let tax = $state<TaxSettings | null>(null);
 
 	onMount(async () => {
 		try {
 			order = await api.order(page.params.id ?? '');
-			[methods, brand] = await Promise.all([
+			[methods, brand, tax] = await Promise.all([
 				api.paymentMethods().catch(() => []),
-				api.invoiceSettings().catch(() => ({}))
+				api.invoiceSettings().catch(() => ({})),
+				api.taxSettings().catch(() => null)
 			]);
 		} catch (e) {
 			error = e instanceof ApiError ? e.message : 'Could not load the order.';
@@ -52,7 +61,7 @@
 		making = true;
 		pdfError = null;
 		try {
-			const pdf = await invoicePdf({ order, brand, methods });
+			const pdf = await invoicePdf({ order, brand, methods, tax });
 			pdf.save(invoiceFileName(order));
 			// A copy is kept on the order. The download has happened either
 			// way, so a copy that can't be kept says nothing.
@@ -67,7 +76,8 @@
 	// The same choices the PDF makes (util/invoicePdf.ts), so the two agree.
 	const branded = $derived(invoiceBranded(brand));
 	const closing = $derived(order ? invoiceClosing(order, brand) : '');
-	const kind = $derived(order ? invoiceKind(order) : 'Invoice');
+	const taxed = $derived(order ? invoiceTax(order, tax) : null);
+	const kind = $derived(taxed?.title ?? (order ? invoiceKind(order) : 'Invoice'));
 	const due = $derived(order ? invoiceDue(order) : 0);
 	const ways = $derived(waysToPay(methods));
 </script>
@@ -184,6 +194,9 @@
 							{#if i.filament_name}<span class="block text-xs text-slate-500">
 									{i.filament_name}
 								</span>{/if}
+							{#if taxed?.untaxedItems.has(i.id)}<span class="block text-xs text-slate-500">
+									No tax
+								</span>{/if}
 						</td>
 						<td class="py-2 text-right tabular-nums">{i.quantity}</td>
 						<td class="py-2 text-right tabular-nums">{money(i.unit_price, order.currency)}</td>
@@ -212,17 +225,18 @@
 					<dd class="tabular-nums">{money(order.shipping, order.currency)}</dd>
 				</div>
 			{/if}
-			{#if order.tax}
+			{#each taxed?.added ?? [] as l (l.label)}
 				<div class="flex justify-between">
-					<dt>Tax</dt>
-					<dd class="tabular-nums">{money(order.tax, order.currency)}</dd>
+					<dt>{l.label}</dt>
+					<dd class="tabular-nums">{money(l.amount, order.currency)}</dd>
 				</div>
-			{/if}
+			{/each}
 			{#if paymentsOn(order).length && order.status !== 'quote'}
 				<div class="flex justify-between border-t border-slate-300 pt-1 font-semibold">
 					<dt>Total</dt>
 					<dd class="tabular-nums">{money(order.total, order.currency)}</dd>
 				</div>
+				{@render inside(order.currency)}
 				{#each paymentsOn(order) as p (p.id)}
 					<div class="flex justify-between gap-2">
 						<dt>
@@ -245,8 +259,24 @@
 					<dt>Total</dt>
 					<dd class="tabular-nums">{money(order.total, order.currency)}</dd>
 				</div>
+				{@render inside(order.currency)}
 			{/if}
 		</dl>
+		{#snippet inside(currency: string)}
+			<!-- Tax inside the prices: said, never added to the total again. -->
+			{#each taxed?.included ?? [] as l (l.label)}
+				<div class="flex justify-between text-xs text-slate-600">
+					<dt>{l.label}</dt>
+					<dd class="tabular-nums">{money(l.amount, currency)}</dd>
+				</div>
+			{/each}
+		{/snippet}
+		{#if taxed && (taxed.notes.length || taxed.sellerId)}
+			<div class="mt-4 space-y-1 text-xs text-slate-600">
+				{#each taxed.notes as n (n)}<p>{n}</p>{/each}
+				{#if taxed.sellerId}<p>{taxed.sellerId}</p>{/if}
+			</div>
+		{/if}
 
 		{#if ways.length && due > 0}
 			<section class="mt-8 text-sm">

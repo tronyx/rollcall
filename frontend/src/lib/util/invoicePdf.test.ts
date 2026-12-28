@@ -105,6 +105,32 @@ const methods = [
 ] as unknown as PaymentMethod[];
 
 describe('invoicePdf', () => {
+	it('words its tax as the invoice page does', async () => {
+		const doc = await invoicePdf({
+			order: {
+				...order,
+				tax: 2.48,
+				total: 37.48,
+				balance: 17.48,
+				tax_mode: 'rate',
+				tax_details: {
+					label: 'Sales tax',
+					prices_include: false,
+					round_each: false,
+					parts: [{ name: 'Texas', rate: 8.25, taxable_amount: 30, tax_amount: 2.48 }],
+					total_rate: 8.25,
+					seller_tax_id: 'TX-1234567'
+				}
+			} as unknown as Order,
+			brand: {},
+			methods: [],
+			tax: { enabled: true, country: 'US', tax_id_label: "Seller's permit", tax_id: 'TX-1234567' }
+		});
+		const raw = doc.output();
+		expect(raw).toContain('Sales tax \\(8.25%\\)');
+		expect(raw).toContain("Seller's permit: TX-1234567");
+		expect(raw).not.toContain('(Tax)');
+	});
 	it('names the file after the order', () => {
 		expect(invoiceFileName(order)).toBe('Invoice 12.pdf');
 		expect(invoiceFileName({ ...order, status: 'quote' })).toBe('Quote 12.pdf');

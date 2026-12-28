@@ -1,7 +1,8 @@
 // An order's invoice or quote as a PDF file, laid out like the invoice page:
 // to download, or to attach to an email. jsPDF is loaded only when a PDF is
 // made.
-import type { InvoiceSettings, Order, PaymentMethod } from '#lib/api/types.ts';
+import type { InvoiceSettings, Order, PaymentMethod, TaxSettings } from '#lib/api/types.ts';
+import { invoiceTax } from '#lib/util/invoiceTax.ts';
 import { dateOnly, money } from '#lib/util/format.ts';
 import {
 	addressLines,
@@ -17,6 +18,8 @@ export type InvoiceParts = {
 	order: Order;
 	brand: InvoiceSettings;
 	methods: PaymentMethod[];
+	/** The shop's tax settings: its tax ID, and where it's registered. */
+	tax?: TaxSettings | null;
 };
 
 /** Quote or Invoice. */
@@ -128,7 +131,8 @@ async function pngOf(src: string): Promise<{ data: string; w: number; h: number 
 }
 
 /** The invoice or quote as a PDF. */
-export async function invoicePdf({ order, brand, methods }: InvoiceParts): Promise<jsPDF> {
+export async function invoicePdf({ order, brand, methods, tax }: InvoiceParts): Promise<jsPDF> {
+	const taxed = invoiceTax(order, tax ?? null);
 	const { jsPDF } = await import('jspdf');
 	// Letter paper where it's the custom, A4 elsewhere.
 	const letter = ['USD', 'CAD', 'MXN'].includes(order.currency);
@@ -218,7 +222,7 @@ export async function invoicePdf({ order, brand, methods }: InvoiceParts): Promi
 
 	// The top: the business on the left and the title on the right, or the
 	// title on the left and who it's for on the right.
-	const title = `${kind} ${orderName(order)}`;
+	const title = `${taxed.title ?? kind} ${orderName(order)}`;
 	const dated = [
 		dateOnly(order.ordered_on),
 		order.due_date ? `Due ${dateOnly(order.due_date)}` : ''
@@ -292,7 +296,11 @@ export async function invoicePdf({ order, brand, methods }: InvoiceParts): Promi
 	for (const i of order.items) {
 		font(10);
 		const desc = doc.splitTextToSize(pdfText(i.description), cols.qty - 50 - M) as string[];
-		const extra = i.filament_name ? 12 : 0;
+		// Under it, smaller: its filament, and whether the tax leaves it out.
+		const under = [i.filament_name, taxed.untaxedItems.has(i.id) ? 'No tax' : null]
+			.filter(Boolean)
+			.join(' · ');
+		const extra = under ? 12 : 0;
 		const h = desc.length * 13 + extra;
 		if (y + h > H - M) {
 			doc.addPage();
@@ -304,10 +312,10 @@ export async function invoicePdf({ order, brand, methods }: InvoiceParts): Promi
 		doc.text(String(i.quantity), cols.qty, y, { align: 'right' });
 		doc.text(m(i.unit_price), cols.price, y, { align: 'right' });
 		doc.text(m(i.unit_price * i.quantity), cols.amount, y, { align: 'right' });
-		if (i.filament_name) {
+		if (under) {
 			font(8);
 			ink('light');
-			doc.text(pdfText(i.filament_name), M, y + desc.length * 13 - 1);
+			doc.text(pdfText(under), M, y + desc.length * 13 - 1);
 		}
 		y += h;
 		line(y - 7, M, right, 235);
@@ -332,11 +340,16 @@ export async function invoicePdf({ order, brand, methods }: InvoiceParts): Promi
 	row('Subtotal', m(order.subtotal));
 	if (order.discount) row('Discount', `-${m(order.discount)}`);
 	if (order.shipping) row('Shipping', m(order.shipping));
-	if (order.tax) row('Tax', m(order.tax));
+	for (const l of taxed.added) row(l.label, m(l.amount));
+	// Tax inside the prices, under the total and never added to it again.
+	const inside = () => {
+		for (const l of taxed.included) row(l.label, m(l.amount), 'normal', 9);
+	};
 	const counted = paymentsOn(order);
 	if (counted.length && order.status !== 'quote') {
 		rule();
 		row('Total', m(order.total), 'bold');
+		inside();
 		for (const p of counted)
 			row(
 				`${p.kind === 'refund' ? 'Refunded' : 'Paid'} ${dateOnly(p.paid_on)}${p.method ? ` · ${p.method}` : ''}`,
@@ -347,6 +360,19 @@ export async function invoicePdf({ order, brand, methods }: InvoiceParts): Promi
 	} else {
 		rule();
 		row('Total', m(order.total), 'bold', 12);
+		inside();
+	}
+
+	// What the tax is, and who it's due to.
+	const said = [...taxed.notes, ...(taxed.sellerId ? [taxed.sellerId] : [])];
+	if (said.length) {
+		y += 8;
+		font(9);
+		ink('mid');
+		for (const l of said) {
+			room(14);
+			y += write(l, M, y, right - M, 12);
+		}
 	}
 
 	// How to pay.
