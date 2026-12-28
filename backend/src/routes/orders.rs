@@ -39,6 +39,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
             .routes(routes!(show, update, remove))
             .routes(routes!(set_status))
             .routes(routes!(history))
+            .routes(routes!(refresh_details))
             .routes(routes!(link_print))
             .routes(routes!(mark_printed))
             .routes(routes!(unlink_print))
@@ -263,6 +264,22 @@ async fn set_status(
             body.note.as_deref(),
         )
         .await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/orders/{id}/customer-details",
+    summary = "Put the customer's current details on an order past Quote, in place of the ones it kept",
+    responses((status = 200, body = Order)),
+)]
+async fn refresh_details(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Order>> {
+    Ok(Json(
+        orders::refresh_details(&s.pool, orders::By::user(me.id), id).await?,
     ))
 }
 
