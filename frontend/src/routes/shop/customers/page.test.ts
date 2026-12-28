@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-// A customer with orders is archived, not deleted: hidden from the list
-// until Show archived, and brought back with Unarchive. One with no orders
-// is still deleted.
+// The Customers list: archived ones hidden until Show archived, each one a
+// link to their own page, and + New customer for those who may change the
+// shop.
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -36,7 +36,7 @@ function customer(id: string, name: string, orders: number, archived_at: string 
 	};
 }
 
-describe('archiving a customer', () => {
+describe('the customers list', () => {
 	afterEach(() => {
 		session.user = null;
 		vi.unstubAllGlobals();
@@ -50,6 +50,7 @@ describe('archiving a customer', () => {
 				dana = customer('c1', 'Dana', 2, '2026-12-20T10:00:00Z');
 			if (path === '/customers/c1/unarchive') dana = customer('c1', 'Dana', 2);
 			if (method === 'POST' && path.startsWith('/customers/c1/')) return dana;
+			if (method === 'POST' && path === '/customers') return customer('c9', 'Robin', 0);
 			if (path === '/customers')
 				return [
 					dana,
@@ -71,35 +72,31 @@ describe('archiving a customer', () => {
 		expect(await screen.findByText('Old Pat')).toBeTruthy();
 	});
 
-	it('archives a customer with orders, and unarchives them', async () => {
-		const asked = open();
-		const user = userEvent.setup();
-		await user.click(await screen.findByText('Dana'));
-		const dialog = await screen.findByRole('dialog');
-		expect(within(dialog).queryByRole('button', { name: 'Delete' })).toBeNull();
-		await user.click(within(dialog).getByRole('button', { name: 'Archive' }));
-		await waitFor(() => expect(asked.some((a) => a.path === '/customers/c1/archive')).toBe(true));
-		await user.click(await within(dialog).findByRole('button', { name: 'Unarchive' }));
-		await waitFor(() => expect(asked.some((a) => a.path === '/customers/c1/unarchive')).toBe(true));
+	it('opens a customer on their own page', async () => {
+		open();
+		const link = (await screen.findByText('Dana')).closest('a')!;
+		expect(link.getAttribute('href')).toBe('/shop/customers/[id]');
 	});
 
-	it('lets a viewer of the shop look but not change it', async () => {
+	it('lets a viewer of the shop look but not add', async () => {
 		prefs.shop = { owner_id: 'u9', owner_name: 'alice', role: 'viewer' };
 		open();
-		const user = userEvent.setup();
-		await user.click(await screen.findByText('Dana'));
-		const dialog = await screen.findByRole('dialog');
-		expect(within(dialog).queryByRole('button', { name: 'Archive' })).toBeNull();
-		expect(within(dialog).queryByRole('button', { name: 'Edit' })).toBeNull();
+		await screen.findByText('Dana');
+		expect(screen.queryByRole('button', { name: /New customer/ })).toBeNull();
 		prefs.shop = null;
 	});
 
-	it('still deletes a customer with no orders', async () => {
-		open();
+	it('adds a customer, then their addresses', async () => {
+		const asked = open();
 		const user = userEvent.setup();
-		await user.click(await screen.findByText('Kim'));
+		await user.click(await screen.findByRole('button', { name: /New customer/ }));
 		const dialog = await screen.findByRole('dialog');
-		expect(within(dialog).getByRole('button', { name: 'Delete' })).toBeTruthy();
-		expect(within(dialog).queryByRole('button', { name: 'Archive' })).toBeNull();
+		await user.type(within(dialog).getByLabelText(/Name/), 'Robin');
+		await user.click(within(dialog).getByRole('button', { name: 'Add customer' }));
+		await waitFor(() =>
+			expect(asked.some((a) => a.method === 'POST' && a.path === '/customers')).toBe(true)
+		);
+		expect(await within(dialog).findByRole('button', { name: '+ Add address' })).toBeTruthy();
+		expect(screen.getByText('Robin')).toBeTruthy();
 	});
 });

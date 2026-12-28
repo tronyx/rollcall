@@ -532,6 +532,14 @@
 									</option>{/each}
 							</select>
 						</label>
+						{#if !isNew && chosen}
+							<a
+								class="link-action mt-1 inline-block text-sm"
+								href={resolve('/shop/customers/[id]', { id: chosen.id })}
+							>
+								{chosen.name}'s page ›
+							</a>
+						{/if}
 						<!-- Only while making an order: an existing order's customers
 						     and addresses are kept under Customers. -->
 						{#if isNew && !addingCustomer}
