@@ -5,8 +5,8 @@
 use super::tax::rates;
 use super::*;
 use crate::models::{
-    OrderTax, OrderTaxPart, TaxChoice, TaxMode, TaxRate, TaxRateSource, TaxSuggestion,
-    UntaxedReason,
+    CustomerTax, CustomerTaxStatus, ExemptReason, OrderTax, OrderTaxPart, TaxChoice, TaxMode,
+    TaxRate, TaxRateSource, TaxSuggestion, UntaxedReason,
 };
 use crate::tax;
 
@@ -602,11 +602,122 @@ pub(super) async fn keep(
 /// The saved rate that fits an order: the one for pickup, or for an address
 /// the one with the longest postcode beginning, then a region, then a
 /// country. Never one that doesn't cover it.
+/// Who an order is for, as their tax sees them.
+pub(super) struct Buyer {
+    pub name: String,
+    pub tax: CustomerTax,
+}
+
+/// The order's customer and their tax; None with no customer.
+pub(super) async fn buyer(tx: &mut Tx, customer: Option<Uuid>) -> AppResult<Option<Buyer>> {
+    let Some(id) = customer else { return Ok(None) };
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        name: String,
+        tax_status: Option<CustomerTaxStatus>,
+        exempt_reason: Option<ExemptReason>,
+        exempt_region: Option<String>,
+        exempt_certificate: Option<String>,
+        exempt_until: Option<NaiveDate>,
+    }
+    let row: Option<Row> = tx
+        .opt(
+            q(
+                "SELECT name, tax_status, exempt_reason, exempt_region, exempt_certificate, \
+               exempt_until FROM customers WHERE id = $1",
+            )
+            .bind(id),
+        )
+        .await?;
+    Ok(row.map(|r| Buyer {
+        name: r.name,
+        tax: CustomerTax {
+            status: r.tax_status.unwrap_or_default(),
+            exempt_reason: r.exempt_reason,
+            exempt_region: r.exempt_region,
+            exempt_certificate: r.exempt_certificate,
+            exempt_until: r.exempt_until,
+            tax_id: None,
+        },
+    }))
+}
+
+/// The tax to suggest for an order placed `on`: none for a customer who is
+/// exempt there and then, or who accounts for the VAT themselves; else the
+/// rate where it goes.
 pub(super) fn suggest(
     all: &[TaxRate],
     delivery: DeliveryMethod,
     place: Option<&Place>,
+    buyer: Option<&Buyer>,
+    on: NaiveDate,
 ) -> TaxSuggestion {
+    let mut warning = None;
+    if let Some(b) = buyer {
+        match b.tax.status {
+            CustomerTaxStatus::ReverseCharge => {
+                return TaxSuggestion {
+                    untaxed_reason: Some(UntaxedReason::ReverseCharge),
+                    ..TaxSuggestion::default()
+                };
+            }
+            CustomerTaxStatus::Exempt => {
+                // Where the sale is: the pickup rate's region, else where
+                // it goes. Not known, the exemption counts.
+                let region = if delivery == DeliveryMethod::Pickup {
+                    all.iter()
+                        .find(|r| r.archived_at.is_none() && r.is_home)
+                        .and_then(|r| r.region.clone())
+                } else {
+                    place.and_then(|p| p.region.clone())
+                };
+                let there = match (b.tax.exempt_region.as_deref(), region.as_deref()) {
+                    (Some(e), Some(g)) => e.trim().eq_ignore_ascii_case(g.trim()),
+                    _ => true,
+                };
+                if there {
+                    match b.tax.exempt_until {
+                        Some(until) if until < on => {
+                            warning = Some(format!(
+                                "{}'s tax exemption ended on {}.",
+                                b.name,
+                                until.format("%b %-d, %Y")
+                            ));
+                        }
+                        _ => {
+                            let note = b
+                                .tax
+                                .exempt_certificate
+                                .as_ref()
+                                .map(|c| format!("Certificate {c}"));
+                            let reason = match b.tax.exempt_reason {
+                                Some(ExemptReason::Resale) => UntaxedReason::Resale,
+                                Some(ExemptReason::Other) => UntaxedReason::Other,
+                                _ => UntaxedReason::ExemptBuyer,
+                            };
+                            return TaxSuggestion {
+                                untaxed_reason: Some(reason),
+                                untaxed_note: note.or_else(|| {
+                                    (reason == UntaxedReason::Other)
+                                        .then(|| "Tax exempt customer".into())
+                                }),
+                                ..TaxSuggestion::default()
+                            };
+                        }
+                    }
+                }
+            }
+            CustomerTaxStatus::Taxable => {}
+        }
+    }
+    TaxSuggestion {
+        warning,
+        ..by_place(all, delivery, place)
+    }
+}
+
+/// The saved rate for where the order goes.
+fn by_place(all: &[TaxRate], delivery: DeliveryMethod, place: Option<&Place>) -> TaxSuggestion {
     let live = || all.iter().filter(|r| r.archived_at.is_none());
     if delivery == DeliveryMethod::Pickup {
         return match live().find(|r| r.is_home) {

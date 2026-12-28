@@ -125,6 +125,62 @@ crate::text_enum!(TaxCollectedBy {
     Seller => "seller", Marketplace => "marketplace", Unknown => "unknown"
 });
 
+/// Whether a customer pays tax.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CustomerTaxStatus {
+    #[default]
+    Taxable,
+    /// Has a certificate: resale, a charity, school or government.
+    Exempt,
+    /// A business elsewhere that accounts for the VAT itself.
+    ReverseCharge,
+}
+
+crate::text_enum!(CustomerTaxStatus {
+    Taxable => "taxable", Exempt => "exempt", ReverseCharge => "reverse_charge"
+});
+
+/// Why a customer is exempt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ExemptReason {
+    /// Buys to resell.
+    Resale,
+    /// A charity.
+    Nonprofit,
+    /// A school or government.
+    Government,
+    Other,
+}
+
+crate::text_enum!(ExemptReason {
+    Resale => "resale", Nonprofit => "nonprofit", Government => "government", Other => "other"
+});
+
+/// A customer's tax: whether they pay it, an exemption, and their tax ID.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct CustomerTax {
+    #[serde(default)]
+    pub status: CustomerTaxStatus,
+    /// Why they're exempt: needed for an exempt customer, and kept only for
+    /// one.
+    #[serde(default)]
+    pub exempt_reason: Option<ExemptReason>,
+    /// The state or region the exemption is for; null for anywhere.
+    #[serde(default)]
+    pub exempt_region: Option<String>,
+    /// The certificate's number.
+    #[serde(default)]
+    pub exempt_certificate: Option<String>,
+    /// The last day it counts; null if it doesn't end.
+    #[serde(default)]
+    pub exempt_until: Option<NaiveDate>,
+    /// Their EIN, VAT or GST number. A reverse-charge customer needs one.
+    #[serde(default)]
+    pub tax_id: Option<String>,
+}
+
 /// Why an order has no tax.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -250,6 +306,12 @@ pub struct TaxSuggestion {
     pub ties: Vec<TaxRate>,
     /// Why there's no suggestion, to show.
     pub message: Option<String>,
+    /// For an exempt or reverse-charge customer: no tax, and why. Comes in
+    /// place of a rate.
+    pub untaxed_reason: Option<UntaxedReason>,
+    pub untaxed_note: Option<String>,
+    /// To show with the suggestion, such as an exemption that has ended.
+    pub warning: Option<String>,
 }
 
 /// One item's share in `POST /api/orders/totals`, in the order sent.

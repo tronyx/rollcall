@@ -16,6 +16,7 @@ struct OrderRow {
     customer_company: Option<String>,
     customer_email: Option<String>,
     customer_phone: Option<String>,
+    customer_tax_id: Option<String>,
     customer_details: Option<String>,
     address_id: Option<Uuid>,
     billing_address_id: Option<Uuid>,
@@ -197,6 +198,7 @@ fn details(r: &OrderRow, address: Option<&Address>, billing: Option<&Address>) -
         phone: r.customer_phone.clone(),
         address: address.map(ShipTo::from),
         billing: billing.map(ShipTo::from),
+        tax_id: r.customer_tax_id.clone(),
         copied_at: None,
     }
 }
@@ -214,7 +216,8 @@ pub(super) async fn load(
             q(r#"
         SELECT o.id, o.number, o.customer_id, c.name AS customer_name, c.kind AS customer_kind,
                c.company AS customer_company, c.email AS customer_email,
-               c.phone AS customer_phone, o.customer_details, o.address_id,
+               c.phone AS customer_phone, c.tax_id AS customer_tax_id, o.customer_details,
+               o.address_id,
                o.billing_address_id, o.status,
                o.source,
                o.external_ref, o.currency, o.discount, o.shipping, o.tax, o.tax_included,

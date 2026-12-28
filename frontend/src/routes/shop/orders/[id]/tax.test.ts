@@ -77,7 +77,14 @@ function preview(body: NewOrder, over: Partial<OrderTotals> = {}): OrderTotals {
 		tax_mode: mode,
 		tax_details: mode === 'rate' ? copy() : null,
 		items: [{ taxable: true, discount_share: null, tax_amount: null }],
-		suggestion: { rate: rate(), ties: [], message: null },
+		suggestion: {
+			rate: rate(),
+			ties: [],
+			message: null,
+			untaxed_reason: null,
+			untaxed_note: null,
+			warning: null
+		},
 		...over
 	};
 }
@@ -299,6 +306,9 @@ describe("a new order's tax", () => {
 					suggestion: {
 						rate: null,
 						ties: [],
+						untaxed_reason: null,
+						untaxed_note: null,
+						warning: null,
 						message: 'No saved rate covers OH. Add one, or choose why there is no tax.'
 					}
 				})
