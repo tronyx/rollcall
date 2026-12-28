@@ -31,10 +31,12 @@ const noTelemetry: PrinterTelemetry = {
 function live(over: Partial<PrinterLive> = {}, t: Partial<PrinterTelemetry> = {}): PrinterLive {
 	return {
 		ams: [],
+		busy: false,
 		faults: [],
 		job: null,
 		last_seen_at: null,
 		message: null,
+		paused: false,
 		print_state: null,
 		progress: null,
 		state: 'online',
@@ -76,7 +78,7 @@ describe('PrinterCard', () => {
 	it('printing card shows job, time left and temperatures', () => {
 		const { container } = card(
 			live(
-				{ job: 'flexy_ring', print_state: 'RUNNING', progress: 50 },
+				{ job: 'flexy_ring', print_state: 'RUNNING', busy: true, progress: 50 },
 				{
 					layer: 63,
 					layers: 136,
@@ -96,6 +98,28 @@ describe('PrinterCard', () => {
 		expect(
 			screen.getAllByRole('progressbar').some((e) => e.getAttribute('aria-valuenow') === '50')
 		).toBe(true);
+	});
+
+	it('an OctoPrint print from the SD card shows as printing', () => {
+		const { container } = card(
+			live({ job: 'whistle', print_state: 'Printing from SD', busy: true, progress: 40 })
+		);
+		const text = container.textContent ?? '';
+		expect(text).toContain('whistle');
+		expect(text).toContain('40%');
+		expect(text).not.toContain('Last print');
+		expect(
+			screen.getAllByRole('progressbar').some((e) => e.getAttribute('aria-valuenow') === '40')
+		).toBe(true);
+	});
+
+	it('a Prusa print waiting on the person shows as paused', () => {
+		const { container } = card(
+			live({ job: 'whistle', print_state: 'ATTENTION', busy: true, paused: true, progress: 40 })
+		);
+		const text = container.textContent ?? '';
+		expect(text).toContain('whistle');
+		expect(text).toContain('Paused');
 	});
 
 	it('unconnected card shows no empty tiles', () => {
@@ -152,7 +176,10 @@ describe('PrinterCard', () => {
 
 	it('paused card says so in the job panel', () => {
 		const { container } = card(
-			live({ job: 'flexy_ring', print_state: 'PAUSE', progress: 40 }, { layer: 2, layers: 9 })
+			live(
+				{ job: 'flexy_ring', print_state: 'PAUSE', busy: true, paused: true, progress: 40 },
+				{ layer: 2, layers: 9 }
+			)
 		);
 		const text = container.textContent ?? '';
 		expect(text).toContain('Paused');
@@ -160,7 +187,7 @@ describe('PrinterCard', () => {
 	});
 
 	it('unknown progress leaves the ring without a value', () => {
-		const { container } = card(live({ job: 'flexy_ring', print_state: 'RUNNING' }));
+		const { container } = card(live({ job: 'flexy_ring', print_state: 'RUNNING', busy: true }));
 		const rings = screen.getAllByRole('progressbar');
 		expect(rings).toHaveLength(1);
 		expect(rings[0].getAttribute('aria-valuenow')).toBeNull();
@@ -224,7 +251,7 @@ describe('PrinterCard', () => {
 		expect(text).toContain('Finished');
 	});
 	it('gives screen readers one progress bar while the job bar shows', () => {
-		card(live({ job: 'flexy_ring', print_state: 'RUNNING', progress: 50 }));
+		card(live({ job: 'flexy_ring', print_state: 'RUNNING', busy: true, progress: 50 }));
 		const bars = screen.getAllByRole('progressbar', { name: 'Print progress' });
 		expect(bars).toHaveLength(1);
 		expect(bars[0].getAttribute('aria-valuenow')).toBe('50');

@@ -50,6 +50,18 @@ pub struct Status {
     pub excluded: Vec<String>,
 }
 
+impl Status {
+    /// A print is under way, even while it's paused.
+    pub fn busy(&self) -> bool {
+        matches!(self.state.as_str(), "printing" | "paused")
+    }
+
+    /// The print is under way but paused.
+    pub fn paused(&self) -> bool {
+        self.state == "paused"
+    }
+}
+
 /// The printer's state as it's built up from Moonraker's reports, which
 /// carry only what changed (`print_stats` and `virtual_sdcard`).
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -725,6 +737,8 @@ impl Client {
 /// Fills in what the person sees about the printer.
 pub fn live(live: &mut Live, status: &Status, trays: Vec<Tray>) {
     live.print_state = Some(status.state.clone()).filter(|s| !s.is_empty());
+    live.busy = status.busy();
+    live.paused = status.paused();
     if status.filename.is_some() {
         live.job = status.filename.clone();
     }
@@ -975,6 +989,22 @@ mod tests {
         let mut w = Watched::default();
         w.merge(&json!({"heater_generic chamber": {"temperature": 38.2, "target": 45}}));
         assert_eq!(w.telemetry().chamber, Some(Heater::new(38.2, Some(45.0))));
+    }
+
+    /// A paused print is under way and paused; a finished one is neither.
+    #[test]
+    fn busy_and_paused_from_the_state() {
+        let live_of = |state: &str| {
+            let mut w = Watched::default();
+            w.merge(&json!({"print_stats": {"state": state, "filename": "Rings.gcode"}}));
+            let mut l = Live::default();
+            live(&mut l, &w.status(), vec![]);
+            (l.busy, l.paused)
+        };
+        assert_eq!(live_of("printing"), (true, false));
+        assert_eq!(live_of("paused"), (true, true));
+        assert_eq!(live_of("complete"), (false, false));
+        assert_eq!(live_of("standby"), (false, false));
     }
 
     #[test]

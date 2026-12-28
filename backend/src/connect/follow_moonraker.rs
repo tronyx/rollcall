@@ -311,6 +311,8 @@ impl Moonraker {
                     watched.merge(&changes);
                     let status = watched.status();
                     let mut l = live.write().await;
+                    l.busy = status.busy();
+                    l.paused = status.paused();
                     l.print_state = Some(status.state).filter(|s| !s.is_empty());
                     if status.filename.is_some() {
                         l.job = status.filename;
@@ -336,6 +338,8 @@ impl Moonraker {
                     watched.forget_telemetry();
                     let mut l = live.write().await;
                     l.print_state = Some(what.to_string());
+                    l.busy = false;
+                    l.paused = false;
                     l.progress = None;
                     l.telemetry = Telemetry::default();
                     l.last_seen_at = Some(chrono::Utc::now());
