@@ -562,9 +562,11 @@ pub struct HistoryEntry {
     pub actor_id: Option<Uuid>,
     pub actor_name: Option<String>,
     pub via: Option<String>,
-    /// `order` or `payment`.
+    /// `order`, `payment` or `customer`.
     pub entity: String,
     pub entity_id: Uuid,
+    /// The order it was about; null for a change to the customer itself.
+    pub order_id: Option<Uuid>,
     /// `created`, `changed`, `status`, `deleted`, `emailed`, `print_linked`,
     /// `print_unlinked` or `printed_by_hand`.
     pub action: String,

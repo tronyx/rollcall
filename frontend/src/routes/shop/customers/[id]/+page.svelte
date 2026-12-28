@@ -12,6 +12,7 @@
 	import Notice from '#lib/components/Notice.svelte';
 	import CustomerEditDialog from '#lib/components/shop/CustomerEditDialog.svelte';
 	import CustomerDuplicates from '#lib/components/shop/CustomerDuplicates.svelte';
+	import CustomerHistory from '#lib/components/shop/CustomerHistory.svelte';
 	import { canWorkShop } from '#lib/state/prefs.svelte.ts';
 	import { costs, dateOnly, money } from '#lib/util/format.ts';
 	import { addressLines, orderName, statusOf } from '#lib/util/orders.ts';
@@ -375,6 +376,7 @@
 					<p class="text-sm whitespace-pre-line">{c.notes}</p>
 				</section>
 			{/if}
+			<CustomerHistory customerId={c.id} orders={orders ?? []} />
 		</div>
 	</div>
 

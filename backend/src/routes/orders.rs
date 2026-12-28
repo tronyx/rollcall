@@ -124,6 +124,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
             .routes(routes!(customer, update_customer, remove_customer))
             .routes(routes!(archive_customer))
             .routes(routes!(merge_customer))
+            .routes(routes!(customer_history))
             .routes(routes!(not_same_customer))
             .routes(routes!(unarchive_customer))
             .routes(routes!(add_address))
@@ -675,6 +676,25 @@ async fn unarchive_customer(
     let me = shop.writer()?;
     Ok(Json(
         orders::archive_customer(&s.pool, me, id, false).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/customers/{id}/history",
+    summary = "A customer's history: their orders' changes and their own, newest first",
+    description = "What happened to the customer's orders and payments, and to the customer \
+                   (such as another merged in), the latest 200. Each entry's `order_id` says \
+                   which order it was about, or is null for the customer itself.",
+    responses((status = 200, body = [HistoryEntry])),
+)]
+async fn customer_history(
+    State(s): State<AppState>,
+    shop: InShop,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Vec<HistoryEntry>>> {
+    Ok(Json(
+        orders::customer_history(&s.pool, shop.id(), id).await?,
     ))
 }
 

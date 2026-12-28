@@ -96,6 +96,14 @@ export function describeEntry(
 	e: HistoryEntry,
 	currency: string
 ): { title: string; lines: string[] } {
+	if (e.entity === 'customer' && e.action === 'merged') {
+		const c = (e.changes ?? {}) as { from?: string; orders?: number };
+		const n = Number(c.orders ?? 0);
+		return {
+			title: `Merged in ${c.from ?? 'another customer'}`,
+			lines: n ? [n === 1 ? '1 order moved here' : `${n} orders moved here`] : []
+		};
+	}
 	if (e.entity === 'payment') {
 		const kind = after(e, 'kind') ?? before(e, 'kind');
 		const what = kind === 'refund' ? 'Refund' : 'Payment';

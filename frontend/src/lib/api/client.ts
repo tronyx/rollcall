@@ -1098,6 +1098,7 @@ export const api = {
 		request<Order>('POST', `/orders/${id}/payments/${paymentId}/void`),
 	refreshCustomerDetails: (id: string) => request<Order>('POST', `/orders/${id}/customer-details`),
 	orderHistory: (id: string) => request<HistoryEntry[]>('GET', `/orders/${id}/history`),
+	customerHistory: (id: string) => request<HistoryEntry[]>('GET', `/customers/${id}/history`),
 	orderDocuments: (id: string) => request<OrderDocument[]>('GET', `/orders/${id}/documents`),
 	keepDocument: (id: string, pdf: string) =>
 		request<OrderDocument>('POST', `/orders/${id}/documents`, { pdf }),

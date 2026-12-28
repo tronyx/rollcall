@@ -60,7 +60,7 @@ pub use details::refresh_details;
 pub use documents::{
     FOLDER as DOCUMENTS_FOLDER, file as document_file, keep_download, list as documents,
 };
-pub use history::{By, order_history};
+pub use history::{By, customer_history, order_history};
 pub use members::*;
 pub use payments::*;
 pub use read::*;
