@@ -938,6 +938,7 @@ pub const TABLES: &[Table] = &[
             ("owner_id", Kind::Uuid),
             ("last_number", Kind::I32),
             ("last_invoice", Kind::I32),
+            ("last_credit", Kind::I32),
         ],
     },
     // The Shop's history of changes to orders and payments. Older backups
@@ -1181,6 +1182,49 @@ pub const TABLES: &[Table] = &[
             ("name", Kind::Text),
             ("rate", Kind::Dec),
             ("taxable_amount", Kind::Dec),
+            ("tax_amount", Kind::Dec),
+            ("sort_order", Kind::I32),
+        ],
+    },
+    // Credit notes: some of an order taken back, the items on each, and
+    // their tax by the rate's parts. Older backups have none.
+    Table {
+        name: "order_credits",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("owner_id", Kind::Uuid),
+            ("order_id", Kind::Uuid),
+            ("number", Kind::I32),
+            ("credited_on", Kind::Date),
+            ("charged", Kind::Dec),
+            ("tax", Kind::Dec),
+            ("money", Kind::Dec),
+            ("shipping", Kind::Dec),
+            ("shipping_tax", Kind::Dec),
+            ("tax_estimated", Kind::Bool),
+            ("reason", Kind::Text),
+            ("note", Kind::Text),
+            ("refund_id", Kind::Uuid),
+            ("created_at", Kind::Time),
+        ],
+    },
+    Table {
+        name: "order_credit_items",
+        columns: &[
+            ("credit_id", Kind::Uuid),
+            ("item_id", Kind::Uuid),
+            ("quantity", Kind::I32),
+            ("charged", Kind::Dec),
+            ("tax", Kind::Dec),
+        ],
+    },
+    Table {
+        name: "order_credit_taxes",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("credit_id", Kind::Uuid),
+            ("name", Kind::Text),
+            ("rate", Kind::Dec),
             ("tax_amount", Kind::Dec),
             ("sort_order", Kind::I32),
         ],

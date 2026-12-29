@@ -2585,6 +2585,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/orders/{id}/credits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take some of an order back on a credit note
+         * @description Items (how many of each) and the shipping, an amount, or tax alone, with its tax worked out from the order's copied rate (estimated when the order's tax was typed). The credit's money is paid back as a refund in the same step unless `refund` is false. The order's total stays as invoiced: `net_total` is what it comes to now.
+         */
+        post: operations["orders_add_credit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/orders/{id}/customer-details": {
         parameters: {
             query?: never;
@@ -4936,6 +4956,75 @@ export interface components {
             password: string;
             username: string;
         };
+        /**
+         * @description A credit note: some of an order taken back, with its tax. Amounts are
+         *     positive.
+         */
+        Credit: {
+            /**
+             * Format: double
+             * @description What of the prices and shipping comes back (tax inside it, when
+             *     prices include tax).
+             */
+            charged: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date */
+            credited_on: string;
+            /** Format: uuid */
+            id: string;
+            items: components["schemas"]["CreditItem"][];
+            /**
+             * Format: double
+             * @description What the customer gets back: charged, with tax on top when it was
+             *     added.
+             */
+            money: number;
+            note: string | null;
+            /**
+             * Format: int32
+             * @description Its number in the shop's count of credit notes: CN-1, CN-2.
+             */
+            number: number;
+            reason: string | null;
+            /**
+             * Format: uuid
+             * @description The refund that paid it back; null when it wasn't.
+             */
+            refund_id: string | null;
+            /**
+             * Format: double
+             * @description Of charged and tax, what was for shipping.
+             */
+            shipping: number;
+            /** Format: double */
+            shipping_tax: number;
+            /** Format: double */
+            tax: number;
+            /** @description Whether its tax is an estimate (an order whose tax was typed). */
+            tax_estimated: boolean;
+            /** @description Its tax by the order's rate's parts. */
+            taxes: components["schemas"]["CreditTax"][];
+        };
+        /** @description How many of an item came back on a credit note. */
+        CreditItem: {
+            /** Format: double */
+            charged: number;
+            /** Format: uuid */
+            item_id: string;
+            /** Format: int32 */
+            quantity: number;
+            /** Format: double */
+            tax: number;
+        };
+        /** @description A part of a credit note's tax. */
+        CreditTax: {
+            name: string;
+            /** Format: double */
+            rate: number;
+            /** Format: double */
+            tax_amount: number;
+        };
         /** @description The prices paid in one currency. */
         CurrencyPrices: {
             /**
@@ -6528,6 +6617,51 @@ export interface components {
         NewApiToken: components["schemas"]["ApiToken"] & {
             secret: string;
         };
+        /**
+         * @description `POST /api/orders/{id}/credits`: one kind of credit at a time: `items`
+         *     and `shipping`, an `amount`, or `tax_only`.
+         */
+        NewCredit: {
+            /**
+             * Format: double
+             * @description Money back for no item in particular, tax included, split over what
+             *     is left of the order.
+             */
+            amount?: number | null;
+            /**
+             * Format: date
+             * @description Today in UTC unless given.
+             */
+            credited_on?: string | null;
+            /** @description Items coming back, and how many of each. */
+            items?: components["schemas"]["NewCreditItem"][];
+            /** @description The refund's method. */
+            method?: string | null;
+            note?: string | null;
+            reason?: string | null;
+            /** @description Pay it back as a refund (at most what was paid). True unless sent. */
+            refund?: boolean;
+            /** @description Whether the shipping comes back too (what is left of it). */
+            shipping?: boolean;
+            /**
+             * Format: double
+             * @description For an order whose tax was typed: how much of the credit is tax.
+             *     Left out, its share of the order's tax, marked as an estimate.
+             */
+            tax?: number | null;
+            /**
+             * Format: double
+             * @description Only tax back, as for a certificate that came late.
+             */
+            tax_only?: number | null;
+        };
+        /** @description An item coming back on a credit note. */
+        NewCreditItem: {
+            /** Format: uuid */
+            item_id: string;
+            /** Format: int32 */
+            quantity: number;
+        };
         /** @description `POST /api/customers`, `PUT /api/customers/{id}`. */
         NewCustomer: {
             /**
@@ -6988,7 +7122,7 @@ export interface components {
             archived_at: string | null;
             /**
              * Format: double
-             * @description total - amount_paid: what is still owed (below 0 when overpaid).
+             * @description net_total - amount_paid: what is still owed (below 0 when overpaid).
              */
             balance: number;
             /**
@@ -7012,6 +7146,13 @@ export interface components {
             cost: number | null;
             /** Format: date-time */
             created_at: string;
+            /**
+             * Format: double
+             * @description The credits' money added up.
+             */
+            credited: number;
+            /** @description What its credit notes took back, oldest first. */
+            credits: components["schemas"]["Credit"][];
             currency: string;
             /**
              * @description Who it's for, as the invoice shows them: the customer as they are
@@ -7045,6 +7186,11 @@ export interface components {
              */
             invoice_number: number | null;
             items: components["schemas"]["OrderLine"][];
+            /**
+             * Format: double
+             * @description What the order comes to now: total - credited.
+             */
+            net_total: number;
             notes: string | null;
             /**
              * Format: int32
@@ -14783,6 +14929,33 @@ export interface operations {
         responses: {
             /** @description OK. */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_add_credit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewCredit"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };

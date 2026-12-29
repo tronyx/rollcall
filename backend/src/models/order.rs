@@ -471,7 +471,13 @@ pub struct Order {
     pub payments: Vec<Payment>,
     /// The payments added up.
     pub amount_paid: Decimal,
-    /// total - amount_paid: what is still owed (below 0 when overpaid).
+    /// What its credit notes took back, oldest first.
+    pub credits: Vec<Credit>,
+    /// The credits' money added up.
+    pub credited: Decimal,
+    /// What the order comes to now: total - credited.
+    pub net_total: Decimal,
+    /// net_total - amount_paid: what is still owed (below 0 when overpaid).
     pub balance: Decimal,
 }
 
@@ -489,6 +495,96 @@ pub struct Payment {
     pub voided_at: Option<DateTime<Utc>>,
     /// Who voided it.
     pub voided_by: Option<String>,
+}
+
+/// A credit note: some of an order taken back, with its tax. Amounts are
+/// positive.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct Credit {
+    pub id: Uuid,
+    /// Its number in the shop's count of credit notes: CN-1, CN-2.
+    pub number: i32,
+    pub credited_on: NaiveDate,
+    /// What of the prices and shipping comes back (tax inside it, when
+    /// prices include tax).
+    pub charged: Decimal,
+    pub tax: Decimal,
+    /// What the customer gets back: charged, with tax on top when it was
+    /// added.
+    pub money: Decimal,
+    /// Of charged and tax, what was for shipping.
+    pub shipping: Decimal,
+    pub shipping_tax: Decimal,
+    /// Whether its tax is an estimate (an order whose tax was typed).
+    pub tax_estimated: bool,
+    pub reason: Option<String>,
+    pub note: Option<String>,
+    /// The refund that paid it back; null when it wasn't.
+    pub refund_id: Option<Uuid>,
+    pub items: Vec<CreditItem>,
+    /// Its tax by the order's rate's parts.
+    pub taxes: Vec<CreditTax>,
+    pub created_at: DateTime<Utc>,
+}
+
+/// How many of an item came back on a credit note.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct CreditItem {
+    pub item_id: Uuid,
+    pub quantity: i32,
+    pub charged: Decimal,
+    pub tax: Decimal,
+}
+
+/// A part of a credit note's tax.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct CreditTax {
+    pub name: String,
+    pub rate: Decimal,
+    pub tax_amount: Decimal,
+}
+
+/// `POST /api/orders/{id}/credits`: one kind of credit at a time: `items`
+/// and `shipping`, an `amount`, or `tax_only`.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct NewCredit {
+    /// Today in UTC unless given.
+    #[serde(default)]
+    pub credited_on: Option<NaiveDate>,
+    /// Items coming back, and how many of each.
+    #[serde(default)]
+    pub items: Vec<NewCreditItem>,
+    /// Whether the shipping comes back too (what is left of it).
+    #[serde(default)]
+    pub shipping: bool,
+    /// Money back for no item in particular, tax included, split over what
+    /// is left of the order.
+    #[serde(default)]
+    pub amount: Option<Decimal>,
+    /// Only tax back, as for a certificate that came late.
+    #[serde(default)]
+    pub tax_only: Option<Decimal>,
+    /// For an order whose tax was typed: how much of the credit is tax.
+    /// Left out, its share of the order's tax, marked as an estimate.
+    #[serde(default)]
+    pub tax: Option<Decimal>,
+    #[serde(default)]
+    pub reason: Option<String>,
+    #[serde(default)]
+    pub note: Option<String>,
+    /// Pay it back as a refund (at most what was paid). True unless sent.
+    #[serde(default = "yes")]
+    pub refund: bool,
+    /// The refund's method.
+    #[serde(default)]
+    pub method: Option<String>,
+}
+
+/// An item coming back on a credit note.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct NewCreditItem {
+    pub item_id: Uuid,
+    pub quantity: i32,
 }
 
 /// `POST /api/orders/{id}/payments`.

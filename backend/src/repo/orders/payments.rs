@@ -25,7 +25,8 @@ struct Charges {
     tax: Decimal,
 }
 
-/// The order's total and what has been paid toward it, less refunds.
+/// What the order comes to (its total less what its credit notes took
+/// back) and what has been paid toward it, less refunds.
 pub(super) async fn owed(tx: &mut Tx, id: Uuid) -> AppResult<(Decimal, Decimal)> {
     let items: Sum = tx
         .one(
@@ -46,7 +47,9 @@ pub(super) async fn owed(tx: &mut Tx, id: Uuid) -> AppResult<(Decimal, Decimal)>
             .bind(id),
         )
         .await?;
-    let total = (items.v.unwrap_or_default() - c.discount + c.shipping + c.tax).round_dp(2);
+    let credited = super::credits::credited(tx, id).await?;
+    let total =
+        (items.v.unwrap_or_default() - c.discount + c.shipping + c.tax - credited).round_dp(2);
     Ok((total, paid.v.unwrap_or_default().round_dp(2)))
 }
 
@@ -78,7 +81,7 @@ pub(super) async fn insert_payment(
     method: Option<String>,
     paid_on: NaiveDate,
     note: Option<String>,
-) -> AppResult<()> {
+) -> AppResult<Uuid> {
     let id = new_id();
     let changes = history::diff(
         &json!({}),
@@ -100,7 +103,7 @@ pub(super) async fn insert_payment(
         .bind(kind),
     )
     .await?;
-    Ok(())
+    Ok(id)
 }
 
 /// Locks the order's row until the transaction ends, by writing it, and

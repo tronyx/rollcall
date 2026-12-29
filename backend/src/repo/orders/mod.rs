@@ -45,6 +45,7 @@ pub(super) fn money(v: Decimal, what: &str) -> AppResult<Decimal> {
     Ok(v)
 }
 
+mod credits;
 mod customers;
 mod details;
 mod documents;
@@ -58,6 +59,7 @@ mod settings;
 mod tax;
 mod write;
 
+pub use credits::add_credit;
 pub use customers::*;
 pub use details::refresh_details;
 pub use documents::{

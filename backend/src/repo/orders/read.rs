@@ -402,6 +402,8 @@ pub(super) async fn load(
         payments_by_order.entry(order_id).or_default().push(p);
     }
 
+    let mut credits_by_order = credits::of_orders(pool, me, only).await?;
+
     let addresses: HashMap<Uuid, Address> = addresses_of(pool, me, f.customer_id, only, true)
         .await?
         .into_iter()
@@ -516,6 +518,9 @@ pub(super) async fn load(
                 PaymentKind::Refund => -p.amount,
             })
             .sum();
+        let credits = credits_by_order.remove(&r.id).unwrap_or_default();
+        let credited: Decimal = credits.iter().map(|c| c.money).sum();
+        let net_total = total - credited;
         let address = r.address_id.and_then(|a| addresses.get(&a).cloned());
         let billing_address = r
             .billing_address_id
@@ -570,8 +575,11 @@ pub(super) async fn load(
             grams: grams.round_dp(1),
             cost,
             events: vec![],
-            balance: total - amount_paid,
+            balance: net_total - amount_paid,
             amount_paid,
+            credits,
+            credited,
+            net_total,
             payments,
         });
     }
