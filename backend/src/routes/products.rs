@@ -88,8 +88,8 @@ async fn update(
 #[utoipa::path(
     delete,
     path = "/products/{id}",
-    summary = "Delete a product",
-    responses((status = 204)),
+    summary = "Delete a product no order has; archive one that was sold",
+    responses((status = 204), (status = 409, description = "An order has it")),
 )]
 async fn remove(
     State(s): State<AppState>,

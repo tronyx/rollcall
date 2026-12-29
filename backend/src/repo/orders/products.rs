@@ -1,6 +1,6 @@
 //! What the shop sells: products, their options and quantity prices.
 
-use super::write::{currency, default_currency, yours};
+use super::write::{MAX_PLATES, currency, default_currency, yours};
 use super::*;
 use crate::models::{NewProduct, NewProductOption, Product, ProductOption, QuantityPrice};
 
@@ -8,8 +8,8 @@ use crate::models::{NewProduct, NewProductOption, Product, ProductOption, Quanti
 const MAX_OPTIONS: usize = 100;
 /// The most quantity prices one option has.
 const MAX_BREAKS: usize = 20;
-/// The most plates for a piece, or pieces from a plate.
-const MOST: i32 = 1000;
+/// The most pieces from a plate.
+const MAX_PIECES: i32 = 1000;
 
 #[derive(sqlx::FromRow)]
 struct ProductRow {
@@ -25,6 +25,7 @@ struct ProductRow {
     archived_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
+    order_count: i64,
 }
 
 #[derive(sqlx::FromRow)]
@@ -65,7 +66,11 @@ async fn read(tx: &mut Tx, me: Uuid, only: Option<Uuid>) -> AppResult<Vec<Produc
         .all(ask(format!(
             "SELECT p.id, p.name, p.model_id, md.name AS model_name, p.plates, \
              p.pieces_per_plate, p.currency, p.notes, p.version, p.archived_at, p.created_at, \
-             p.updated_at FROM products p LEFT JOIN models md ON md.id = p.model_id \
+             p.updated_at, \
+             (SELECT count(DISTINCT i.order_id) FROM order_items i \
+              JOIN product_options o ON o.id = i.product_option_id \
+              WHERE o.product_id = p.id) AS order_count \
+             FROM products p LEFT JOIN models md ON md.id = p.model_id \
              WHERE p.owner_id = $1{one} ORDER BY lower(p.name), p.id"
         )))
         .await?;
@@ -128,6 +133,7 @@ async fn read(tx: &mut Tx, me: Uuid, only: Option<Uuid>) -> AppResult<Vec<Produc
             created_at: p.created_at,
             updated_at: p.updated_at,
             version: p.version,
+            order_count: p.order_count,
         })
         .collect())
 }
@@ -274,9 +280,14 @@ pub async fn save_product(
     let name = text(Some(&input.name), "a product's name", 200)?
         .ok_or_else(|| AppError::BadRequest("a product needs a name".into()))?;
     let notes = text(input.notes.as_deref(), "notes", 5000)?;
-    if !(1..=MOST).contains(&input.plates) || !(1..=MOST).contains(&input.pieces_per_plate) {
+    if !(1..=MAX_PLATES).contains(&input.plates) {
         return Err(AppError::BadRequest(format!(
-            "plates and pieces per plate are 1 to {MOST}"
+            "a piece is printed on 1 to {MAX_PLATES} plates"
+        )));
+    }
+    if !(1..=MAX_PIECES).contains(&input.pieces_per_plate) {
+        return Err(AppError::BadRequest(format!(
+            "a plate makes 1 to {MAX_PIECES} pieces"
         )));
     }
     if input.plates > 1 && input.pieces_per_plate > 1 {
@@ -462,8 +473,23 @@ pub async fn set_product_archived(
     product(pool, me, id).await
 }
 
+/// Only a product no order has: one that was sold is archived instead.
 pub async fn delete_product(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
-    let n = pool
+    let mut tx = pool.begin().await?;
+    let used: i64 = tx
+        .scalar(
+            q("SELECT count(*) FROM order_items i JOIN product_options o \
+               ON o.id = i.product_option_id WHERE o.product_id = $1 AND o.owner_id = $2")
+            .bind(id)
+            .bind(me),
+        )
+        .await?;
+    if used > 0 {
+        return Err(AppError::Conflict(
+            "Orders have this product, so it can't be deleted. Archive it instead.".into(),
+        ));
+    }
+    let n = tx
         .run(
             q("DELETE FROM products WHERE id = $1 AND owner_id = $2")
                 .bind(id)
@@ -473,5 +499,6 @@ pub async fn delete_product(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
     if n == 0 {
         return Err(AppError::NotFound("product"));
     }
+    tx.commit().await?;
     Ok(())
 }

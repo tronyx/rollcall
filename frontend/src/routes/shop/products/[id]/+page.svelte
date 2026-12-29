@@ -239,7 +239,7 @@
 						id="{uid}-plates"
 						type="number"
 						min="1"
-						max="1000"
+						max="100"
 						step="1"
 						required
 						bind:value={draft.plates}
@@ -305,7 +305,11 @@
 					<span class="text-sm text-emerald-700 dark:text-emerald-400" role="status">Saved.</span>
 				{/if}
 				{#if product && !dirty}
-					<span class="mr-auto"></span>
+					<span class="mr-auto text-sm text-slate-600 dark:text-slate-300">
+						{#if product.order_count}
+							In {product.order_count === 1 ? '1 order' : `${product.order_count} orders`}
+						{/if}
+					</span>
 					<button
 						type="button"
 						class="link-action text-sm"
@@ -314,7 +318,9 @@
 					>
 						{product.archived_at ? 'Unarchive' : 'Archive'}
 					</button>
-					{#if deleting}
+					{#if product.order_count}
+						<!-- Sold: only archived, so its orders keep it. -->
+					{:else if deleting}
 						<ConfirmInline
 							message="Delete {product.name}?"
 							{busy}

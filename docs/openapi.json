@@ -6889,6 +6889,14 @@
               "null"
             ]
           },
+          "product_option_id": {
+            "description": "The product option it's sold from. Nothing else is filled in from it.\nLeft out, one already saved keeps its own; null takes it away.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "quantity": {
             "format": "int32",
             "type": "integer"
@@ -8202,6 +8210,21 @@
             },
             "type": "array"
           },
+          "product_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "product_option_id": {
+            "description": "The product option it was sold from, if any, and its product. The\nitem keeps its own name, SKU and price.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "quantity": {
             "format": "int32",
             "type": "integer"
@@ -8244,6 +8267,8 @@
           "printed",
           "printed_by_hand",
           "prints",
+          "product_id",
+          "product_option_id",
           "quantity",
           "sku",
           "tax_amount",
@@ -10488,6 +10513,11 @@
             },
             "type": "array"
           },
+          "order_count": {
+            "description": "The orders with one of its options, quotes and cancelled ones too.\nWith any, it's archived rather than deleted.",
+            "format": "int64",
+            "type": "integer"
+          },
           "pieces_per_plate": {
             "description": "How many pieces one plate makes.",
             "format": "int32",
@@ -10518,6 +10548,7 @@
           "name",
           "notes",
           "options",
+          "order_count",
           "pieces_per_plate",
           "plates",
           "updated_at",
@@ -28618,6 +28649,9 @@
           "204": {
             "description": "Done; nothing to send back."
           },
+          "409": {
+            "description": "An order has it"
+          },
           "default": {
             "$ref": "#/components/responses/Error"
           }
@@ -28634,7 +28668,7 @@
             ]
           }
         ],
-        "summary": "Delete a product",
+        "summary": "Delete a product no order has; archive one that was sold",
         "tags": [
           "Products"
         ]

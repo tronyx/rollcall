@@ -920,6 +920,7 @@ fn item(t: &Transaction) -> NewOrderLine {
         taxable: None,
         sku: some(&t.sku).map(|s| clip(&s, 100)),
         source_item: source_item(t),
+        product_option_id: None,
     }
 }
 
@@ -967,6 +968,7 @@ async fn add(pool: &Db, me: Uuid, r: &Receipt) -> AppResult<()> {
             taxable: None,
             sku: None,
             source_item: None,
+            product_option_id: None,
         });
     }
     let shipment = r.shipment();

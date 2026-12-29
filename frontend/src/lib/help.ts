@@ -398,6 +398,10 @@ export const HELP = {
 	},
 
 	// Orders and pricing
+	'order.product': {
+		text: 'Fills in the item from a product: its name, price, SKU, filament, model and plates. The price follows the product’s quantity prices until you type your own. Changing the product later leaves the order as it is.',
+		doc: 'orders/#-an-order'
+	},
 	'order.sku': {
 		text: 'Your own code for what you sold, such as the SKU of an Etsy listing. The search on the Orders page finds it, and it shows on the packing slip.',
 		doc: 'orders/#-an-order'

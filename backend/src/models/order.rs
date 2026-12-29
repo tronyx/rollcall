@@ -353,6 +353,10 @@ pub struct OrderLine {
     /// The model from the library it is, if any.
     pub model_id: Option<Uuid>,
     pub model_name: Option<String>,
+    /// The product option it was sold from, if any, and its product. The
+    /// item keeps its own name, SKU and price.
+    pub product_option_id: Option<Uuid>,
+    pub product_id: Option<Uuid>,
     /// The filament to print it in, if chosen.
     pub filament_id: Option<Uuid>,
     /// Brand, material and color, such as "Bambu Lab PLA Jade White".
@@ -667,6 +671,11 @@ pub struct NewOrderLine {
     /// saved keeps its own; empty takes it away.
     #[serde(default)]
     pub sku: Option<String>,
+    /// The product option it's sold from. Nothing else is filled in from it.
+    /// Left out, one already saved keeps its own; null takes it away.
+    #[serde(default, deserialize_with = "super::print::present")]
+    #[schema(value_type = Option<Uuid>)]
+    pub product_option_id: Option<Option<Uuid>>,
     /// The listing and options it was sold as where it came from, set by
     /// what brings orders in.
     #[serde(skip)]
