@@ -22,6 +22,7 @@
 	import OrderTaxField from '#lib/components/shop/OrderTaxField.svelte';
 	import AddressDialog from '#lib/components/AddressDialog.svelte';
 	import EmailInvoiceDialog from '#lib/components/EmailInvoiceDialog.svelte';
+	import OrderCredits from '#lib/components/OrderCredits.svelte';
 	import OrderPayments from '#lib/components/OrderPayments.svelte';
 	import OrderHeader from '#lib/components/shop/OrderHeader.svelte';
 	import OrderItems, { filamentLabel } from '#lib/components/shop/OrderItems.svelte';
@@ -908,6 +909,7 @@
 
 			{#if order}
 				<OrderPayments {order} {methods} {write} onchanged={took} />
+				<OrderCredits {order} {methods} {write} onchanged={took} />
 			{/if}
 
 			{#if order}

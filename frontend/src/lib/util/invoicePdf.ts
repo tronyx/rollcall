@@ -125,7 +125,7 @@ export function pdfMoney(amount: number, currency: string): string {
 }
 
 /** A data: URL picture as PNG with its size, or null where it can't be read. */
-async function pngOf(src: string): Promise<{ data: string; w: number; h: number } | null> {
+export async function pngOf(src: string): Promise<{ data: string; w: number; h: number } | null> {
 	if (typeof document === 'undefined' || typeof Image === 'undefined') return null;
 	try {
 		const img = new Image();
@@ -362,10 +362,14 @@ export async function invoicePdf({ order, brand, methods, tax }: InvoiceParts): 
 		for (const l of taxed.included) row(l.label, m(l.amount), 'normal', 9);
 	};
 	const counted = paymentsOn(order);
-	if (counted.length && order.status !== 'quote') {
+	const credits = order.credits ?? [];
+	if ((counted.length || credits.length) && order.status !== 'quote') {
 		rule();
 		row('Total', m(order.total), 'bold');
 		inside();
+		// What was taken back, so the balance adds up.
+		for (const c of credits)
+			row(`Credit note CN-${c.number} ${dateOnly(c.credited_on)}`, `-${m(c.money)}`);
 		for (const p of counted)
 			row(
 				`${p.kind === 'refund' ? 'Refunded' : 'Paid'} ${dateOnly(p.paid_on)}${p.method ? ` · ${p.method}` : ''}`,

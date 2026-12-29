@@ -97,6 +97,7 @@ import type {
 	CustomerMatch,
 	NewCustomer,
 	NewAddress,
+	NewCredit,
 	NewPayment,
 	NewPaymentMethod,
 	NewTaxRate,
@@ -1123,6 +1124,7 @@ export const api = {
 		request<Order>('PUT', `/orders/${id}/items/${itemId}/printed`, { pieces }),
 	addPayment: (id: string, body: NewPayment) =>
 		request<Order>('POST', `/orders/${id}/payments`, body),
+	addCredit: (id: string, body: NewCredit) => request<Order>('POST', `/orders/${id}/credits`, body),
 	voidPayment: (id: string, paymentId: string) =>
 		request<Order>('POST', `/orders/${id}/payments/${paymentId}/void`),
 	refreshCustomerDetails: (id: string) => request<Order>('POST', `/orders/${id}/customer-details`),

@@ -22,7 +22,7 @@ export type TaxWording = {
 	title: string | null;
 };
 
-const pct = (n: number) => `${+Number(n).toFixed(6)}%`;
+export const pct = (n: number) => `${+Number(n).toFixed(6)}%`;
 
 /** The reason's words, from its first letter down: "bought to resell". */
 function reasonText(reason: string): string {
