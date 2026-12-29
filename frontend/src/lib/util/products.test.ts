@@ -8,6 +8,9 @@ import {
 	priceAt,
 	priceRange,
 	productChoices,
+	productFromItem,
+	productFromSearch,
+	productSearch,
 	quantityChanged,
 	productBody,
 	productMatches,
@@ -184,6 +187,50 @@ describe('products', () => {
 		item.unit_price = 11;
 		quantityChanged(item, 10, blue, 'USD');
 		expect(item).toMatchObject({ quantity: 10, unit_price: 11 });
+	});
+
+	it('is made from an item, at its price', () => {
+		const item = blank({
+			description: ' Dragon ',
+			sku: 'DRG-1',
+			model_id: 'm1',
+			filament_id: 'f1',
+			plates: 2,
+			quantity: 3,
+			unit_price: 12.5
+		});
+		expect(productFromItem(item, 'EUR')).toMatchObject({
+			name: 'Dragon',
+			model_id: 'm1',
+			plates: 2,
+			pieces_per_plate: 1,
+			currency: 'EUR',
+			options: [{ id: null, name: '', sku: 'DRG-1', filament_id: 'f1', price: 12.5 }]
+		});
+		// A long title, such as Etsy's, is cut to what a product's name can be.
+		expect(productFromItem(blank({ description: 'x'.repeat(300) }), 'USD').name).toHaveLength(200);
+	});
+
+	it('goes from the calculator to the form in the address', () => {
+		const search = productSearch({
+			name: 'Dragon & egg',
+			model_id: 'm1',
+			filament_id: 'f1',
+			plates: 1,
+			pieces_per_plate: 6,
+			price: 4.5
+		});
+		expect(productFromSearch(search, 'USD')).toMatchObject({
+			name: 'Dragon & egg',
+			model_id: 'm1',
+			plates: 1,
+			pieces_per_plate: 6,
+			currency: 'USD',
+			options: [{ filament_id: 'f1', price: 4.5 }]
+		});
+		expect(productFromSearch('', 'USD')).toEqual(blankProduct('USD'));
+		// Nonsense in the address is left out.
+		expect(productFromSearch('?plates=-3&pieces=x&price=no', 'USD')).toEqual(blankProduct('USD'));
 	});
 
 	it('says what is still needed before it is saved', () => {

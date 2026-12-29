@@ -19,6 +19,7 @@
 	import {
 		blankProduct,
 		productBody,
+		productFromSearch,
 		productProblem,
 		toProductDraft,
 		type ProductDraft
@@ -68,8 +69,11 @@
 			models = m;
 			if (isNew) {
 				product = null;
-				draft = blankProduct((await api.settings()).default_currency);
-				clean = key(draft);
+				const { default_currency } = await api.settings();
+				clean = key(blankProduct(default_currency));
+				// The price calculator fills in what it worked out.
+				draft = productFromSearch(location.search, default_currency);
+				if (!models.some((x) => x.id === draft?.model_id)) draft.model_id = null;
 			} else show(await api.product(id));
 		} catch (e) {
 			if (e instanceof ApiError && e.status === 404) missing = true;
