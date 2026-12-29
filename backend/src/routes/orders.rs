@@ -662,7 +662,7 @@ async fn history(
     description = "Each finished print of a model an open order still needs, not counted toward an \
                    order yet nor marked not for one, with the order items counting it would count \
                    toward: its queue entry's first, then the others due first.",
-    responses((status = 200, body = Vec<PrintSuggestion>)),
+    responses((status = 200, body = [PrintSuggestion])),
 )]
 async fn print_suggestions(
     State(s): State<AppState>,
