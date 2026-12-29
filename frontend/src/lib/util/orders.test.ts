@@ -3,6 +3,8 @@ import {
 	blankOrder,
 	discountTooBig,
 	inView,
+	sortOrders,
+	VIEWS,
 	itemKey,
 	localToday,
 	nextStep,
@@ -283,5 +285,62 @@ describe('tax on an order', () => {
 	it('names a rate with its percent', () => {
 		expect(rateText({ name: 'Austin, TX', total: 8.25 })).toBe('Austin, TX · 8.25%');
 		expect(rateText({ name: 'Quebec', total: 14.975 })).toBe('Quebec · 14.975%');
+	});
+});
+
+describe('the work board', () => {
+	const o = (status: Order['status'], balance = 0) => ({ status, balance });
+
+	it('has a tab for each stage, then money, then the rest', () => {
+		expect(VIEWS.map((v) => v.label)).toEqual([
+			'To print',
+			'Printing',
+			'To send',
+			'Unpaid',
+			'Quotes',
+			'Shipped and done',
+			'Cancelled',
+			'All',
+			'Archived'
+		]);
+		expect(inView(o('confirmed'), 'to_print')).toBe(true);
+		expect(inView(o('assembling'), 'printing')).toBe(true);
+		for (const s of ['ready', 'pickup', 'delivery'] as const)
+			expect(inView(o(s), 'to_send')).toBe(true);
+		expect(inView(o('printing'), 'to_send')).toBe(false);
+	});
+
+	it('shows every order still owed money under Unpaid, at any stage', () => {
+		expect(inView(o('confirmed', 10), 'unpaid')).toBe(true);
+		expect(inView(o('shipped', 10), 'unpaid')).toBe(true);
+		expect(inView(o('shipped', 0), 'unpaid')).toBe(false);
+		expect(inView(o('quote', 10), 'unpaid')).toBe(false);
+		// An unpaid shipped order is no longer to send.
+		expect(inView(o('shipped', 10), 'to_send')).toBe(false);
+	});
+
+	it('sorts by due date with no date last, newest, number or customer', () => {
+		const list = [
+			{ number: 1, due_date: null, created_at: '2026-12-01T00:00:00Z', customer_name: 'Cy' },
+			{
+				number: 2,
+				due_date: '2026-12-20',
+				created_at: '2026-12-03T00:00:00Z',
+				customer_name: null
+			},
+			{
+				number: 3,
+				due_date: '2026-12-05',
+				created_at: '2026-12-02T00:00:00Z',
+				customer_name: 'ada'
+			}
+		];
+		const by = (s: string) => sortOrders(list, s).map((x) => x.number);
+		expect(by('due')).toEqual([3, 2, 1]);
+		expect(by('newest')).toEqual([2, 3, 1]);
+		expect(by('number')).toEqual([3, 2, 1]);
+		expect(by('customer')).toEqual([3, 1, 2]);
+		// Unknown: due.
+		expect(by('nonsense')).toEqual([3, 2, 1]);
 	});
 });
