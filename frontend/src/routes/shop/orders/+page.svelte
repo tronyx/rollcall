@@ -338,6 +338,12 @@
 						Pick orders at the same stage to move them on together.
 					</span>
 				{/if}
+				<a
+					href="{resolve('/shop/orders/slips')}?ids={picked.map((o) => o.id).join(',')}"
+					class="btn-outline px-3 py-1.5"
+				>
+					Packing slips ({picked.length})
+				</a>
 				<button type="button" class="link-action" onclick={() => (selected = [])}>Clear</button>
 			</div>
 		{/if}

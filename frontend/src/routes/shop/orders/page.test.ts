@@ -185,6 +185,9 @@ describe('the work board', () => {
 		const user = userEvent.setup();
 		await user.click(await screen.findByRole('checkbox', { name: `Select #${a.number}` }));
 		await user.click(screen.getByRole('checkbox', { name: `Select #${b.number}` }));
+		expect(screen.getByRole('link', { name: 'Packing slips (2)' }).getAttribute('href')).toBe(
+			`/shop/orders/slips?ids=${a.id},${b.id}`
+		);
 		await user.click(screen.getByRole('button', { name: 'Mark Ready (2)' }));
 		for (const x of [a, b])
 			expect(asked).toContainEqual({
