@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { moved, needLine, orderLinesToQueue, timeLeft } from './queue.ts';
+import {
+	moved,
+	needLine,
+	orderLinesToQueue,
+	queueEntriesFor,
+	timeLeft,
+	type OrderLineToQueue
+} from './queue.ts';
 
 describe('print queue', () => {
 	it('moves an entry up or down, staying in the list', () => {
@@ -57,6 +64,7 @@ describe('print queue', () => {
 				description: 'dragon',
 				model_id: 'm1',
 				model_name: 'Model m1',
+				plates: 1,
 				left: 2
 			}
 		]);
@@ -149,5 +157,66 @@ describe('print queue', () => {
 			[8, 8],
 			[9, 10]
 		]);
+	});
+
+	it('queues an item of several plates once a plate', () => {
+		const line = (line_id: string, model_id: string, left: number, plates: number) =>
+			({ line_id, model_id, left, plates }) as OrderLineToQueue;
+		expect(
+			queueEntriesFor([
+				line('clip', 'm1', 8, 1),
+				line('castle', 'm2', 2, 3),
+				line('clip2', 'm1', 6, 1)
+			])
+		).toEqual([
+			{
+				model_id: 'm1',
+				for_items: [
+					{ order_item_id: 'clip', pieces: 8 },
+					{ order_item_id: 'clip2', pieces: 6 }
+				]
+			},
+			...[1, 2, 3].map((plate) => ({
+				model_id: 'm2',
+				plate,
+				pieces_each: 1,
+				for_items: [{ order_item_id: 'castle', pieces: 2 }]
+			}))
+		]);
+	});
+
+	it("counts an item's plates once: three entries for 2 pieces cover 2, not 6", () => {
+		const orders = [
+			{
+				id: 'o1',
+				number: 7,
+				customer_name: null,
+				items: [
+					{
+						id: 'castle',
+						description: 'Castle',
+						model_id: 'm2',
+						model_name: 'Castle',
+						quantity: 5,
+						printed: 0,
+						plates: 3
+					}
+				]
+			}
+		];
+		const on = (plate: number) => ({
+			model_id: 'm2',
+			plate,
+			copies: 2,
+			done: 0,
+			for_items: [{ order_item_id: 'castle', pieces: 2 }]
+		});
+		expect(orderLinesToQueue(orders, [on(1), on(2), on(3)]).map((l) => l.left)).toEqual([3]);
+		// One plate finished and cleared: the others still cover them.
+		expect(orderLinesToQueue(orders, [on(2), on(3)]).map((l) => l.left)).toEqual([3]);
+		// Queued twice over: 4 pieces.
+		expect(
+			orderLinesToQueue(orders, [on(1), on(2), on(3), on(1), on(2), on(3)]).map((l) => l.left)
+		).toEqual([1]);
 	});
 });

@@ -10,7 +10,13 @@
 	import { prefs } from '#lib/state/prefs.svelte.ts';
 	import { duration } from '#lib/util/format.ts';
 	import { OPEN_STATUSES, orderName } from '#lib/util/orders.ts';
-	import { moved, needLine, orderLinesToQueue, timeLeft } from '#lib/util/queue.ts';
+	import {
+		moved,
+		needLine,
+		orderLinesToQueue,
+		queueEntriesFor,
+		timeLeft
+	} from '#lib/util/queue.ts';
 	import Help from '#lib/components/Help.svelte';
 	const uid = $props.id();
 
@@ -56,13 +62,10 @@
 
 	/** Queues order items of one model as one entry, its copies worked out
 	 * from the pieces a copy makes. */
-	function queueFor(model_id: string, lines: typeof fromOrders) {
-		act(() =>
-			api.addToQueue({
-				model_id,
-				for_items: lines.map((l) => ({ order_item_id: l.line_id, pieces: l.left }))
-			})
-		);
+	function queueFor(lines: typeof fromOrders) {
+		act(async () => {
+			for (const e of queueEntriesFor(lines)) await api.addToQueue(e);
+		});
 	}
 	const hoursLeft = $derived(
 		toGo.map(timeLeft).reduce<number | null>((a, t) => (t == null ? a : (a ?? 0) + t), null)
@@ -496,7 +499,7 @@
 								data-write
 								class="link-action"
 								disabled={busy}
-								onclick={() => queueFor(g.model_id, g.lines)}
+								onclick={() => queueFor(g.lines)}
 							>
 								Queue all {g.lines.reduce((n, l) => n + l.left, 0)} together
 							</button>
@@ -519,7 +522,7 @@
 									data-write
 									class="link-action"
 									disabled={busy}
-									onclick={() => queueFor(l.model_id, [l])}
+									onclick={() => queueFor([l])}
 								>
 									Queue {l.left}
 								</button>

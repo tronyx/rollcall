@@ -81,6 +81,42 @@ describe('the print queue page', () => {
 		});
 	});
 
+	it('queues an item of two plates as an entry for each', async () => {
+		api.orders.mockResolvedValueOnce([
+			{
+				id: 'o8',
+				number: 8,
+				customer_name: null,
+				items: [
+					{
+						id: 'i8',
+						description: 'Castle',
+						model_id: 'm2',
+						model_name: 'Castle',
+						quantity: 2,
+						printed: 0,
+						plates: 2
+					}
+				]
+			}
+		]);
+		api.addToQueue.mockClear();
+		prefs.orders = true;
+		prefs.ordersKnown = true;
+		render(Queue);
+		await fireEvent.click(await screen.findByRole('button', { name: 'Queue 2' }));
+		for (const plate of [1, 2])
+			await vi.waitFor(() =>
+				expect(api.addToQueue).toHaveBeenCalledWith({
+					model_id: 'm2',
+					plate,
+					pieces_each: 1,
+					for_items: [{ order_item_id: 'i8', pieces: 2 }]
+				})
+			);
+		expect(api.addToQueue).toHaveBeenCalledTimes(2);
+	});
+
 	it('says which orders an entry prints for, and its pieces a copy', async () => {
 		api.queue.mockResolvedValueOnce([
 			{
