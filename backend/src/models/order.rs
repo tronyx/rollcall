@@ -348,6 +348,8 @@ pub struct OrderPrint {
 pub struct OrderLine {
     pub id: Uuid,
     pub description: String,
+    /// Your own code for it, such as an Etsy listing's SKU.
+    pub sku: Option<String>,
     /// The model from the library it is, if any.
     pub model_id: Option<Uuid>,
     pub model_name: Option<String>,
@@ -661,6 +663,14 @@ pub struct NewOrderLine {
     /// one already saved keeps its own.
     #[serde(default)]
     pub taxable: Option<bool>,
+    /// Your own code for it, up to 100 characters. Left out, one already
+    /// saved keeps its own; empty takes it away.
+    #[serde(default)]
+    pub sku: Option<String>,
+    /// The listing and options it was sold as where it came from, set by
+    /// what brings orders in.
+    #[serde(skip)]
+    pub source_item: Option<String>,
 }
 
 fn one() -> i32 {

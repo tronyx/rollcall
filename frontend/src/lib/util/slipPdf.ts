@@ -42,7 +42,7 @@ export function slipOf(order: Order, brand: InvoiceSettings): Slip {
 		to,
 		items: order.items.map((i) => ({
 			description: i.description,
-			detail: i.filament_name ?? null,
+			detail: [i.sku, i.filament_name].filter(Boolean).join(' · ') || null,
 			quantity: i.quantity
 		})),
 		pieces: order.items.reduce((n, i) => n + i.quantity, 0),

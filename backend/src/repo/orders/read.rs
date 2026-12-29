@@ -57,6 +57,7 @@ struct ItemRow {
     id: Uuid,
     order_id: Uuid,
     description: String,
+    sku: Option<String>,
     model_id: Option<Uuid>,
     model_name: Option<String>,
     filament_id: Option<Uuid>,
@@ -216,7 +217,7 @@ pub(super) async fn load(pool: &Db, me: Uuid, only: &[Uuid]) -> AppResult<Vec<Or
     let items: Vec<ItemRow> = pool
         .all(orders_query(
             r#"
-        SELECT i.id, i.order_id, i.description, i.model_id, md.name AS model_name, i.filament_id,
+        SELECT i.id, i.order_id, i.description, i.sku, i.model_id, md.name AS model_name, i.filament_id,
                b.name AS brand_name, m.code AS material_code, f.color_name, f.color_hex,
                i.quantity, i.unit_price, i.notes, i.printed_by_hand, i.plates, i.taxable,
                i.discount_share, i.tax_amount
@@ -428,6 +429,7 @@ pub(super) async fn load(pool: &Db, me: Uuid, only: &[Uuid]) -> AppResult<Vec<Or
             order_items.push(OrderLine {
                 id: i.id,
                 description: i.description,
+                sku: i.sku,
                 model_id: i.model_id,
                 model_name: i.model_name,
                 filament_id: i.filament_id,

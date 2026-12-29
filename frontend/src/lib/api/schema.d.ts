@@ -7102,6 +7102,11 @@ export interface components {
             /** Format: int32 */
             quantity?: number;
             /**
+             * @description Your own code for it, up to 100 characters. Left out, one already
+             *     saved keeps its own; empty takes it away.
+             */
+            sku?: string | null;
+            /**
              * @description Whether a worked-out tax covers it. Left out, a new item is taxed and
              *     one already saved keeps its own.
              */
@@ -7616,6 +7621,8 @@ export interface components {
             prints: components["schemas"]["OrderPrint"][];
             /** Format: int32 */
             quantity: number;
+            /** @description Your own code for it, such as an Etsy listing's SKU. */
+            sku: string | null;
             /** Format: double */
             tax_amount: number | null;
             /** @description Whether a worked-out tax covers it. */

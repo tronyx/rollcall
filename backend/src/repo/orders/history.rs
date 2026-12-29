@@ -139,6 +139,7 @@ pub(super) async fn snapshot(tx: &mut Tx, id: Uuid) -> AppResult<Value> {
     #[derive(sqlx::FromRow)]
     struct Item {
         description: String,
+        sku: Option<String>,
         quantity: i32,
         #[sqlx(try_from = "Dec")]
         unit_price: Decimal,
@@ -164,7 +165,7 @@ pub(super) async fn snapshot(tx: &mut Tx, id: Uuid) -> AppResult<Value> {
     let items: Vec<Item> = tx
         .all(
             q(
-                "SELECT description, quantity, unit_price, plates, model_id, filament_id, notes, \
+                "SELECT description, sku, quantity, unit_price, plates, model_id, filament_id, notes, \
                taxable FROM order_items WHERE order_id = $1 ORDER BY sort_order, id",
             )
             .bind(id),
@@ -193,6 +194,7 @@ pub(super) async fn snapshot(tx: &mut Tx, id: Uuid) -> AppResult<Value> {
         "invoice_note": o.invoice_note,
         "items": items.iter().map(|i| json!({
             "description": i.description,
+            "sku": i.sku,
             "quantity": i.quantity,
             "unit_price": num(i.unit_price),
             "plates": i.plates,

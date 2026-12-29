@@ -422,6 +422,7 @@ fn dec(m: &Option<Money>) -> Decimal {
 #[derive(Deserialize, Default)]
 #[serde(default)]
 struct Variation {
+    property_id: Option<i64>,
     formatted_name: Option<String>,
     formatted_value: Option<String>,
 }
@@ -430,6 +431,7 @@ struct Variation {
 #[serde(default)]
 struct Transaction {
     title: String,
+    listing_id: Option<i64>,
     quantity: i32,
     price: Money,
     sku: Option<String>,
@@ -914,9 +916,37 @@ fn item(t: &Transaction) -> NewOrderLine {
         quantity: t.quantity.max(1),
         plates: None,
         unit_price: t.price.dec(),
-        notes: some(&t.sku).map(|s| clip(&format!("SKU {s}"), 2000)),
+        notes: None,
         taxable: None,
+        sku: some(&t.sku).map(|s| clip(&s, 100)),
+        source_item: source_item(t),
     }
+}
+
+/// Etsy's property for what a buyer typed on a listing that asks for it.
+const PERSONALIZATION: i64 = 54;
+
+/// The listing and options a sale was of, the same for each sale of them:
+/// "1234|color: blue|size: large". What the buyer typed isn't in it.
+fn source_item(t: &Transaction) -> Option<String> {
+    let listing = t.listing_id?;
+    let mut options: Vec<String> = t
+        .variations
+        .iter()
+        .filter(|v| v.property_id != Some(PERSONALIZATION))
+        .filter_map(|v| {
+            let value = some(&v.formatted_value)?;
+            let name = some(&v.formatted_name).unwrap_or_default();
+            Some(format!("{name}: {value}").to_lowercase())
+        })
+        .collect();
+    options.sort();
+    let all = std::iter::once(listing.to_string())
+        .chain(options)
+        .collect::<Vec<_>>()
+        .join("|");
+    // Cut short, it could be another option's.
+    (all.chars().count() <= 500).then_some(all)
 }
 
 async fn add(pool: &Db, me: Uuid, r: &Receipt) -> AppResult<()> {
@@ -935,6 +965,8 @@ async fn add(pool: &Db, me: Uuid, r: &Receipt) -> AppResult<()> {
             unit_price: wrap,
             notes: None,
             taxable: None,
+            sku: None,
+            source_item: None,
         });
     }
     let shipment = r.shipment();

@@ -500,6 +500,76 @@ async fn an_older_backup_brings_default_addresses() {
     std::fs::remove_dir_all(backups).ok();
 }
 
+/// A backup from before items had a SKU has an Etsy item's in its notes: it
+/// moves out of them. A note of your own that starts the same way stays.
+#[tokio::test]
+async fn an_older_backup_moves_etsy_skus_out_of_the_notes() {
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    let backups = test_upload_dir();
+    st.backups = Arc::new(backups.clone());
+    st.uploads = Arc::new(test_upload_dir());
+    let app = signed_in(st).await;
+    for (source, number) in [("Etsy", json!("9001")), ("Market", json!(null))] {
+        let (status, o) = call(
+            &app,
+            Method::POST,
+            "/orders",
+            Some(json!({ "source": source, "external_ref": number, "items": [
+                { "description": "Dragon", "notes": "SKU DRG-1" },
+                { "description": "Stand", "notes": "Black please" }
+            ] })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{o}");
+    }
+    let (status, file) = call(&app, Method::POST, "/admin/backups", None).await;
+    assert_eq!(status, StatusCode::CREATED, "{file}");
+    let zip = std::fs::read(backups.join(file["name"].as_str().unwrap())).unwrap();
+    let files: Vec<_> = unzip(&zip)
+        .into_iter()
+        .filter(|(n, _)| n != "manifest.json")
+        .map(|(n, d)| {
+            if n != "rollcall.json" {
+                return (n, d);
+            }
+            let mut data: Value = serde_json::from_slice(&d).unwrap();
+            for i in data["tables"]["order_items"].as_array_mut().unwrap() {
+                let i = i.as_object_mut().unwrap();
+                i.remove("sku");
+                i.remove("source_item");
+            }
+            (n, data.to_string().into_bytes())
+        })
+        .collect();
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/admin/restore")
+        .header("content-type", "application/zip")
+        .body(Body::from(rezip(&files)))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let (_, list) = call(&app, Method::GET, "/orders", None).await;
+    let of = |source: &str| {
+        list.as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["source"] == source)
+            .unwrap()["items"]
+            .clone()
+    };
+    let etsy = of("Etsy");
+    assert_eq!(etsy[0]["sku"], "DRG-1", "{etsy}");
+    assert_eq!(etsy[0]["notes"], Value::Null);
+    assert_eq!(etsy[1]["sku"], Value::Null);
+    assert_eq!(etsy[1]["notes"], "Black please");
+    let mine = of("Market");
+    assert_eq!(mine[0]["sku"], Value::Null, "{mine}");
+    assert_eq!(mine[0]["notes"], "SKU DRG-1");
+    std::fs::remove_dir_all(backups).ok();
+}
+
 /// A backup from before orders had a delivery method comes back with its
 /// orders shipping, except one waiting for pickup or with Pickup as its
 /// carrier: read whole, or streamed as a backup from 0.8 is.

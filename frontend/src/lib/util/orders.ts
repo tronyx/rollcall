@@ -298,6 +298,7 @@ export function toDraft(o: Order): NewOrder {
 		items: o.items.map((i) => ({
 			id: i.id,
 			description: i.description,
+			sku: i.sku ?? '',
 			model_id: i.model_id,
 			filament_id: i.filament_id,
 			quantity: i.quantity,

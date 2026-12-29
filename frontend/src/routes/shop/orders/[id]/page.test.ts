@@ -462,6 +462,57 @@ describe('the packing slip', () => {
 	});
 });
 
+describe("an item's SKU", () => {
+	afterEach(() => {
+		session.user = null;
+		where.params.id = 'new';
+		vi.unstubAllGlobals();
+	});
+
+	it('shows it, and sends it changed or cleared', async () => {
+		where.params.id = 'o1';
+		session.user = { id: 'u1', username: 'me', role: 'admin' } as never;
+		const line = (sku: string | null) => ({
+			id: 'i1',
+			description: 'Dragon',
+			sku,
+			quantity: 1,
+			unit_price: 5,
+			plates: 1,
+			plates_printed: 0,
+			printed: 0,
+			printed_by_hand: 0,
+			prints: [],
+			taxable: true
+		});
+		let sku: string | null = 'DRG-1';
+		const asked = fakeServer(({ method, path, body }) => {
+			if (method === 'PUT' && path === '/orders/o1')
+				sku = (body as { items: { sku: string }[] }).items[0].sku || null;
+			if (path === '/orders/o1')
+				return { status: 200, body: { ...order(2, 'confirmed'), items: [line(sku)] } };
+			if (path.startsWith('/settings')) return { default_currency: 'USD' };
+			return [];
+		});
+		render(Page);
+		const user = userEvent.setup();
+		const field = (await screen.findByLabelText('SKU')) as HTMLInputElement;
+		expect(field.value).toBe('DRG-1');
+		const sent = () =>
+			asked
+				.filter((a) => a.method === 'PUT')
+				.map((a) => (a.body as { items: { sku: string }[] }).items[0].sku);
+		await user.clear(field);
+		await user.type(field, 'DRG-2');
+		await user.click(screen.getByRole('button', { name: 'Save changes' }));
+		await waitFor(() => expect(sent()).toEqual(['DRG-2']));
+		const again = (await screen.findByLabelText('SKU')) as HTMLInputElement;
+		await user.clear(again);
+		await user.click(screen.getByRole('button', { name: 'Save changes' }));
+		await waitFor(() => expect(sent()).toEqual(['DRG-2', '']));
+	});
+});
+
 describe("what's printed, on the items", () => {
 	afterEach(() => {
 		session.user = null;

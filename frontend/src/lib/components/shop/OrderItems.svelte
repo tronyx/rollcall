@@ -203,17 +203,34 @@
 						/>
 					</div>
 				</div>
-				{#if taxOn}
-					<label class="mt-2 flex w-fit items-center gap-2 text-sm">
+				<div class="mt-2 flex flex-wrap items-end gap-x-4 gap-y-2">
+					<div class="w-full sm:w-48">
+						<span class="flex items-center gap-1">
+							<label for="{uid}-order-sku-{i}" class="field-label">SKU</label>
+							<Help id="order.sku" label="SKU" />
+						</span>
 						<input
-							type="checkbox"
-							class="size-4 rounded accent-accent-600"
-							checked={item.taxable !== false}
-							onchange={(e) => (item.taxable = e.currentTarget.checked)}
+							id="{uid}-order-sku-{i}"
+							bind:value={item.sku}
+							maxlength="100"
+							autocomplete="off"
+							spellcheck="false"
+							placeholder="DRG-BLUE"
+							class="field mt-1 w-full"
 						/>
-						<span class="font-medium">Taxed</span>
-					</label>
-				{/if}
+					</div>
+					{#if taxOn}
+						<label class="flex w-fit items-center gap-2 pb-2.5 text-sm">
+							<input
+								type="checkbox"
+								class="size-4 rounded accent-accent-600"
+								checked={item.taxable !== false}
+								onchange={(e) => (item.taxable = e.currentTarget.checked)}
+							/>
+							<span class="font-medium">Taxed</span>
+						</label>
+					{/if}
+				</div>
 				{#if saved}
 					{#key saved.id}
 						<OrderItemPrinted

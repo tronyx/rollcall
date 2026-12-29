@@ -35,6 +35,7 @@ const order = (n: number, extra: Record<string, unknown> = {}) =>
 			{
 				id: 'i1',
 				description: 'Dragon',
+				sku: 'DRG-1',
 				quantity: 2,
 				unit_price: 40,
 				filament_name: 'Elegoo PLA Red'
@@ -50,7 +51,7 @@ describe('packing slips', () => {
 		expect(s.heading).toBe('Ship to');
 		expect(s.to).toEqual(['Pat Doe', '12 Maple Street', 'Springfield, IL 62701']);
 		expect(s.items).toEqual([
-			{ description: 'Dragon', detail: 'Elegoo PLA Red', quantity: 2 },
+			{ description: 'Dragon', detail: 'DRG-1 · Elegoo PLA Red', quantity: 2 },
 			{ description: 'Dice tower', detail: null, quantity: 1 }
 		]);
 		expect(s.pieces).toBe(3);

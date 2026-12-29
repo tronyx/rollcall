@@ -890,6 +890,14 @@ async fn finish_tables(tx: &mut Tx, has_roles: bool, has_delivery: bool) -> Resu
             "UPDATE user_settings SET tax_enabled = FALSE WHERE tax_enabled IS NULL",
             "leaving tax off for older settings",
         ),
+        // From before items had a SKU, when an Etsy item's was in its notes.
+        (
+            "UPDATE order_items SET sku = trim(substr(notes, 5)), notes = NULL \
+             WHERE sku IS NULL AND notes LIKE 'SKU %' AND length(notes) <= 104 \
+             AND order_id IN (SELECT id FROM orders \
+             WHERE source = 'Etsy' AND external_ref IS NOT NULL)",
+            "moving older Etsy items' SKUs out of their notes",
+        ),
         // From before the importer said who collected an Etsy order's tax,
         // as the database migration marks them.
         (
