@@ -3457,6 +3457,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The shop's products by name, archived ones too */
+        get: operations["products_list"];
+        put?: never;
+        /** Add a product, with one to 100 options */
+        post: operations["products_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/products/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One product */
+        get: operations["products_show"];
+        /** Change a product and its options */
+        put: operations["products_update"];
+        post?: never;
+        /** Delete a product */
+        delete: operations["products_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/products/{id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Archive a product, so new orders don't offer it */
+        post: operations["products_archive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/products/{id}/unarchive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bring back an archived product */
+        post: operations["products_unarchive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects": {
         parameters: {
             query?: never;
@@ -7172,6 +7243,48 @@ export interface components {
             /** Format: int32 */
             power_w?: number | null;
         };
+        /** @description `POST /api/products`, `PUT /api/products/{id}`. */
+        NewProduct: {
+            /**
+             * @description Left out, a new product's is your default, and a saved one keeps its
+             *     own.
+             */
+            currency?: string | null;
+            /** Format: uuid */
+            model_id?: string | null;
+            name: string;
+            notes?: string | null;
+            /**
+             * @description One to 100. On a saved product, one with its `id` keeps it, and one
+             *     left out is deleted.
+             */
+            options: components["schemas"]["NewProductOption"][];
+            /**
+             * Format: int32
+             * @description More than 1 only when a piece is printed on one plate.
+             */
+            pieces_per_plate?: number;
+            /** Format: int32 */
+            plates?: number;
+            /**
+             * Format: int32
+             * @description The version these changes were made from: refused with 409 if the
+             *     product changed since. Left out, it's saved whatever happened.
+             */
+            version?: number | null;
+        };
+        NewProductOption: {
+            /** Format: uuid */
+            filament_id?: string | null;
+            /** Format: uuid */
+            id?: string | null;
+            /** @description Needed when there's more than one, each different. */
+            name?: string | null;
+            /** Format: double */
+            price: number;
+            quantity_prices?: components["schemas"]["QuantityPrice"][];
+            sku?: string | null;
+        };
         /** @description `POST /api/projects` and `PUT /api/projects/{id}`. */
         NewProject: {
             archived?: boolean;
@@ -8527,6 +8640,64 @@ export interface components {
             /** @description The speed setting, like `Sport`, as the printer words it. */
             speed: string | null;
         };
+        /** @description What a shop sells: one model, how it's printed, and its options. */
+        Product: {
+            /**
+             * Format: date-time
+             * @description Left out of the lists and pickers.
+             */
+            archived_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** @description What its prices are in, as a three-letter code. */
+            currency: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            model_id: string | null;
+            model_name: string | null;
+            name: string;
+            notes: string | null;
+            /** @description At least one, in order. */
+            options: components["schemas"]["ProductOption"][];
+            /**
+             * Format: int32
+             * @description How many pieces one plate makes.
+             */
+            pieces_per_plate: number;
+            /**
+             * Format: int32
+             * @description How many plates one piece is printed on.
+             */
+            plates: number;
+            /** Format: date-time */
+            updated_at: string;
+            /**
+             * Format: int32
+             * @description One more with each change.
+             */
+            version: number;
+        };
+        /** @description One way a product is sold, such as a color. */
+        ProductOption: {
+            color_hex: string | null;
+            /** Format: uuid */
+            filament_id: string | null;
+            filament_name: string | null;
+            /** Format: uuid */
+            id: string;
+            /** @description None only on a product with one option. */
+            name: string | null;
+            /**
+             * Format: double
+             * @description For one piece.
+             */
+            price: number;
+            /** @description Prices for more at once, the fewest first. */
+            quantity_prices: components["schemas"]["QuantityPrice"][];
+            /** @description Your own code for it, used once in the shop. */
+            sku: string | null;
+        };
         /** @description A group of prints, to see what one thing took and cost. */
         Project: {
             archived: boolean;
@@ -8560,6 +8731,16 @@ export interface components {
             power_currency: string | null;
             /** Format: int64 */
             print_count: number;
+        };
+        /** @description The price of each piece from so many on, such as 4 each from 10. */
+        QuantityPrice: {
+            /**
+             * Format: int32
+             * @description 2 or more.
+             */
+            from: number;
+            /** Format: double */
+            price: number;
         };
         /**
          * @description A model waiting in the print queue, with how many copies are wanted and
@@ -17162,6 +17343,183 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Print"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    products_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Product"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    products_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewProduct"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Product"];
+                };
+            };
+            /** @description Another product has one of its SKUs */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    products_show: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Product"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    products_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewProduct"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Product"];
+                };
+            };
+            /** @description It changed since `version`, or another product has one of its SKUs */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    products_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    products_archive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Product"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    products_unarchive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Product"];
                 };
             };
             default: components["responses"]["Error"];

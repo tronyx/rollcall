@@ -1044,6 +1044,46 @@ pub const TABLES: &[Table] = &[
             ("b", Kind::Uuid),
         ],
     },
+    // What a shop sells, with its options and their quantity prices.
+    Table {
+        name: "products",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("owner_id", Kind::Uuid),
+            ("name", Kind::Text),
+            ("model_id", Kind::Uuid),
+            ("plates", Kind::I32),
+            ("pieces_per_plate", Kind::I32),
+            ("currency", Kind::Text),
+            ("notes", Kind::Text),
+            ("version", Kind::I32),
+            ("archived_at", Kind::Time),
+            ("created_at", Kind::Time),
+            ("updated_at", Kind::Time),
+        ],
+    },
+    Table {
+        name: "product_options",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("owner_id", Kind::Uuid),
+            ("product_id", Kind::Uuid),
+            ("sort_order", Kind::I32),
+            ("name", Kind::Text),
+            ("sku", Kind::Text),
+            ("sku_key", Kind::Text),
+            ("filament_id", Kind::Uuid),
+            ("price", Kind::Dec),
+        ],
+    },
+    Table {
+        name: "product_prices",
+        columns: &[
+            ("option_id", Kind::Uuid),
+            ("from_quantity", Kind::I32),
+            ("price", Kind::Dec),
+        ],
+    },
     // A shop's saved tax rates and their parts, before the orders whose
     // copies point at them.
     Table {

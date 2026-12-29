@@ -47,6 +47,7 @@ mod orders;
 mod paged;
 mod photos;
 mod prints;
+mod products;
 mod projects;
 mod queue;
 mod rates;
@@ -165,6 +166,7 @@ pub(crate) fn described() -> (OpenApiRouter<AppState>, OpenApiRouter<AppState>) 
         .merge(photos::routes())
         .merge(prints::routes())
         .merge(orders::routes())
+        .merge(products::routes())
         .merge(projects::routes())
         .merge(queue::routes())
         .merge(labels::routes())

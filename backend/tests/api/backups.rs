@@ -3046,6 +3046,43 @@ async fn tax_is_backed_up_and_restored() {
     std::fs::remove_dir_all(backups).ok();
 }
 
+/// Products come back from a backup with their options and quantity prices.
+#[tokio::test]
+async fn products_are_backed_up_and_restored() {
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    let backups = test_upload_dir();
+    st.backups = Arc::new(backups.clone());
+    st.uploads = Arc::new(test_upload_dir());
+    let app = signed_in(st).await;
+    let (status, p) = call(
+        &app,
+        Method::POST,
+        "/products",
+        Some(
+            json!({ "name": "Dragon", "pieces_per_plate": 6, "notes": "Wash it", "options": [
+            { "name": "Blue", "sku": "DRG-1", "price": 12.5,
+              "quantity_prices": [{ "from": 10, "price": 10 }] },
+            { "name": "Red", "price": 13 }
+        ] }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{p}");
+    let path = format!("/products/{}", p["id"].as_str().unwrap());
+    let zip = backup_zip(&app, &backups).await;
+    let (status, _) = call(&app, Method::DELETE, &path, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let files = edit_data(&zip, |text| text);
+    let (status, answer) = restore_upload(&app, &files).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let (_, back) = call(&app, Method::GET, &path, None).await;
+    assert_eq!(back["options"], p["options"]);
+    assert_eq!(back["notes"], "Wash it");
+    assert_eq!(back["pieces_per_plate"], 6);
+    std::fs::remove_dir_all(backups).ok();
+}
+
 /// A backup from before tax rates: its orders' tax stays as it was typed,
 /// collected by the seller, with every item taxable, and tax stays off.
 #[tokio::test]

@@ -7068,6 +7068,108 @@
         ],
         "type": "object"
       },
+      "NewProduct": {
+        "description": "`POST /api/products`, `PUT /api/products/{id}`.",
+        "properties": {
+          "currency": {
+            "description": "Left out, a new product's is your default, and a saved one keeps its\nown.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "model_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "options": {
+            "description": "One to 100. On a saved product, one with its `id` keeps it, and one\nleft out is deleted.",
+            "items": {
+              "$ref": "#/components/schemas/NewProductOption"
+            },
+            "type": "array"
+          },
+          "pieces_per_plate": {
+            "description": "More than 1 only when a piece is printed on one plate.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "plates": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "version": {
+            "description": "The version these changes were made from: refused with 409 if the\nproduct changed since. Left out, it's saved whatever happened.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "options"
+        ],
+        "type": "object"
+      },
+      "NewProductOption": {
+        "properties": {
+          "filament_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "Needed when there's more than one, each different.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "price": {
+            "format": "double",
+            "type": "number"
+          },
+          "quantity_prices": {
+            "items": {
+              "$ref": "#/components/schemas/QuantityPrice"
+            },
+            "type": "array"
+          },
+          "sku": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "price"
+        ],
+        "type": "object"
+      },
       "NewProject": {
         "description": "`POST /api/projects` and `PUT /api/projects/{id}`.",
         "properties": {
@@ -10334,6 +10436,160 @@
         ],
         "type": "object"
       },
+      "Product": {
+        "description": "What a shop sells: one model, how it's printed, and its options.",
+        "properties": {
+          "archived_at": {
+            "description": "Left out of the lists and pickers.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "currency": {
+            "description": "What its prices are in, as a three-letter code.",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "model_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "model_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "options": {
+            "description": "At least one, in order.",
+            "items": {
+              "$ref": "#/components/schemas/ProductOption"
+            },
+            "type": "array"
+          },
+          "pieces_per_plate": {
+            "description": "How many pieces one plate makes.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "plates": {
+            "description": "How many plates one piece is printed on.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "version": {
+            "description": "One more with each change.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "archived_at",
+          "created_at",
+          "currency",
+          "id",
+          "model_id",
+          "model_name",
+          "name",
+          "notes",
+          "options",
+          "pieces_per_plate",
+          "plates",
+          "updated_at",
+          "version"
+        ],
+        "type": "object"
+      },
+      "ProductOption": {
+        "description": "One way a product is sold, such as a color.",
+        "properties": {
+          "color_hex": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "filament_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "filament_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "description": "None only on a product with one option.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "price": {
+            "description": "For one piece.",
+            "format": "double",
+            "type": "number"
+          },
+          "quantity_prices": {
+            "description": "Prices for more at once, the fewest first.",
+            "items": {
+              "$ref": "#/components/schemas/QuantityPrice"
+            },
+            "type": "array"
+          },
+          "sku": {
+            "description": "Your own code for it, used once in the shop.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "color_hex",
+          "filament_id",
+          "filament_name",
+          "id",
+          "name",
+          "price",
+          "quantity_prices",
+          "sku"
+        ],
+        "type": "object"
+      },
       "Project": {
         "description": "A group of prints, to see what one thing took and cost.",
         "properties": {
@@ -10414,6 +10670,25 @@
           "power_cost",
           "power_currency",
           "print_count"
+        ],
+        "type": "object"
+      },
+      "QuantityPrice": {
+        "description": "The price of each piece from so many on, such as 4 each from 10.",
+        "properties": {
+          "from": {
+            "description": "2 or more.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "price": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "from",
+          "price"
         ],
         "type": "object"
       },
@@ -28239,6 +28514,329 @@
         ]
       }
     },
+    "/api/products": {
+      "get": {
+        "operationId": "products_list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Product"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "The shop's products by name, archived ones too",
+        "tags": [
+          "Products"
+        ]
+      },
+      "post": {
+        "operationId": "products_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewProduct"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Product"
+                }
+              }
+            },
+            "description": "Created."
+          },
+          "409": {
+            "description": "Another product has one of its SKUs"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Add a product, with one to 100 options",
+        "tags": [
+          "Products"
+        ]
+      }
+    },
+    "/api/products/{id}": {
+      "delete": {
+        "operationId": "products_remove",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done; nothing to send back."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Delete a product",
+        "tags": [
+          "Products"
+        ]
+      },
+      "get": {
+        "operationId": "products_show",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Product"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "One product",
+        "tags": [
+          "Products"
+        ]
+      },
+      "put": {
+        "operationId": "products_update",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewProduct"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Product"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "409": {
+            "description": "It changed since `version`, or another product has one of its SKUs"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Change a product and its options",
+        "tags": [
+          "Products"
+        ]
+      }
+    },
+    "/api/products/{id}/archive": {
+      "post": {
+        "operationId": "products_archive",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Product"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Archive a product, so new orders don't offer it",
+        "tags": [
+          "Products"
+        ]
+      }
+    },
+    "/api/products/{id}/unarchive": {
+      "post": {
+        "operationId": "products_unarchive",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Product"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Bring back an archived product",
+        "tags": [
+          "Products"
+        ]
+      }
+    },
     "/api/projects": {
       "get": {
         "operationId": "projects_list",
@@ -32236,6 +32834,9 @@
     },
     {
       "name": "Prints"
+    },
+    {
+      "name": "Products"
     },
     {
       "name": "Projects"

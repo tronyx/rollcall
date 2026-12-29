@@ -131,6 +131,15 @@ async fn a_shop_is_shared_with_staff_and_viewers() {
     let (_, h) = call(&alice, Method::GET, &format!("/orders/{id}/history"), None).await;
     assert_eq!(h[0]["actor_name"], "sam");
     assert_eq!(h[0]["actor_id"], sam_id.as_str());
+    let (status, product) = call(
+        &sam,
+        Method::POST,
+        "/products",
+        Some(json!({ "name": "Vase", "options": [{ "price": 12 }] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{product}");
+    let product = format!("/products/{}", product["id"].as_str().unwrap());
     // But not its settings, payment methods or Etsy.
     for (method, path, body) in [
         (Method::PUT, "/orders/settings", json!({ "enabled": false })),
@@ -156,7 +165,14 @@ async fn a_shop_is_shared_with_staff_and_viewers() {
     assert_eq!(seen.as_array().unwrap().len(), 1);
     let (status, _) = call(&val, Method::GET, &format!("/orders/{id}"), None).await;
     assert_eq!(status, StatusCode::OK);
+    let (status, _) = call(&val, Method::GET, &product, None).await;
+    assert_eq!(status, StatusCode::OK);
+    let vase = json!({ "name": "Vase", "options": [{ "price": 1 }] });
     for (method, path, body) in [
+        (Method::POST, "/products".to_string(), vase.clone()),
+        (Method::PUT, product.clone(), vase),
+        (Method::DELETE, product.clone(), json!(null)),
+        (Method::POST, format!("{product}/archive"), json!(null)),
         (Method::POST, "/orders".to_string(), json!({ "items": [] })),
         (
             Method::POST,
