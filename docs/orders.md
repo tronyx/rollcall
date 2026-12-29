@@ -18,7 +18,7 @@ If you sell what you print, Rollcall can keep your orders and customers next to 
 - **Quotes**, **Cancelled** and **All**.
 - **Archived**: the only tab that shows archived orders.
 
-**Sort** puts them **Due first** (orders with no due date come last), **Newest**, by **Number** or by **Customer**. A long list loads more as you scroll, or with **Load more**. The tiles above the tabs count your open orders, the pieces still to print, the orders past their due date and your quotes. Search by customer, item, where it was sold, its order number there, notes or tracking number; `#12` finds order 12. The tab, sort and search stay in the page's address, so **Back** comes back to the same list.
+**Sort** puts them **Due first** (orders with no due date come last), **Newest**, by **Number** or by **Customer**. A long list loads more as you scroll, or with **Load more**. The tiles above the tabs count your open orders, the pieces still to print, the orders past their due date and your quotes. Search by customer, item, SKU, where it was sold, its order number there, notes or tracking number; `#12` finds order 12. The tab, sort and search stay in the page's address, so **Back** comes back to the same list.
 
 Under each order is what you can do without opening it:
 
@@ -43,19 +43,25 @@ When every order you ticked is ready and ships, **Ship (3)** lists them with the
 - **Ordered**: the day it was placed, today for a new order. The sales report and the invoice go by it.
 - **Due**: the day it should go out, or for one you drop off, the day you drop it off. An open order past it shows its date in red.
 - **Sold on** and **Its order number there**: where the order came from, such as Etsy or a craft fair, and its number on that site.
-- **Items**: what you're making. Each has a description, how many and the price of each, and, if you like, the filament and the [model](models.md) it uses. While you type the description, items from your earlier orders are suggested, with their last price; picking one fills in that price if the item has none yet.
+- **Items**: what you're making. Each has a description, how many and the price of each, and, if you like, the filament and the [model](models.md) it uses. While you type the description, items from your earlier orders are suggested, with their last price; picking one fills in that price if the item has none yet. Once you have [products](#-products), **Product** fills the item in for you. **SKU** is your own code for it, such as `DRG-BLUE`: the search finds it, and packing slips show it.
 - **Discount**, **Shipping charged** and **Tax**, in the order's **Currency** (yours from [Settings](settings.md) to start with). The discount can be as much as the whole order, shipping and tax included, which makes the order free. With [tax](#-tax) turned on, **Tax** is picked from your saved rates instead of typed.
 - **Delivery**: how it reaches the customer. **Ship** sends it with a carrier, **Pickup** is for a customer who collects it, and **Delivery** is for one you drop off. New orders ship unless you pick another. Orders from before there was a choice ship, except ones waiting for pickup or with Pickup as their carrier, which are picked up.
 - **Carrier** and **Tracking number**, for an order that ships. They're hidden for one that's picked up or dropped off, and kept if you switch back. The invoice gives the tracking number only for an order that ships.
 - **Notes** (just for you), and a **Note on the invoice** in place of your usual one.
 
-![An order's page: who it's for, when it's due and what's left to pay, the next step first among the buttons, its progress, the form, a finished print offered under Items, and each item with its prints and how many are printed](images/order-page.png)
+![An order's page: who it's for, when it's due and what's left to pay, the next step first among the buttons, its progress, the form, a finished print offered under Items, each item with its product, SKU, prints and how many are printed, and the filament it still needs](images/order-page.png)
 
 The top of a saved order's page says who it's for, when it's due and what's left to pay, with its steps below and the one it's at marked. The first button is the next step. **Invoice** (or **Quote**) and **Email** are beside it, and **…** has **Packing slip** and **Duplicate**.
 
 **Duplicate** makes a new quote from an order, for a repeat order or a remake. The quote has the same customer, addresses, items, discount, shipping, delivery, notes and tax choice. Payments, prints, credit notes, dates, tracking and numbers stay with the original.
 
 The card on the right adds it up: the items, less the discount, plus shipping and tax, is the **Total**. Tax inside the prices isn't added again: the card shows it under the total, such as **Includes VAT (20%)**. Below it, **Printed** counts the pieces made so far, **Filament and power** is what the prints linked to the order cost, and **Made** is the items, less the discount and that cost. Shipping and tax pass through, so they don't count toward what you made.
+
+### The filament an order needs
+
+While an order isn't fully printed, up to **Printing**, its **Filament** card lists what the pieces still to print take: how much of each filament they need, how much you have on hand, how much is promised to your other confirmed and printing orders, and how much you're short. The grams come from each item's sliced 3MF. An item with no model, no filament or no sliced 3MF is listed under **Not counted**. For a model that prints in several filaments, only the one picked on the item is counted. Rollcall sets no spool aside: the numbers are worked out again each time.
+
+A filament your open orders need more of than you have also shows under [Time to reorder](spools.md#-time-to-reorder).
 
 ## 🚦 Status
 
@@ -167,13 +173,23 @@ It asks about a print of a model that an open order still needs, when the print 
 
 A plate often makes more pieces than any one order needs, such as 14 pairs of earrings for an order of one pair. Each print has **Pieces on the plate** on the [Prints](prints.md#-pieces-on-the-plate) page, and an order is charged its pieces out of those: 2 earrings of a plate of 28 are 1/14 of its filament and electricity. A linked print then shows its pieces of the plate and the grams charged, as in **2 of 28 pieces · 3.1 g**. Rollcall finds the objects on the plate when it can, but they count only once you set the pieces: until then a linked print says, as in **28 objects on the plate: set its pieces to share the plate**, and the plate is shared only between the orders it's counted toward, as above. If the orders count more pieces than the plate says, their count is used.
 
-![A print counted toward an order, showing 6 of 28 pieces · 18 g](images/order-plate-share.png)
+![A print counted toward an order, showing 6 of 28 pieces · 18 g, and 22 left over with Keep as stock](images/order-plate-share.png)
 
 For an item printed on several plates, the print counts plates of that item, not pieces, so leave its pieces empty, or 1.
 
 A model sliced into several plates, printed one plate at a time, is printed only once every plate is. Give its item the number of **Plates** in the order form; picking a model from your library with a sliced 3MF fills it in. Each print counted toward the item is then one plate (or as many as you say it printed), and the item shows how many plates are done, such as 4 of 6. A piece counts as printed when all its plates are: six plate prints make one piece of a six-plate model. An item has one plate unless you say otherwise.
 
 With the [print queue](prints.md#-the-print-queue), **For your orders** on the queue page lists open order items that still need pieces. One queue entry can print for several orders of the same model.
+
+### Leftover pieces
+
+When a counted print made more than its orders need, its item says so, as in "22 left over", with **Keep as stock**. That needs an item sold from a [product](#-products): the pieces become stock of that product's option. The same offer shows right after you press **Count it** on a print Rollcall asked about.
+
+A later order with that product says how many there are, as in "22 in stock", and **Use 10** takes what the item still needs, from the oldest first. The print they came from is then counted toward that order too, so it pays its share of the filament and electricity: 10 pieces of a 48 g plate of 24 are charged 20 g. You can use stock while an order is confirmed, printing or assembling.
+
+**Put back** returns what an item took. It also goes back when you unlink the print, remove the item, or lower how many are marked printed by hand. Cancelling an order doesn't return its stock: press **Put back** on its items.
+
+An item printed on several plates has no leftovers to keep, since each of its prints makes a plate, not a whole piece.
 
 ## 🧾 Quotes and invoices
 
@@ -207,11 +223,30 @@ The PDF uses the fonts every PDF reader has, which cover Western European letter
 
 ## 📦 Packing slips
 
-A packing slip goes in the box. It says where the order goes, or that it's for pickup, and lists the items and how many of each, with no prices. It ends with the order's **Note on the invoice**, or your usual one, and carries your logo and business name when you've set them.
+A packing slip goes in the box. It says where the order goes, or that it's for pickup, and lists the items with their SKUs and how many of each, with no prices. It ends with the order's **Note on the invoice**, or your usual one, and carries your logo and business name when you've set them.
 
 **…**, **Packing slip** on an order opens its slip; a quote or a cancelled order has none there. For several, tick them on the Orders page and press **Packing slips (3)**: each order gets a page of its own. **Print** opens your browser's print window, and **Download PDF** saves them all as one file.
 
 ![A packing slip: the business name, who it ships to, the items with how many of each, and a note for the customer](images/packing-slip.png)
+
+## 🧩 Products
+
+**Products** in the Shop's menu lists what you sell, so you don't type it again on each order. Search by name, SKU or filament. **+ New product** adds one:
+
+- **Name**, and the [model](models.md) it's printed from.
+- **Plates per piece**, for one printed on several plates, or **Pieces per plate**, for several made at once.
+- **Currency** its prices are in, and **Notes** only you see.
+- **Options**: the ways you sell it, such as its colors or sizes. Each has a name, a SKU, a filament and a price. A product sold one way has one option, and its name can stay empty. A SKU is used once in your shop.
+- **+ Quantity price** on an option: a lower price for each piece when someone buys more of that option, such as $3 each from 10 pieces. **Use for every option** gives the other options the same ones.
+- **In stock**, on a saved product: how many of the option are made and not in an order. [Leftover pieces](#leftover-pieces) go here. You can type the right count too, and it saves by itself; pieces you add this way have no cost. An option can't be removed while it has stock.
+
+![A product: a snowflake ornament in three colors, each with its SKU, filament, price, lower prices from 10 pieces, and how many are in stock](images/product.png)
+
+On an order's item, pick a **Product** to fill in its price, SKU, filament, model and plates, and its name if you haven't typed one. The price follows the quantity prices as you change **How many**, until you type a price of your own. Each item goes by its own quantity: 5 blue and 5 red don't add up to 10. A product in another currency than the order's fills in no price.
+
+An order keeps its own copy, so changing a product later changes no order. **Save as product** on an item makes a product of what you typed, and **Save as product** in the [price calculator](models.md#-pricing-a-print) opens a new one with the model, the filament and the price for one piece filled in.
+
+A product that's in an order can't be deleted. **Archive** takes it off the list and out of the **Product** box, its orders keep it, and **Unarchive** brings it back.
 
 ## 👥 Customers
 
@@ -245,9 +280,11 @@ Someone who accepts works in your shop instead of their own: the Shop menu says 
 
 Your Etsy orders can come into Rollcall by themselves. Every 15 minutes, Rollcall reads your shop's orders:
 
-- A new **paid** order becomes a **Confirmed** order here, already paid, with **Sold on** Etsy and its Etsy order number. Its buyer becomes a [customer](#-customers) (their next order finds them again) with their address as **Ship to**. A buyer whose email is that of a customer you added yourself becomes that customer, and a customer merged from two Etsy buyers is found by either. Each item keeps its title, its options (such as `Color: Blue`), how many and the price, with the SKU in its notes. Etsy's discount, shipping and tax, any gift wrap, the buyer's message (in **Notes**), the day it was bought (as **Ordered**) and the day it should ship by (as **Due**) come too.
+- A new **paid** order becomes a **Confirmed** order here, already paid, with **Sold on** Etsy and its Etsy order number. Its buyer becomes a [customer](#-customers) (their next order finds them again) with their address as **Ship to**. A buyer whose email is that of a customer you added yourself becomes that customer, and a customer merged from two Etsy buyers is found by either. Each item keeps its title, its options (such as `Color: Blue`), how many, the price and the SKU. Etsy's discount, shipping and tax, any gift wrap, the buyer's message (in **Notes**), the day it was bought (as **Ordered**) and the day it should ship by (as **Due**) come too.
 - An order sold to the US says Etsy collected its sales tax, as Etsy does there, and its invoice says "Sales tax, collected by Etsy". For orders sold elsewhere, who collected it isn't known.
 - New orders from Etsy ship. An order **shipped** on Etsy is marked shipped here, with its carrier and tracking number. One **cancelled** or fully refunded on Etsy is cancelled here.
+
+When an item's SKU is the SKU of one of your [products](#-products), the item is sold from that product by itself, which fills in its filament, model and plates. Etsy's title and price stay. For a listing with no matching SKU, pick the **Product** on the order's item and tick **Use it for this Etsy listing's next orders**: later orders of that listing, in the same options, get it by themselves. Orders already here don't change.
 
 Nothing else on an order changes once it's in, so your own edits stay. An order only moves on when Etsy says something new: one you moved back from shipped stays where you put it, and one you archived stays archived. The first read goes back 90 days. Rollcall only reads your shop: it never changes anything on Etsy.
 

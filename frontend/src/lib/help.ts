@@ -400,11 +400,11 @@ export const HELP = {
 	// Orders and pricing
 	'order.product': {
 		text: 'Fills in the item from a product: its name, price, SKU, filament, model and plates. The price follows the product’s quantity prices until you type your own. Changing the product later leaves the order as it is.',
-		doc: 'orders/#-an-order'
+		doc: 'orders/#-products'
 	},
 	'order.remember': {
 		text: 'New Etsy orders of this listing, in the same options, get this product by themselves. Not needed when the listing has the product’s SKU on Etsy. The name and price stay Etsy’s. Untick it to forget.',
-		doc: 'orders/#-an-order'
+		doc: 'orders/#-etsy'
 	},
 	'order.sku': {
 		text: 'Your own code for what you sold, such as the SKU of an Etsy listing. The search on the Orders page finds it, and it shows on the packing slip.',
@@ -412,19 +412,19 @@ export const HELP = {
 	},
 	'product.options': {
 		text: 'The ways you sell it, such as its colors or sizes. Each has its own SKU, filament and price. With only one, its name can stay empty.',
-		doc: 'orders/#-an-order'
+		doc: 'orders/#-products'
 	},
 	'product.stock': {
 		text: "Pieces made and not in an order yet. What's left over of a print goes here from an order's page, and an order that takes some pays their share of the print. Correct the count here: pieces you add have no cost.",
-		doc: 'orders/#-an-order'
+		doc: 'orders/#leftover-pieces'
 	},
 	'product.quantityPrices': {
 		text: 'A lower price for each piece when someone buys more of the same option, such as 10 each from 10 pieces.',
-		doc: 'orders/#-an-order'
+		doc: 'orders/#-products'
 	},
 	'product.pieces': {
 		text: 'How many of it one plate makes, such as 6 dragons at once.',
-		doc: 'orders/#-an-order'
+		doc: 'orders/#-products'
 	},
 	'order.plates': {
 		text: 'How many plates one piece is printed on. Each print counted toward the item is then one plate, and a piece is printed once all its plates are.',
