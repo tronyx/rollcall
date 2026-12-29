@@ -6901,6 +6901,13 @@
             "format": "int32",
             "type": "integer"
           },
+          "remember_product": {
+            "description": "True sells its listing's next orders from the same product option,\nfor a saved item whose `from_listing` is true; false forgets that.\nLeft out, nothing changes.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "sku": {
             "description": "Your own code for it, up to 100 characters. Left out, one already\nsaved keeps its own; empty takes it away.",
             "type": [
@@ -8160,6 +8167,10 @@
               "null"
             ]
           },
+          "from_listing": {
+            "description": "Whether it says which Etsy listing it was, so its product can be\nremembered for the listing's next orders.",
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "type": "string"
@@ -8229,6 +8240,14 @@
             "format": "int32",
             "type": "integer"
           },
+          "remembered_option_id": {
+            "description": "The product option remembered for its listing and options, if any.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "sku": {
             "description": "Your own code for it, such as an Etsy listing's SKU.",
             "type": [
@@ -8258,6 +8277,7 @@
           "discount_share",
           "filament_id",
           "filament_name",
+          "from_listing",
           "id",
           "model_id",
           "model_name",
@@ -8270,6 +8290,7 @@
           "product_id",
           "product_option_id",
           "quantity",
+          "remembered_option_id",
           "sku",
           "tax_amount",
           "taxable",

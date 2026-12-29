@@ -357,6 +357,11 @@ pub struct OrderLine {
     /// item keeps its own name, SKU and price.
     pub product_option_id: Option<Uuid>,
     pub product_id: Option<Uuid>,
+    /// Whether it says which Etsy listing it was, so its product can be
+    /// remembered for the listing's next orders.
+    pub from_listing: bool,
+    /// The product option remembered for its listing and options, if any.
+    pub remembered_option_id: Option<Uuid>,
     /// The filament to print it in, if chosen.
     pub filament_id: Option<Uuid>,
     /// Brand, material and color, such as "Bambu Lab PLA Jade White".
@@ -676,6 +681,11 @@ pub struct NewOrderLine {
     #[serde(default, deserialize_with = "super::print::present")]
     #[schema(value_type = Option<Uuid>)]
     pub product_option_id: Option<Option<Uuid>>,
+    /// True sells its listing's next orders from the same product option,
+    /// for a saved item whose `from_listing` is true; false forgets that.
+    /// Left out, nothing changes.
+    #[serde(default)]
+    pub remember_product: Option<bool>,
     /// The listing and options it was sold as where it came from, set by
     /// what brings orders in.
     #[serde(skip)]

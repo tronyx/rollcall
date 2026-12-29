@@ -1084,6 +1084,14 @@ pub const TABLES: &[Table] = &[
             ("price", Kind::Dec),
         ],
     },
+    Table {
+        name: "product_sources",
+        columns: &[
+            ("owner_id", Kind::Uuid),
+            ("source_item", Kind::Text),
+            ("option_id", Kind::Uuid),
+        ],
+    },
     // A shop's saved tax rates and their parts, before the orders whose
     // copies point at them.
     Table {

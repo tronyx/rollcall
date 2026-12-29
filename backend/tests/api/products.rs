@@ -295,3 +295,27 @@ async fn an_order_with_two_of_a_product_counts_once() {
     let (_, all) = call(&app, Method::GET, "/products", None).await;
     assert_eq!(all[0]["order_count"], 1);
 }
+
+/// Typed in by hand, an item says no listing to remember its product for.
+#[tokio::test]
+async fn a_typed_item_has_no_listing_to_remember() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "sam").await;
+    let m = model(&app, "Dragon").await;
+    let p = add(&app, dragon(&m)).await;
+    let line = json!({ "description": "Dragon", "product_option_id": p["options"][0]["id"] });
+    let (_, o) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(json!({ "items": [line] })),
+    )
+    .await;
+    assert_eq!(o["items"][0]["from_listing"], false);
+    let mut line = line;
+    line["id"] = o["items"][0]["id"].clone();
+    line["remember_product"] = json!(true);
+    let path = format!("/orders/{}", o["id"].as_str().unwrap());
+    let (status, _) = call(&app, Method::PUT, &path, Some(json!({ "items": [line] }))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}

@@ -561,6 +561,8 @@ async fn etsy_orders_come_in_once_and_move_on() {
     let (_, o) = call(&app, Method::GET, &format!("/orders/{order_id}"), None).await;
     assert_ne!(o["archived_at"], Value::Null);
 
+    let more = items_find_their_products(&app, &fake).await;
+
     // Another app forgets the shop; removing it all keeps the orders.
     let (_, s) = call(
         &app,
@@ -579,5 +581,107 @@ async fn etsy_orders_come_in_once_and_move_on() {
     assert_eq!(s["keystring"], Value::Null);
     let (_, list) = call(&app, Method::GET, "/orders", None).await;
     // The archived one too.
-    assert_eq!(list.as_array().unwrap().len(), 7);
+    assert_eq!(list.as_array().unwrap().len(), 7 + more);
+}
+
+/// Part of the test above, since one fake Etsy serves the whole process:
+/// items are sold from the product with their SKU, or the one remembered
+/// for their listing and options. Gives how many orders it added.
+async fn items_find_their_products(app: &Router, fake: &Shared) -> usize {
+    // One receipt of one item, read in; its order.
+    let sold = async |id: i64, sku: Option<&str>, color: &str| {
+        let reference = id.to_string();
+        let mut r = receipt(id, 42, false);
+        r["transactions"] = json!([{
+            "title": "Dragon, shiny", "listing_id": 888, "quantity": 12, "price": money(900),
+            "sku": sku,
+            "variations": [{ "property_id": 200, "formatted_name": "Color",
+                             "formatted_value": color }]
+        }]);
+        fake.lock().unwrap().receipts = vec![r];
+        let (_, r) = call(app, Method::POST, "/orders/etsy/sync", None).await;
+        assert_eq!(r["added"].as_u64(), Some(1), "{r}");
+        let (_, list) = call(app, Method::GET, "/orders", None).await;
+        list.as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["external_ref"] == reference.as_str())
+            .unwrap()
+            .clone()
+    };
+    let (_, spool) = call(
+        app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Blue", "#0000ff", 1000.0)),
+    )
+    .await;
+    let (status, p) = call(
+        app,
+        Method::POST,
+        "/products",
+        Some(json!({ "name": "Dragon", "plates": 3, "options": [
+            { "name": "Blue", "sku": "SHINY-1", "price": 12, "filament_id": spool["filament_id"],
+              "quantity_prices": [{ "from": 10, "price": 7 }] },
+            { "name": "Red", "price": 13 }
+        ] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{p}");
+    let (blue, red) = (&p["options"][0]["id"], &p["options"][1]["id"]);
+
+    // Its SKU finds it, in any case. Etsy's name and price stay.
+    let o = sold(9101, Some(" shiny-1 "), "Blue").await;
+    let item = &o["items"][0];
+    assert_eq!(&item["product_option_id"], blue, "{item}");
+    assert_eq!(item["filament_id"], spool["filament_id"]);
+    assert_eq!(item["plates"], 3);
+    assert_eq!(item["description"], "Dragon, shiny (Color: Blue)");
+    assert_eq!(item["unit_price"], 9.0);
+    assert_eq!(item["from_listing"], true);
+    assert_eq!(item["remembered_option_id"], Value::Null);
+
+    // Without a SKU it's nobody's, until its product is picked and
+    // remembered.
+    let o = sold(9102, None, "Red").await;
+    assert_eq!(o["items"][0]["product_option_id"], Value::Null);
+    let save = async |o: &Value, change: Value| {
+        let i = &o["items"][0];
+        let mut line = json!({ "id": i["id"], "description": i["description"], "unit_price": 9 });
+        line.as_object_mut()
+            .unwrap()
+            .extend(change.as_object().unwrap().clone());
+        call(
+            app,
+            Method::PUT,
+            &format!("/orders/{}", o["id"].as_str().unwrap()),
+            Some(json!({ "source": "Etsy", "external_ref": o["external_ref"], "items": [line] })),
+        )
+        .await
+    };
+    let (status, _) = save(&o, json!({ "remember_product": true })).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, saved) = save(
+        &o,
+        json!({ "product_option_id": red, "remember_product": true }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(&saved["items"][0]["remembered_option_id"], red);
+
+    // The same listing in the same color, though its SKU is another's.
+    let next = sold(9103, Some("SHINY-1"), "Red").await;
+    assert_eq!(&next["items"][0]["product_option_id"], red);
+    // In another color it's another item.
+    let other = sold(9104, None, "Green").await;
+    assert_eq!(other["items"][0]["product_option_id"], Value::Null);
+    assert_eq!(other["items"][0]["remembered_option_id"], Value::Null);
+
+    // Forgotten, the orders that have it keep it.
+    let (_, saved) = save(&next, json!({ "remember_product": false })).await;
+    assert_eq!(&saved["items"][0]["product_option_id"], red);
+    assert_eq!(saved["items"][0]["remembered_option_id"], Value::Null);
+    let last = sold(9105, None, "Red").await;
+    assert_eq!(last["items"][0]["product_option_id"], Value::Null);
+    5
 }
