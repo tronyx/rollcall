@@ -61,7 +61,13 @@ fn clean_item(i: &NewOrderLine) -> AppResult<CleanItem> {
 }
 
 /// Fails unless `id` is a row of yours in `table`.
-async fn yours(tx: &mut Tx, table: &str, me: Uuid, id: Uuid, what: &'static str) -> AppResult<()> {
+pub(super) async fn yours(
+    tx: &mut Tx,
+    table: &str,
+    me: Uuid,
+    id: Uuid,
+    what: &'static str,
+) -> AppResult<()> {
     let found: Option<Uuid> = tx
         .scalar_opt(
             q(format!(
@@ -77,7 +83,7 @@ async fn yours(tx: &mut Tx, table: &str, me: Uuid, id: Uuid, what: &'static str)
     Ok(())
 }
 
-async fn default_currency(tx: &mut Tx, me: Uuid) -> AppResult<String> {
+pub(super) async fn default_currency(tx: &mut Tx, me: Uuid) -> AppResult<String> {
     let c: Option<String> = tx
         .scalar_opt(q("SELECT default_currency FROM user_settings WHERE user_id = $1").bind(me))
         .await?;
@@ -86,7 +92,7 @@ async fn default_currency(tx: &mut Tx, me: Uuid) -> AppResult<String> {
         .unwrap_or_else(|| "USD".into()))
 }
 
-fn currency(c: &str) -> AppResult<String> {
+pub(super) fn currency(c: &str) -> AppResult<String> {
     let c = c.trim().to_uppercase();
     if c.len() != 3 || !c.chars().all(|ch| ch.is_ascii_uppercase()) {
         return Err(AppError::BadRequest(

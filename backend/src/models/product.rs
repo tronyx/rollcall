@@ -1,0 +1,99 @@
+use chrono::{DateTime, Utc};
+use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+/// What a shop sells: one model, how it's printed, and its options.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct Product {
+    pub id: Uuid,
+    pub name: String,
+    pub model_id: Option<Uuid>,
+    pub model_name: Option<String>,
+    /// How many plates one piece is printed on.
+    pub plates: i32,
+    /// How many pieces one plate makes.
+    pub pieces_per_plate: i32,
+    /// What its prices are in, as a three-letter code.
+    pub currency: String,
+    pub notes: Option<String>,
+    /// Left out of the lists and pickers.
+    pub archived_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    /// One more with each change.
+    pub version: i32,
+    /// At least one, in order.
+    pub options: Vec<ProductOption>,
+}
+
+/// One way a product is sold, such as a color.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct ProductOption {
+    pub id: Uuid,
+    /// None only on a product with one option.
+    pub name: Option<String>,
+    /// Your own code for it, used once in the shop.
+    pub sku: Option<String>,
+    pub filament_id: Option<Uuid>,
+    pub filament_name: Option<String>,
+    pub color_hex: Option<String>,
+    /// For one piece.
+    pub price: Decimal,
+    /// Prices for more at once, the fewest first.
+    pub quantity_prices: Vec<QuantityPrice>,
+}
+
+/// The price of each piece from so many on, such as 4 each from 10.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct QuantityPrice {
+    /// 2 or more.
+    pub from: i32,
+    pub price: Decimal,
+}
+
+/// `POST /api/products`, `PUT /api/products/{id}`.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct NewProduct {
+    pub name: String,
+    #[serde(default)]
+    pub model_id: Option<Uuid>,
+    #[serde(default = "one")]
+    pub plates: i32,
+    /// More than 1 only when a piece is printed on one plate.
+    #[serde(default = "one")]
+    pub pieces_per_plate: i32,
+    /// Left out, a new product's is your default, and a saved one keeps its
+    /// own.
+    #[serde(default)]
+    pub currency: Option<String>,
+    #[serde(default)]
+    pub notes: Option<String>,
+    /// The version these changes were made from: refused with 409 if the
+    /// product changed since. Left out, it's saved whatever happened.
+    #[serde(default)]
+    pub version: Option<i32>,
+    /// One to 100. On a saved product, one with its `id` keeps it, and one
+    /// left out is deleted.
+    pub options: Vec<NewProductOption>,
+}
+
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct NewProductOption {
+    #[serde(default)]
+    pub id: Option<Uuid>,
+    /// Needed when there's more than one, each different.
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub sku: Option<String>,
+    #[serde(default)]
+    pub filament_id: Option<Uuid>,
+    pub price: Decimal,
+    #[serde(default)]
+    pub quantity_prices: Vec<QuantityPrice>,
+}
+
+fn one() -> i32 {
+    1
+}

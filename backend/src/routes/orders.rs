@@ -38,13 +38,13 @@ pub struct InShop {
 
 impl InShop {
     /// The shop, for reading: everyone in it may look.
-    fn id(&self) -> Uuid {
+    pub(super) fn id(&self) -> Uuid {
         self.access.owner_id
     }
 
     /// The shop, for working its orders, customers and payments: its owner
     /// and staff.
-    fn writer(&self) -> AppResult<Uuid> {
+    pub(super) fn writer(&self) -> AppResult<Uuid> {
         if self.access.role == ShopRole::Viewer {
             return Err(AppError::Forbidden(format!(
                 "You can look at {}'s shop, but not change it.",
