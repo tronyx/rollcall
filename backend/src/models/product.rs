@@ -21,6 +21,9 @@ pub struct Product {
     pub archived_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// The orders with one of its options, quotes and cancelled ones too.
+    /// With any, it's archived rather than deleted.
+    pub order_count: i64,
     /// One more with each change.
     pub version: i32,
     /// At least one, in order.

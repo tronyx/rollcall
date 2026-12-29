@@ -60,6 +60,8 @@ struct ItemRow {
     sku: Option<String>,
     model_id: Option<Uuid>,
     model_name: Option<String>,
+    product_option_id: Option<Uuid>,
+    product_id: Option<Uuid>,
     filament_id: Option<Uuid>,
     brand_name: Option<String>,
     material_code: Option<String>,
@@ -217,13 +219,15 @@ pub(super) async fn load(pool: &Db, me: Uuid, only: &[Uuid]) -> AppResult<Vec<Or
     let items: Vec<ItemRow> = pool
         .all(orders_query(
             r#"
-        SELECT i.id, i.order_id, i.description, i.sku, i.model_id, md.name AS model_name, i.filament_id,
+        SELECT i.id, i.order_id, i.description, i.sku, i.model_id, md.name AS model_name,
+               i.product_option_id, po.product_id, i.filament_id,
                b.name AS brand_name, m.code AS material_code, f.color_name, f.color_hex,
                i.quantity, i.unit_price, i.notes, i.printed_by_hand, i.plates, i.taxable,
                i.discount_share, i.tax_amount
         FROM order_items i
         JOIN orders o ON o.id = i.order_id
         LEFT JOIN models md ON md.id = i.model_id
+        LEFT JOIN product_options po ON po.id = i.product_option_id
         LEFT JOIN filaments f ON f.id = i.filament_id
         LEFT JOIN brands b ON b.id = f.brand_id
         LEFT JOIN materials m ON m.id = f.material_id
@@ -432,6 +436,8 @@ pub(super) async fn load(pool: &Db, me: Uuid, only: &[Uuid]) -> AppResult<Vec<Or
                 sku: i.sku,
                 model_id: i.model_id,
                 model_name: i.model_name,
+                product_option_id: i.product_option_id,
+                product_id: i.product_id,
                 filament_id: i.filament_id,
                 filament_name,
                 color_hex: i.color_hex,

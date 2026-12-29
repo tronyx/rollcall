@@ -462,6 +462,79 @@ describe('the packing slip', () => {
 	});
 });
 
+describe('an item sold from a product', () => {
+	afterEach(() => {
+		session.user = null;
+		vi.unstubAllGlobals();
+	});
+
+	it('is filled in, at the price for how many, until you type one', async () => {
+		where.params.id = 'new';
+		session.user = { id: 'u1', username: 'me', role: 'admin' } as never;
+		const asked = fakeServer(({ method, path }) => {
+			if (path === '/products')
+				return [
+					{
+						id: 'p1',
+						name: 'Dragon',
+						model_id: null,
+						model_name: null,
+						plates: 1,
+						pieces_per_plate: 1,
+						currency: 'USD',
+						notes: null,
+						archived_at: null,
+						options: [
+							{
+								id: 'o1',
+								name: 'Blue',
+								sku: 'DRG-1',
+								filament_id: null,
+								price: 12.5,
+								quantity_prices: [{ from: 10, price: 10 }]
+							}
+						]
+					}
+				];
+			if (method === 'POST' && path === '/orders') return saved(1);
+			if (path.startsWith('/settings')) return { default_currency: 'USD' };
+			return [];
+		});
+		render(Page);
+		const user = userEvent.setup();
+		await user.type(await screen.findByRole('combobox', { name: 'Product' }), 'drg{Enter}');
+		expect((screen.getByLabelText('What') as HTMLInputElement).value).toBe('Dragon, Blue');
+		const price = screen.getByLabelText('Price each') as HTMLInputElement;
+		const many = screen.getByLabelText('How many');
+		expect(price.value).toBe('12.5');
+		await user.clear(many);
+		await user.type(many, '10');
+		expect(price.value).toBe('10');
+		await user.clear(price);
+		await user.type(price, '9');
+		await user.clear(many);
+		await user.type(many, '2');
+		expect(price.value).toBe('9');
+		expect(screen.getByText(/The product's price is \$12.50 each/)).toBeTruthy();
+		await user.click(screen.getByRole('button', { name: 'Use it' }));
+		expect(price.value).toBe('12.5');
+		await user.click(screen.getByRole('button', { name: 'Add order' }));
+		await waitFor(() =>
+			expect(asked.some((a) => a.method === 'POST' && a.path === '/orders')).toBe(true)
+		);
+		const sent = asked.find((a) => a.method === 'POST' && a.path === '/orders')!.body as {
+			items: unknown[];
+		};
+		expect(sent.items[0]).toMatchObject({
+			product_option_id: 'o1',
+			description: 'Dragon, Blue',
+			sku: 'DRG-1',
+			quantity: 2,
+			unit_price: 12.5
+		});
+	});
+});
+
 describe("an item's SKU", () => {
 	afterEach(() => {
 		session.user = null;

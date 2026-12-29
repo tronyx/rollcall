@@ -24,10 +24,12 @@ struct CleanItem {
     /// Empty takes it away; none leaves it as it is.
     sku: Option<String>,
     source_item: Option<String>,
+    /// None leaves it as it is.
+    product_option_id: Option<Option<Uuid>>,
 }
 
 /// The most plates a piece of an item is printed on.
-const MAX_PLATES: i32 = 100;
+pub(super) const MAX_PLATES: i32 = 100;
 
 fn clean_item(i: &NewOrderLine) -> AppResult<CleanItem> {
     let description = text(Some(&i.description), "an item's description", 500)?
@@ -57,6 +59,7 @@ fn clean_item(i: &NewOrderLine) -> AppResult<CleanItem> {
             Some(s) => Some(text(Some(s), "an item's SKU", 100)?.unwrap_or_default()),
         },
         source_item: i.source_item.clone(),
+        product_option_id: i.product_option_id,
     })
 }
 
@@ -213,6 +216,9 @@ pub(super) async fn write(
         }
         if let Some(f) = i.filament_id {
             yours(tx, "filaments", me, f, "filament").await?;
+        }
+        if let Some(Some(o)) = i.product_option_id {
+            yours(tx, "product_options", me, o, "product option").await?;
         }
     }
     let currency = match input.currency.as_deref().filter(|c| !c.trim().is_empty()) {
@@ -401,7 +407,9 @@ pub(super) async fn write(
                     UPDATE order_items SET sort_order = $2, description = $3, model_id = $4,
                                            filament_id = $5, quantity = $6, unit_price = $7,
                                            notes = $8, plates = coalesce($9, plates),
-                                           sku = nullif(coalesce($10, sku), '')
+                                           sku = nullif(coalesce($10, sku), ''),
+                                           product_option_id =
+                                               CASE WHEN $11 THEN $12 ELSE product_option_id END
                     WHERE id = $1
                     "#)
                     .bind(item)
@@ -413,7 +421,9 @@ pub(super) async fn write(
                     .bind(i.unit_price)
                     .bind(i.notes)
                     .bind(i.plates)
-                    .bind(i.sku),
+                    .bind(i.sku)
+                    .bind(i.product_option_id.is_some())
+                    .bind(i.product_option_id.flatten()),
                 )
                 .await?;
             }
@@ -424,8 +434,8 @@ pub(super) async fn write(
                     q(r#"
                     INSERT INTO order_items (id, order_id, sort_order, description, model_id,
                                              filament_id, quantity, unit_price, notes, plates,
-                                             sku, source_item)
-                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+                                             sku, source_item, product_option_id)
+                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
                     "#)
                     .bind(item)
                     .bind(id)
@@ -438,7 +448,8 @@ pub(super) async fn write(
                     .bind(i.notes)
                     .bind(i.plates.unwrap_or(1))
                     .bind(i.sku.filter(|s| !s.is_empty()))
-                    .bind(i.source_item),
+                    .bind(i.source_item)
+                    .bind(i.product_option_id.flatten()),
                 )
                 .await?;
             }

@@ -3487,7 +3487,7 @@ export interface paths {
         /** Change a product and its options */
         put: operations["products_update"];
         post?: never;
-        /** Delete a product */
+        /** Delete a product no order has; archive one that was sold */
         delete: operations["products_remove"];
         options?: never;
         head?: never;
@@ -7170,6 +7170,12 @@ export interface components {
              *     item has 1 and one already saved keeps its own.
              */
             plates?: number | null;
+            /**
+             * Format: uuid
+             * @description The product option it's sold from. Nothing else is filled in from it.
+             *     Left out, one already saved keeps its own; null takes it away.
+             */
+            product_option_id?: string | null;
             /** Format: int32 */
             quantity?: number;
             /**
@@ -7732,6 +7738,14 @@ export interface components {
              */
             printed_by_hand: number;
             prints: components["schemas"]["OrderPrint"][];
+            /** Format: uuid */
+            product_id: string | null;
+            /**
+             * Format: uuid
+             * @description The product option it was sold from, if any, and its product. The
+             *     item keeps its own name, SKU and price.
+             */
+            product_option_id: string | null;
             /** Format: int32 */
             quantity: number;
             /** @description Your own code for it, such as an Etsy listing's SKU. */
@@ -8660,6 +8674,12 @@ export interface components {
             notes: string | null;
             /** @description At least one, in order. */
             options: components["schemas"]["ProductOption"][];
+            /**
+             * Format: int64
+             * @description The orders with one of its options, quotes and cancelled ones too.
+             *     With any, it's archived rather than deleted.
+             */
+            order_count: number;
             /**
              * Format: int32
              * @description How many pieces one plate makes.
@@ -17471,6 +17491,13 @@ export interface operations {
         responses: {
             /** @description Done; nothing to send back. */
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An order has it */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -1,6 +1,6 @@
 // What the Products pages show and send: a product's prices in a line,
 // whether it matches a search, and its form.
-import type { NewProduct, Product, ProductOption } from '#lib/api/types.ts';
+import type { NewOrderLine, NewProduct, Product, ProductOption } from '#lib/api/types.ts';
 import { money } from './format.ts';
 
 /** A number box: null while it's empty. */
@@ -137,4 +137,86 @@ export function productMatches(p: Product, q: string): boolean {
 		.toLowerCase()
 		.split(/\s+/)
 		.every((w) => hay.includes(w));
+}
+
+/** One option of a product, as an order's item is sold from it. */
+export interface ProductChoice {
+	id: string;
+	product: Product;
+	option: ProductOption;
+}
+
+/** Every option there is to sell: an archived product's only when `used`. */
+export function productChoices(
+	products: Product[],
+	used: ReadonlySet<string> = new Set()
+): ProductChoice[] {
+	return products.flatMap((product) =>
+		product.options
+			.filter((o) => !product.archived_at || used.has(o.id))
+			.map((option) => ({ id: option.id, product, option }))
+	);
+}
+
+/** What an item sold from it is called: "Dragon, Blue". */
+export function itemName(c: ProductChoice): string {
+	return c.option.name ? `${c.product.name}, ${c.option.name}` : c.product.name;
+}
+
+/** The price of each piece when someone buys so many. */
+export function priceAt(o: ProductOption, quantity: number | null | undefined): number {
+	let price = o.price;
+	for (const b of o.quantity_prices) if ((quantity ?? 0) >= b.from) price = b.price;
+	return price;
+}
+
+const sameCurrency = (c: ProductChoice, currency: string | null | undefined) =>
+	c.product.currency === (currency || 'USD').trim().toUpperCase();
+
+/** The product's price for an item of an order in `currency`, if it has one. */
+export function productPrice(
+	item: NewOrderLine,
+	c: ProductChoice | null | undefined,
+	currency: string | null | undefined
+): number | null {
+	return c && sameCurrency(c, currency) ? priceAt(c.option, item.quantity) : null;
+}
+
+/**
+ * Sells an item from a product: how it's printed and its SKU come from the
+ * product. A name or price that isn't from the product it was sold from
+ * before is the order's own, such as Etsy's, and stays.
+ */
+export function fillItem(
+	item: NewOrderLine,
+	to: ProductChoice,
+	from: ProductChoice | null | undefined,
+	currency: string | null | undefined
+) {
+	const { product, option } = to;
+	const price = Number(item.unit_price) || 0;
+	if (!price || price === productPrice(item, from, currency))
+		item.unit_price = productPrice(item, to, currency) ?? price;
+	const name = item.description.trim();
+	if (!name || (from && name === itemName(from))) item.description = itemName(to);
+	if (option.sku) item.sku = option.sku;
+	else if (from && item.sku === from.option.sku) item.sku = '';
+	if (product.model_id) item.model_id = product.model_id;
+	if (option.filament_id) item.filament_id = option.filament_id;
+	item.plates = product.plates;
+	item.product_option_id = option.id;
+}
+
+/** A new quantity, and its price while the price is still the product's. */
+export function quantityChanged(
+	item: NewOrderLine,
+	quantity: number | null,
+	c: ProductChoice | null | undefined,
+	currency: string | null | undefined
+) {
+	const follows = Number(item.unit_price) === productPrice(item, c, currency);
+	// An emptied box is null until a number is typed in it.
+	item.quantity = quantity as number;
+	const price = productPrice(item, c, currency);
+	if (follows && price !== null) item.unit_price = price;
 }

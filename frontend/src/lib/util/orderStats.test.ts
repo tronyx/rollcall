@@ -17,6 +17,8 @@ function line(
 		model_id: model ?? null,
 		model_name: model ? `Model ${model}` : null,
 		sku: null,
+		product_option_id: null,
+		product_id: null,
 		filament_id: null,
 		filament_name: null,
 		color_hex: null,

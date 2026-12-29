@@ -299,6 +299,7 @@ export function toDraft(o: Order): NewOrder {
 			id: i.id,
 			description: i.description,
 			sku: i.sku ?? '',
+			product_option_id: i.product_option_id ?? null,
 			model_id: i.model_id,
 			filament_id: i.filament_id,
 			quantity: i.quantity,

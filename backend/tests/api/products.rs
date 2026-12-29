@@ -160,6 +160,8 @@ async fn a_product_that_makes_no_sense_is_refused() {
         json!({ "name": " ", "options": [{ "price": 1 }] }),
         json!({ "name": "Dragon", "options": [] }),
         json!({ "name": "Dragon", "plates": 0, "options": [{ "price": 1 }] }),
+        // More than an order's item can be printed on.
+        json!({ "name": "Dragon", "plates": 101, "options": [{ "price": 1 }] }),
         json!({ "name": "Dragon", "pieces_per_plate": 0, "options": [{ "price": 1 }] }),
         // Several plates make one piece, or one plate makes several.
         json!({ "name": "Dragon", "plates": 2, "pieces_per_plate": 2, "options": [{ "price": 1 }] }),
@@ -197,4 +199,99 @@ async fn deleting_a_model_leaves_its_product() {
     let (_, p) = call(&app, Method::GET, &path(&p), None).await;
     assert_eq!(p["model_id"], Value::Null);
     assert_eq!(p["options"].as_array().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn an_order_item_is_sold_from_a_product() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "sam").await;
+    let m = model(&app, "Articulated dragon").await;
+    let p = add(&app, dragon(&m)).await;
+    assert_eq!(p["order_count"], 0);
+    let blue = &p["options"][0]["id"];
+    let (status, o) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(json!({ "items": [
+            { "description": "Blue dragon", "unit_price": 9, "product_option_id": blue }
+        ] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{o}");
+    let item = &o["items"][0];
+    assert_eq!(&item["product_option_id"], blue);
+    assert_eq!(item["product_id"], p["id"]);
+    // The order's own price stands, whatever the product's is.
+    assert_eq!(item["unit_price"].as_f64(), Some(9.0));
+    let order = format!("/orders/{}", o["id"].as_str().unwrap());
+
+    // A copy of the order is sold from it too.
+    let (status, copy) = call(&app, Method::POST, &format!("{order}/duplicate"), None).await;
+    assert_eq!(status, StatusCode::CREATED, "{copy}");
+    assert_eq!(&copy["items"][0]["product_option_id"], blue);
+
+    // Used, it's archived rather than deleted.
+    let (_, used) = call(&app, Method::GET, &path(&p), None).await;
+    assert_eq!(used["order_count"], 2);
+    let (status, e) = call(&app, Method::DELETE, &path(&p), None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{e}");
+
+    let put = async |change: Value| {
+        let mut line = json!({ "id": item["id"], "description": "Blue dragon", "unit_price": 9 });
+        line.as_object_mut()
+            .unwrap()
+            .extend(change.as_object().unwrap().clone());
+        call(&app, Method::PUT, &order, Some(json!({ "items": [line] }))).await
+    };
+    // Left out it stays, and null takes it away.
+    let (_, o) = put(json!({})).await;
+    assert_eq!(&o["items"][0]["product_option_id"], blue);
+    let (_, o) = put(json!({ "product_option_id": null })).await;
+    assert_eq!(o["items"][0]["product_option_id"], Value::Null);
+    assert_eq!(o["items"][0]["product_id"], Value::Null);
+    let (status, _) = put(json!({ "product_option_id": blue })).await;
+    assert_eq!(status, StatusCode::OK);
+
+    // An option taken off the product leaves the order as it was.
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &path(&p),
+        Some(json!({ "name": "Wyvern", "options": [{ "price": 99 }] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, o) = call(&app, Method::GET, &order, None).await;
+    assert_eq!(o["items"][0]["description"], "Blue dragon");
+    assert_eq!(o["items"][0]["unit_price"].as_f64(), Some(9.0));
+    assert_eq!(o["items"][0]["product_option_id"], Value::Null);
+
+    // Another shop's product isn't there to sell.
+    let (kim, _) = as_user(&pool, "kim").await;
+    let theirs = add(&kim, json!({ "name": "Vase", "options": [{ "price": 1 }] })).await;
+    let (status, _) = put(json!({ "product_option_id": theirs["options"][0]["id"] })).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn an_order_with_two_of_a_product_counts_once() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "sam").await;
+    let m = model(&app, "Dragon").await;
+    let p = add(&app, dragon(&m)).await;
+    let line = |n: usize| {
+        json!({ "description": "Dragon", "unit_price": 9,
+                "product_option_id": p["options"][n]["id"] })
+    };
+    let (status, o) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(json!({ "items": [line(0), line(1)] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{o}");
+    let (_, all) = call(&app, Method::GET, "/products", None).await;
+    assert_eq!(all[0]["order_count"], 1);
 }

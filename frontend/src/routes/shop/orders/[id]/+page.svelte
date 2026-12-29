@@ -17,6 +17,7 @@
 		PaymentMethod,
 		Print,
 		PrintSuggestion,
+		Product,
 		TaxRate,
 		TaxSettings
 	} from '#lib/api/types.ts';
@@ -58,6 +59,7 @@
 	let customers = $state<Customer[]>([]);
 	let filaments = $state<Filament[]>([]);
 	let models = $state<LibraryModel[]>([]);
+	let products = $state<Product[]>([]);
 	let prints = $state<Print[]>([]);
 	// Finished prints that look made for this order, as the page opened:
 	// kept while you count them, so each keeps its undo.
@@ -84,10 +86,11 @@
 	async function load() {
 		loadError = null;
 		try {
-			const [c, f, m, settings, tax, rates] = await Promise.all([
+			const [c, f, m, sold, settings, tax, rates] = await Promise.all([
 				api.customers(),
 				api.filaments(),
 				api.models().catch(() => [] as LibraryModel[]),
+				api.products().catch(() => [] as Product[]),
 				api.settings(),
 				// Without them, the order has the one typed Tax box.
 				api.taxSettings().catch(() => null),
@@ -98,6 +101,7 @@
 			customers = c;
 			filaments = [...f].sort((a, b) => filamentLabel(a).localeCompare(filamentLabel(b)));
 			models = m;
+			products = sold;
 			if (id === 'new') {
 				order = null;
 				draft = blankOrder(settings.default_currency);
@@ -740,6 +744,7 @@
 				{order}
 				{filaments}
 				{models}
+				{products}
 				{past}
 				{busy}
 				{write}

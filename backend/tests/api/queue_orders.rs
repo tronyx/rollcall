@@ -183,3 +183,50 @@ async fn only_the_entrys_own_model_and_real_items() {
     let (status, _) = post(json!({ "model_id": model, "pieces_each": 0 })).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
+
+/// Queued for an item sold from a product, a copy makes what the product
+/// says one plate makes, unless told otherwise.
+#[tokio::test]
+async fn a_product_says_how_many_a_plate_makes() {
+    let (app, _, model) = with_model().await;
+    let (status, p) = call(
+        &app,
+        Method::POST,
+        "/products",
+        Some(
+            json!({ "name": "Clip", "model_id": model, "pieces_per_plate": 6,
+                     "options": [{ "price": 1 }] }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{p}");
+    let (_, o) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(json!({ "status": "confirmed", "items": [
+            { "description": "Clip", "quantity": 20, "unit_price": 1, "model_id": model,
+              "product_option_id": p["options"][0]["id"] }
+        ] })),
+    )
+    .await;
+    let for_items = json!([{ "order_item_id": item(&o), "pieces": 20 }]);
+    let (status, e) = call(
+        &app,
+        Method::POST,
+        "/queue",
+        Some(json!({ "model_id": model, "for_items": for_items })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{e}");
+    assert_eq!(e["pieces_each"], 6);
+    assert_eq!(e["copies"], 4);
+    let (_, e) = call(
+        &app,
+        Method::POST,
+        "/queue",
+        Some(json!({ "model_id": model, "pieces_each": 10, "for_items": for_items })),
+    )
+    .await;
+    assert_eq!(e["copies"], 2);
+}

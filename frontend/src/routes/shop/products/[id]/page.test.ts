@@ -29,6 +29,7 @@ const dragon = (version = 1, over: Record<string, unknown> = {}) => ({
 	currency: 'USD',
 	notes: null,
 	archived_at: null,
+	order_count: 0,
 	version,
 	options: [
 		{
@@ -197,6 +198,13 @@ describe("a product's page", () => {
 		await user.click(within(ask).getByRole('button', { name: 'Delete' }));
 		await waitFor(() => expect(goto).toHaveBeenCalledWith('/shop/products'));
 		expect(asked.some((a) => a.method === 'DELETE' && a.path === '/products/p1')).toBe(true);
+	});
+
+	it('is only archived once an order has it', async () => {
+		open('p1', (_, path) => (path === '/products/p1' ? dragon(1, { order_count: 2 }) : undefined));
+		expect(await screen.findByText('In 2 orders')).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'Archive' })).toBeTruthy();
+		expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
 	});
 
 	it('only shows it to a viewer', async () => {

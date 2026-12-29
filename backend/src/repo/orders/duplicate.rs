@@ -108,6 +108,7 @@ pub async fn duplicate(pool: &Db, by: By, id: Uuid) -> AppResult<Order> {
                 taxable: Some(i.taxable),
                 sku: i.sku.clone(),
                 source_item: None,
+                product_option_id: Some(i.product_option_id),
             })
             .collect(),
         version: None,

@@ -260,7 +260,10 @@ pub async fn add(
     library::with_plates(pool, uploads, root, model).await?;
     let pieces_each = match body.pieces_each {
         Some(n) => n,
-        None => last_pieces(pool, me, body.model_id).await?,
+        None => match product_pieces(pool, me, body).await? {
+            Some(n) => n,
+            None => last_pieces(pool, me, body.model_id).await?,
+        },
     };
     check_pieces_each(pieces_each)?;
     check_items(pool, me, body.model_id, &body.for_items).await?;
@@ -351,6 +354,30 @@ pub async fn update(pool: &Db, me: Uuid, id: Uuid, body: &UpdateQueueEntry) -> A
     }
     tx.commit().await?;
     Ok(())
+}
+
+/// How many pieces a plate makes, by the product the entry's first order
+/// item was sold from: none when it has no such product, or one that makes
+/// a single piece, which it also says while nobody has set it.
+async fn product_pieces(pool: &Db, me: Uuid, body: &NewQueueEntry) -> AppResult<Option<i32>> {
+    let Some(first) = body.for_items.first() else {
+        return Ok(None);
+    };
+    let shop = orders::shop_of(pool, me).await?.owner_id;
+    let n: Option<i32> = pool
+        .scalar_opt(
+            q(r#"
+        SELECT p.pieces_per_plate FROM order_items i
+        JOIN product_options o ON o.id = i.product_option_id
+        JOIN products p ON p.id = o.product_id
+        WHERE i.id = $1 AND p.owner_id = $2 AND p.model_id = $3
+        "#)
+            .bind(first.order_item_id)
+            .bind(shop)
+            .bind(body.model_id),
+        )
+        .await?;
+    Ok(n.filter(|n| *n > 1))
 }
 
 /// How many pieces the model's latest print with its pieces set made, or 1.
