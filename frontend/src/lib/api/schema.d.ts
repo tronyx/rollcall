@@ -7179,6 +7179,12 @@ export interface components {
             /** Format: int32 */
             quantity?: number;
             /**
+             * @description True sells its listing's next orders from the same product option,
+             *     for a saved item whose `from_listing` is true; false forgets that.
+             *     Left out, nothing changes.
+             */
+            remember_product?: boolean | null;
+            /**
              * @description Your own code for it, up to 100 characters. Left out, one already
              *     saved keeps its own; empty takes it away.
              */
@@ -7704,6 +7710,11 @@ export interface components {
             filament_id: string | null;
             /** @description Brand, material and color, such as "Bambu Lab PLA Jade White". */
             filament_name: string | null;
+            /**
+             * @description Whether it says which Etsy listing it was, so its product can be
+             *     remembered for the listing's next orders.
+             */
+            from_listing: boolean;
             /** Format: uuid */
             id: string;
             /**
@@ -7748,6 +7759,11 @@ export interface components {
             product_option_id: string | null;
             /** Format: int32 */
             quantity: number;
+            /**
+             * Format: uuid
+             * @description The product option remembered for its listing and options, if any.
+             */
+            remembered_option_id: string | null;
             /** @description Your own code for it, such as an Etsy listing's SKU. */
             sku: string | null;
             /** Format: double */

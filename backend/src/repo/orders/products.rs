@@ -502,3 +502,80 @@ pub async fn delete_product(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
     tx.commit().await?;
     Ok(())
 }
+
+/// The product option an item sold elsewhere is, and how it's printed.
+#[derive(sqlx::FromRow)]
+pub struct SoldAs {
+    pub option_id: Uuid,
+    pub sku: Option<String>,
+    pub filament_id: Option<Uuid>,
+    pub model_id: Option<Uuid>,
+    pub plates: i32,
+}
+
+/// What an item sold elsewhere is here: the option remembered for its
+/// listing, since someone picked that, else the one with its SKU.
+pub async fn sold_as(
+    pool: &Db,
+    me: Uuid,
+    source_item: Option<&str>,
+    sku: Option<&str>,
+) -> AppResult<Option<SoldAs>> {
+    let find = |by: &str, value: String| {
+        q(format!(
+            "SELECT o.id AS option_id, o.sku, o.filament_id, p.model_id, p.plates \
+             FROM product_options o JOIN products p ON p.id = o.product_id \
+             WHERE o.owner_id = $1 AND {by}"
+        ))
+        .bind(me)
+        .bind(value)
+    };
+    if let Some(s) = source_item {
+        let remembered = "o.id = (SELECT s.option_id FROM product_sources s \
+                          WHERE s.owner_id = $1 AND s.source_item = $2)";
+        if let Some(found) = pool.opt(find(remembered, s.to_string())).await? {
+            return Ok(Some(found));
+        }
+    }
+    match sku {
+        Some(s) => Ok(pool.opt(find("o.sku_key = $2", sku_key(s))).await?),
+        None => Ok(None),
+    }
+}
+
+/// Keeps a saved item's product for the next orders of its listing, or
+/// forgets it when `on` is false.
+pub(super) async fn remember(tx: &mut Tx, me: Uuid, item: Uuid, on: bool) -> AppResult<()> {
+    let (source, option): (Option<String>, Option<Uuid>) = tx
+        .one(q("SELECT source_item, product_option_id FROM order_items WHERE id = $1").bind(item))
+        .await?;
+    let Some(source) = source else {
+        return Err(AppError::BadRequest(
+            "this item doesn't say which listing it was, so its product can't be remembered".into(),
+        ));
+    };
+    if on && option.is_none() {
+        return Err(AppError::BadRequest(
+            "pick the item's product before remembering it".into(),
+        ));
+    }
+    tx.run(
+        q("DELETE FROM product_sources WHERE owner_id = $1 AND source_item = $2")
+            .bind(me)
+            .bind(source.clone()),
+    )
+    .await?;
+    if on {
+        tx.run(
+            q(
+                "INSERT INTO product_sources (owner_id, source_item, option_id) \
+               VALUES ($1, $2, $3)",
+            )
+            .bind(me)
+            .bind(source)
+            .bind(option),
+        )
+        .await?;
+    }
+    Ok(())
+}

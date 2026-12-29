@@ -536,6 +536,90 @@ describe('an item sold from a product', () => {
 	});
 });
 
+describe("remembering an Etsy listing's product", () => {
+	afterEach(() => {
+		session.user = null;
+		vi.unstubAllGlobals();
+	});
+
+	const products = [
+		{
+			id: 'p1',
+			name: 'Dragon',
+			model_id: null,
+			plates: 1,
+			currency: 'USD',
+			archived_at: null,
+			options: [
+				{ id: 'o1', name: 'Blue', sku: null, price: 12, quantity_prices: [] },
+				{ id: 'o2', name: 'Red', sku: null, price: 13, quantity_prices: [] }
+			]
+		}
+	];
+	/** A saved order whose item came from an Etsy listing. */
+	function open(item: Record<string, unknown>) {
+		where.params.id = 'o1';
+		session.user = { id: 'u1', username: 'me', role: 'admin' } as never;
+		const one = { status: 200, body: { ...order(1, 'confirmed'), items: [{ ...LINE, ...item }] } };
+		const asked = fakeServer(({ path }) => {
+			if (path === '/products') return products;
+			if (path === '/orders/o1') return one;
+			if (path.startsWith('/settings')) return { default_currency: 'USD' };
+			return [];
+		});
+		render(Page);
+		return asked;
+	}
+	const LINE = {
+		id: 'i1',
+		description: 'Dragon, shiny',
+		quantity: 1,
+		plates: 1,
+		unit_price: 9,
+		printed: 0,
+		plates_printed: 0,
+		printed_by_hand: 0,
+		prints: [],
+		taxable: true,
+		from_listing: true,
+		product_option_id: null,
+		remembered_option_id: null
+	};
+	const box = () =>
+		screen.queryByRole('checkbox', { name: /Use it for this Etsy listing/ }) as HTMLInputElement;
+	const sentItem = (asked: { method: string; body: unknown }[]) =>
+		(asked.find((a) => a.method === 'PUT')!.body as { items: Record<string, unknown>[] }).items[0];
+
+	it('is offered once a product is picked, and sent when ticked', async () => {
+		const asked = open({});
+		const user = userEvent.setup();
+		const picker = await screen.findByRole('combobox', { name: 'Product' });
+		expect(box()).toBeNull();
+		await user.type(picker, 'red{Enter}');
+		expect(box().checked).toBe(false);
+		await user.click(box());
+		await user.click(screen.getByRole('button', { name: 'Save changes' }));
+		await waitFor(() => expect(asked.some((a) => a.method === 'PUT')).toBe(true));
+		expect(sentItem(asked)).toMatchObject({ product_option_id: 'o2', remember_product: true });
+	});
+
+	it('is ticked for the one remembered, and forgets it', async () => {
+		const asked = open({ product_option_id: 'o1', remembered_option_id: 'o1' });
+		const user = userEvent.setup();
+		await waitFor(() => expect(box()?.checked).toBe(true));
+		await user.click(box());
+		await user.click(screen.getByRole('button', { name: 'Save changes' }));
+		await waitFor(() => expect(asked.some((a) => a.method === 'PUT')).toBe(true));
+		expect(sentItem(asked).remember_product).toBe(false);
+	});
+
+	it('is not there for an item typed in by hand', async () => {
+		open({ from_listing: false, product_option_id: 'o1' });
+		await screen.findByRole('combobox', { name: 'Product' });
+		expect(box()).toBeNull();
+	});
+});
+
 describe('saving an item as a product', () => {
 	afterEach(() => {
 		session.user = null;

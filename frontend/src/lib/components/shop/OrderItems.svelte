@@ -109,7 +109,10 @@
 		const to = choiceOf(id);
 		if (to) fillItem(item, to, choiceOf(item.product_option_id), draft.currency);
 		// The item stays as it is, no longer the product's.
-		else item.product_option_id = null;
+		else {
+			item.product_option_id = null;
+			item.remember_product = undefined;
+		}
 	}
 
 	// The item being saved as a product, and why one was refused.
@@ -195,6 +198,25 @@
 							disabled={!write}
 							class="mt-1 w-full"
 						/>
+						{#if saved?.from_listing && item.product_option_id}
+							{@const kept = saved.remembered_option_id === item.product_option_id}
+							<span class="mt-1.5 flex items-center gap-1">
+								<label class="flex items-center gap-2 text-sm">
+									<input
+										type="checkbox"
+										class="size-4 shrink-0 rounded accent-accent-600"
+										checked={item.remember_product ?? kept}
+										onchange={(e) => {
+											// As it was, there's nothing to save.
+											const on = e.currentTarget.checked;
+											item.remember_product = on === kept ? undefined : on;
+										}}
+									/>
+									Use it for this Etsy listing's next orders
+								</label>
+								<Help id="order.remember" label="Use it for this Etsy listing's next orders" />
+							</span>
+						{/if}
 					</div>
 				{/if}
 				<div class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_5rem_7rem_auto] sm:items-end">

@@ -19,6 +19,8 @@ function line(
 		sku: null,
 		product_option_id: null,
 		product_id: null,
+		from_listing: false,
+		remembered_option_id: null,
 		filament_id: null,
 		filament_name: null,
 		color_hex: null,

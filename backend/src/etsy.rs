@@ -921,7 +921,21 @@ fn item(t: &Transaction) -> NewOrderLine {
         sku: some(&t.sku).map(|s| clip(&s, 100)),
         source_item: source_item(t),
         product_option_id: None,
+        remember_product: None,
     }
+}
+
+/// Sells an item from the shop's product it is, if it's one: how it's
+/// printed comes from the product, its name and price stay Etsy's.
+async fn sell(pool: &Db, me: Uuid, i: &mut NewOrderLine) -> AppResult<()> {
+    let found = orders::sold_as(pool, me, i.source_item.as_deref(), i.sku.as_deref()).await?;
+    let Some(p) = found else { return Ok(()) };
+    i.product_option_id = Some(Some(p.option_id));
+    i.model_id = p.model_id;
+    i.filament_id = p.filament_id;
+    i.plates = Some(p.plates);
+    i.sku = i.sku.take().or(p.sku);
+    Ok(())
 }
 
 /// Etsy's property for what a buyer typed on a listing that asks for it.
@@ -954,6 +968,9 @@ async fn add(pool: &Db, me: Uuid, r: &Receipt) -> AppResult<()> {
     let customer = buyer(pool, me, r).await?;
     let address_id = address(pool, me, customer, r).await?;
     let mut items: Vec<NewOrderLine> = r.transactions.iter().map(item).collect();
+    for i in &mut items {
+        sell(pool, me, i).await?;
+    }
     let wrap = dec(&r.gift_wrap_price);
     if wrap > Decimal::ZERO {
         items.push(NewOrderLine {
@@ -969,6 +986,7 @@ async fn add(pool: &Db, me: Uuid, r: &Receipt) -> AppResult<()> {
             sku: None,
             source_item: None,
             product_option_id: None,
+            remember_product: None,
         });
     }
     let shipment = r.shipment();

@@ -26,6 +26,7 @@ struct CleanItem {
     source_item: Option<String>,
     /// None leaves it as it is.
     product_option_id: Option<Option<Uuid>>,
+    remember_product: Option<bool>,
 }
 
 /// The most plates a piece of an item is printed on.
@@ -60,6 +61,7 @@ fn clean_item(i: &NewOrderLine) -> AppResult<CleanItem> {
         },
         source_item: i.source_item.clone(),
         product_option_id: i.product_option_id,
+        remember_product: i.remember_product,
     })
 }
 
@@ -426,6 +428,9 @@ pub(super) async fn write(
                     .bind(i.product_option_id.flatten()),
                 )
                 .await?;
+                if let Some(on) = i.remember_product {
+                    products::remember(tx, me, item, on).await?;
+                }
             }
             None => {
                 let item = new_id();
