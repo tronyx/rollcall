@@ -4,9 +4,14 @@ import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { NewOrder, OrderTax, OrderTotals, TaxRate } from '#lib/api/types.ts';
-import { fakeServer, refusal } from '#lib/testing/server.ts';
+import { type Asked, fakeServer as server, refusal } from '#lib/testing/server.ts';
 import { session } from '#lib/state/session.svelte.ts';
 import Page from './+page.svelte';
+
+/** The filament the order needs, for its card: none unless a test says. */
+const noFilament = { filaments: [], uncounted: [], more_colors: false };
+const fakeServer = (answer: (asked: Asked) => unknown) =>
+	server((a) => (/^\/orders\/[^/]+\/filament$/.test(a.path) ? noFilament : answer(a)));
 
 vi.mock('$app/paths', () => ({ resolve: (p: string) => p, asset: (p: string) => p }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn(), beforeNavigate: vi.fn() }));

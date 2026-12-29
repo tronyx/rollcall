@@ -46,6 +46,7 @@ mod printers;
 mod printers_bambu;
 mod prints;
 mod products;
+mod promised;
 mod queue;
 mod queue_orders;
 mod rates;

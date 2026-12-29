@@ -2,10 +2,15 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fakeServer, refusal } from '#lib/testing/server.ts';
+import { type Asked, fakeServer as server, refusal } from '#lib/testing/server.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
 import Page from './+page.svelte';
+
+/** The filament an order needs, for its card. */
+let needs: object = { filaments: [], uncounted: [], more_colors: false };
+const fakeServer = (answer: (asked: Asked) => unknown) =>
+	server((a) => (/^\/orders\/[^/]+\/filament$/.test(a.path) ? needs : answer(a)));
 
 vi.mock('$app/paths', () => ({ resolve: (p: string) => p, asset: (p: string) => p }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn(), beforeNavigate: vi.fn() }));
@@ -781,5 +786,46 @@ describe("what's printed, on the items", () => {
 		expect(await screen.findByText('Everything on this order is printed.')).toBeTruthy();
 		expect(screen.getAllByRole('checkbox', { name: 'Dragon printed' })).toHaveLength(1);
 		expect(screen.queryByText('Unsaved changes')).toBeNull();
+	});
+});
+
+describe('the filament an order needs', () => {
+	const none = needs;
+	afterEach(() => {
+		needs = none;
+		vi.unstubAllGlobals();
+	});
+
+	it('is on a saved order, and not asked for a new one', async () => {
+		where.params.id = 'o1';
+		needs = {
+			...none,
+			filaments: [
+				{
+					filament_id: 'f1',
+					name: 'Prusament PLA Black',
+					color_hex: null,
+					needed_g: 80,
+					on_hand_g: 60,
+					other_orders_g: 0,
+					short_g: 20
+				}
+			]
+		};
+		const asked = fakeServer(({ path }) => {
+			if (path === '/orders/o1') return { status: 200, body: order(2, 'confirmed') };
+			if (path.startsWith('/settings')) return { default_currency: 'USD' };
+			return [];
+		});
+		const { unmount } = render(Page);
+		const card = await screen.findByRole('region', { name: 'Filament' });
+		expect(within(card).getByText('20 g short')).toBeTruthy();
+		unmount();
+
+		asked.length = 0;
+		where.params.id = 'new';
+		render(Page);
+		await screen.findByRole('heading', { name: 'New order' });
+		expect(asked.some((a) => a.path.endsWith('/filament'))).toBe(false);
 	});
 });

@@ -130,6 +130,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
             .routes(routes!(unarchive))
             .routes(routes!(set_status))
             .routes(routes!(history))
+            .routes(routes!(order_filament))
             .routes(routes!(refresh_details))
             .routes(routes!(link_print))
             .routes(routes!(print_suggestions))
@@ -532,6 +533,26 @@ async fn show(
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<Order>> {
     Ok(Json(orders::get(&s.pool, shop.id(), id).await?))
+}
+
+#[utoipa::path(
+    get,
+    path = "/orders/{id}/filament",
+    summary = "The filament an order still needs, and whether there's enough",
+    description = "Worked out from what its items' models take when sliced, for the pieces not \
+                   printed yet, beside what's on hand and what the shop's other confirmed and \
+                   printing orders need. No spool is set aside. Empty once the order is past \
+                   Printing.",
+    responses((status = 200, body = crate::models::OrderFilament)),
+)]
+async fn order_filament(
+    State(s): State<AppState>,
+    shop: InShop,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<crate::models::OrderFilament>> {
+    Ok(Json(
+        orders::filament(&s.pool, &s.uploads, &s.library, shop.id(), id).await?,
+    ))
 }
 
 #[utoipa::path(

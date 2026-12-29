@@ -2820,6 +2820,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/orders/{id}/filament": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The filament an order still needs, and whether there's enough
+         * @description Worked out from what its items' models take when sliced, for the pieces not printed yet, beside what's on hand and what the shop's other confirmed and printing orders need. No spool is set aside. Empty once the order is past Printing.
+         */
+        get: operations["orders_order_filament"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/orders/{id}/history": {
         parameters: {
             query?: never;
@@ -5816,6 +5836,33 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
+        /** @description A filament an order still needs, in grams. */
+        FilamentNeed: {
+            color_hex: string | null;
+            /** Format: uuid */
+            filament_id: string;
+            name: string;
+            /**
+             * Format: double
+             * @description For the pieces still to print.
+             */
+            needed_g: number;
+            /**
+             * Format: double
+             * @description On the shop's spools not used up.
+             */
+            on_hand_g: number;
+            /**
+             * Format: double
+             * @description What the shop's other confirmed and printing orders still need.
+             */
+            other_orders_g: number;
+            /**
+             * Format: double
+             * @description How much more all of them need than there is, or 0.
+             */
+            short_g: number;
+        };
         /** @description `GET /api/filaments/{id}/prices`. */
         FilamentPrices: {
             /** @description By currency code. */
@@ -7662,6 +7709,17 @@ export interface components {
             note: string | null;
             status: components["schemas"]["OrderStatus"];
         };
+        /** @description `GET /api/orders/{id}/filament`. */
+        OrderFilament: {
+            filaments: components["schemas"]["FilamentNeed"][];
+            /**
+             * @description A model here prints in more filaments than its item's one, and the
+             *     others aren't counted.
+             */
+            more_colors: boolean;
+            /** @description Items left out, and why. */
+            uncounted: components["schemas"]["UncountedItem"][];
+        };
         /** @description One filament in an order. */
         OrderItem: {
             brand_name: string | null;
@@ -8948,13 +9006,19 @@ export interface components {
             /** @description "Bambu Lab PLA Black". */
             name: string;
             /**
+             * Format: double
+             * @description Grams your shop's confirmed and printing orders still need.
+             */
+            promised_g: number;
+            /**
              * @description The same in words: "1 of 2 spools left", "about 9 days left at 32 g
              *     a day".
              */
             reason: string;
             /**
-             * @description Why it's here: `count` (fewer spools than you keep), `days` (runs
-             *     out soon at the pace it's used), or both.
+             * @description Why it's here, one or more of: `count` (fewer spools than you keep),
+             *     `days` (runs out soon at the pace it's used) and `orders` (your
+             *     shop's open orders need more than there is).
              */
             reasons: string[];
             /**
@@ -10306,6 +10370,18 @@ export interface components {
             /** Format: date-time */
             verified_at: string | null;
         };
+        /** @description An item whose filament can't be worked out. */
+        UncountedItem: {
+            description: string;
+            /** Format: uuid */
+            order_item_id: string;
+            reason: components["schemas"]["UncountedReason"];
+        };
+        /**
+         * @description Why an order's item isn't in the filament the order needs.
+         * @enum {string}
+         */
+        UncountedReason: "no_model" | "not_sliced" | "no_filament";
         /**
          * @description Why an order has no tax.
          * @enum {string}
@@ -15973,6 +16049,29 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Order"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_order_filament: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderFilament"];
                 };
             };
             default: components["responses"]["Error"];

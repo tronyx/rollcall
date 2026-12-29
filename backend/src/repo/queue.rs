@@ -604,7 +604,7 @@ fn one_copy(
 }
 
 /// A material as both a spool and a 3MF name it: `pla` for "PLA".
-fn material_key(m: &str) -> String {
+pub(crate) fn material_key(m: &str) -> String {
     m.trim().to_uppercase()
 }
 

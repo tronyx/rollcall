@@ -3528,6 +3528,54 @@
         ],
         "description": "A filament product joined with its brand and material names."
       },
+      "FilamentNeed": {
+        "description": "A filament an order still needs, in grams.",
+        "properties": {
+          "color_hex": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "filament_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "needed_g": {
+            "description": "For the pieces still to print.",
+            "format": "double",
+            "type": "number"
+          },
+          "on_hand_g": {
+            "description": "On the shop's spools not used up.",
+            "format": "double",
+            "type": "number"
+          },
+          "other_orders_g": {
+            "description": "What the shop's other confirmed and printing orders still need.",
+            "format": "double",
+            "type": "number"
+          },
+          "short_g": {
+            "description": "How much more all of them need than there is, or 0.",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "color_hex",
+          "filament_id",
+          "name",
+          "needed_g",
+          "on_hand_g",
+          "other_orders_g",
+          "short_g"
+        ],
+        "type": "object"
+      },
       "FilamentPrices": {
         "description": "`GET /api/filaments/{id}/prices`.",
         "properties": {
@@ -8028,6 +8076,34 @@
         ],
         "type": "object"
       },
+      "OrderFilament": {
+        "description": "`GET /api/orders/{id}/filament`.",
+        "properties": {
+          "filaments": {
+            "items": {
+              "$ref": "#/components/schemas/FilamentNeed"
+            },
+            "type": "array"
+          },
+          "more_colors": {
+            "description": "A model here prints in more filaments than its item's one, and the\nothers aren't counted.",
+            "type": "boolean"
+          },
+          "uncounted": {
+            "description": "Items left out, and why.",
+            "items": {
+              "$ref": "#/components/schemas/UncountedItem"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "filaments",
+          "more_colors",
+          "uncounted"
+        ],
+        "type": "object"
+      },
       "OrderItem": {
         "description": "One filament in an order.",
         "properties": {
@@ -11124,12 +11200,17 @@
             "description": "\"Bambu Lab PLA Black\".",
             "type": "string"
           },
+          "promised_g": {
+            "description": "Grams your shop's confirmed and printing orders still need.",
+            "format": "double",
+            "type": "number"
+          },
           "reason": {
             "description": "The same in words: \"1 of 2 spools left\", \"about 9 days left at 32 g\na day\".",
             "type": "string"
           },
           "reasons": {
-            "description": "Why it's here: `count` (fewer spools than you keep), `days` (runs\nout soon at the pace it's used), or both.",
+            "description": "Why it's here, one or more of: `count` (fewer spools than you keep),\n`days` (runs out soon at the pace it's used) and `orders` (your\nshop's open orders need more than there is).",
             "items": {
               "type": "string"
             },
@@ -11165,6 +11246,7 @@
           "grams_left",
           "grams_per_day",
           "name",
+          "promised_g",
           "reason",
           "reasons",
           "reorder_below",
@@ -14467,6 +14549,36 @@
           "verified_at"
         ],
         "type": "object"
+      },
+      "UncountedItem": {
+        "description": "An item whose filament can't be worked out.",
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "order_item_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/UncountedReason"
+          }
+        },
+        "required": [
+          "description",
+          "order_item_id",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "UncountedReason": {
+        "description": "Why an order's item isn't in the filament the order needs.",
+        "enum": [
+          "no_model",
+          "not_sliced",
+          "no_filament"
+        ],
+        "type": "string"
       },
       "UntaxedReason": {
         "description": "Why an order has no tax.",
@@ -25699,6 +25811,54 @@
           }
         ],
         "summary": "Email an order's invoice or quote to a customer",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/{id}/filament": {
+      "get": {
+        "description": "Worked out from what its items' models take when sliced, for the pieces not printed yet, beside what's on hand and what the shop's other confirmed and printing orders need. No spool is set aside. Empty once the order is past Printing.",
+        "operationId": "orders_order_filament",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderFilament"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "The filament an order still needs, and whether there's enough",
         "tags": [
           "Orders"
         ]
