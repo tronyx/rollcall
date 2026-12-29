@@ -319,6 +319,13 @@ async fn run(
             End::Failed
         }
     };
+    // The tunnel could be ended from the moment it was on the list, so
+    // that may have happened during the lookup. A restore can end it and
+    // take its key: the reason it was ended with is the one that counts.
+    let end = match end {
+        End::NoKey | End::Failed => place.ended.try_recv().map_or(end, End::Ours),
+        end => end,
+    };
 
     // Off the list first, so nothing waits for the goodbye to know.
     place.leave();

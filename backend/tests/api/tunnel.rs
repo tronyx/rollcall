@@ -549,6 +549,60 @@ async fn a_silent_helper_is_gone_after_the_timeout() {
     alive.stop().await;
 }
 
+/// A tunnel that is on the list of the connected ones while its key is
+/// still being looked up again: every connection of the pool is held, so
+/// the lookup waits until one is let go. The helper's id, its socket, and
+/// the held connections.
+async fn waiting_for_its_key() -> (
+    AppState,
+    Uuid,
+    common::fake_helper::Socket,
+    Vec<rollcall::db::Tx>,
+) {
+    let (st, _, id, key, url) = setup().await;
+    let mut socket = dial(&url, Some(&key)).await.unwrap();
+    let mut held = Vec::new();
+    for _ in 0..st.pool.pool_stats().2 {
+        held.push(st.pool.begin().await.unwrap());
+    }
+    socket.send(hello_frame(1)).await.unwrap();
+    soon("on the list", || st.helpers.connected(id)).await;
+    (st, id, socket, held)
+}
+
+/// A restore closes every tunnel while one still waits for its key to be
+/// looked up again, and the backup doesn't have that key. The helper is
+/// told of the restore, not that it was removed.
+#[tokio::test]
+async fn a_restore_while_the_key_is_looked_up_says_so() {
+    let (st, id, mut socket, mut held) = waiting_for_its_key().await;
+    let mut restore = held.pop().unwrap();
+    let gone = rollcall::db::q("DELETE FROM helpers WHERE id = $1").bind(id);
+    assert_eq!(restore.run(gone).await.unwrap(), 1);
+    st.helpers.close_all();
+    // Only now can the lookup go on, and it finds nothing.
+    restore.commit().await.unwrap();
+    let closed = close_of(&mut socket).await;
+    assert_eq!(closed.map(|(code, _)| code), Some(1012));
+    assert!(!st.helpers.connected(id));
+}
+
+/// The same when the lookup fails.
+#[tokio::test]
+async fn a_restore_while_the_key_lookup_fails_says_so() {
+    let (st, id, mut socket, held) = waiting_for_its_key().await;
+    st.helpers.close_all();
+    // A closed pool gives the lookup an error. Closing it waits for the
+    // held connections, so that is done beside the test.
+    let pool = st.pool.clone();
+    let closing = tokio::spawn(async move { pool.close().await });
+    let closed = close_of(&mut socket).await;
+    assert_eq!(closed.map(|(code, _)| code), Some(1012));
+    assert!(!st.helpers.connected(id));
+    drop(held);
+    closing.await.unwrap();
+}
+
 #[tokio::test]
 async fn a_restore_without_the_key_closes_the_tunnel() {
     let st = state(test_db().await);
@@ -569,6 +623,16 @@ async fn a_restore_without_the_key_closes_the_tunnel() {
         st.helpers.connected(kept) && st.helpers.connected(later)
     })
     .await;
+    // On the list, a tunnel still has its key looked up once more. What the
+    // helper said it is is kept after that, so these two are past it: a
+    // lookup that only runs once the restore is saved finds no key.
+    for id in [kept, later] {
+        let until = tokio::time::Instant::now() + Duration::from_secs(10);
+        while shown(&admin, id).await["version"].is_null() {
+            assert!(tokio::time::Instant::now() < until, "{id} said nothing");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
 
     let (status, r) = call(
         &admin,
