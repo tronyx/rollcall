@@ -21,7 +21,7 @@ If you sell what you print, Rollcall can keep your orders and customers next to 
 - **Due**: the day it should go out, or for one you drop off, the day you drop it off. An open order past it shows its date in red.
 - **Sold on** and **Its order number there**: where the order came from, such as Etsy or a craft fair, and its number on that site.
 - **Items**: what you're making. Each has a description, how many and the price of each, and, if you like, the filament and the [model](models.md) it uses. While you type the description, items from your earlier orders are suggested, with their last price; picking one fills in that price if the item has none yet.
-- **Discount**, **Shipping charged** and **Tax**, in the order's **Currency** (yours from [Settings](settings.md) to start with). The discount can be as much as the whole order, shipping and tax included, which makes the order free.
+- **Discount**, **Shipping charged** and **Tax**, in the order's **Currency** (yours from [Settings](settings.md) to start with). The discount can be as much as the whole order, shipping and tax included, which makes the order free. With [tax](#-tax) turned on, **Tax** is picked from your saved rates instead of typed.
 - **Delivery**: how it reaches the customer. **Ship** sends it with a carrier, **Pickup** is for a customer who collects it, and **Delivery** is for one you drop off. New orders ship unless you pick another. Orders from before there was a choice ship, except ones waiting for pickup or with Pickup as their carrier, which are picked up.
 - **Carrier** and **Tracking number**, for an order that ships. They're hidden for one that's picked up or dropped off, and kept if you switch back. The invoice gives the tracking number only for an order that ships.
 - **Notes** (just for you), and a **Note on the invoice** in place of your usual one.
@@ -30,7 +30,7 @@ If you sell what you print, Rollcall can keep your orders and customers next to 
 
 Once an order is saved, each item has a **Printed** box: tick it when the item is done. Untick it to take that back.
 
-The card on the right adds it up: the items, less the discount, plus shipping and tax, is the **Total**. Below it, **Printed** counts the pieces made so far, **Filament and power** is what the prints linked to the order cost, and **Made** is the items, less the discount and that cost. Shipping and tax pass through, so they don't count toward what you made.
+The card on the right adds it up: the items, less the discount, plus shipping and tax, is the **Total**. Tax inside the prices isn't added again: the card shows it under the total, such as **Includes VAT (20%)**. Below it, **Printed** counts the pieces made so far, **Filament and power** is what the prints linked to the order cost, and **Made** is the items, less the discount and that cost. Shipping and tax pass through, so they don't count toward what you made.
 
 ## 🚦 Status
 
@@ -63,13 +63,66 @@ Each of the buttons that complete an order asks first if some pieces aren't mark
 
 ## 💵 Payments
 
-The **Payments** card on an order lists what the customer has paid and been refunded, with the **Paid** total (less refunds) and the **Balance due**. **+ Add payment** records another: the amount (what's still owed, to start with), how it was paid, the day and a note. **+ Add refund** records money given back, up to what was paid: the order owes it again, so lower the total too when the customer keeps less. **Void** takes a payment or refund off the balance. It stays on the card, struck through, with who voided it and when, and the invoice leaves it out. A payment that a refund came out of can't be voided until the refund is. A customer can pay for part of an order now and the rest later, such as two items up front and a third they asked for a week after. Adding an item leaves the balance owing until it's paid.
+The **Payments** card on an order lists what the customer has paid and been refunded, with the **Paid** total (less refunds) and the **Balance due**. **+ Add payment** records another: the amount (what's still owed, to start with), how it was paid, the day and a note. **+ Add refund** records money given back, up to what was paid: the order owes it again, so lower the total too when the customer keeps less. Once an order is invoiced, a [credit note](#credit-notes) is the better way: it takes the items back and refunds them in one step, and the invoice stays as it was. **Void** takes a payment or refund off the balance. It stays on the card, struck through, with who voided it and when, and the invoice leaves it out. A payment that a refund came out of can't be voided until the refund is. A customer can pay for part of an order now and the rest later, such as two items up front and a third they asked for a week after. Adding an item leaves the balance owing until it's paid.
 
 An order shows **Paid** once its payments cover the total, and **Part paid** before that, on the order and in the list. The **Sales report** counts what is still owed as not paid yet. Orders ticked **Paid** before payments came along became one payment of their total, on the day they were ticked.
 
 ### Payment methods
 
 Under **Settings › Shop**, **Payment methods** lists how customers can pay you, such as Venmo, cash or card. Each has a name, details the customer needs (a username, an email, who to make checks out to), and a surcharge if paying that way costs extra: a percent, a fixed amount, or both. Mark the ones you'd rather be paid with **Recommended**, and untick **Show on invoices and quotes** to keep one off them. The names are offered when you add a payment. Deleting a method keeps the payments made with it.
+
+## 🧾 Tax
+
+Rollcall can work out the tax on your orders from rates you keep, instead of you typing it on each one. It's off to start with, and each order has the one **Tax** amount you type. Leave it off if you aren't registered to collect tax.
+
+Rollcall adds up tax with the rates and choices you enter. It doesn't know if they're right for you, and it isn't tax advice. Check them with your tax authority or an accountant before you charge or file.
+
+### Tax rates
+
+Under **Settings › Shop**, **Tax**, tick **Work out tax from saved rates**. Then fill in where you're registered to collect tax, and your tax ID with what it's called there (such as **VAT number**). Your invoices print it.
+
+**+ Add tax rate** keeps a rate:
+
+- **Name**: your own, such as "Austin, TX" or "Craft fair".
+- **Shown on invoices as**: what customers see, such as Sales tax, VAT or GST.
+- **Parts**: one to eight, each with a name and a percent, such as a state, a county, a city and a transit district. The rate is the parts added up.
+- **Where it applies**: a country, a state or region, and postcode beginnings. An order going there is offered the rate. A rate with none of them is only picked by hand.
+- **Prices include this tax**, as VAT prices usually do. **Tax on shipping**, where shipping is taxed too. **Each part rounded on its own**, for taxes such as Canada's GST and Quebec's QST. **The rate for orders picked up from you**.
+- **I checked this rate today**: each rate says the day you last checked it with your tax authority.
+
+A rate no order has used can be deleted. One that has been used is archived instead: new orders no longer offer it, and the orders that used it keep it.
+
+### An order's tax
+
+With tax on, a new order takes the rate its address suggests (or the pickup rate), and says when no saved rate covers the address. **Tax** on the order can also be:
+
+- another of your saved rates;
+- **A rate for this order only**, typed in;
+- **No tax**, with why: bought to resell; a charity, school or government; sent where you aren't registered; not registered for tax; export; a business in another EU country; reverse charge; or another reason you write down;
+- **Type the tax**, an amount of your own. **Go back to the calculated tax** undoes that.
+
+Tax on shipping and Prices include tax can be turned on or off for one order, and an item's **Taxed** box leaves it out of the tax. The totals show the tax by name and rate, such as **Sales tax (8.25%)**, as the server works them out.
+
+An order keeps its own copy of its rate, so changing a saved rate changes no order. When the saved rate has changed since, the order says so, such as "Austin, TX is now 8.5%. This order uses 8.25%.", with **Use the new rate**. The order's **History** notes each change to its tax.
+
+### Customers who don't pay tax
+
+On a customer's form, **Tax** says whether they pay it:
+
+- **No, tax exempt**: why (bought to resell, a charity, a school or government, or other), the certificate number, the state or region it counts in (empty for anywhere), and the last day it counts.
+- **No, reverse charge**: a business elsewhere that pays the VAT itself. Give their VAT number.
+
+Their tax ID (EIN, VAT or GST number) goes beside it. A new order for an exempt customer starts with no tax, the reason, and the certificate number as its note. Sent outside the exemption's region, or once it has ended, the order suggests the usual rate and says why. A reverse-charge or EU business sale prints the customer's VAT number beside yours.
+
+### Credit notes
+
+Once an order is invoiced, its prices, discount, shipping and tax stay as they were invoiced. To give some of it back, **+ Take back** on the order's **Credit notes** card makes a credit note for:
+
+- items, how many of each, and the shipping;
+- an amount, tax included, such as money off for a late order;
+- the tax alone, such as for an exemption certificate that came late.
+
+The tax comes from the order's rate. Where you typed the order's tax, it's estimated, and you can say what it was. **Refund the money** records the refund in the same step, at most what was paid, so the balance stays right; untick it to only lower what the order comes to. Each credit note has a number of its own (CN-1, CN-2), a reason and a day, and a page that names the invoice, to print or download as a PDF. The invoice lists its credit notes, and the order's **History** shows each one.
 
 ## 🧾 What's printed
 
@@ -90,6 +143,10 @@ With the [print queue](prints.md#-the-print-queue), **For your orders** on the q
 ## 🧾 Quotes and invoices
 
 **Quote** (for an order still at Quote) or **Invoice** opens a page made for printing: your customer's name and address, the items and the totals. On an invoice with payments, the total is followed by each payment and refund and then the **Balance due**, even when that's nothing. While something is owed (and on every quote), **Ways to pay** lists your payment methods shown on invoices, recommended ones first, with what each one's surcharge adds to the balance. **Download PDF** saves it as a PDF file, and **Print** opens your browser's print window. Each PDF you download or email is kept on the order: **Invoices sent** lists them, newest first, with who each was emailed to (or that it was downloaded), who gave it out and when. Click one to download the copy, exactly as the customer got it, whatever has changed on the order since. Backups keep them. The address under **Bill to** is the order's billing address, or where it ships when that's the same; when the two differ, a **Ship to** block shows where it goes. The order's notes stay off it.
+
+An invoice has a number of its own, given when the order is first confirmed and kept even if the order is cancelled later, so your invoices have no gaps and no number is used twice. It says "Invoice 7", with "Order #12" beside it, and so do its PDF and file name. Quotes take none.
+
+With tax worked out, an invoice words it as the order does: tax on top by name and rate (one line each for taxes rounded on their own), VAT inside the prices as **Includes VAT (20%)** with the total before VAT, items left out as **No tax**, and why an order has no tax, such as **Tax exempt: bought to resell** or **Reverse charge**. An order with no tax because you aren't registered says nothing about tax. A quote says the day its tax was worked out, and that it may change. With an ABN set, an Australian shop's invoices are titled **Tax invoice**.
 
 Your business goes at the top: its logo, name and the details under it, with the customer under **Bill to**. A business customer is shown by its name, with the person to deal with there under it. Your note, such as "We appreciate your business!", goes at the bottom, or the order's own **Note on the invoice** when it has one. Set them under **Settings › Shop**, **Invoices and quotes**: **Choose a logo** takes a picture (PNG keeps a see-through background) and makes it small enough to keep.
 
@@ -146,6 +203,7 @@ Someone who accepts works in your shop instead of their own: the Shop menu says 
 Your Etsy orders can come into Rollcall by themselves. Every 15 minutes, Rollcall reads your shop's orders:
 
 - A new **paid** order becomes a **Confirmed** order here, already paid, with **Sold on** Etsy and its Etsy order number. Its buyer becomes a [customer](#-customers) (their next order finds them again) with their address as **Ship to**. A buyer whose email is that of a customer you added yourself becomes that customer, and a customer merged from two Etsy buyers is found by either. Each item keeps its title, its options (such as `Color: Blue`), how many and the price, with the SKU in its notes. Etsy's discount, shipping and tax, any gift wrap, the buyer's message (in **Notes**), the day it was bought (as **Ordered**) and the day it should ship by (as **Due**) come too.
+- An order sold to the US says Etsy collected its sales tax, as Etsy does there, and its invoice says "Sales tax, collected by Etsy". For orders sold elsewhere, who collected it isn't known.
 - New orders from Etsy ship. An order **shipped** on Etsy is marked shipped here, with its carrier and tracking number. One **cancelled** or fully refunded on Etsy is cancelled here.
 
 Nothing else on an order changes once it's in, so your own edits stay. An order only moves on when Etsy says something new: one you moved back from shipped stays where you put it, and one you archived stays archived. The first read goes back 90 days. Rollcall only reads your shop: it never changes anything on Etsy.
@@ -167,7 +225,7 @@ The shared secret and the sign-in are kept like Rollcall's other [saved password
 
 **Sales report** in the Shop's menu shows what your orders came to over the last 3, 6, 12 or 24 months, or all of them. An order counts once it's confirmed, in the month it was ordered; quotes and cancelled orders are left out.
 
-- **Sold**: what the orders came to, with shipping and tax, and how much of it isn't paid yet.
+- **Sold**: what the orders came to, with shipping, less what credit notes took back, and how much of it isn't paid yet. With **Without tax** ticked, tax is left out: tax on top, VAT inside the prices, and tax a marketplace collected. It's ticked to start with once you work tax out.
 - **Profit**: the items, less the discount and what the counted prints cost, over the orders that have prints counted. It says how many of the orders that is, such as "on 1 of 11 orders, after filament and power".
 - **Pieces sold**, **Average order**, the orders **Open now**, and the **Quotes waiting** with what they're worth.
 - **Sold by month**, as a chart or a table.
@@ -178,6 +236,18 @@ Amounts are in the currency most of your orders use. Orders in another currency 
 
 ![The Sales page: sold, made, pieces, average order, sold by month, best sellers, top customers and where it sold](images/sales.png)
 
+### Tax report
+
+The **Tax** tab beside **Sales** adds up a period's tax: a month, a quarter or a year (**Before** and **After** step through them), or dates of your own. Each currency has its own tables, with nothing converted:
+
+- **Summary**: all sales before tax, less marketplace sales and sales with no tax, the taxed sales, the tax collected, the tax refunded on credit notes, and **Tax you collected, to pay**.
+- **By place and tax**: taxed sales and their tax for each place and rate.
+- **No tax**: sales with no tax, by reason, with their notes (such as a certificate number).
+- **Tax a marketplace collected**, such as Etsy's. Keep the marketplace's own report for it.
+- **Check these**: orders to look at before you file, each linked: tax typed by hand, no way to tell who collected the tax, no tax and no reason, taxed with no address, or cancelled with money still on it.
+
+Sales count on the day they were ordered, credit notes on their own day; quotes and cancelled orders are left out. **Download CSV** saves one row per sale and per credit note, for your accountant or a spreadsheet. Keep the CSV you file with: changing an old order changes its period. It's a report from the rates and choices you entered, not a tax return.
+
 ## 🔌 In the API
 
-Orders and customers are in the [API](api.md) under `/api/orders` and `/api/customers`, and the Etsy connection under `/api/orders/etsy`. The setting only shows or hides the pages: the API works either way.
+Orders and customers are in the [API](api.md) under `/api/orders` and `/api/customers`, tax under `/api/orders/tax`, `/api/orders/tax-rates` and `/api/orders/tax-report`, and the Etsy connection under `/api/orders/etsy`. The setting only shows or hides the pages: the API works either way.
