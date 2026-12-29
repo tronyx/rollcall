@@ -51,6 +51,7 @@ mod retention;
 mod security;
 mod sharing;
 mod shelf;
+mod ship_with_tracking;
 mod shop_invites;
 mod shop_members;
 mod spool_tags;

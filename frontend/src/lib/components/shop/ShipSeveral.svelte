@@ -1,0 +1,119 @@
+<script lang="ts">
+	// Ships several orders at once: one carrier for all, a tracking number
+	// each (Enter moves to the next, so a scanner can fill them in), and the
+	// address to copy onto the label.
+	import { api, ApiError } from '#lib/api/client.ts';
+	import type { Order } from '#lib/api/types.ts';
+	import { addressLines, orderName } from '#lib/util/orders.ts';
+	import { untrack } from 'svelte';
+
+	let {
+		orders,
+		onclose,
+		ondone
+	}: {
+		orders: Order[];
+		onclose: () => void;
+		/** After they're shipped, or some were. */
+		ondone: () => void;
+	} = $props();
+
+	// The form starts from the orders as the panel opened: the first
+	// carrier one already has, and any tracking numbers they have.
+	let carrier = $state(untrack(() => orders.find((o) => o.carrier)?.carrier ?? ''));
+	let tracking = $state<Record<string, string>>(
+		untrack(() => Object.fromEntries(orders.map((o) => [o.id, o.tracking ?? ''])))
+	);
+	let busy = $state(false);
+	let error = $state<string | null>(null);
+	let copied = $state<string | null>(null);
+	let shipButton = $state<HTMLButtonElement>();
+	const inputs: HTMLInputElement[] = [];
+
+	function address(o: Order): string[] {
+		const who = o.customer_details;
+		if (!who?.address) return [];
+		return [...(who.company ? [who.company] : []), ...addressLines(who.address, who.name)];
+	}
+
+	async function copy(o: Order) {
+		await navigator.clipboard?.writeText(address(o).join('\n'));
+		copied = o.id;
+	}
+
+	/** Enter goes on to the next box, then to the button, instead of sending. */
+	function next(e: KeyboardEvent, i: number) {
+		if (e.key !== 'Enter') return;
+		e.preventDefault();
+		(inputs[i + 1] ?? shipButton)?.focus();
+	}
+
+	async function ship(e: SubmitEvent) {
+		e.preventDefault();
+		busy = true;
+		error = null;
+		let done = 0;
+		try {
+			for (const o of orders) {
+				await api.shipOrder(o.id, carrier.trim(), (tracking[o.id] ?? '').trim());
+				done += 1;
+			}
+			ondone();
+			onclose();
+		} catch (err) {
+			const why = err instanceof ApiError ? err.message : 'That didn’t go through.';
+			error = done ? `${done} shipped, then ${orderName(orders[done])} wasn’t: ${why}` : why;
+			if (done) ondone();
+		} finally {
+			busy = false;
+		}
+	}
+</script>
+
+<form class="card mb-4 space-y-3 p-4" aria-label="Ship orders" onsubmit={ship}>
+	<div class="flex flex-wrap items-end justify-between gap-3">
+		<h2 class="font-semibold">Ship {orders.length} {orders.length === 1 ? 'order' : 'orders'}</h2>
+		<label class="text-sm">
+			<span class="field-label">Carrier, for all</span>
+			<input class="field mt-1 w-48" maxlength="100" bind:value={carrier} />
+		</label>
+	</div>
+	<ul class="divide-y divide-slate-200 dark:divide-line-soft">
+		{#each orders as o, i (o.id)}
+			<li class="flex flex-wrap items-start gap-3 py-2 text-sm">
+				<div class="min-w-0 flex-1 basis-56">
+					<p class="font-semibold">
+						{orderName(o)}{o.customer_name ? ` · ${o.customer_name}` : ''}
+					</p>
+					{#each address(o) as line, n (n)}<p class="text-slate-600 dark:text-slate-300">
+							{line}
+						</p>{/each}
+					{#if address(o).length}
+						<button type="button" class="link-action" onclick={() => copy(o)}>
+							{copied === o.id ? 'Copied' : 'Copy address'}
+						</button>
+					{:else}
+						<p class="text-amber-700 dark:text-amber-400">No address on the order.</p>
+					{/if}
+				</div>
+				<label class="basis-56">
+					<span class="field-label">Tracking number for {orderName(o)}</span>
+					<input
+						class="field mt-1 w-full font-mono"
+						maxlength="200"
+						bind:value={tracking[o.id]}
+						bind:this={inputs[i]}
+						onkeydown={(e) => next(e, i)}
+					/>
+				</label>
+			</li>
+		{/each}
+	</ul>
+	{#if error}<p class="text-sm text-red-700 dark:text-red-400" role="alert">{error}</p>{/if}
+	<div class="flex gap-2">
+		<button type="submit" class="btn-primary" disabled={busy} bind:this={shipButton}>
+			Mark {orders.length} shipped
+		</button>
+		<button type="button" class="btn-outline" onclick={onclose}>Cancel</button>
+	</div>
+</form>

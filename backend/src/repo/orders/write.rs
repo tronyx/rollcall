@@ -636,8 +636,34 @@ pub async fn set_status(
     status: OrderStatus,
     note: Option<&str>,
 ) -> AppResult<Order> {
+    ship(pool, by, id, status, note, None, None).await
+}
+
+/// Moves the order on, and when it's shipped, with the carrier and
+/// tracking number it went with: each left out is kept, and a blank one
+/// cleared.
+pub async fn ship(
+    pool: &Db,
+    by: By,
+    id: Uuid,
+    status: OrderStatus,
+    note: Option<&str>,
+    carrier: Option<&str>,
+    tracking: Option<&str>,
+) -> AppResult<Order> {
     let me = by.shop;
     let note = text(note, "a note", 2000)?;
+    if (carrier.is_some() || tracking.is_some()) && status != OrderStatus::Shipped {
+        return Err(AppError::BadRequest(
+            "a carrier and tracking number go with shipped".into(),
+        ));
+    }
+    let carrier = carrier
+        .map(|c| text(Some(c), "the carrier", 100))
+        .transpose()?;
+    let tracking = tracking
+        .map(|c| text(Some(c), "the tracking number", 200))
+        .transpose()?;
     let mut tx = pool.begin().await?;
     lock_order(&mut tx, me, id).await?;
     let before: Option<OrderStatus> = tx
@@ -650,6 +676,25 @@ pub async fn set_status(
     let Some(before) = before else {
         return Err(AppError::NotFound("order"));
     };
+    if carrier.is_some() || tracking.is_some() {
+        let was = history::snapshot(&mut tx, id).await?;
+        tx.run(
+            q(
+                "UPDATE orders SET carrier = CASE WHEN $2 THEN $3 ELSE carrier END, \
+                 tracking = CASE WHEN $4 THEN $5 ELSE tracking END WHERE id = $1",
+            )
+            .bind(id)
+            .bind(carrier.is_some())
+            .bind(carrier.clone().flatten())
+            .bind(tracking.is_some())
+            .bind(tracking.clone().flatten()),
+        )
+        .await?;
+        let changes = history::diff(&was, &history::snapshot(&mut tx, id).await?);
+        if !changes.is_empty() {
+            history::record(&mut tx, by, "order", id, Some(id), "changed", changes).await?;
+        }
+    }
     if before != status || note.is_some() {
         let was = history::snapshot(&mut tx, id).await?;
         let at = now();
