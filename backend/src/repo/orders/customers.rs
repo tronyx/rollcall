@@ -266,6 +266,9 @@ struct OrderTotal {
     /// Paid less refunded, leaving out what was voided.
     #[sqlx(try_from = "OptDec")]
     paid: Option<Decimal>,
+    /// What its credit notes took back.
+    #[sqlx(try_from = "OptDec")]
+    credited: Option<Decimal>,
     ordered_on: Option<NaiveDate>,
     created_at: DateTime<Utc>,
 }
@@ -289,6 +292,7 @@ async fn with_orders(
                (SELECT sum(CASE WHEN p.kind = 'refund' THEN -p.amount ELSE p.amount END)
                 FROM order_payments p
                 WHERE p.order_id = o.id AND p.voided_at IS NULL) AS paid,
+               (SELECT sum(c.money) FROM order_credits c WHERE c.order_id = o.id) AS credited,
                o.ordered_on, o.created_at
         FROM orders o
         WHERE o.owner_id = $1 AND o.customer_id IS NOT NULL
@@ -314,9 +318,11 @@ async fn with_orders(
         if matches!(o.status, OrderStatus::Quote | OrderStatus::Cancelled) {
             continue;
         }
-        // As an order's own total: the items, less the discount, plus
-        // shipping and tax.
-        let total = (o.items.unwrap_or_default() - o.discount + o.shipping + o.tax).round_dp(2);
+        // As an order's own net_total: the items, less the discount, plus
+        // shipping and tax, less what its credit notes took back.
+        let total = (o.items.unwrap_or_default() - o.discount + o.shipping + o.tax
+            - o.credited.unwrap_or_default())
+        .round_dp(2);
         let got = o.paid.unwrap_or_default().round_dp(2);
         *spent
             .entry(o.customer_id)
