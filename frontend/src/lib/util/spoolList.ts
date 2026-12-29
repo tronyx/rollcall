@@ -11,7 +11,15 @@ export const SORTS: { value: SpoolSort; label: string }[] = [
 	{ value: 'color', label: 'Color' }
 ];
 
-const TEXT = ['q', 'material_family', 'brand_id', 'location_id', 'printer_id', 'color'] as const;
+const TEXT = [
+	'q',
+	'material',
+	'material_family',
+	'brand_id',
+	'location_id',
+	'printer_id',
+	'color'
+] as const;
 const FLAGS = [
 	'low_stock',
 	'include_empty',
@@ -194,6 +202,7 @@ export function sortSpools(spools: Spool[], sort: SpoolSort): Spool[] {
 export function filtering(f: SpoolFilter): boolean {
 	return !!(
 		f.q?.trim() ||
+		f.material ||
 		f.material_family ||
 		f.brand_id ||
 		f.location_id ||
@@ -257,5 +266,25 @@ export function saveCompact(compact: boolean) {
 		localStorage.setItem(VIEW_KEY, compact ? '1' : '0');
 	} catch {
 		// Private windows may refuse; the view still works for this visit.
+	}
+}
+
+const MATERIALS_KEY = 'rollcall.materials';
+
+/** Whether this browser last had the dashboard's materials open; null when never chosen. */
+export function savedMaterialsOpen(): boolean | null {
+	try {
+		const saved = localStorage.getItem(MATERIALS_KEY);
+		return saved === null ? null : saved === '1';
+	} catch {
+		return null;
+	}
+}
+
+export function saveMaterialsOpen(open: boolean) {
+	try {
+		localStorage.setItem(MATERIALS_KEY, open ? '1' : '0');
+	} catch {
+		// As above.
 	}
 }

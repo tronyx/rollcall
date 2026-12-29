@@ -66,6 +66,8 @@
 	const families = $derived(
 		[...new Set(materials.map((m) => m.family))].map((f) => ({ value: f, label: f }))
 	);
+	// The exact materials picked in the panels above the bar.
+	const exact = $derived((filter.material ?? '').split(',').filter(Boolean));
 	const brandChoices = $derived(brands.map((b) => ({ value: b.id, label: b.name })));
 	// Your printers are places too: a spool in one of their slots is there,
 	// not at its location. They come first, then the locations.
@@ -87,7 +89,7 @@
 	// How many of the drop-downs are set, for the phone's Filters button.
 	const set = $derived(
 		[
-			filter.material_family,
+			filter.material_family || filter.material,
 			filter.brand_id,
 			filter.location_id || filter.printer_id || filter.no_location,
 			filter.status,
@@ -150,10 +152,18 @@
 		class="grid-cols-2 gap-2 sm:grid sm:grid-cols-3 lg:grid-cols-6 {open ? 'grid' : 'hidden'}"
 	>
 		<MultiSelect
-			bind:value={filter.material_family}
+			bind:value={
+				() => filter.material_family,
+				(v) => {
+					// One or the other: the drop-down's families, or the exact
+					// materials picked in the panels above.
+					if (v !== filter.material_family)
+						filter = { ...filter, material_family: v, material: undefined };
+				}
+			}
 			choices={families}
 			label="Material"
-			all="All materials"
+			all={exact.length > 2 ? `${exact.length} materials` : exact.join(', ') || 'All materials'}
 			plural="materials"
 			class={field}
 		/>

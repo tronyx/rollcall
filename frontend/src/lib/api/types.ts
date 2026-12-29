@@ -56,6 +56,7 @@ export type MovedSpools = S['MovedSpools'];
 export type WeightEvent = S['WeightEvent'];
 export type WeightChange = S['WeightChange'];
 export type InventoryStats = S['InventoryStats'];
+export type MaterialStock = S['MaterialStock'];
 export type Brand = S['Brand'];
 export type ReusableSpool = S['ReusableSpool'];
 export type NewReusableSpool = S['NewReusableSpool'];

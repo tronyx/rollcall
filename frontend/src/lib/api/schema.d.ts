@@ -5874,6 +5874,11 @@ export interface components {
             smtp_username: string | null;
         };
         InventoryStats: {
+            /**
+             * @description The same spools and weight by material, in the order of its code.
+             *     A material with nothing in stock isn't in it.
+             */
+            by_material: components["schemas"]["MaterialStock"][];
             /** Format: int64 */
             low_stock_count: number;
             /** Format: double */
@@ -6430,6 +6435,29 @@ export interface components {
             /** Format: double */
             grams_per_day: number;
             material_code: string;
+        };
+        /** @description The spools in stock of one material, and what is left on them. */
+        MaterialStock: {
+            /** @description The material's code, such as `PLA+`. */
+            material: string;
+            /** Format: double */
+            remaining_g: number;
+            /**
+             * Format: double
+             * @description Of `remaining_g`, what is on those spools.
+             */
+            shared_remaining_g: number;
+            /**
+             * Format: int64
+             * @description Of `spools`, the ones that are someone else's, in a location shared
+             *     with you.
+             */
+            shared_spools: number;
+            /**
+             * Format: int64
+             * @description Spools in stock, each roll of an entry counted.
+             */
+            spools: number;
         };
         McpSettings: {
             /** @description Assistants may change things, not just look. */
