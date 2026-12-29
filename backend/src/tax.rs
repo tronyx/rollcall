@@ -242,6 +242,138 @@ pub fn calculate(order: &Order, rate: &Rate) -> AppResult<Tax> {
     })
 }
 
+// Refunds. Each works from what is left, so what comes back never goes
+// past what was charged, and the last refund lands on it to the cent.
+
+/// One item as it was sold: how many, what it came to after its share of
+/// the discount (as priced: tax inside when prices include it), and its tax.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Sold {
+    pub quantity: Decimal,
+    pub charged: Decimal,
+    pub tax: Decimal,
+}
+
+/// What has come back of an item, or of an order, already.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Done {
+    pub quantity: Decimal,
+    pub charged: Decimal,
+    pub tax: Decimal,
+}
+
+/// What comes back now: `charged` of the price (tax inside it, when prices
+/// include tax), `tax`, and `money`, what the customer gets: `charged`, with
+/// `tax` on top when it was added.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Back {
+    pub charged: Decimal,
+    pub tax: Decimal,
+    pub money: Decimal,
+}
+
+fn back(charged: Decimal, tax: Decimal, prices_include: bool) -> Back {
+    Back {
+        charged,
+        tax,
+        money: if prices_include {
+            charged
+        } else {
+            charged + tax
+        },
+    }
+}
+
+/// `now` more of an item coming back. Counted from the start, `done` and
+/// `now` together, so the rounding never runs past what was charged.
+pub fn item_back(
+    sold: &Sold,
+    done: &Done,
+    now: Decimal,
+    prices_include: bool,
+    places: u32,
+) -> AppResult<Back> {
+    let left = sold.quantity - done.quantity;
+    if now <= Decimal::ZERO {
+        return refuse("Say how many come back.");
+    }
+    if now > left {
+        return Err(AppError::BadRequest(format!(
+            "Only {} of the {} are left to refund.",
+            left.normalize(),
+            sold.quantity.normalize()
+        )));
+    }
+    let part = |all: Decimal| half_up(all * (done.quantity + now) / sold.quantity, places);
+    Ok(back(
+        part(sold.charged) - done.charged,
+        part(sold.tax) - done.tax,
+        prices_include,
+    ))
+}
+
+/// The tax coming back split over the rate's parts, by what is left of
+/// each: never by their first shares again, so each ends where it began.
+pub fn parts_back(tax: Decimal, left: &[Decimal], places: u32) -> Vec<Decimal> {
+    share(tax, left, places)
+}
+
+/// An amount of money back, for no item in particular: split over what is
+/// left of the order (`left`, the money still to refund, `left_tax` of it
+/// tax), tax and all.
+pub fn amount_back(
+    amount: Decimal,
+    left: Decimal,
+    left_tax: Decimal,
+    prices_include: bool,
+    places: u32,
+) -> AppResult<Back> {
+    if amount <= Decimal::ZERO {
+        return refuse("A refund is more than 0.");
+    }
+    if amount > left {
+        return Err(AppError::BadRequest(format!(
+            "At most {left} is left to refund."
+        )));
+    }
+    let tax = if amount == left {
+        left_tax
+    } else {
+        half_up(amount * left_tax / left, places)
+    };
+    Ok(if prices_include {
+        back(amount, tax, true)
+    } else {
+        back(amount - tax, tax, false)
+    })
+}
+
+/// Only tax back, as for a certificate that came late: at most what is left.
+pub fn tax_back(tax: Decimal, left_tax: Decimal) -> AppResult<Back> {
+    if tax <= Decimal::ZERO {
+        return refuse("A refund is more than 0.");
+    }
+    if tax > left_tax {
+        return Err(AppError::BadRequest(format!(
+            "At most {left_tax} of tax is left to refund."
+        )));
+    }
+    Ok(Back {
+        charged: Decimal::ZERO,
+        tax,
+        money: tax,
+    })
+}
+
+/// How much of `amount` back is tax, for an order whose tax was typed:
+/// its share of the order's, an estimate to show and let be changed.
+pub fn estimate(amount: Decimal, tax: Decimal, total: Decimal, places: u32) -> Decimal {
+    if total <= Decimal::ZERO {
+        return Decimal::ZERO;
+    }
+    half_up(amount * tax / total, places)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -604,5 +736,129 @@ mod tests {
                 assert!((on_top.tax - inside.tax).abs() <= dec!(0.01), "{o:?} {r:?}");
             }
         }
+    }
+
+    // Refunds: the report's fifth example, one of the two dragons back.
+    fn dragons() -> Sold {
+        Sold {
+            quantity: dec!(2),
+            charged: dec!(33.05),
+            tax: dec!(2.73),
+        }
+    }
+
+    #[test]
+    fn an_item_back_takes_its_share_of_the_price_and_tax() {
+        let first = item_back(&dragons(), &Done::default(), dec!(1), false, 2).unwrap();
+        assert_eq!(
+            first,
+            Back {
+                charged: dec!(16.53),
+                tax: dec!(1.37),
+                money: dec!(17.90)
+            }
+        );
+        // The second lands on what was charged, to the cent.
+        let done = Done {
+            quantity: dec!(1),
+            charged: first.charged,
+            tax: first.tax,
+        };
+        let second = item_back(&dragons(), &done, dec!(1), false, 2).unwrap();
+        assert_eq!((second.charged, second.tax), (dec!(16.52), dec!(1.36)));
+        assert_eq!(first.money + second.money, dec!(35.78));
+        // Both at once come to the same.
+        let both = item_back(&dragons(), &Done::default(), dec!(2), false, 2).unwrap();
+        assert_eq!(both.money, dec!(35.78));
+    }
+
+    #[test]
+    fn tax_inside_the_price_comes_back_inside_it() {
+        // One of three clips at £10.80 each, VAT inside.
+        let clips = Sold {
+            quantity: dec!(3),
+            charged: dec!(32.40),
+            tax: dec!(5.40),
+        };
+        let back = item_back(&clips, &Done::default(), dec!(1), true, 2).unwrap();
+        assert_eq!(
+            back,
+            Back {
+                charged: dec!(10.80),
+                tax: dec!(1.80),
+                money: dec!(10.80)
+            }
+        );
+    }
+
+    #[test]
+    fn no_more_comes_back_than_was_sold() {
+        let done = Done {
+            quantity: dec!(2),
+            charged: dec!(33.05),
+            tax: dec!(2.73),
+        };
+        let e = item_back(&dragons(), &done, dec!(1), false, 2).unwrap_err();
+        assert!(e.to_string().contains("0 of the 2"), "{e}");
+        assert!(item_back(&dragons(), &Done::default(), dec!(0), false, 2).is_err());
+    }
+
+    #[test]
+    fn the_refund_s_tax_is_split_over_what_is_left_of_each_part() {
+        // The order's 5.32 was 4.03, 0.65 and 0.64.
+        assert_eq!(
+            parts_back(dec!(1.37), &[dec!(4.03), dec!(0.65), dec!(0.64)], 2),
+            [dec!(1.04), dec!(0.17), dec!(0.16)]
+        );
+        // The rest, by what's left: each part ends at what it was.
+        assert_eq!(
+            parts_back(dec!(3.95), &[dec!(2.99), dec!(0.48), dec!(0.48)], 2),
+            [dec!(2.99), dec!(0.48), dec!(0.48)]
+        );
+    }
+
+    #[test]
+    fn an_amount_back_is_split_over_what_is_left_tax_included() {
+        // 10.00 of an order with 70.45 left to refund, 5.32 of it tax.
+        let back = amount_back(dec!(10), dec!(70.45), dec!(5.32), false, 2).unwrap();
+        assert_eq!(
+            back,
+            Back {
+                charged: dec!(9.24),
+                tax: dec!(0.76),
+                money: dec!(10.00)
+            }
+        );
+        // With tax inside the prices, the money is all charged.
+        let inside = amount_back(dec!(12), dec!(36), dec!(6), true, 2).unwrap();
+        assert_eq!(
+            (inside.charged, inside.tax, inside.money),
+            (dec!(12), dec!(2), dec!(12))
+        );
+        // All of it, exactly what's left.
+        let all = amount_back(dec!(70.45), dec!(70.45), dec!(5.32), false, 2).unwrap();
+        assert_eq!(all.tax, dec!(5.32));
+        let e = amount_back(dec!(70.46), dec!(70.45), dec!(5.32), false, 2).unwrap_err();
+        assert!(e.to_string().contains("70.45"), "{e}");
+    }
+
+    #[test]
+    fn tax_alone_can_come_back_for_a_late_certificate() {
+        let back = tax_back(dec!(5.32), dec!(5.32)).unwrap();
+        assert_eq!(
+            (back.charged, back.tax, back.money),
+            (dec!(0), dec!(5.32), dec!(5.32))
+        );
+        assert!(tax_back(dec!(5.33), dec!(5.32)).is_err());
+    }
+
+    #[test]
+    fn a_typed_tax_s_share_is_estimated() {
+        // 34.49 with 2.49 typed: 10.00 back holds about 0.72 of it.
+        assert_eq!(estimate(dec!(10), dec!(2.49), dec!(34.49), 2), dec!(0.72));
+        assert_eq!(estimate(dec!(10), dec!(0), dec!(34.49), 2), dec!(0));
+        assert_eq!(estimate(dec!(10), dec!(2.49), dec!(0), 2), dec!(0));
+        // Yen has no cents.
+        assert_eq!(estimate(dec!(1000), dec!(100), dec!(1100), 0), dec!(91));
     }
 }
