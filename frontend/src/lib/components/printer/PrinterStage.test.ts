@@ -170,6 +170,22 @@ describe('PrinterStage', () => {
 		);
 	});
 
+	it('one-slot units share a row instead of each taking a line', () => {
+		const hts: AmsUnit[] = [0, 1, 2].map((u) => ({
+			unit: 128 + u,
+			label: `AMS HT ${u + 1}`,
+			humidity_pct: null,
+			humidity_level: null,
+			temperature_c: null
+		}));
+		const one = [0, 1, 2].map((u) => tray(u, { unit: 128 + u, position: 0 }));
+		stage(connection(live({ trays: one, ams: hts })));
+		const units = [1, 2, 3].map((n) => screen.getByRole('group', { name: `AMS HT ${n}` }));
+		const row = units[0].parentElement!;
+		expect(units.every((u) => u.parentElement === row)).toBe(true);
+		expect(row.className).toContain('flex-wrap');
+	});
+
 	it('clicking a slot opens its details with the linked spool', async () => {
 		stage(connection(live({ trays, ams }, { active_slot: 5 }), [{ slot: 5, spool_id: 's214' }]), [
 			spool

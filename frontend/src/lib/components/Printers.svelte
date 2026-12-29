@@ -18,6 +18,7 @@
 		nozzleFrom = {},
 		connections = [],
 		maintenanceDue = {},
+		ondetails,
 		onchange
 	}: {
 		printers: Printer[];
@@ -33,6 +34,8 @@
 		connections?: PrinterConnection[];
 		/** How many maintenance tasks are due, by printer id. */
 		maintenanceDue?: Record<string, number>;
+		/** Opens a printer's details, by its id. */
+		ondetails?: (id: string) => void;
 		/** After a printer is renamed or deleted, so items can show the change. */
 		onchange?: () => void;
 	} = $props();
@@ -378,6 +381,7 @@
 					confirming={confirmId === p.id}
 					{busy}
 					onselect={() => (selected = selected === p.id ? '' : p.id)}
+					ondetails={ondetails ? () => ondetails(p.id) : undefined}
 					onedit={() => startEdit(p)}
 					ondelete={() => (confirmId = p.id)}
 					onconfirm={() => remove(p.id)}

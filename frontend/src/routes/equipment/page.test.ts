@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { flushSync } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Equipment } from '#lib/api/types.ts';
@@ -23,6 +23,14 @@ vi.mock('$app/state', () => ({
 		state: {}
 	}
 }));
+
+HTMLDialogElement.prototype.showModal = function () {
+	this.open = true;
+};
+HTMLDialogElement.prototype.close = function () {
+	this.open = false;
+	this.dispatchEvent(new Event('close'));
+};
 
 const { default: Page } = await import('./+page.svelte');
 
@@ -190,7 +198,7 @@ describe('the equipment page polls its printers', () => {
 
 	afterEach(() => vi.useRealTimers());
 
-	it('puts the selected printer right under the printer cards, before the dryers', async () => {
+	it("opens a printer's details in a dialog from its card, not by selecting it", async () => {
 		address.url = new URL('http://rollcall.test/equipment?printer=p1');
 		fakeServer(({ path }) => {
 			if (path === '/printers') return [printer];
@@ -199,14 +207,19 @@ describe('the equipment page polls its printers', () => {
 			return [];
 		});
 		render(Page);
-		const stage = await screen.findByRole('heading', { name: 'H3C', level: 2 });
-		const dryers = screen.getByRole('heading', { name: 'Dryers' });
-		expect(stage.compareDocumentPosition(dryers) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		const button = await screen.findByRole('button', { name: 'View details of H3C' });
+		// Selected, but its details stay shut.
+		expect(screen.queryByRole('heading', { name: 'H3C', level: 2 })).toBeNull();
+		await fireEvent.click(button);
+		const dialog = screen.getByRole('dialog', { name: 'Printer details' });
+		expect(dialog.contains(screen.getByRole('heading', { name: 'H3C', level: 2 }))).toBe(true);
+		expect(dialog.textContent).toContain('Maintenance');
+		await fireEvent.click(within(dialog).getAllByRole('button', { name: 'Close' })[0]);
+		expect(screen.queryByRole('heading', { name: 'H3C', level: 2 })).toBeNull();
 	});
 
-	it('every 5 s while the selected printer prints, else every 10 s', async () => {
+	it('every 5 s while the printer whose details are open prints, else every 10 s', async () => {
 		vi.useFakeTimers();
-		address.url = new URL('http://rollcall.test/equipment?printer=p1');
 		let state = 'RUNNING';
 		const asked = fakeServer(({ path }) => {
 			if (path === '/printers') return [printer];
@@ -217,6 +230,7 @@ describe('the equipment page polls its printers', () => {
 		const polls = () => asked.filter((a) => a.path === '/printer-connections').length;
 		render(Page);
 		await vi.advanceTimersByTimeAsync(0);
+		await fireEvent.click(screen.getByRole('button', { name: 'View details of H3C' }));
 		const first = polls();
 		expect(first).toBe(1);
 
