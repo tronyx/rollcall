@@ -57,6 +57,7 @@ mod stats;
 mod stocktake;
 mod tax;
 mod tax_orders;
+mod tax_report;
 mod tunnel;
 
 /// A copy of the MySQL template is the same as the template, which is a

@@ -57,6 +57,7 @@ mod payments;
 mod read;
 mod settings;
 mod tax;
+mod tax_report;
 mod write;
 
 pub use credits::add_credit;
@@ -72,4 +73,5 @@ pub use payments::*;
 pub use read::*;
 pub use settings::*;
 pub use tax::*;
+pub use tax_report::tax_report;
 pub use write::*;
