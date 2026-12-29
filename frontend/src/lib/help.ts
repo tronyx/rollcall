@@ -402,6 +402,18 @@ export const HELP = {
 		text: 'Your own code for what you sold, such as the SKU of an Etsy listing. The search on the Orders page finds it, and it shows on the packing slip.',
 		doc: 'orders/#-an-order'
 	},
+	'product.options': {
+		text: 'The ways you sell it, such as its colors or sizes. Each has its own SKU, filament and price. With only one, its name can stay empty.',
+		doc: 'orders/#-an-order'
+	},
+	'product.quantityPrices': {
+		text: 'A lower price for each piece when someone buys more of the same option, such as 10 each from 10 pieces.',
+		doc: 'orders/#-an-order'
+	},
+	'product.pieces': {
+		text: 'How many of it one plate makes, such as 6 dragons at once.',
+		doc: 'orders/#-an-order'
+	},
 	'order.plates': {
 		text: 'How many plates one piece is printed on. Each print counted toward the item is then one plate, and a piece is printed once all its plates are.',
 		doc: 'orders/#-whats-printed'

@@ -15,6 +15,7 @@ describe('ShopMenu', () => {
 		expect(names).toEqual([
 			'Orders',
 			'Customers',
+			'Products',
 			'Sales report',
 			'Price calculator',
 			'Shop settings'
