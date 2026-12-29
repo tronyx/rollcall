@@ -159,7 +159,7 @@
 				<div class="stat-value">{m$(s.average)}</div>
 				<div class="mt-0.5 {muted}">shipping and tax included</div>
 			</div>
-			<a href="{resolve('/shop/orders')}?view=open" class="stat-tile hover:shadow-md">
+			<a href={resolve('/shop/orders')} class="stat-tile hover:shadow-md">
 				<div class="stat-label">Open now</div>
 				<div class="stat-value">{s.open}</div>
 				<div class="mt-0.5 {muted}">being made or waiting to go out</div>

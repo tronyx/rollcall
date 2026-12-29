@@ -93,3 +93,109 @@ describe('orders of one customer', () => {
 		expect(new URL(location.href).searchParams.get('customer_id')).toBeNull();
 	});
 });
+
+describe('the work board', () => {
+	afterEach(() => {
+		session.user = null;
+		vi.unstubAllGlobals();
+		history.replaceState(null, '', '/');
+	});
+
+	/** An order at a stage, due on a day, with an item of a model to print. */
+	function at(status: Order['status'], due: string | null, extra: Partial<Order> = {}): Order {
+		const o = order('c1', 'Sam Lee', 'Dragon');
+		return {
+			...o,
+			status,
+			due_date: due,
+			printed: 0,
+			pieces: 3,
+			items: [
+				{
+					id: `${o.id}-i`,
+					description: 'Dragon',
+					quantity: 3,
+					printed: 0,
+					model_id: 'm1',
+					model_name: 'Dragon',
+					unit_price: 10
+				}
+			],
+			...extra
+		} as unknown as Order;
+	}
+
+	function open(search: string, orders: Order[]) {
+		session.user = { id: 'u1', username: 'me', role: 'admin' } as never;
+		history.replaceState(null, '', `/shop/orders${search}`);
+		const asked = fakeServer(({ method, path }) => {
+			if (method !== 'GET') return {};
+			if (path === '/orders') return orders;
+			return [];
+		});
+		render(Page);
+		return asked;
+	}
+
+	it('opens on To print, due first, and keeps the tab and sort in the address', async () => {
+		const late = at('confirmed', '2026-12-02');
+		const later = at('confirmed', '2026-12-28');
+		const none = at('confirmed', null);
+		open('?view=open', [none, later, late, at('printing', null)]);
+		await screen.findAllByText(/Dragon/);
+		expect(screen.getByRole('button', { name: /^To print/ }).getAttribute('aria-pressed')).toBe(
+			'true'
+		);
+		const numbers = () => screen.getAllByTestId('order-number').map((e) => e.textContent?.trim());
+		expect(numbers()).toEqual([`#${late.number}`, `#${later.number}`, `#${none.number}`]);
+		const user = userEvent.setup();
+		await user.selectOptions(screen.getByRole('combobox', { name: 'Sort' }), 'number');
+		expect(numbers()).toEqual([`#${none.number}`, `#${later.number}`, `#${late.number}`]);
+		await user.click(screen.getByRole('button', { name: /^Printing/ }));
+		const url = new URL(location.href);
+		expect(url.searchParams.get('view')).toBe('printing');
+		expect(url.searchParams.get('sort')).toBe('number');
+	});
+
+	it('moves a row on, queues what it needs, and sends shipping to the order', async () => {
+		const o = at('confirmed', null);
+		const ready = at('ready', null);
+		const asked = open('?view=all', [o, ready]);
+		const user = userEvent.setup();
+		await user.click(await screen.findByRole('button', { name: 'Start Printing' }));
+		expect(asked).toContainEqual({
+			method: 'POST',
+			path: `/orders/${o.id}/status`,
+			body: { status: 'printing', note: null }
+		});
+		await user.click(screen.getAllByRole('button', { name: 'Queue 3' })[0]);
+		expect(asked).toContainEqual({
+			method: 'POST',
+			path: '/queue',
+			body: { model_id: 'm1', for_items: [{ order_item_id: `${o.id}-i`, pieces: 3 }] }
+		});
+		expect(screen.getByRole('link', { name: 'Ship…' })).toBeTruthy();
+	});
+
+	it('moves several orders at the same stage on together', async () => {
+		const a = at('printing', null);
+		const b = at('assembling', null);
+		const c = at('ready', null);
+		const asked = open('?view=all', [a, b, c]);
+		const user = userEvent.setup();
+		await user.click(await screen.findByRole('checkbox', { name: `Select #${a.number}` }));
+		await user.click(screen.getByRole('checkbox', { name: `Select #${b.number}` }));
+		await user.click(screen.getByRole('button', { name: 'Mark Ready (2)' }));
+		for (const x of [a, b])
+			expect(asked).toContainEqual({
+				method: 'POST',
+				path: `/orders/${x.id}/status`,
+				body: { status: 'ready', note: null }
+			});
+		// A ready order beside them has another next step: no button for all.
+		await user.click(screen.getByRole('checkbox', { name: `Select #${a.number}` }));
+		await user.click(screen.getByRole('checkbox', { name: `Select #${c.number}` }));
+		expect(screen.queryByRole('button', { name: /\(2\)$/ })).toBeNull();
+		expect(screen.getByText(/at the same stage/)).toBeTruthy();
+	});
+});

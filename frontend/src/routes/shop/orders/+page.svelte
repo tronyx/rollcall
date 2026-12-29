@@ -3,16 +3,33 @@
 	import PageTitle from '#lib/components/PageTitle.svelte';
 	import { resolve } from '$app/paths';
 	import { api, ApiError } from '#lib/api/client.ts';
-	import type { Order } from '#lib/api/types.ts';
+	import type { Order, QueueEntry } from '#lib/api/types.ts';
 	import { canWorkShop, prefs } from '#lib/state/prefs.svelte.ts';
 	import { dateOnly, money } from '#lib/util/format.ts';
-	import { inView, orderName, overdue, statusOf, VIEWS } from '#lib/util/orders.ts';
+	import {
+		FIRST_VIEW,
+		inView,
+		nextStep,
+		orderName,
+		overdue,
+		sortOrders,
+		SORTS,
+		statusOf,
+		VIEWS
+	} from '#lib/util/orders.ts';
+	import { orderLinesToQueue, type OrderLineToQueue } from '#lib/util/queue.ts';
 	import { onMount } from 'svelte';
 
 	let orders = $state<Order[] | null>(null);
+	let queue = $state<QueueEntry[]>([]);
 	let error = $state<string | null>(null);
-	let view = $state('open');
+	let actionError = $state<string | null>(null);
+	let busy = $state(false);
+	let view = $state(FIRST_VIEW);
+	let sort = $state(SORTS[0].id);
 	let q = $state('');
+	/** The orders ticked, to move on together. */
+	let selected = $state<string[]>([]);
 	/** One customer's orders only, from a customer's page or card. */
 	let customerId = $state<string | null>(null);
 
@@ -20,6 +37,8 @@
 		error = null;
 		try {
 			orders = await api.orders();
+			// Only to tell what's queued already: the page works without it.
+			queue = await api.queue().catch(() => []);
 		} catch (e) {
 			error = e instanceof ApiError ? e.message : 'Could not load the orders.';
 		}
@@ -29,17 +48,70 @@
 		const params = new URLSearchParams(location.search);
 		const wanted = params.get('view');
 		if (VIEWS.some((v) => v.id === wanted)) view = wanted!;
-		q = params.get('customer') ?? '';
+		const sorted = params.get('sort');
+		if (SORTS.some((s) => s.id === sorted)) sort = sorted!;
+		q = params.get('q') ?? params.get('customer') ?? '';
 		customerId = params.get('customer_id');
 		load();
 	});
 
+	/** Puts a choice in the address, or takes out one left at its default,
+	 * so a reload or a link keeps it. */
+	function remember(key: string, value: string | null) {
+		const url = new URL(location.href);
+		if (value) url.searchParams.set(key, value);
+		else url.searchParams.delete(key);
+		if (key === 'q') url.searchParams.delete('customer');
+		history.replaceState(history.state, '', url);
+	}
+
 	function pick(id: string) {
 		view = id;
-		const url = new URL(location.href);
-		if (id === 'open') url.searchParams.delete('view');
-		else url.searchParams.set('view', id);
-		history.replaceState(history.state, '', url);
+		selected = [];
+		remember('view', id === FIRST_VIEW ? null : id);
+	}
+
+	function sortBy(id: string) {
+		sort = id;
+		remember('sort', id === SORTS[0].id ? null : id);
+	}
+
+	async function act(f: () => Promise<unknown>) {
+		busy = true;
+		actionError = null;
+		try {
+			await f();
+		} catch (e) {
+			actionError = e instanceof ApiError ? e.message : 'That didn’t go through.';
+		} finally {
+			busy = false;
+			await load();
+		}
+	}
+
+	/** Moves orders on to their next step, one after another. */
+	function moveOn(list: Order[]) {
+		act(async () => {
+			for (const o of list) {
+				const step = nextStep(o);
+				if (step) await api.setOrderStatus(o.id, step.status);
+			}
+			selected = [];
+		});
+	}
+
+	function queueFor(lines: OrderLineToQueue[]) {
+		act(async () => {
+			for (const l of lines)
+				await api.addToQueue({
+					model_id: l.model_id,
+					for_items: [{ order_item_id: l.line_id, pieces: l.left }]
+				});
+		});
+	}
+
+	function toggle(id: string) {
+		selected = selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id];
 	}
 
 	function everyCustomer() {
@@ -60,7 +132,7 @@
 	);
 	const shown = $derived.by(() => {
 		const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-		return theirs.filter((o) => {
+		const found = theirs.filter((o) => {
 			if (!inView(o, view)) return false;
 			if (!words.length) return true;
 			const hay = [
@@ -78,6 +150,23 @@
 				/^#\d+$/.test(w) ? Number(w.slice(1)) === o.number : hay.includes(w)
 			);
 		});
+		return sortOrders(found, sort);
+	});
+	// Each order's items still to print and not queued, to queue from its row.
+	const toQueue = $derived.by(() => {
+		const by = new Map<string, OrderLineToQueue[]>();
+		for (const l of orderLinesToQueue(theirs, queue))
+			by.set(l.order_id, [...(by.get(l.order_id) ?? []), l]);
+		return by;
+	});
+	// The orders ticked, and their next step when they share one. Shipping
+	// asks for tracking, so it's done from the order for now.
+	const picked = $derived(shown.filter((o) => selected.includes(o.id)));
+	const together = $derived.by(() => {
+		const steps = picked.map(nextStep);
+		const first = steps[0];
+		if (!first || first.status === 'shipped') return null;
+		return steps.every((s) => s?.status === first.status && s.label === first.label) ? first : null;
 	});
 	// What the open orders still need: pieces left to print, and how many are late.
 	const open = $derived(theirs.filter((o) => inView(o, 'open')));
@@ -179,7 +268,21 @@
 			placeholder="Search customer, item, #12…"
 			aria-label="Search orders"
 			class="field min-w-48 flex-1"
+			oninput={() => remember('q', q.trim() || null)}
 		/>
+		<label class="flex items-center gap-2 text-sm">
+			<span class="text-slate-600 dark:text-slate-300">Sort</span>
+			<select
+				class="field"
+				aria-label="Sort"
+				value={sort}
+				onchange={(e) => sortBy(e.currentTarget.value)}
+			>
+				{#each SORTS as s (s.id)}
+					<option value={s.id}>{s.label}</option>
+				{/each}
+			</select>
+		</label>
 		{#if customerId}
 			<div role="group" aria-label="Filter" class="flex basis-full">
 				<span
@@ -210,9 +313,40 @@
 	{:else if !shown.length}
 		<p class="py-8 text-center text-slate-500 dark:text-slate-400">No orders here.</p>
 	{:else}
+		{#if actionError}
+			<div class="mb-3"><Notice kind="error">{actionError}</Notice></div>
+		{/if}
+		{#if picked.length && canWorkShop()}
+			<div
+				class="sticky top-2 z-10 mb-3 flex flex-wrap items-center gap-3 rounded-lg bg-accent-50 px-3 py-2 text-sm ring-1 ring-accent-200 dark:bg-accent-950/60 dark:ring-accent-800"
+				role="group"
+				aria-label="Selected orders"
+				data-write
+			>
+				<span class="font-semibold">{picked.length} selected</span>
+				{#if together}
+					<button
+						type="button"
+						class="btn-primary px-3 py-1.5"
+						disabled={busy}
+						onclick={() => moveOn(picked)}
+					>
+						{together.label} ({picked.length})
+					</button>
+				{:else}
+					<span class="text-slate-600 dark:text-slate-300">
+						Pick orders at the same stage to move them on together.
+					</span>
+				{/if}
+				<button type="button" class="link-action" onclick={() => (selected = [])}>Clear</button>
+			</div>
+		{/if}
 		<ul class="grid gap-3">
 			{#each shown as o (o.id)}
 				{@const s = statusOf(o.status)}
+				{@const step = nextStep(o)}
+				{@const lines = toQueue.get(o.id) ?? []}
+				{@const left = lines.reduce((n, l) => n + l.left, 0)}
 				{@const showPieces = o.pieces && o.status !== 'quote' && o.status !== 'cancelled'}
 				<li>
 					<a
@@ -227,6 +361,7 @@
 							<span class="flex flex-wrap items-center gap-2">
 								<span
 									class="font-mono text-sm font-semibold text-accent-700 tabular-nums dark:text-accent-400"
+									data-testid="order-number"
 								>
 									{orderName(o)}
 								</span>
@@ -308,6 +443,40 @@
 							{money(o.total, o.currency)}
 						</span>
 					</a>
+					{#if canWorkShop()}
+						<div class="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 px-3 text-sm" data-write>
+							<label class="flex items-center gap-1.5">
+								<input
+									type="checkbox"
+									checked={selected.includes(o.id)}
+									onchange={() => toggle(o.id)}
+									aria-label="Select {orderName(o)}"
+								/>
+							</label>
+							{#if step?.status === 'shipped'}
+								<a href={resolve('/shop/orders/[id]', { id: o.id })} class="link-action">Ship…</a>
+							{:else if step}
+								<button
+									type="button"
+									class="link-action"
+									disabled={busy}
+									onclick={() => moveOn([o])}
+								>
+									{step.label}
+								</button>
+							{/if}
+							{#if left && o.status !== 'quote'}
+								<button
+									type="button"
+									class="link-action"
+									disabled={busy}
+									onclick={() => queueFor(lines)}
+								>
+									Queue {left}
+								</button>
+							{/if}
+						</div>
+					{/if}
 				</li>
 			{/each}
 		</ul>
