@@ -8,7 +8,28 @@ If you sell what you print, Rollcall can keep your orders and customers next to 
 
 ![The Orders page: open orders with what is printed, their status and total, among them a shipped order marked Unpaid](images/orders.png)
 
-**Orders**, the first page in the Shop, lists your orders, newest first. The tabs pick which ones: **Open** (confirmed, printing, assembling, ready, pending pickup or pending delivery, and any shipped or completed order still owed money, until it's paid: it shows **Unpaid**, or **Part paid** once some has been paid), **Quotes**, **Shipped and done**, **Cancelled**, **All** or **Archived**, each with how many it holds. An archived order shows only under **Archived**. The tiles above them count your open orders, the pieces still to print, the orders past their due date and your quotes. Search by customer, item, where it was sold, its order number there, notes or tracking number; `#12` finds order 12.
+**Orders**, the first page in the Shop, lists your orders by the work they need. Each tab says how many it holds:
+
+- **To print**: confirmed orders. The page opens on this tab.
+- **Printing**: orders you're printing or assembling.
+- **To send**: ready orders, and ones waiting for pickup or for you to drop them off.
+- **Unpaid**: every order still owed money, whatever its status, until it's paid. A shipped or completed one is marked **Unpaid**, or **Part paid** once some has been paid.
+- **Shipped and done**: finished orders that are paid. One still owed money stays under **Unpaid**.
+- **Quotes**, **Cancelled** and **All**.
+- **Archived**: the only tab that shows archived orders.
+
+**Sort** puts them **Due first** (orders with no due date come last), **Newest**, by **Number** or by **Customer**. A long list loads more as you scroll, or with **Load more**. The tiles above the tabs count your open orders, the pieces still to print, the orders past their due date and your quotes. Search by customer, item, where it was sold, its order number there, notes or tracking number; `#12` finds order 12. The tab, sort and search stay in the page's address, so **Back** comes back to the same list.
+
+Under each order is what you can do without opening it:
+
+- Its next step, such as **Start Printing** or **Mark Ready**. A ready order that ships has **Ship…**, which opens the order.
+- **Queue 3**, with the pieces it still needs, puts its items on the [print queue](prints.md#-the-print-queue). It shows for items that have a model.
+
+### Several orders at once
+
+Tick orders to work on them together. Orders at the same step move on with one button, such as **Mark Ready (3)**, and **Packing slips (3)** opens their [packing slips](#-packing-slips).
+
+When every order you ticked is ready and ships, **Ship (3)** lists them with their addresses. Type the carrier once for all of them and a tracking number for each. **Enter** goes to the next box, so a barcode scanner can fill them in one after another. **Copy address** copies an order's address for its label. **Mark 3 shipped** ships them all.
 
 ## 📝 An order
 
@@ -28,7 +49,9 @@ If you sell what you print, Rollcall can keep your orders and customers next to 
 
 ![An order's page: the customer, items, prices, an item with 1 of 2 plates printed, totals with what was made, the delivery method, a deposit with the balance still due, the Assembling status and history, and the prints counted toward it with their share of the plate](images/order-page.png)
 
-Once an order is saved, each item has a **Printed** box: tick it when the item is done. Untick it to take that back.
+The top of a saved order's page says who it's for, when it's due and what's left to pay, with its steps below and the one it's at marked. The first button is the next step. **Invoice** (or **Quote**) and **Email** are beside it, and **…** has **Packing slip** and **Duplicate**.
+
+**Duplicate** makes a new quote from an order, for a repeat order or a remake. The quote has the same customer, addresses, items, discount, shipping, delivery, notes and tax choice. Payments, prints, credit notes, dates, tracking and numbers stay with the original.
 
 The card on the right adds it up: the items, less the discount, plus shipping and tax, is the **Total**. Tax inside the prices isn't added again: the card shows it under the total, such as **Includes VAT (20%)**. Below it, **Printed** counts the pieces made so far, **Filament and power** is what the prints linked to the order cost, and **Made** is the items, less the discount and that cost. Shipping and tax pass through, so they don't count toward what you made.
 
@@ -51,7 +74,7 @@ An order goes through these steps:
 
 Orders are never deleted, so their numbers are never used again. **Archive order**, at the bottom of a quote or of a shipped, completed or cancelled order, hides it from every tab but **Archived**. **Unarchive** brings it back. An order still being made is finished or cancelled first.
 
-A new order starts as **A quote** unless you pick **A confirmed order** at the top of the form, for one that's already agreed. The button at the top moves an order to its next step (**Confirm Order**, **Start Printing**, **Mark Ready**, then the step its delivery takes, then **Mark Completed**). Once every piece of a confirmed or printing order is printed, the page offers **Mark It Ready** or **Start Assembling It**. A printing order also has **Start Assembling**, for one printed in parts you still have to put together; then **Mark Ready** moves it on.
+A new order starts as **A quote** unless you pick **A confirmed order** at the top of the form, for one that's already agreed. The first button at the top moves an order to its next step (**Confirm Order**, **Start Printing**, **Mark Ready**, then the step its delivery takes, then **Mark Completed**). Once every piece of a confirmed order is printed, the button is **Mark Ready** right away. A printing order also has **Start Assembling**, for one printed in parts you still have to put together; then **Mark Ready** moves it on.
 
 A ready order goes on the way it reaches the customer:
 
@@ -132,9 +155,13 @@ The tax comes from the order's rate. Where you typed the order's tax, it's estim
 
 ## 🧾 What's printed
 
-Under the order, **What's printed** lists each item with how many of it are done. Tick an item to mark it all printed, or type how many are done, such as 4 of 6.
+Each item of a saved order says how many of it are printed. Tick its box when the item is done, or type how many are, such as 4 of 6. Untick it to take that back.
 
-It also counts [prints](prints.md) toward its items. Pick a print, say how many pieces of the item it made, and press **Count it**. The item then shows how many of it are printed, and the print's filament and electricity go into the order's cost. **Unlink** takes a print off again. A print can count toward several items, such as a plate with a dragon and its stand. A plate that made pieces for more than one order charges each order its share of the filament and electricity, by pieces: a plate of four clips, one for one order and three for another, charges them a quarter and three quarters. If a print was costed in another currency than the order's, the order shows no cost rather than one that leaves it out. Failed prints, and prints still waiting for a spool, don't count as printed pieces. You can also count a print from the [Prints](prints.md#-projects-and-failed-prints) page, with the order menu under the print.
+You can also count [prints](prints.md) toward an item. Press **Count a print** on the item, pick a print, say how many pieces of the item it made, and press **Count it**. The item then shows how many of it are printed, and the print's filament and electricity go into the order's cost. **Unlink** takes a print off again. A print can count toward several items, such as a plate with a dragon and its stand. A plate that made pieces for more than one order charges each order its share of the filament and electricity, by pieces: a plate of four clips, one for one order and three for another, charges them a quarter and three quarters. If a print was costed in another currency than the order's, the order shows no cost rather than one that leaves it out. Failed prints, and prints still waiting for a spool, don't count as printed pieces. You can also count a print from the [Prints](prints.md#-projects-and-failed-prints) page, with the order menu under the print.
+
+When a print finishes and looks made for open orders, Rollcall asks, as in "Made for an order? Count 8 toward #7 · Ada (6), #8 (2)." You see it under the print on the Prints page, and at the top of the order's **Items**. **Count it** counts all of it, and **Not for an order** stops it asking about that print. **Undo** takes either one back. Rollcall counts nothing until you press **Count it**.
+
+It asks about a print of a model that an open order still needs, when the print didn't fail, finished after the order was made and isn't counted toward an order yet. The pieces are the print's **Pieces on the plate**, or the **Pieces a copy** of its queue entry, or 1. They go to the orders that queue entry is for first, then to the ones due first, and no item gets more than it still needs.
 
 A plate often makes more pieces than any one order needs, such as 14 pairs of earrings for an order of one pair. Each print has **Pieces on the plate** on the [Prints](prints.md#-pieces-on-the-plate) page, and an order is charged its pieces out of those: 2 earrings of a plate of 28 are 1/14 of its filament and electricity. A linked print then shows its pieces of the plate and the grams charged, as in **2 of 28 pieces · 3.1 g**. Rollcall finds the objects on the plate when it can, but they count only once you set the pieces: until then a linked print says, as in **28 objects on the plate: set its pieces to share the plate**, and the plate is shared only between the orders it's counted toward, as above. If the orders count more pieces than the plate says, their count is used.
 
@@ -142,9 +169,9 @@ A plate often makes more pieces than any one order needs, such as 14 pairs of ea
 
 For an item printed on several plates, the print counts plates of that item, not pieces, so leave its pieces empty, or 1.
 
-A model sliced into several plates, printed one plate at a time, is printed only once every plate is. Give its item the number of **Plates** in the order form; picking a model from your library with a sliced 3MF fills it in. Each print counted toward the item is then one plate (or as many as you say it printed), and **What's printed** shows how many plates are done, such as 4 of 6. A piece counts as printed when all its plates are: six plate prints make one piece of a six-plate model. An item has one plate unless you say otherwise.
+A model sliced into several plates, printed one plate at a time, is printed only once every plate is. Give its item the number of **Plates** in the order form; picking a model from your library with a sliced 3MF fills it in. Each print counted toward the item is then one plate (or as many as you say it printed), and the item shows how many plates are done, such as 4 of 6. A piece counts as printed when all its plates are: six plate prints make one piece of a six-plate model. An item has one plate unless you say otherwise.
 
-With the [print queue](prints.md#-the-print-queue), **For your orders** on the queue page lists open order items that still need pieces, and **Queue 3** puts that model on the queue with the pieces left.
+With the [print queue](prints.md#-the-print-queue), **For your orders** on the queue page lists open order items that still need pieces. One queue entry can print for several orders of the same model.
 
 ## 🧾 Quotes and invoices
 
@@ -175,6 +202,12 @@ Since the email goes out through the admin's mail account, a member (any account
 ![The invoice PDF: the logo and business, the customer, the items, the payments, the balance due and the ways to pay](images/invoice-pdf.png)
 
 The PDF uses the fonts every PDF reader has, which cover Western European letters. Other letters, such as Chinese or Cyrillic, show as `?`; print the invoice page to a PDF for those.
+
+## 📦 Packing slips
+
+A packing slip goes in the box. It says where the order goes, or that it's for pickup, and lists the items and how many of each, with no prices. It ends with the order's **Note on the invoice**, or your usual one, and carries your logo and business name when you've set them.
+
+**…**, **Packing slip** on an order opens its slip; a quote or a cancelled order has none there. For several, tick them on the Orders page and press **Packing slips (3)**: each order gets a page of its own. **Print** opens your browser's print window, and **Download PDF** saves them all as one file.
 
 ## 👥 Customers
 

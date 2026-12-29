@@ -335,7 +335,7 @@ Untick the box for a one-off, such as a spool you're trying once, so the next pr
 
 Under each print, pick a project for it, or **+ New project…** to start one. Pick a project next to **All** and **Needs a spool** to see only its prints, with what they took and cost; **Rename**, **Archive** and **Delete…** are there too. Deleting a project keeps its prints. Archived projects drop out of the list under each print.
 
-With [Orders](orders.md) on, each print also has an order menu that lists the items of your open orders: confirmed, printing, assembling and ready ones, and ones waiting for pickup or delivery. Pick one to count the print toward it as one piece (the order page changes how many), and **View order** opens it. **Not for an order** stops counting it.
+With [Orders](orders.md) on, each print also has an order menu that lists the items of your open orders: confirmed, printing, assembling and ready ones, and ones waiting for pickup or delivery. Pick one to count the print toward it as one piece (the order page changes how many), and **View order** opens it. **Not for an order** stops counting it. When a finished print looks made for your open orders, Rollcall [offers to count it](orders.md#-whats-printed).
 
 ### 🧩 Pieces on the plate
 
@@ -353,7 +353,7 @@ Rollcall finds the objects on the plate, less any you skipped, from a Bambu Lab 
 
 ### 📋 The print queue
 
-**Queue** at the top of the Prints page lists what to print next, in your order. Add a model there, with how many copies, which plate of its 3MF (or all of them), a printer if it matters, and a note, or with **Add to queue** on the model's page, which adds one copy of every plate. **↑ Up** and **↓ Down** change the order; **Change** and **Remove** do what they say.
+**Queue** at the top of the Prints page lists what to print next, in your order. Add a model there, with how many copies, which plate of its 3MF (or all of them), a printer if it matters, and a note, or with **Add to queue** on the model's page, which adds one copy of every plate. **Pieces a copy**, under **Change**, is how many pieces one copy makes, such as 14 clips on a plate. A new entry takes it from the model's latest print with its pieces set, or 1. **↑ Up** and **↓ Down** change the order; **Change** and **Remove** do what they say.
 
 ![The print queue: two entries with their plate, printer, time and filament, one with 2 of 4 done and spools that cover it, one short of filament, and an order's item to queue under For your orders](images/print-queue.png)
 
@@ -361,7 +361,7 @@ Each print of the model ticks off a copy of the top entry for it that was queued
 
 When the model has a sliced 3MF, each entry shows the filament its remaining copies take, from the slicer's grams, and whether your spools cover it: **Spools cover it**, or **Short of filament** with how many grams short. Spools count when they're of the same material and color family and not empty or archived. Entries higher up take their filament first, so a short entry lower down shows what runs out. The page also adds up the slicer's time estimates for everything left.
 
-With [Orders](orders.md) on, **For your orders** lists open order items of a model that still need pieces, less the copies of that model still to go on the queue, which cover the oldest orders first; **Queue 3** (with the pieces left) adds them.
+With [Orders](orders.md) on, **For your orders** lists the open order items that still need pieces, by model. **Queue all 8 together** makes one entry for every order of a model, so one run serves them all. **Queue 3** (with the pieces left) makes one for a single item. The copies are worked out from **Pieces a copy**, and an item printed on several plates gets an entry for each plate. Each entry lists the orders it's for and how many pieces each one gets. Pieces already on the queue aren't offered again: an entry for an order covers that order, and an entry for no order covers its model's oldest orders first.
 
 ### ⚡ Power costs
 

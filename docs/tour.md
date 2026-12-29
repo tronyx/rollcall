@@ -113,7 +113,7 @@ More: [model library](models.md#-model-library).
 
 ## 🛒 Shop
 
-Off until you turn it on in Settings. Its menu on the left has Orders, Customers, the Sales report and the Price calculator. The orders you sell, with what is printed for each, when it is due, its status and its total. An order's page holds its customer, items and prices, moves it from quote to completed (through **Assembling**, for one printed in parts), goes out by **Ship**, **Pickup** or **Delivery**, counts prints toward it, charges it only its pieces of a plate, and shows what you made. **Invoice** gives a page to print or save as a PDF. **Sales report** shows what you sold and made by month, your best sellers, top customers and where it sold.
+Off until you turn it on in Settings. Its menu on the left has Orders, Customers, the Sales report and the Price calculator. Orders are sorted into tabs by the work they need: to print, printing, to send and unpaid, each order with what is printed, when it is due, its total and a button for its next step. An order's page holds its customer, items and prices, moves it from quote to completed (through **Assembling**, for one printed in parts), goes out by **Ship**, **Pickup** or **Delivery**, counts prints toward it, charges it only its pieces of a plate, and shows what you made. **Invoice** and **Packing slip** give pages to print or save as a PDF. **Sales report** shows what you sold and made by month, your best sellers, top customers and where it sold.
 
 ![The Orders page: open orders with what is printed, their status and total, among them a shipped order marked Unpaid](images/orders.png)
 
