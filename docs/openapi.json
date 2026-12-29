@@ -1959,6 +1959,61 @@
         ],
         "type": "object"
       },
+      "CurrencyTaxReport": {
+        "properties": {
+          "checks": {
+            "description": "Orders worth a second look before filing.",
+            "items": {
+              "$ref": "#/components/schemas/TaxCheck"
+            },
+            "type": "array"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "lines": {
+            "description": "One line per order and per credit note, for the CSV.",
+            "items": {
+              "$ref": "#/components/schemas/TaxReportLine"
+            },
+            "type": "array"
+          },
+          "marketplaces": {
+            "description": "Sales whose tax a marketplace collected, by marketplace.",
+            "items": {
+              "$ref": "#/components/schemas/MarketplaceSales"
+            },
+            "type": "array"
+          },
+          "places": {
+            "description": "The shop's own taxed sales by place and rate.",
+            "items": {
+              "$ref": "#/components/schemas/TaxByPlace"
+            },
+            "type": "array"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/TaxSummary"
+          },
+          "untaxed": {
+            "description": "Sales with no tax, by why.",
+            "items": {
+              "$ref": "#/components/schemas/UntaxedSales"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "checks",
+          "currency",
+          "lines",
+          "marketplaces",
+          "places",
+          "summary",
+          "untaxed"
+        ],
+        "type": "object"
+      },
       "CustomField": {
         "description": "A field an account adds to its spools.",
         "properties": {
@@ -5241,6 +5296,34 @@
         },
         "required": [
           "pieces"
+        ],
+        "type": "object"
+      },
+      "MarketplaceSales": {
+        "properties": {
+          "orders": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sales": {
+            "format": "double",
+            "type": "number"
+          },
+          "source": {
+            "type": "string"
+          },
+          "tax": {
+            "description": "What it says it collected. Keep its own report too.",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "orders",
+          "sales",
+          "source",
+          "tax"
         ],
         "type": "object"
       },
@@ -12846,6 +12929,96 @@
         ],
         "type": "object"
       },
+      "TaxByPlace": {
+        "properties": {
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "The rate's label, or \"Typed tax\" for tax typed on the order.",
+            "type": "string"
+          },
+          "orders": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "rate": {
+            "description": "The rate in percent; null for typed tax.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "refunded": {
+            "description": "Tax given back by credit notes in the period.",
+            "format": "double",
+            "type": "number"
+          },
+          "region": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tax": {
+            "format": "double",
+            "type": "number"
+          },
+          "taxed": {
+            "description": "What the tax was worked out on.",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "country",
+          "name",
+          "orders",
+          "rate",
+          "refunded",
+          "region",
+          "tax",
+          "taxed"
+        ],
+        "type": "object"
+      },
+      "TaxCheck": {
+        "properties": {
+          "number": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "order_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "why": {
+            "$ref": "#/components/schemas/TaxCheckWhy"
+          }
+        },
+        "required": [
+          "number",
+          "order_id",
+          "why"
+        ],
+        "type": "object"
+      },
+      "TaxCheckWhy": {
+        "description": "Why an order needs a second look.",
+        "enum": [
+          "typed_tax",
+          "collected_by_unknown",
+          "untaxed_no_reason",
+          "no_address",
+          "cancelled_with_money"
+        ],
+        "type": "string"
+      },
       "TaxChoice": {
         "description": "`tax_details` on `POST /api/orders` and `PUT /api/orders/{id}`: how the\norder's tax is set. Left out, a new order has the `tax` sent (or none),\nand a saved one keeps how its tax was set: one worked out from a rate is\nworked out again from its copy, unless a different `tax` is sent, which\nbecomes the order's own typed amount.",
         "properties": {
@@ -13065,6 +13238,135 @@
         ],
         "type": "string"
       },
+      "TaxReport": {
+        "description": "A period's sales and tax, one table per currency with nothing\nconverted. Sales count on the day they were ordered, credit notes on\ntheir own day. Quotes and cancelled orders are left out. A report from\nthe rates and choices the shop entered, not a tax return.",
+        "properties": {
+          "currencies": {
+            "items": {
+              "$ref": "#/components/schemas/CurrencyTaxReport"
+            },
+            "type": "array"
+          },
+          "from": {
+            "format": "date",
+            "type": "string"
+          },
+          "to": {
+            "format": "date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "currencies",
+          "from",
+          "to"
+        ],
+        "type": "object"
+      },
+      "TaxReportLine": {
+        "description": "A sale, or a credit note with its amounts below 0.",
+        "properties": {
+          "collected_by": {
+            "$ref": "#/components/schemas/TaxCollectedBy"
+          },
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "credit_number": {
+            "description": "\"CN-1\" on a credit note's line.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "date": {
+            "format": "date",
+            "type": "string"
+          },
+          "invoice_number": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "kind": {
+            "description": "`sale` or `credit`.",
+            "type": "string"
+          },
+          "number": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "order_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "rate": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "region": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sales": {
+            "format": "double",
+            "type": "number"
+          },
+          "shipping": {
+            "format": "double",
+            "type": "number"
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tax": {
+            "format": "double",
+            "type": "number"
+          },
+          "tax_mode": {
+            "$ref": "#/components/schemas/TaxMode"
+          },
+          "tax_name": {
+            "description": "The rate's label, or why there was no tax.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "collected_by",
+          "country",
+          "credit_number",
+          "date",
+          "invoice_number",
+          "kind",
+          "number",
+          "order_id",
+          "rate",
+          "region",
+          "sales",
+          "shipping",
+          "source",
+          "tax",
+          "tax_mode",
+          "tax_name"
+        ],
+        "type": "object"
+      },
       "TaxSettings": {
         "description": "`GET` and `PUT /api/orders/tax`: whether the shop works tax out from\nsaved rates, and what its invoices say about it. Off, an order has the\none Tax amount typed on it and nothing else.",
         "properties": {
@@ -13153,6 +13455,73 @@
           "untaxed_note",
           "untaxed_reason",
           "warning"
+        ],
+        "type": "object"
+      },
+      "TaxSummary": {
+        "description": "Amounts are before tax and after discount, shipping included.",
+        "properties": {
+          "credited_sales": {
+            "description": "What credit notes in the period took back, before tax.",
+            "format": "double",
+            "type": "number"
+          },
+          "marketplace_sales": {
+            "description": "Of sales, those whose tax a marketplace collected.",
+            "format": "double",
+            "type": "number"
+          },
+          "orders": {
+            "description": "The orders sold in the period.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sales": {
+            "format": "double",
+            "type": "number"
+          },
+          "shipping": {
+            "description": "Of sales, the shipping.",
+            "format": "double",
+            "type": "number"
+          },
+          "tax_collected": {
+            "format": "double",
+            "type": "number"
+          },
+          "tax_refunded": {
+            "description": "The tax credit notes in the period gave back.",
+            "format": "double",
+            "type": "number"
+          },
+          "tax_to_pay": {
+            "description": "tax_collected - tax_refunded.",
+            "format": "double",
+            "type": "number"
+          },
+          "taxed_sales": {
+            "description": "The rest: sales the shop collected tax on.",
+            "format": "double",
+            "type": "number"
+          },
+          "untaxed_sales": {
+            "description": "Of sales, those with no tax.",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "credited_sales",
+          "marketplace_sales",
+          "orders",
+          "sales",
+          "shipping",
+          "tax_collected",
+          "tax_refunded",
+          "tax_to_pay",
+          "taxed_sales",
+          "untaxed_sales"
         ],
         "type": "object"
       },
@@ -13459,6 +13828,37 @@
           "other"
         ],
         "type": "string"
+      },
+      "UntaxedSales": {
+        "properties": {
+          "notes": {
+            "description": "The orders' notes, such as a certificate number.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "orders": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "reason": {
+            "description": "An untaxed reason, or `not_said` for an order with no tax and no\nreason.",
+            "type": "string"
+          },
+          "sales": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "notes",
+          "orders",
+          "reason",
+          "sales"
+        ],
+        "type": "object"
       },
       "UpdateAdminSettings": {
         "description": "`PUT /api/admin/settings`: the settings to change; the rest stay.",
@@ -23687,6 +24087,63 @@
           }
         ],
         "summary": "Bring back an archived tax rate",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/tax-report": {
+      "get": {
+        "description": "Sales count on the day they were ordered, credit notes on their own day. Quotes and cancelled orders are left out. Each currency has its own table, and nothing is converted. Added up from the rates and choices you entered: a report, not a tax return.",
+        "operationId": "orders_tax_report",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaxReport"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "A period's sales and tax, by currency",
         "tags": [
           "Orders"
         ]

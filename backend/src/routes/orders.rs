@@ -10,7 +10,7 @@ use crate::{
         NewCredit, NewCustomer, NewOrder, NewPayment, NewPaymentMethod, NewShopMember, NewTaxRate,
         NotSameCustomer, Order, OrderDocument, OrderFilter, OrderSettings, OrderTotals,
         PaymentMethod, SaveEtsy, SetOrderStatus, ShopAccess, ShopInvitation, ShopInvite,
-        ShopMember, ShopRole, TaxRate, TaxSettings, TotalsQuery, User,
+        ShopMember, ShopRole, TaxRate, TaxReport, TaxReportQuery, TaxSettings, TotalsQuery, User,
     },
     repo::orders,
 };
@@ -146,6 +146,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
             .routes(routes!(update_address, remove_address))
             .routes(routes!(add_payment))
             .routes(routes!(add_credit))
+            .routes(routes!(tax_report))
             .routes(routes!(void_payment))
             .routes(routes!(payment_methods, add_payment_method))
             .routes(routes!(update_payment_method, remove_payment_method))
@@ -1062,6 +1063,27 @@ async fn remove_address(
     let me = shop.writer()?;
     Ok(Json(
         orders::delete_address(&s.pool, me, id, address_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/orders/tax-report",
+    summary = "A period's sales and tax, by currency",
+    description = "Sales count on the day they were ordered, credit notes on their own day. \
+        Quotes and cancelled orders are left out. Each currency has its own table, and \
+        nothing is converted. Added up from the rates and choices you entered: a report, \
+        not a tax return.",
+    params(TaxReportQuery),
+    responses((status = 200, body = TaxReport)),
+)]
+async fn tax_report(
+    State(s): State<AppState>,
+    shop: InShop,
+    Query(q): Query<TaxReportQuery>,
+) -> AppResult<Json<TaxReport>> {
+    Ok(Json(
+        orders::tax_report(&s.pool, shop.id(), q.from, q.to).await?,
     ))
 }
 

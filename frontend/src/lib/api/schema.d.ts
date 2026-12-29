@@ -2530,6 +2530,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/orders/tax-report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A period's sales and tax, by currency
+         * @description Sales count on the day they were ordered, credit notes on their own day. Quotes and cancelled orders are left out. Each currency has its own table, and nothing is converted. Added up from the rates and choices you entered: a report, not a tax return.
+         */
+        get: operations["orders_tax_report"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/orders/totals": {
         parameters: {
             query?: never;
@@ -5047,6 +5067,20 @@ export interface components {
              */
             lowest: number;
         };
+        CurrencyTaxReport: {
+            /** @description Orders worth a second look before filing. */
+            checks: components["schemas"]["TaxCheck"][];
+            currency: string;
+            /** @description One line per order and per credit note, for the CSV. */
+            lines: components["schemas"]["TaxReportLine"][];
+            /** @description Sales whose tax a marketplace collected, by marketplace. */
+            marketplaces: components["schemas"]["MarketplaceSales"][];
+            /** @description The shop's own taxed sales by place and rate. */
+            places: components["schemas"]["TaxByPlace"][];
+            summary: components["schemas"]["TaxSummary"];
+            /** @description Sales with no tax, by why. */
+            untaxed: components["schemas"]["UntaxedSales"][];
+        };
         /** @description A field an account adds to its spools. */
         CustomField: {
             /** @description The choices, for kind `choice`. */
@@ -6359,6 +6393,18 @@ export interface components {
              * @description Pieces of the item printed without a print counted toward it.
              */
             pieces: number;
+        };
+        MarketplaceSales: {
+            /** Format: int32 */
+            orders: number;
+            /** Format: double */
+            sales: number;
+            source: string;
+            /**
+             * Format: double
+             * @description What it says it collected. Keep its own report too.
+             */
+            tax: number;
         };
         Material: {
             code: string;
@@ -9395,6 +9441,43 @@ export interface components {
             /** @description Brand, product, color and label code: "Bambu Lab PLA Basic · Black (A12)". */
             name: string;
         };
+        TaxByPlace: {
+            country: string | null;
+            /** @description The rate's label, or "Typed tax" for tax typed on the order. */
+            name: string;
+            /** Format: int32 */
+            orders: number;
+            /**
+             * Format: double
+             * @description The rate in percent; null for typed tax.
+             */
+            rate: number | null;
+            /**
+             * Format: double
+             * @description Tax given back by credit notes in the period.
+             */
+            refunded: number;
+            region: string | null;
+            /** Format: double */
+            tax: number;
+            /**
+             * Format: double
+             * @description What the tax was worked out on.
+             */
+            taxed: number;
+        };
+        TaxCheck: {
+            /** Format: int32 */
+            number: number;
+            /** Format: uuid */
+            order_id: string;
+            why: components["schemas"]["TaxCheckWhy"];
+        };
+        /**
+         * @description Why an order needs a second look.
+         * @enum {string}
+         */
+        TaxCheckWhy: "typed_tax" | "collected_by_unknown" | "untaxed_no_reason" | "no_address" | "cancelled_with_money";
         /**
          * @description `tax_details` on `POST /api/orders` and `PUT /api/orders/{id}`: how the
          *     order's tax is set. Left out, a new order has the `tax` sent (or none),
@@ -9495,6 +9578,49 @@ export interface components {
          */
         TaxRateSource: "saved" | "typed";
         /**
+         * @description A period's sales and tax, one table per currency with nothing
+         *     converted. Sales count on the day they were ordered, credit notes on
+         *     their own day. Quotes and cancelled orders are left out. A report from
+         *     the rates and choices the shop entered, not a tax return.
+         */
+        TaxReport: {
+            currencies: components["schemas"]["CurrencyTaxReport"][];
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+        };
+        /** @description A sale, or a credit note with its amounts below 0. */
+        TaxReportLine: {
+            collected_by: components["schemas"]["TaxCollectedBy"];
+            country: string | null;
+            /** @description "CN-1" on a credit note's line. */
+            credit_number: string | null;
+            /** Format: date */
+            date: string;
+            /** Format: int32 */
+            invoice_number: number | null;
+            /** @description `sale` or `credit`. */
+            kind: string;
+            /** Format: int32 */
+            number: number;
+            /** Format: uuid */
+            order_id: string;
+            /** Format: double */
+            rate: number | null;
+            region: string | null;
+            /** Format: double */
+            sales: number;
+            /** Format: double */
+            shipping: number;
+            source: string | null;
+            /** Format: double */
+            tax: number;
+            tax_mode: components["schemas"]["TaxMode"];
+            /** @description The rate's label, or why there was no tax. */
+            tax_name: string | null;
+        };
+        /**
          * @description `GET` and `PUT /api/orders/tax`: whether the shop works tax out from
          *     saved rates, and what its invoices say about it. Off, an order has the
          *     one Tax amount typed on it and nothing else.
@@ -9524,6 +9650,53 @@ export interface components {
             untaxed_reason: components["schemas"]["UntaxedReason"] | null;
             /** @description To show with the suggestion, such as an exemption that has ended. */
             warning: string | null;
+        };
+        /** @description Amounts are before tax and after discount, shipping included. */
+        TaxSummary: {
+            /**
+             * Format: double
+             * @description What credit notes in the period took back, before tax.
+             */
+            credited_sales: number;
+            /**
+             * Format: double
+             * @description Of sales, those whose tax a marketplace collected.
+             */
+            marketplace_sales: number;
+            /**
+             * Format: int32
+             * @description The orders sold in the period.
+             */
+            orders: number;
+            /** Format: double */
+            sales: number;
+            /**
+             * Format: double
+             * @description Of sales, the shipping.
+             */
+            shipping: number;
+            /** Format: double */
+            tax_collected: number;
+            /**
+             * Format: double
+             * @description The tax credit notes in the period gave back.
+             */
+            tax_refunded: number;
+            /**
+             * Format: double
+             * @description tax_collected - tax_refunded.
+             */
+            tax_to_pay: number;
+            /**
+             * Format: double
+             * @description The rest: sales the shop collected tax on.
+             */
+            taxed_sales: number;
+            /**
+             * Format: double
+             * @description Of sales, those with no tax.
+             */
+            untaxed_sales: number;
         };
         /** @description `POST /api/admin/integrations/test-email`. */
         TestEmail: {
@@ -9648,6 +9821,19 @@ export interface components {
          * @enum {string}
          */
         UntaxedReason: "resale" | "exempt_buyer" | "not_registered_there" | "not_registered" | "export" | "eu_business" | "reverse_charge" | "other";
+        UntaxedSales: {
+            /** @description The orders' notes, such as a certificate number. */
+            notes: string[];
+            /** Format: int32 */
+            orders: number;
+            /**
+             * @description An untaxed reason, or `not_said` for an order with no tax and no
+             *     reason.
+             */
+            reason: string;
+            /** Format: double */
+            sales: number;
+        };
         /** @description `PUT /api/admin/settings`: the settings to change; the rest stay. */
         UpdateAdminSettings: {
             local_network_for_all?: boolean | null;
@@ -14862,6 +15048,30 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TaxRate"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_tax_report: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaxReport"];
                 };
             };
             default: components["responses"]["Error"];

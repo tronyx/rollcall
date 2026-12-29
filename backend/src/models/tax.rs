@@ -348,3 +348,143 @@ pub struct OrderTotals {
 pub struct TotalsQuery {
     pub order_id: Option<Uuid>,
 }
+
+/// `GET /api/orders/tax-report`: the days of the period, both counted.
+#[derive(Debug, Clone, Deserialize, utoipa::IntoParams)]
+pub struct TaxReportQuery {
+    pub from: NaiveDate,
+    pub to: NaiveDate,
+}
+
+/// A period's sales and tax, one table per currency with nothing
+/// converted. Sales count on the day they were ordered, credit notes on
+/// their own day. Quotes and cancelled orders are left out. A report from
+/// the rates and choices the shop entered, not a tax return.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct TaxReport {
+    pub from: NaiveDate,
+    pub to: NaiveDate,
+    pub currencies: Vec<CurrencyTaxReport>,
+}
+
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct CurrencyTaxReport {
+    pub currency: String,
+    pub summary: TaxSummary,
+    /// The shop's own taxed sales by place and rate.
+    pub places: Vec<TaxByPlace>,
+    /// Sales with no tax, by why.
+    pub untaxed: Vec<UntaxedSales>,
+    /// Sales whose tax a marketplace collected, by marketplace.
+    pub marketplaces: Vec<MarketplaceSales>,
+    /// Orders worth a second look before filing.
+    pub checks: Vec<TaxCheck>,
+    /// One line per order and per credit note, for the CSV.
+    pub lines: Vec<TaxReportLine>,
+}
+
+/// Amounts are before tax and after discount, shipping included.
+#[derive(Debug, Clone, Default, Serialize, utoipa::ToSchema)]
+pub struct TaxSummary {
+    /// The orders sold in the period.
+    pub orders: u32,
+    pub sales: Decimal,
+    /// Of sales, the shipping.
+    pub shipping: Decimal,
+    /// Of sales, those whose tax a marketplace collected.
+    pub marketplace_sales: Decimal,
+    /// Of sales, those with no tax.
+    pub untaxed_sales: Decimal,
+    /// The rest: sales the shop collected tax on.
+    pub taxed_sales: Decimal,
+    pub tax_collected: Decimal,
+    /// What credit notes in the period took back, before tax.
+    pub credited_sales: Decimal,
+    /// The tax credit notes in the period gave back.
+    pub tax_refunded: Decimal,
+    /// tax_collected - tax_refunded.
+    pub tax_to_pay: Decimal,
+}
+
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct TaxByPlace {
+    pub country: Option<String>,
+    pub region: Option<String>,
+    /// The rate's label, or "Typed tax" for tax typed on the order.
+    pub name: String,
+    /// The rate in percent; null for typed tax.
+    pub rate: Option<Decimal>,
+    pub orders: u32,
+    /// What the tax was worked out on.
+    pub taxed: Decimal,
+    pub tax: Decimal,
+    /// Tax given back by credit notes in the period.
+    pub refunded: Decimal,
+}
+
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct UntaxedSales {
+    /// An untaxed reason, or `not_said` for an order with no tax and no
+    /// reason.
+    pub reason: String,
+    pub orders: u32,
+    pub sales: Decimal,
+    /// The orders' notes, such as a certificate number.
+    pub notes: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct MarketplaceSales {
+    pub source: String,
+    pub orders: u32,
+    pub sales: Decimal,
+    /// What it says it collected. Keep its own report too.
+    pub tax: Decimal,
+}
+
+/// Why an order needs a second look.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TaxCheckWhy {
+    /// Its tax was typed, not worked out from a rate.
+    TypedTax,
+    /// Who collected its tax can't be told.
+    CollectedByUnknown,
+    /// It has no tax and says no reason.
+    UntaxedNoReason,
+    /// Shipped, with tax, and no address to say where.
+    NoAddress,
+    /// Cancelled with money still on it.
+    CancelledWithMoney,
+}
+
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct TaxCheck {
+    pub order_id: Uuid,
+    pub number: i32,
+    pub why: TaxCheckWhy,
+}
+
+/// A sale, or a credit note with its amounts below 0.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct TaxReportLine {
+    /// `sale` or `credit`.
+    pub kind: String,
+    pub order_id: Uuid,
+    pub number: i32,
+    pub invoice_number: Option<i32>,
+    /// "CN-1" on a credit note's line.
+    pub credit_number: Option<String>,
+    pub date: NaiveDate,
+    pub country: Option<String>,
+    pub region: Option<String>,
+    /// The rate's label, or why there was no tax.
+    pub tax_name: Option<String>,
+    pub rate: Option<Decimal>,
+    pub tax_mode: TaxMode,
+    pub collected_by: TaxCollectedBy,
+    pub source: Option<String>,
+    pub sales: Decimal,
+    pub shipping: Decimal,
+    pub tax: Decimal,
+}
