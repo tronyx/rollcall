@@ -405,3 +405,30 @@ describe("a saved order's customer", () => {
 		expect(link.getAttribute('href')).toBe('/shop/customers/[id]');
 	});
 });
+
+describe('duplicating an order', () => {
+	afterEach(() => {
+		session.user = null;
+	});
+
+	it('makes a quote from it and opens it', async () => {
+		const { goto } = await import('$app/navigation');
+		where.params.id = 'o1';
+		session.user = { id: 'u1', username: 'me', role: 'admin' } as never;
+		const asked = fakeServer(({ method, path }) => {
+			if (method === 'GET' && path === '/orders/o1')
+				return { status: 200, body: order(2, 'completed') };
+			if (path === '/orders/o1/duplicate')
+				return { status: 201, body: { ...order(3, 'quote'), id: 'o9' } };
+			if (path.startsWith('/settings')) return { default_currency: 'USD' };
+			return [];
+		});
+		render(Page);
+		const user = userEvent.setup();
+		await user.click(await screen.findByRole('button', { name: 'Duplicate' }));
+		await waitFor(() =>
+			expect(asked.some((a) => a.method === 'POST' && a.path === '/orders/o1/duplicate')).toBe(true)
+		);
+		await waitFor(() => expect(goto).toHaveBeenCalledWith('/shop/orders/[id]'));
+	});
+});

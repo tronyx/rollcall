@@ -146,6 +146,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
             .routes(routes!(update_address, remove_address))
             .routes(routes!(add_payment))
             .routes(routes!(add_credit))
+            .routes(routes!(duplicate_order))
             .routes(routes!(tax_report))
             .routes(routes!(void_payment))
             .routes(routes!(payment_methods, add_payment_method))
@@ -1084,6 +1085,29 @@ async fn tax_report(
 ) -> AppResult<Json<TaxReport>> {
     Ok(Json(
         orders::tax_report(&s.pool, shop.id(), q.from, q.to).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/orders/{id}/duplicate",
+    summary = "Copy an order into a new quote",
+    description = "The new order is a Quote with the same customer, addresses, source, \
+        items (with their models, filaments, plates, notes and Taxed boxes), discount, \
+        shipping, delivery, carrier, notes and tax choice. A saved rate is used as it is \
+        now, or the order's own copy when the rate is archived; an archived address is \
+        left out. Payments, prints, credit notes, dates, tracking and the order's numbers \
+        aren't copied. Its history notes the order it came from.",
+    responses((status = 201, body = Order)),
+)]
+async fn duplicate_order(
+    State(s): State<AppState>,
+    shop: InShop,
+    Path(id): Path<Uuid>,
+) -> AppResult<(StatusCode, Json<Order>)> {
+    Ok((
+        StatusCode::CREATED,
+        Json(orders::duplicate(&s.pool, shop.by()?, id).await?),
     ))
 }
 

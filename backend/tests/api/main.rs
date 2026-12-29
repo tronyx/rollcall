@@ -20,6 +20,7 @@ mod credits;
 mod dialing;
 mod discovery;
 mod dryers;
+mod duplicate;
 mod equipment;
 mod etsy;
 mod filaments;

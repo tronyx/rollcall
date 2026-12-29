@@ -2683,6 +2683,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/orders/{id}/duplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Copy an order into a new quote
+         * @description The new order is a Quote with the same customer, addresses, source, items (with their models, filaments, plates, notes and Taxed boxes), discount, shipping, delivery, carrier, notes and tax choice. A saved rate is used as it is now, or the order's own copy when the rate is archived; an archived address is left out. Payments, prints, credit notes, dates, tracking and the order's numbers aren't copied. Its history notes the order it came from.
+         */
+        post: operations["orders_duplicate_order"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/orders/{id}/email": {
         parameters: {
             query?: never;
@@ -15296,6 +15316,29 @@ export interface operations {
                 };
                 content: {
                     "application/pdf": unknown;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_duplicate_order: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
                 };
             };
             default: components["responses"]["Error"];

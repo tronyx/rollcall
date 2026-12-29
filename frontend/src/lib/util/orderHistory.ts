@@ -153,6 +153,8 @@ export function describeEntry(
 		}
 		case 'deleted':
 			return { title: 'Deleted', lines: [] };
+		case 'duplicated':
+			return { title: 'Duplicated', lines: [`From order #${after(e, 'from')}`] };
 		case 'details_refreshed':
 			return {
 				title: "Customer's details updated",

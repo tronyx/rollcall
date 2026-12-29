@@ -93,6 +93,12 @@ describe('describeEntry', () => {
 		expect(d.lines).toEqual(['Status: Quote']);
 	});
 
+	it('says which order a duplicate came from', () => {
+		const d = describeEntry(entry({ action: 'duplicated', changes: { from: [null, 12] } }), 'USD');
+		expect(d.title).toBe('Duplicated');
+		expect(d.lines).toEqual(['From order #12']);
+	});
+
 	it('says what a credit note took back', () => {
 		const d = describeEntry(
 			entry({

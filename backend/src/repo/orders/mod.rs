@@ -49,6 +49,7 @@ mod credits;
 mod customers;
 mod details;
 mod documents;
+mod duplicate;
 mod history;
 mod invoice_numbers;
 mod members;
@@ -66,6 +67,7 @@ pub use details::refresh_details;
 pub use documents::{
     FOLDER as DOCUMENTS_FOLDER, file as document_file, keep_download, list as documents,
 };
+pub use duplicate::duplicate;
 pub use history::{By, customer_history, order_history};
 pub(crate) use invoice_numbers::number_missing;
 pub use members::*;

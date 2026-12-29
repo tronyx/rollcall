@@ -296,6 +296,25 @@
 		if (await saveNow()) await goto(resolve('/shop/orders/[id]/invoice', { id: order.id }));
 	}
 
+	// A new quote from this order: its changes are saved first, so the copy
+	// is what's on screen.
+	async function duplicate() {
+		if (!order) return;
+		if (dirty && !(await saveNow())) return;
+		busy = true;
+		error = null;
+		try {
+			const made = await api.duplicateOrder(order.id);
+			leaving = true;
+			await goto(resolve('/shop/orders/[id]', { id: made.id }));
+		} catch (err) {
+			error = err instanceof ApiError ? err.message : 'Could not duplicate the order.';
+		} finally {
+			leaving = false;
+			busy = false;
+		}
+	}
+
 	unsaved(() => !leaving && dirty && write, 'this order');
 
 	let moveTo = $state<OrderStatus>('confirmed');
@@ -506,6 +525,7 @@
 		{write}
 		oninvoice={openInvoice}
 		onemail={openEmail}
+		onduplicate={duplicate}
 		onstep={stepOn}
 		onstatus={(s) => setStatus(s)}
 	/>

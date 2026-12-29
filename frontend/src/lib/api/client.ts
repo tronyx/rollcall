@@ -1128,6 +1128,8 @@ export const api = {
 	taxReport: (from: string, to: string) =>
 		request<TaxReport>('GET', `/orders/tax-report?from=${from}&to=${to}`),
 	addCredit: (id: string, body: NewCredit) => request<Order>('POST', `/orders/${id}/credits`, body),
+	/** A new Quote with the order's customer, items and tax choice. */
+	duplicateOrder: (id: string) => request<Order>('POST', `/orders/${id}/duplicate`),
 	voidPayment: (id: string, paymentId: string) =>
 		request<Order>('POST', `/orders/${id}/payments/${paymentId}/void`),
 	refreshCustomerDetails: (id: string) => request<Order>('POST', `/orders/${id}/customer-details`),
