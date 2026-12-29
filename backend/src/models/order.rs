@@ -832,6 +832,40 @@ pub struct LinkOrderPrint {
     pub pieces: i32,
 }
 
+/// A finished print that looks made for open orders: what counting it
+/// would count, to do with one press.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct PrintSuggestion {
+    pub print_id: Uuid,
+    pub print_name: String,
+    pub finished_at: Option<DateTime<Utc>>,
+    pub model_id: Uuid,
+    /// The pieces it made: the print's, its queue entry's pieces a copy,
+    /// or 1.
+    pub pieces: i32,
+    /// The order items it would count toward, its queue entry's first,
+    /// then the others due first.
+    pub parts: Vec<SuggestedPart>,
+}
+
+/// Pieces of a print to count toward one order item.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct SuggestedPart {
+    pub order_id: Uuid,
+    pub number: i32,
+    pub customer_name: Option<String>,
+    pub item_id: Uuid,
+    pub description: String,
+    /// How many of the item, or with several plates to a piece, plates.
+    pub pieces: i32,
+}
+
+/// `PUT /api/orders/print-suggestions/{print_id}/not-for-order`.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct NotForOrder {
+    pub not_for_order: bool,
+}
+
 /// `GET /api/orders`.
 #[derive(Debug, Clone, Default, Deserialize, utoipa::IntoParams)]
 pub struct OrderFilter {
