@@ -43,6 +43,74 @@ export function blankProduct(currency: string): ProductDraft {
 	};
 }
 
+/** The longest name a product can have. */
+const NAME_LENGTH = 200;
+
+/** An order's item as a new product with one option. */
+export function productFromItem(
+	item: NewOrderLine,
+	currency: string | null | undefined
+): ProductDraft {
+	return {
+		...blankProduct(currency || 'USD'),
+		name: item.description.trim().slice(0, NAME_LENGTH).trim(),
+		model_id: item.model_id ?? null,
+		plates: item.plates ?? 1,
+		options: [
+			{
+				...blankOption(Number(item.unit_price) || 0),
+				sku: item.sku ?? '',
+				filament_id: item.filament_id ?? null
+			}
+		]
+	};
+}
+
+/** What the price calculator knows of a product. */
+export interface Priced {
+	name: string;
+	model_id: string | null;
+	filament_id: string | null;
+	plates: number;
+	pieces_per_plate: number;
+	price: number;
+}
+
+/** The address of a new product's form, filled in. */
+export function productSearch(p: Priced): string {
+	const q = new URLSearchParams();
+	if (p.name) q.set('name', p.name.slice(0, NAME_LENGTH));
+	if (p.model_id) q.set('model', p.model_id);
+	if (p.filament_id) q.set('filament', p.filament_id);
+	if (p.plates > 1) q.set('plates', String(p.plates));
+	if (p.pieces_per_plate > 1) q.set('pieces', String(p.pieces_per_plate));
+	q.set('price', String(p.price));
+	return `?${q}`;
+}
+
+/** A new product's form, with what its address fills in. */
+export function productFromSearch(search: string, currency: string): ProductDraft {
+	const q = new URLSearchParams(search);
+	const count = (k: string) => {
+		const n = Number(q.get(k));
+		return Number.isInteger(n) && n > 0 ? n : 1;
+	};
+	const price = Number(q.get('price') ?? NaN);
+	return {
+		...blankProduct(currency),
+		name: q.get('name') ?? '',
+		model_id: q.get('model'),
+		plates: count('plates'),
+		pieces_per_plate: count('pieces'),
+		options: [
+			{
+				...blankOption(Number.isFinite(price) && price >= 0 ? price : null),
+				filament_id: q.get('filament')
+			}
+		]
+	};
+}
+
 export function toProductDraft(p: Product): ProductDraft {
 	return {
 		name: p.name,

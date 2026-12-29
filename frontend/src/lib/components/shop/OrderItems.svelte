@@ -11,7 +11,7 @@
 	// An order's items, as the form edits them: what, how many, the price,
 	// and the filament and model each is printed from. Under a saved item is
 	// what's printed of it, which saves by itself.
-	import { api } from '#lib/api/client.ts';
+	import { api, ApiError } from '#lib/api/client.ts';
 	import type {
 		LibraryModel,
 		NewOrder,
@@ -22,9 +22,17 @@
 		Product
 	} from '#lib/api/types.ts';
 	import Help from '#lib/components/Help.svelte';
+	import Notice from '#lib/components/Notice.svelte';
 	import { money } from '#lib/util/format.ts';
 	import { slicedPlates } from '#lib/util/orders.ts';
-	import { fillItem, productChoices, productPrice, quantityChanged } from '#lib/util/products.ts';
+	import {
+		fillItem,
+		productBody,
+		productChoices,
+		productFromItem,
+		productPrice,
+		quantityChanged
+	} from '#lib/util/products.ts';
 	import OrderItemPrinted from './OrderItemPrinted.svelte';
 	import PrintSuggestionNote from './PrintSuggestionNote.svelte';
 	import ProductPicker from './ProductPicker.svelte';
@@ -35,6 +43,7 @@
 		filaments,
 		models,
 		products = [],
+		onproduct,
 		past,
 		busy,
 		write,
@@ -54,6 +63,8 @@
 		models: LibraryModel[];
 		/** What the shop sells, for an item to be sold from. */
 		products?: Product[];
+		/** An item was saved as this new product. */
+		onproduct: (p: Product) => void;
 		/** Items sold before, offered while typing an item's name. */
 		past: { description: string; unit_price: number }[];
 		busy: boolean;
@@ -99,6 +110,30 @@
 		if (to) fillItem(item, to, choiceOf(item.product_option_id), draft.currency);
 		// The item stays as it is, no longer the product's.
 		else item.product_option_id = null;
+	}
+
+	// The item being saved as a product, and why one was refused.
+	let making = $state<number | null>(null);
+	let refused = $state<{ at: number; why: string } | null>(null);
+
+	/** Makes a product of an item, and sells the item from it. */
+	async function saveAsProduct(i: number) {
+		const item = draft.items?.[i];
+		if (!item) return;
+		making = i;
+		refused = null;
+		try {
+			const made = await api.createProduct(productBody(productFromItem(item, draft.currency)));
+			onproduct(made);
+			item.product_option_id = made.options[0].id;
+		} catch (e) {
+			refused = {
+				at: i,
+				why: e instanceof ApiError ? e.message : 'Could not save the product.'
+			};
+		} finally {
+			making = null;
+		}
 	}
 
 	function addItem() {
@@ -282,7 +317,20 @@
 							<span class="font-medium">Taxed</span>
 						</label>
 					{/if}
+					{#if write && !item.product_option_id && item.description.trim()}
+						<button
+							type="button"
+							class="link-action pb-2.5 text-sm sm:ml-auto"
+							disabled={making !== null}
+							onclick={() => saveAsProduct(i)}
+						>
+							Save as product
+						</button>
+					{/if}
 				</div>
+				{#if refused?.at === i}
+					<div class="mt-2"><Notice kind="error">{refused.why}</Notice></div>
+				{/if}
 				{#if saved}
 					{#key saved.id}
 						<OrderItemPrinted

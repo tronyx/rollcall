@@ -52,6 +52,7 @@ describe("a product's page", () => {
 		prefs.shop = null;
 		where.params.id = 'new';
 		vi.mocked(goto).mockReset();
+		history.replaceState(null, '', '/');
 		vi.unstubAllGlobals();
 	});
 
@@ -198,6 +199,21 @@ describe("a product's page", () => {
 		await user.click(within(ask).getByRole('button', { name: 'Delete' }));
 		await waitFor(() => expect(goto).toHaveBeenCalledWith('/shop/products'));
 		expect(asked.some((a) => a.method === 'DELETE' && a.path === '/products/p1')).toBe(true);
+	});
+
+	it('starts from what the price calculator worked out', async () => {
+		history.replaceState(null, '', '/shop/products/new?name=Dragon&model=m1&pieces=6&price=4.5');
+		const asked = open('new');
+		expect(((await screen.findByLabelText(/^Name/)) as HTMLInputElement).value).toBe('Dragon');
+		await userEvent.setup().click(screen.getByRole('button', { name: 'Add product' }));
+		await waitFor(() => expect(sent(asked, 'POST')).toHaveLength(1));
+		expect(sent(asked, 'POST')[0]).toMatchObject({
+			name: 'Dragon',
+			model_id: 'm1',
+			pieces_per_plate: 6,
+			currency: 'EUR',
+			options: [{ price: 4.5 }]
+		});
 	});
 
 	it('is only archived once an order has it', async () => {

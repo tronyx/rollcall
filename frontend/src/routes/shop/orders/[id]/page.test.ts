@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeServer, refusal } from '#lib/testing/server.ts';
+import { prefs } from '#lib/state/prefs.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
 import Page from './+page.svelte';
 
@@ -532,6 +533,71 @@ describe('an item sold from a product', () => {
 			quantity: 2,
 			unit_price: 12.5
 		});
+	});
+});
+
+describe('saving an item as a product', () => {
+	afterEach(() => {
+		session.user = null;
+		prefs.shop = null;
+		vi.unstubAllGlobals();
+	});
+
+	function open(answer: (body: unknown) => unknown) {
+		where.params.id = 'new';
+		session.user = { id: 'u1', username: 'me', role: 'admin' } as never;
+		const asked = fakeServer(({ method, path, body }) => {
+			if (method === 'POST' && path === '/products') return answer(body);
+			if (path.startsWith('/settings')) return { default_currency: 'USD' };
+			return [];
+		});
+		render(Page);
+		return asked;
+	}
+
+	it('makes the product and sells the item from it', async () => {
+		const asked = open(() => ({
+			id: 'p1',
+			name: 'Dragon',
+			model_id: null,
+			plates: 1,
+			pieces_per_plate: 1,
+			currency: 'USD',
+			archived_at: null,
+			options: [{ id: 'o1', name: null, sku: 'DRG-1', price: 12.5, quantity_prices: [] }]
+		}));
+		const user = userEvent.setup();
+		const what = await screen.findByLabelText('What');
+		// Nothing to save until it has a name.
+		expect(screen.queryByRole('button', { name: 'Save as product' })).toBeNull();
+		await user.type(what, 'Dragon');
+		await user.clear(screen.getByLabelText('Price each'));
+		await user.type(screen.getByLabelText('Price each'), '12.5');
+		await user.click(screen.getByRole('button', { name: 'Save as product' }));
+		const picker = (await screen.findByRole('combobox', { name: 'Product' })) as HTMLInputElement;
+		expect(picker.value).toBe('Dragon');
+		expect(asked.find((a) => a.method === 'POST')!.body).toMatchObject({
+			name: 'Dragon',
+			options: [{ price: 12.5 }]
+		});
+		expect(screen.queryByRole('button', { name: 'Save as product' })).toBeNull();
+	});
+
+	it('says why it was refused, and keeps the item', async () => {
+		open(() => refusal(409, 'conflict', 'The SKU DRG-1 is already on Wyvern.'));
+		const user = userEvent.setup();
+		await user.type(await screen.findByLabelText('What'), 'Dragon');
+		await user.click(screen.getByRole('button', { name: 'Save as product' }));
+		expect(await screen.findByText('The SKU DRG-1 is already on Wyvern.')).toBeTruthy();
+		expect((screen.getByLabelText('What') as HTMLInputElement).value).toBe('Dragon');
+	});
+
+	it('is not offered to a viewer', async () => {
+		prefs.shop = { role: 'viewer' } as never;
+		open(() => undefined);
+		const what = await screen.findByLabelText('What');
+		await userEvent.setup().type(what, 'Dragon');
+		expect(screen.queryByRole('button', { name: 'Save as product' })).toBeNull();
 	});
 });
 

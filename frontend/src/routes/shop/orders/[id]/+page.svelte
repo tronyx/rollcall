@@ -745,6 +745,7 @@
 				{filaments}
 				{models}
 				{products}
+				onproduct={(p) => (products = [...products, p])}
 				{past}
 				{busy}
 				{write}
