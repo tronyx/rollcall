@@ -297,10 +297,12 @@
 		if (dirty && !(await saveNow())) return;
 		emailing = true;
 	}
+	/** The invoice or packing slip link was followed: changes are saved first. */
 	async function openInvoice(e: MouseEvent) {
 		if (!dirty || !order) return;
 		e.preventDefault();
-		if (await saveNow()) await goto(resolve('/shop/orders/[id]/invoice', { id: order.id }));
+		const to = (e.currentTarget as HTMLAnchorElement).getAttribute('href');
+		if (to && (await saveNow())) await goto(to);
 	}
 
 	// A new quote from this order: its changes are saved first, so the copy

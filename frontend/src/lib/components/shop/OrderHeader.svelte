@@ -19,7 +19,7 @@
 		order: Order | null;
 		busy: boolean;
 		write: boolean;
-		/** The invoice link was followed: changes are saved first. */
+		/** The invoice or packing slip link was followed: changes are saved first. */
 		oninvoice: (e: MouseEvent) => void;
 		onemail: () => void;
 		/** Copy it into a new quote. */
@@ -69,6 +69,15 @@
 			>
 				{order.status === 'quote' ? 'Quote' : 'Invoice'}
 			</a>
+			{#if order.status !== 'quote' && order.status !== 'cancelled'}
+				<a
+					href="{resolve('/shop/orders/slips')}?ids={order.id}"
+					class="btn-outline font-semibold"
+					onclick={oninvoice}
+				>
+					Packing slip
+				</a>
+			{/if}
 			{#if write}
 				<button type="button" class="btn-outline font-semibold" disabled={busy} onclick={onemail}>
 					Email

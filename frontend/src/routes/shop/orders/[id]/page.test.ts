@@ -432,3 +432,29 @@ describe('duplicating an order', () => {
 		await waitFor(() => expect(goto).toHaveBeenCalledWith('/shop/orders/[id]'));
 	});
 });
+
+describe('the packing slip', () => {
+	afterEach(() => {
+		session.user = null;
+	});
+
+	it('links to the slip of the order, but not of a quote', async () => {
+		where.params.id = 'o1';
+		session.user = { id: 'u1', username: 'me', role: 'admin' } as never;
+		let status = 'ready';
+		fakeServer(({ method, path }) => {
+			if (method === 'GET' && path === '/orders/o1')
+				return { status: 200, body: order(2, status as never) };
+			if (path.startsWith('/settings')) return { default_currency: 'USD' };
+			return [];
+		});
+		const { unmount } = render(Page);
+		const link = await screen.findByRole('link', { name: 'Packing slip' });
+		expect(link.getAttribute('href')).toBe('/shop/orders/slips?ids=o1');
+		unmount();
+		status = 'quote';
+		render(Page);
+		await screen.findByRole('link', { name: 'Quote' });
+		expect(screen.queryByRole('link', { name: 'Packing slip' })).toBeNull();
+	});
+});
