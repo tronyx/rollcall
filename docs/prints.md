@@ -355,7 +355,7 @@ Rollcall finds the objects on the plate, less any you skipped, from a Bambu Lab 
 
 **Queue** at the top of the Prints page lists what to print next, in your order. Add a model there, with how many copies, which plate of its 3MF (or all of them), a printer if it matters, and a note, or with **Add to queue** on the model's page, which adds one copy of every plate. **Pieces a copy**, under **Change**, is how many pieces one copy makes, such as 14 clips on a plate. A new entry takes it from the model's latest print with its pieces set, or 1. **↑ Up** and **↓ Down** change the order; **Change** and **Remove** do what they say.
 
-![The print queue: two entries with their plate, printer, time and filament, one with 2 of 4 done and spools that cover it, one short of filament, and an order's item to queue under For your orders](images/print-queue.png)
+![The print queue: an entry for two orders of a dice tower that spools cover, one short of filament with a note, and two orders of cable clips to queue together under For your orders](images/print-queue.png)
 
 Each print of the model ticks off a copy of the top entry for it that was queued before the print finished, as long as the print didn't fail. Prints are tied to a model by name, as on the model's page. Copies printed before you queued it, or without Rollcall seeing them, go in **Done by hand** under **Change**. **Clear 2 done** (with how many) takes finished entries off.
 

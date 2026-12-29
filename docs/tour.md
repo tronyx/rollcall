@@ -93,7 +93,7 @@ A print that took one filament from spools of different lots is marked **Mixed l
 
 **Queue** at the top lists what to print next, in your order. Prints tick off its copies as they finish, and each entry says whether your spools have the filament for it.
 
-![The print queue: two entries with their plate, printer, time and filament, one with 2 of 4 done and spools that cover it, one short of filament, and an order's item to queue under For your orders](images/print-queue.png)
+![The print queue: an entry for two orders of a dice tower that spools cover, one short of filament with a note, and two orders of cable clips to queue together under For your orders](images/print-queue.png)
 
 ![The Prints page: Queue at the top, each print folded to one line with its colors, date, printer, time, grams, cost and order, one marked Mixed lots, a slice waiting to be printed, and one print open with its spool](images/prints.png)
 
@@ -115,7 +115,7 @@ More: [model library](models.md#-model-library).
 
 Off until you turn it on in Settings. Its menu on the left has Orders, Customers, the Sales report and the Price calculator. Orders are sorted into tabs by the work they need: to print, printing, to send and unpaid, each order with what is printed, when it is due, its total and a button for its next step. An order's page holds its customer, items and prices, moves it from quote to completed (through **Assembling**, for one printed in parts), goes out by **Ship**, **Pickup** or **Delivery**, counts prints toward it, charges it only its pieces of a plate, and shows what you made. **Invoice** and **Packing slip** give pages to print or save as a PDF. **Sales report** shows what you sold and made by month, your best sellers, top customers and where it sold.
 
-![The Orders page: open orders with what is printed, their status and total, among them a shipped order marked Unpaid](images/orders.png)
+![The Orders page on To print: the stage tabs with their counts, search and sort, and confirmed orders due first, each with what is printed, its total, Start Printing and Queue 8](images/orders.png)
 
 More: [orders](orders.md).
 
