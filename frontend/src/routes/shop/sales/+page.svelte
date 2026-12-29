@@ -17,10 +17,20 @@
 	let orders = $state<Order[] | null>(null);
 	let error = $state<string | null>(null);
 	let hovered = $state<number | null>(null);
+	// Tax is not the shop's money: left out once the shop works tax out,
+	// unless it's asked for.
+	let withoutTax = $state(false);
+	let taxChosen = false;
 
 	async function load() {
 		try {
-			orders = await api.orders({});
+			const [got, tax] = await Promise.all([
+				api.orders({}),
+				taxChosen ? null : api.taxSettings().catch(() => null)
+			]);
+			if (!taxChosen && tax?.enabled) withoutTax = true;
+			taxChosen = true;
+			orders = got;
 		} catch (e) {
 			error = e instanceof ApiError ? e.message : 'Could not load your orders.';
 		}
@@ -30,7 +40,7 @@
 		return onLiveChange(['orders'], () => void load());
 	});
 
-	const s = $derived(orders ? orderStats(orders, months) : null);
+	const s = $derived(orders ? orderStats(orders, months, new Date(), { withoutTax }) : null);
 	const top = $derived(Math.max(1, ...(s?.months.map((m) => m.amount) ?? [])));
 	const m$ = (n: number) => money(n, s?.currency ?? 'USD');
 
@@ -104,6 +114,12 @@
 
 <SalesTabs on="sales" />
 
+<label class="mb-4 flex items-center gap-2 text-sm">
+	<input type="checkbox" bind:checked={withoutTax} />
+	Without tax
+	<span class={muted}>Leaves out tax on top, VAT inside prices and a marketplace's tax.</span>
+</label>
+
 {#if error}<div class="mb-3"><Notice kind="error">{error}</Notice></div>{/if}
 
 {#if !s}
@@ -112,7 +128,7 @@
 	<div class="space-y-4">
 		<div class="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3">
 			<div class="stat-tile">
-				<div class="stat-label">Sold</div>
+				<div class="stat-label">Sold{withoutTax ? ', before tax' : ''}</div>
 				<div class="stat-value">{m$(s.sold)}</div>
 				<div class="mt-0.5 {muted}">
 					{s.orders}

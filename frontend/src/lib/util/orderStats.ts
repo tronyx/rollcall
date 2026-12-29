@@ -27,9 +27,11 @@ export interface OrderStats {
 	/** Orders sold: confirmed or further on, not cancelled. */
 	orders: number;
 	pieces: number;
-	/** What they came to, discount, shipping and tax included. */
+	/** What they came to, discount and shipping included, less what credit
+	 * notes took back: tax included, or not with `withoutTax`. */
 	sold: number;
-	/** The items, less the discounts. */
+	/** The items, less the discounts and what came back (and the VAT inside
+	 * their prices, with `withoutTax`). */
 	items: number;
 	average: number;
 	/** Items less discount and what counted prints cost, over the orders with prints counted. */
@@ -88,11 +90,42 @@ function ranked(map: Map<string, Sale>, by: 'amount' | 'pieces'): Sale[] {
 		.sort((a, b) => b[by] - a[by] || b.amount - a.amount || a.label.localeCompare(b.label));
 }
 
+/** Whether an order's prices had its tax inside them. */
+const inside = (o: Order) => o.tax_mode === 'rate' && !!o.tax_details?.prices_include;
+
+/** What an order came to, less its credit notes: with tax, or before it. */
+function soldOf(o: Order, withoutTax: boolean): number {
+	if (!withoutTax) return o.net_total ?? o.total;
+	const back = (o.credits ?? []).reduce(
+		(s, c) => s + (inside(o) ? c.charged - c.tax : c.charged),
+		0
+	);
+	return (o.before_tax ?? o.total - o.tax) - back;
+}
+
+/** Its items less the discount and what came back of them, and less the
+ * VAT inside their prices when `withoutTax`. */
+function itemsOf(o: Order, withoutTax: boolean): number {
+	const vat = withoutTax && inside(o);
+	const back = (o.credits ?? []).reduce(
+		(s, c) => s + c.items.reduce((t, i) => t + i.charged - (vat ? i.tax : 0), 0),
+		0
+	);
+	const tax = vat ? (o.tax_included ?? 0) - (o.tax_details?.shipping_tax ?? 0) : 0;
+	return o.subtotal - o.discount - tax - back;
+}
+
 /**
  * Orders sold in the last `months` months, this one included (0 for all of
- * them), by when each was made.
+ * them), by when each was made. `withoutTax` leaves tax out of the money:
+ * tax added on top, the VAT inside prices, and a marketplace's.
  */
-export function orderStats(all: Order[], months: number, today = new Date()): OrderStats {
+export function orderStats(
+	all: Order[],
+	months: number,
+	today = new Date(),
+	{ withoutTax = false }: { withoutTax?: boolean } = {}
+): OrderStats {
 	const thisMonth = monthOf(today);
 	const start = months
 		? monthOf(new Date(today.getFullYear(), today.getMonth() - (months - 1), 1))
@@ -127,9 +160,10 @@ export function orderStats(all: Order[], months: number, today = new Date()): Or
 		const month = months_.get(orderedIn(o));
 		if (month) month.orders += 1;
 		if (!mine) continue;
-		total += o.total;
-		items += o.subtotal - o.discount;
-		if (month) month.amount += o.total;
+		const came = soldOf(o, withoutTax);
+		total += came;
+		items += itemsOf(o, withoutTax);
+		if (month) month.amount += came;
 		if (o.profit != null) {
 			made += o.profit;
 			madeOrders += 1;
@@ -140,7 +174,8 @@ export function orderStats(all: Order[], months: number, today = new Date()): Or
 		const seen = new Set<string>();
 		for (const i of o.items) {
 			const key = i.model_id ?? `d:${itemKey(i.description)}`;
-			const amount = i.quantity * i.unit_price;
+			const amount =
+				i.quantity * i.unit_price - (withoutTax && inside(o) ? (i.tax_amount ?? 0) : 0);
 			const s = byItem.get(key) ?? {
 				key,
 				label: i.model_name ?? i.description,
@@ -154,9 +189,9 @@ export function orderStats(all: Order[], months: number, today = new Date()): Or
 			s.amount += amount;
 			byItem.set(key, s);
 		}
-		add(byCustomer, o.customer_id ?? '', o.customer_name ?? 'No customer', o.pieces, o.total);
+		add(byCustomer, o.customer_id ?? '', o.customer_name ?? 'No customer', o.pieces, came);
 		const source = o.source?.trim() || '';
-		add(bySource, source.toLowerCase(), source || 'Not said', o.pieces, o.total);
+		add(bySource, source.toLowerCase(), source || 'Not said', o.pieces, came);
 	}
 
 	const open = all.filter((o) => OPEN.has(o.status)).length;
