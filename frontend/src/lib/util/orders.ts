@@ -5,7 +5,9 @@ import type {
 	NewOrder,
 	Order,
 	OrderLine,
+	OrderSort,
 	OrderStatus,
+	OrderView,
 	PaymentMethod,
 	TaxChoice,
 	UntaxedReason
@@ -92,81 +94,31 @@ export const OPEN_STATUSES: OrderStatus[] = [
 	'delivery'
 ];
 
-/** The tabs of the Orders page: the stages of the work, money owed, and
- * the rest. Each is a set of statuses; none is every status. */
-export const VIEWS: { id: string; label: string; statuses: OrderStatus[] }[] = [
-	{ id: 'to_print', label: 'To print', statuses: ['confirmed'] },
-	{ id: 'printing', label: 'Printing', statuses: ['printing', 'assembling'] },
-	{ id: 'to_send', label: 'To send', statuses: ['ready', 'pickup', 'delivery'] },
-	{ id: 'unpaid', label: 'Unpaid', statuses: [] },
-	{ id: 'quotes', label: 'Quotes', statuses: ['quote'] },
-	{ id: 'done', label: 'Shipped and done', statuses: ['shipped', 'completed'] },
-	{ id: 'cancelled', label: 'Cancelled', statuses: ['cancelled'] },
-	{ id: 'all', label: 'All', statuses: [] },
+/** The tabs of the Orders page; the server decides which orders each has
+ * (`OrderView`). */
+export const VIEWS: { id: OrderView; label: string }[] = [
+	{ id: 'to_print', label: 'To print' },
+	{ id: 'printing', label: 'Printing' },
+	{ id: 'to_send', label: 'To send' },
+	{ id: 'unpaid', label: 'Unpaid' },
+	{ id: 'quotes', label: 'Quotes' },
+	{ id: 'done', label: 'Shipped and done' },
+	{ id: 'cancelled', label: 'Cancelled' },
+	{ id: 'all', label: 'All' },
 	// Archived orders show only here.
-	{ id: 'archived', label: 'Archived', statuses: [] }
+	{ id: 'archived', label: 'Archived' }
 ];
 
 /** The tab the Orders page opens on. */
-export const FIRST_VIEW = 'to_print';
-
-/**
- * Whether an order belongs on a tab, or under `open`: every open order,
- * plus any still owed money. One owed money is Unpaid whatever its status,
- * and stays off Shipped and done until it's paid; quotes and cancelled
- * orders aren't owed anything, so they keep their own tabs.
- */
-export function inView(
-	o: Pick<Order, 'status' | 'balance'> & { archived_at?: string | null },
-	view: string
-): boolean {
-	if (view === 'archived' || o.archived_at) return view === 'archived' && !!o.archived_at;
-	const unpaid = o.balance > 0 && o.status !== 'quote' && o.status !== 'cancelled';
-	if (view === 'unpaid') return unpaid;
-	if (view === 'open') return unpaid || OPEN_STATUSES.includes(o.status);
-	if (view === 'done' && unpaid) return false;
-	const statuses = VIEWS.find((v) => v.id === view)?.statuses ?? [];
-	return !statuses.length || statuses.includes(o.status);
-}
+export const FIRST_VIEW: OrderView = 'to_print';
 
 /** The orders' sort choices; the first is the default. */
-export const SORTS: { id: string; label: string }[] = [
+export const SORTS: { id: OrderSort; label: string }[] = [
 	{ id: 'due', label: 'Due first' },
 	{ id: 'newest', label: 'Newest' },
 	{ id: 'number', label: 'Number' },
 	{ id: 'customer', label: 'Customer' }
 ];
-
-type Sortable = Pick<Order, 'number' | 'due_date' | 'created_at' | 'customer_name'>;
-
-/** The orders in a sort's order: due first (no date last, then oldest
- * number), newest, highest number, or customer A to Z (none last). */
-export function sortOrders<T extends Sortable>(list: T[], sort: string): T[] {
-	const out = [...list];
-	const name = (o: T) => o.customer_name?.toLocaleLowerCase() ?? null;
-	switch (sort) {
-		case 'newest':
-			return out.sort((a, b) => b.created_at.localeCompare(a.created_at) || b.number - a.number);
-		case 'number':
-			return out.sort((a, b) => b.number - a.number);
-		case 'customer':
-			return out.sort((a, b) => {
-				const x = name(a);
-				const y = name(b);
-				if (x === y) return b.number - a.number;
-				if (x === null) return 1;
-				if (y === null) return -1;
-				return x.localeCompare(y);
-			});
-		default:
-			return out.sort((a, b) => {
-				if (a.due_date === b.due_date) return a.number - b.number;
-				if (!a.due_date) return 1;
-				if (!b.due_date) return -1;
-				return a.due_date.localeCompare(b.due_date);
-			});
-	}
-}
 
 /**
  * The next step for an order, as a button: confirm a quote, start
@@ -430,22 +382,6 @@ export function itemKey(description: string): string {
 				? last.slice(0, -1)
 				: last;
 	return [...words, one].join(' ');
-}
-
-/** Items sold before, newest first, once each: for suggestions on a new item. */
-export function pastItems(orders: Order[]): { description: string; unit_price: number }[] {
-	const seen = new Set<string>();
-	const out: { description: string; unit_price: number }[] = [];
-	const newest = [...orders].sort((a, b) => b.created_at.localeCompare(a.created_at));
-	for (const o of newest) {
-		for (const i of o.items) {
-			const k = itemKey(i.description);
-			if (!k || seen.has(k)) continue;
-			seen.add(k);
-			out.push({ description: i.description.trim(), unit_price: i.unit_price });
-		}
-	}
-	return out;
 }
 
 /**

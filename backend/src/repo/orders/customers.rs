@@ -304,7 +304,7 @@ async fn with_orders(
         .await?;
     let mut tags = tags_of(pool, me, one).await?;
     let mut addresses: HashMap<Uuid, Vec<Address>> = HashMap::new();
-    for a in addresses_of(pool, me, one, None, false).await? {
+    for a in addresses_of(pool, me, one, &[], false).await? {
         addresses.entry(a.customer_id).or_default().push(a);
     }
     let mut count: HashMap<Uuid, i64> = HashMap::new();
@@ -954,38 +954,50 @@ fn settle_defaults(list: &mut [Address]) {
 }
 
 /// Your customers' addresses, oldest first: all of them, or one
-/// customer's, or the ones an order ships to and bills. `archived` ones too only when
+/// customer's, or the ones `orders` ship to and bill. `archived` ones too only when
 /// asked, for the orders that ship to them.
 pub(super) async fn addresses_of(
     pool: &Db,
     me: Uuid,
     customer: Option<Uuid>,
-    order: Option<Uuid>,
+    orders: &[Uuid],
     archived: bool,
 ) -> AppResult<Vec<Address>> {
+    let these = if orders.is_empty() {
+        String::new()
+    } else {
+        let ids = marks(4, orders.len());
+        format!(
+            "AND (a.id IN (SELECT address_id FROM orders WHERE id IN ({ids})) \
+             OR a.id IN (SELECT billing_address_id FROM orders WHERE id IN ({ids})))"
+        )
+    };
     let rows: Vec<AddressRow> = pool
         .all(
-            q(r#"
+            orders.iter().fold(
+                q(format!(
+                    r#"
         SELECT a.id, a.customer_id, a.label, a.recipient, a.line1, a.line2, a.city, a.region,
                a.postal_code, a.country, a.country_code, a.ships_default, a.bills_default
         FROM customer_addresses a
         JOIN customers c ON c.id = a.customer_id
         WHERE c.owner_id = $1
           AND ($2 IS NULL OR a.customer_id = $2)
-          AND ($3 IS NULL OR a.id = (SELECT address_id FROM orders WHERE id = $3)
-               OR a.id = (SELECT billing_address_id FROM orders WHERE id = $3))
-          AND ($4 OR a.archived_at IS NULL)
+          AND ($3 OR a.archived_at IS NULL)
+          {these}
         ORDER BY a.created_at, a.id
-        "#)
-            .bind(me)
-            .bind(customer)
-            .bind(order)
-            .bind(archived),
+        "#
+                ))
+                .bind(me)
+                .bind(customer)
+                .bind(archived),
+                |query, id| query.bind(*id),
+            ),
         )
         .await?;
     let mut list: Vec<Address> = rows.into_iter().map(Address::from).collect();
-    // An order's are those addresses alone, not all the customer's.
-    if order.is_none() {
+    // Some orders' are those addresses alone, not all the customer's.
+    if orders.is_empty() {
         settle_defaults(&mut list);
     }
     Ok(list)

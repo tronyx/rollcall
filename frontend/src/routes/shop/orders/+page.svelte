@@ -1,59 +1,98 @@
 <script lang="ts">
 	import Notice from '#lib/components/Notice.svelte';
+	import LoadMore from '#lib/components/LoadMore.svelte';
 	import ShipSeveral from '#lib/components/shop/ShipSeveral.svelte';
 	import PageTitle from '#lib/components/PageTitle.svelte';
 	import { resolve } from '$app/paths';
 	import { api, ApiError } from '#lib/api/client.ts';
-	import type { Order, QueueEntry } from '#lib/api/types.ts';
+	import type { Order, OrderSort, OrderView } from '#lib/api/types.ts';
+	import { OrderList } from '#lib/state/orderBoard.svelte.ts';
 	import { canWorkShop, prefs } from '#lib/state/prefs.svelte.ts';
+	import { customerName } from '#lib/util/customers.ts';
 	import { dateOnly, money } from '#lib/util/format.ts';
 	import {
 		FIRST_VIEW,
-		inView,
 		nextStep,
+		OPEN_STATUSES,
 		orderName,
 		overdue,
-		sortOrders,
 		SORTS,
 		statusOf,
 		VIEWS
 	} from '#lib/util/orders.ts';
 	import { orderLinesToQueue, type OrderLineToQueue } from '#lib/util/queue.ts';
-	import { onMount } from 'svelte';
+	import { onDestroy, onMount } from 'svelte';
 
-	let orders = $state<Order[] | null>(null);
-	let queue = $state<QueueEntry[]>([]);
-	let error = $state<string | null>(null);
+	const list = new OrderList();
+	const orders = $derived(list.orders);
+	const error = $derived(list.error);
 	let actionError = $state<string | null>(null);
 	let busy = $state(false);
-	let view = $state(FIRST_VIEW);
-	let sort = $state(SORTS[0].id);
+	let view = $state<OrderView>(FIRST_VIEW);
+	let sort = $state<OrderSort>(SORTS[0].id);
 	let q = $state('');
 	/** The orders ticked, to move on together. */
 	let selected = $state<string[]>([]);
 	/** One customer's orders only, from a customer's page or card. */
 	let customerId = $state<string | null>(null);
+	let customer = $state<string | null>(null);
+	/** Open orders' items still to print and not queued, to queue from a row. */
+	let toQueue = $state<OrderLineToQueue[]>([]);
 
-	async function load() {
-		error = null;
+	/** Loads the tab, sort and search chosen, from the top. */
+	function show() {
+		clearTimeout(typing);
+		return list.show({
+			view,
+			sort,
+			q: q.trim() || undefined,
+			customer_id: customerId ?? undefined
+		});
+	}
+
+	// The queue's pieces are shared out over every open order, whichever
+	// are on the page. The page works without it.
+	async function loadToQueue() {
+		if (!canWorkShop()) return;
 		try {
-			orders = await api.orders();
-			// Only to tell what's queued already: the page works without it.
-			queue = await api.queue().catch(() => []);
-		} catch (e) {
-			error = e instanceof ApiError ? e.message : 'Could not load the orders.';
+			const [open, queue] = await Promise.all([
+				api.orders({ status: OPEN_STATUSES.join(',') }),
+				api.queue()
+			]);
+			toQueue = orderLinesToQueue(open, queue);
+		} catch {
+			toQueue = [];
 		}
 	}
+
+	async function refresh() {
+		await Promise.all([list.refresh(), loadToQueue()]);
+	}
+
+	// A search waits until the typing stops.
+	let typing: ReturnType<typeof setTimeout> | undefined;
+	function search() {
+		remember('q', q.trim() || null);
+		clearTimeout(typing);
+		typing = setTimeout(show, 250);
+	}
+	onDestroy(() => clearTimeout(typing));
 
 	onMount(() => {
 		const params = new URLSearchParams(location.search);
 		const wanted = params.get('view');
-		if (VIEWS.some((v) => v.id === wanted)) view = wanted!;
+		view = VIEWS.find((v) => v.id === wanted)?.id ?? view;
 		const sorted = params.get('sort');
-		if (SORTS.some((s) => s.id === sorted)) sort = sorted!;
+		sort = SORTS.find((s) => s.id === sorted)?.id ?? sort;
 		q = params.get('q') ?? params.get('customer') ?? '';
 		customerId = params.get('customer_id');
-		load();
+		show();
+		loadToQueue();
+		if (customerId)
+			api
+				.customer(customerId)
+				.then((c) => (customer = customerName(c)))
+				.catch(() => {});
 	});
 
 	/** Puts a choice in the address, or takes out one left at its default,
@@ -66,15 +105,17 @@
 		history.replaceState(history.state, '', url);
 	}
 
-	function pick(id: string) {
+	function pick(id: OrderView) {
 		view = id;
 		selected = [];
 		remember('view', id === FIRST_VIEW ? null : id);
+		show();
 	}
 
-	function sortBy(id: string) {
+	function sortBy(id: OrderSort) {
 		sort = id;
 		remember('sort', id === SORTS[0].id ? null : id);
+		show();
 	}
 
 	async function act(f: () => Promise<unknown>) {
@@ -86,7 +127,7 @@
 			actionError = e instanceof ApiError ? e.message : 'That didn’t go through.';
 		} finally {
 			busy = false;
-			await load();
+			await refresh();
 		}
 	}
 
@@ -120,44 +161,17 @@
 		const url = new URL(location.href);
 		url.searchParams.delete('customer_id');
 		history.replaceState(history.state, '', url);
+		show();
 	}
 
-	const theirs = $derived(
-		customerId ? (orders ?? []).filter((o) => o.customer_id === customerId) : (orders ?? [])
-	);
-	const customerName = $derived(
-		theirs.find((o) => o.customer_name)?.customer_name ?? 'this customer'
-	);
-	const counts = $derived(
-		Object.fromEntries(VIEWS.map((v) => [v.id, theirs.filter((o) => inView(o, v.id)).length]))
-	);
-	const shown = $derived.by(() => {
-		const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-		const found = theirs.filter((o) => {
-			if (!inView(o, view)) return false;
-			if (!words.length) return true;
-			const hay = [
-				o.customer_name,
-				o.source,
-				o.external_ref,
-				o.notes,
-				o.tracking,
-				...o.items.map((i) => i.description)
-			]
-				.filter(Boolean)
-				.join(' ')
-				.toLowerCase();
-			return words.every((w) =>
-				/^#\d+$/.test(w) ? Number(w.slice(1)) === o.number : hay.includes(w)
-			);
-		});
-		return sortOrders(found, sort);
-	});
-	// Each order's items still to print and not queued, to queue from its row.
-	const toQueue = $derived.by(() => {
+	const shown = $derived(orders ?? []);
+	const board = $derived(list.board);
+	const late = $derived(board?.late ?? 0);
+	const toPrint = $derived(board?.to_print_pieces ?? 0);
+	/** Each order's lines to queue. */
+	const linesOf = $derived.by(() => {
 		const by = new Map<string, OrderLineToQueue[]>();
-		for (const l of orderLinesToQueue(theirs, queue))
-			by.set(l.order_id, [...(by.get(l.order_id) ?? []), l]);
+		for (const l of toQueue) by.set(l.order_id, [...(by.get(l.order_id) ?? []), l]);
 		return by;
 	});
 	// The orders ticked, and their next step when they share one. Shipping
@@ -174,10 +188,6 @@
 		picked.length > 0 && picked.every((o) => nextStep(o)?.status === 'shipped')
 	);
 	let shippingNow = $state(false);
-	// What the open orders still need: pieces left to print, and how many are late.
-	const open = $derived(theirs.filter((o) => inView(o, 'open')));
-	const late = $derived(open.filter((o) => overdue(o)).length);
-	const toPrint = $derived(open.reduce((n, o) => n + Math.max(0, o.pieces - o.printed), 0));
 
 	function itemsLine(o: Order): string {
 		const parts = o.items.map((i) =>
@@ -218,16 +228,16 @@
 {#if error}
 	<Notice kind="error">
 		<p>{error}</p>
-		<button type="button" class="link-action mt-1" onclick={load}>Try again</button>
+		<button type="button" class="link-action mt-1" onclick={refresh}>Try again</button>
 	</Notice>
-{:else if !orders}
+{:else if !orders || !board}
 	<p class="py-12 text-center text-slate-500 dark:text-slate-400">Loading orders…</p>
 {:else}
-	{#if orders.length}
+	{#if board.orders}
 		<div class="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
 			<div class="stat-tile">
 				<div class="stat-label">Open orders</div>
-				<div class="stat-value">{open.length}</div>
+				<div class="stat-value">{board.views.open}</div>
 			</div>
 			<div class="stat-tile">
 				<div class="stat-label">Still to print</div>
@@ -251,7 +261,7 @@
 			</div>
 			<div class="stat-tile">
 				<div class="stat-label">Quotes</div>
-				<div class="stat-value">{counts.quotes ?? 0}</div>
+				<div class="stat-value">{board.views.quotes}</div>
 			</div>
 		</div>
 	{/if}
@@ -264,7 +274,7 @@
 					onclick={() => pick(v.id)}
 					class="pill-tab {view === v.id ? 'pill-tab-on' : ''}"
 				>
-					{v.label} <span class="tabular-nums opacity-80">{counts[v.id]}</span>
+					{v.label} <span class="tabular-nums opacity-80">{board.views[v.id]}</span>
 				</button>
 			{/each}
 		</div>
@@ -274,7 +284,7 @@
 			placeholder="Search customer, item, #12…"
 			aria-label="Search orders"
 			class="field min-w-48 flex-1"
-			oninput={() => remember('q', q.trim() || null)}
+			oninput={search}
 		/>
 		<label class="flex items-center gap-2 text-sm">
 			<span class="text-slate-600 dark:text-slate-300">Sort</span>
@@ -282,7 +292,7 @@
 				class="field"
 				aria-label="Sort"
 				value={sort}
-				onchange={(e) => sortBy(e.currentTarget.value)}
+				onchange={(e) => sortBy(e.currentTarget.value as OrderSort)}
 			>
 				{#each SORTS as s (s.id)}
 					<option value={s.id}>{s.label}</option>
@@ -294,7 +304,7 @@
 				<span
 					class="inline-flex items-center gap-1 rounded-full bg-accent-50 py-0.5 pr-1 pl-3 text-sm font-medium text-accent-800 ring-1 ring-accent-200 dark:bg-accent-950/40 dark:text-accent-300 dark:ring-accent-800"
 				>
-					<span>{`Customer: ${customerName}`}</span>
+					<span>{`Customer: ${customer ?? 'this customer'}`}</span>
 					<button
 						type="button"
 						class="grid size-6 place-items-center rounded-full hover:bg-accent-100 dark:hover:bg-accent-900"
@@ -308,7 +318,7 @@
 		{/if}
 	</div>
 
-	{#if !orders.length}
+	{#if !board.orders}
 		<div class="card py-10 text-center">
 			<p class="font-semibold">No orders yet</p>
 			<p class="mt-1 text-sm text-slate-600 dark:text-slate-300" data-write>
@@ -365,18 +375,18 @@
 		{#if shippingNow && shippable}
 			<ShipSeveral
 				orders={picked}
-				ondone={load}
+				ondone={refresh}
 				onclose={() => {
 					shippingNow = false;
 					selected = [];
 				}}
 			/>
 		{/if}
-		<ul class="grid gap-3">
+		<ul class="grid gap-3 {list.loading ? 'opacity-60' : ''}" aria-busy={list.loading}>
 			{#each shown as o (o.id)}
 				{@const s = statusOf(o.status)}
 				{@const step = nextStep(o)}
-				{@const lines = toQueue.get(o.id) ?? []}
+				{@const lines = linesOf.get(o.id) ?? []}
 				{@const left = lines.reduce((n, l) => n + l.left, 0)}
 				{@const showPieces = o.pieces && o.status !== 'quote' && o.status !== 'cancelled'}
 				<li>
@@ -511,5 +521,16 @@
 				</li>
 			{/each}
 		</ul>
+		{#if list.next}
+			<LoadMore
+				class="mt-4"
+				shown={shown.length}
+				total={list.total}
+				noun="orders"
+				loading={list.loadingMore}
+				error={list.moreError}
+				onmore={() => list.more()}
+			/>
+		{/if}
 	{/if}
 {/if}

@@ -4347,6 +4347,24 @@
         },
         "type": "object"
       },
+      "ItemSuggestion": {
+        "description": "An item sold before, to suggest for a new one.",
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "unit_price": {
+            "description": "Its price the last time.",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "description",
+          "unit_price"
+        ],
+        "type": "object"
+      },
       "ItemTotals": {
         "description": "One item's share in `POST /api/orders/totals`, in the order sent.",
         "properties": {
@@ -7781,6 +7799,36 @@
         ],
         "type": "object"
       },
+      "OrderBoard": {
+        "description": "What the Orders page's tabs and tiles count, over every order.",
+        "properties": {
+          "late": {
+            "description": "Orders past their due date and not yet with the customer.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "orders": {
+            "description": "Every order, archived ones too.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "to_print_pieces": {
+            "description": "Pieces the open orders still need printed.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "views": {
+            "$ref": "#/components/schemas/OrderViewCounts"
+          }
+        },
+        "required": [
+          "late",
+          "orders",
+          "to_print_pieces",
+          "views"
+        ],
+        "type": "object"
+      },
       "OrderDocument": {
         "description": "A copy of an invoice or quote PDF given out, emailed or downloaded.",
         "properties": {
@@ -8428,6 +8476,64 @@
           "tax_included",
           "tax_mode",
           "total"
+        ],
+        "type": "object"
+      },
+      "OrderViewCounts": {
+        "description": "How many orders each tab has.",
+        "properties": {
+          "all": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "archived": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "cancelled": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "done": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "open": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "printing": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "quotes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "to_print": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "to_send": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "unpaid": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "all",
+          "archived",
+          "cancelled",
+          "done",
+          "open",
+          "printing",
+          "quotes",
+          "to_print",
+          "to_send",
+          "unpaid"
         ],
         "type": "object"
       },
@@ -22927,6 +23033,7 @@
     },
     "/api/orders": {
       "get": {
+        "description": "Every order that matches, or a page of them with `limit`: `X-Next-Cursor` then says there are more, and `X-Total-Count` how many match in all.",
         "operationId": "orders_list",
         "parameters": [
           {
@@ -22955,6 +23062,62 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Only the orders of one tab of the Orders page.",
+            "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": {
+              "description": "The tabs of the Orders page: the stages of the work, money owed, and\nthe rest. An order owed money is `unpaid` whatever its status, and stays\noff `done` until it's paid; quotes and cancelled orders aren't owed\nanything. An archived order is only in `archived`.",
+              "enum": [
+                "to_print",
+                "printing",
+                "to_send",
+                "unpaid",
+                "quotes",
+                "done",
+                "cancelled",
+                "all",
+                "archived",
+                "open"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "`number` when left out.",
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "description": "How the order list is sorted.",
+              "enum": [
+                "due",
+                "newest",
+                "number",
+                "customer"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many a page holds, at most 500. Left out with no cursor, every\norder that matches.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -22969,7 +23132,21 @@
                 }
               }
             },
-            "description": "OK."
+            "description": "OK.",
+            "headers": {
+              "X-Next-Cursor": {
+                "description": "The `cursor` for the next page. Absent on the last page.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Total-Count": {
+                "description": "How many there are in all, where the list counts them.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -23032,6 +23209,64 @@
           }
         ],
         "summary": "Add an order",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/board": {
+      "get": {
+        "operationId": "orders_board",
+        "parameters": [
+          {
+            "description": "Only this customer's orders.",
+            "in": "query",
+            "name": "customer_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Today where you are, to tell what's late; in UTC when left out.",
+            "in": "query",
+            "name": "today",
+            "required": false,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderBoard"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "How many orders are at each stage, late and still to print",
         "tags": [
           "Orders"
         ]
@@ -23556,6 +23791,45 @@
           }
         ],
         "summary": "Change what your invoices and quotes carry",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/item-suggestions": {
+      "get": {
+        "operationId": "orders_item_suggestions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ItemSuggestion"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Items you sold before, newest first, once each with the last price",
         "tags": [
           "Orders"
         ]

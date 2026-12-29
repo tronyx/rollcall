@@ -143,24 +143,6 @@ struct PowerCost {
     power_currency: Option<String>,
 }
 
-/// The statuses in a `status=a,b` filter; None for every status.
-fn statuses(raw: Option<&str>) -> AppResult<Option<Vec<OrderStatus>>> {
-    let wanted: Vec<&str> = raw
-        .unwrap_or_default()
-        .split(',')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .collect();
-    if wanted.is_empty() {
-        return Ok(None);
-    }
-    wanted
-        .into_iter()
-        .map(|s| s.parse::<OrderStatus>().map_err(AppError::BadRequest))
-        .collect::<AppResult<Vec<_>>>()
-        .map(Some)
-}
-
 /// The pieces a print made in all: the most of the pieces on its plate, the
 /// pieces linked to any order (`linked`) and those made for this one
 /// (`here`).
@@ -204,17 +186,12 @@ fn details(r: &OrderRow, address: Option<&Address>, billing: Option<&Address>) -
     }
 }
 
-/// Your orders, newest first; `only` one of them.
-pub(super) async fn load(
-    pool: &Db,
-    me: Uuid,
-    only: Option<Uuid>,
-    f: &OrderFilter,
-) -> AppResult<Vec<Order>> {
-    let wanted = statuses(f.status.as_deref())?;
+/// Your orders in full, highest number first: the ones in `only`, or every
+/// one when it's empty.
+pub(super) async fn load(pool: &Db, me: Uuid, only: &[Uuid]) -> AppResult<Vec<Order>> {
     let rows: Vec<OrderRow> = pool
         .all(
-            q(r#"
+            orders_query(r#"
         SELECT o.id, o.number, o.invoice_number, o.customer_id, c.name AS customer_name, c.kind AS customer_kind,
                c.company AS customer_company, c.email AS customer_email,
                c.phone AS customer_phone, c.tax_id AS customer_tax_id, o.customer_details,
@@ -227,26 +204,18 @@ pub(super) async fn load(
                o.invoice_note, o.created_at, o.updated_at, o.version
         FROM orders o
         LEFT JOIN customers c ON c.id = o.customer_id
-        WHERE o.owner_id = $1 AND ($2 IS NULL OR o.id = $2)
-          AND ($3 IS NULL OR o.customer_id = $3)
+        WHERE o.owner_id = $1 AND {ORDERS}
         ORDER BY o.number DESC
-        "#)
-            .bind(me)
-            .bind(only)
-            .bind(f.customer_id),
+        "#, me, only),
         )
         .await?;
-    let rows: Vec<OrderRow> = rows
-        .into_iter()
-        .filter(|r| wanted.as_ref().is_none_or(|w| w.contains(&r.status)))
-        .collect();
     if rows.is_empty() {
         return Ok(vec![]);
     }
 
     let items: Vec<ItemRow> = pool
-        .all(
-            q(r#"
+        .all(orders_query(
+            r#"
         SELECT i.id, i.order_id, i.description, i.model_id, md.name AS model_name, i.filament_id,
                b.name AS brand_name, m.code AS material_code, f.color_name, f.color_hex,
                i.quantity, i.unit_price, i.notes, i.printed_by_hand, i.plates, i.taxable,
@@ -257,19 +226,19 @@ pub(super) async fn load(
         LEFT JOIN filaments f ON f.id = i.filament_id
         LEFT JOIN brands b ON b.id = f.brand_id
         LEFT JOIN materials m ON m.id = f.material_id
-        WHERE o.owner_id = $1 AND ($2 IS NULL OR o.id = $2)
+        WHERE o.owner_id = $1 AND {ORDERS}
         ORDER BY i.sort_order, i.id
-        "#)
-            .bind(me)
-            .bind(only),
-        )
+        "#,
+            me,
+            only,
+        ))
         .await?;
-    let tax_rows: Vec<TaxRow> = pool.all(q(TAX_ROWS).bind(me).bind(only)).await?;
-    let tax_parts: Vec<TaxPartRow> = pool.all(q(TAX_PART_ROWS).bind(me).bind(only)).await?;
+    let tax_rows: Vec<TaxRow> = pool.all(orders_query(TAX_ROWS, me, only)).await?;
+    let tax_parts: Vec<TaxPartRow> = pool.all(orders_query(TAX_PART_ROWS, me, only)).await?;
     let mut copies = assemble(tax_rows, tax_parts);
     let links: Vec<LinkRow> = pool
-        .all(
-            q(r#"
+        .all(orders_query(
+            r#"
         SELECT l.item_id, l.print_id, l.pieces, p.name, p.finished_at, p.awaiting_print, p.outcome,
                p.pieces AS plate_pieces, p.objects AS plate_objects,
                coalesce((SELECT sum(ps.grams) FROM print_slots ps
@@ -278,28 +247,28 @@ pub(super) async fn load(
         JOIN order_items i ON i.id = l.item_id
         JOIN orders o ON o.id = i.order_id
         JOIN prints p ON p.id = l.print_id
-        WHERE o.owner_id = $1 AND ($2 IS NULL OR o.id = $2)
+        WHERE o.owner_id = $1 AND {ORDERS}
         ORDER BY p.created_at, p.id
-        "#)
-            .bind(me)
-            .bind(only),
-        )
+        "#,
+            me,
+            only,
+        ))
         .await?;
     let costs: Vec<PrintCost> = pool
-        .all(
-            q(r#"
+        .all(orders_query(
+            r#"
         SELECT ps.print_id, ps.currency, sum(ps.cost) AS cost
         FROM print_slots ps
         WHERE ps.status = 'logged' AND ps.print_id IN (
             SELECT l.print_id FROM order_item_prints l
             JOIN order_items i ON i.id = l.item_id
             JOIN orders o ON o.id = i.order_id
-            WHERE o.owner_id = $1 AND ($2 IS NULL OR o.id = $2))
+            WHERE o.owner_id = $1 AND {ORDERS})
         GROUP BY ps.print_id, ps.currency
-        "#)
-            .bind(me)
-            .bind(only),
-        )
+        "#,
+            me,
+            only,
+        ))
         .await?;
     // How many pieces each print made, over every item it's counted toward
     // (in any order), so an order is charged only its share of a plate
@@ -313,35 +282,35 @@ pub(super) async fn load(
         pieces: Decimal,
     }
     let shares: Vec<Share> = pool
-        .all(
-            q(r#"
+        .all(orders_query(
+            r#"
         SELECT l.print_id, sum(l.pieces) AS pieces FROM order_item_prints l
         WHERE l.print_id IN (
             SELECT l2.print_id FROM order_item_prints l2
             JOIN order_items i ON i.id = l2.item_id
             JOIN orders o ON o.id = i.order_id
-            WHERE o.owner_id = $1 AND ($2 IS NULL OR o.id = $2))
+            WHERE o.owner_id = $1 AND {ORDERS})
         GROUP BY l.print_id
-        "#)
-            .bind(me)
-            .bind(only),
-        )
+        "#,
+            me,
+            only,
+        ))
         .await?;
     let all_pieces: HashMap<Uuid, Decimal> =
         shares.into_iter().map(|s| (s.print_id, s.pieces)).collect();
     let power: Vec<PowerCost> = pool
-        .all(
-            q(r#"
+        .all(orders_query(
+            r#"
         SELECT p.id, p.power_cost, p.power_currency FROM prints p
         WHERE p.id IN (
             SELECT l.print_id FROM order_item_prints l
             JOIN order_items i ON i.id = l.item_id
             JOIN orders o ON o.id = i.order_id
-            WHERE o.owner_id = $1 AND ($2 IS NULL OR o.id = $2))
-        "#)
-            .bind(me)
-            .bind(only),
-        )
+            WHERE o.owner_id = $1 AND {ORDERS})
+        "#,
+            me,
+            only,
+        ))
         .await?;
 
     // What each print cost, by currency.
@@ -382,19 +351,19 @@ pub(super) async fn load(
 
     let mut payments_by_order: HashMap<Uuid, Vec<Payment>> = HashMap::new();
     for (order_id, p) in pool
-        .all::<PaymentRow>(
-            q(r#"
+        .all::<PaymentRow>(orders_query(
+            r#"
         SELECT p.order_id, p.id, coalesce(p.kind, 'payment') AS kind, p.amount, p.method,
                p.paid_on, p.note, p.voided_at, u.username AS voided_by
         FROM order_payments p
         JOIN orders o ON o.id = p.order_id
         LEFT JOIN users u ON u.id = p.voided_by
-        WHERE o.owner_id = $1 AND ($2 IS NULL OR o.id = $2)
+        WHERE o.owner_id = $1 AND {ORDERS}
         ORDER BY p.paid_on, p.created_at, p.id
-        "#)
-            .bind(me)
-            .bind(only),
-        )
+        "#,
+            me,
+            only,
+        ))
         .await?
         .into_iter()
         .map(PaymentRow::split)
@@ -404,7 +373,7 @@ pub(super) async fn load(
 
     let mut credits_by_order = credits::of_orders(pool, me, only).await?;
 
-    let addresses: HashMap<Uuid, Address> = addresses_of(pool, me, f.customer_id, only, true)
+    let addresses: HashMap<Uuid, Address> = addresses_of(pool, me, None, only, true)
         .await?
         .into_iter()
         .map(|a| (a.id, a))
@@ -584,40 +553,11 @@ pub(super) async fn load(
         });
     }
 
-    if let Some(words) = f.q.as_deref().map(str::trim).filter(|w| !w.is_empty()) {
-        let words: Vec<String> = words.split_whitespace().map(str::to_lowercase).collect();
-        out.retain(|o| {
-            let mut hay = format!(
-                "{} {} {} {} {}",
-                o.customer_name.as_deref().unwrap_or(""),
-                o.source.as_deref().unwrap_or(""),
-                o.external_ref.as_deref().unwrap_or(""),
-                o.notes.as_deref().unwrap_or(""),
-                o.tracking.as_deref().unwrap_or(""),
-            );
-            for i in &o.items {
-                hay.push(' ');
-                hay.push_str(&i.description);
-            }
-            let hay = hay.to_lowercase();
-            // `#12` is order 12, and only that one.
-            words.iter().all(|w| match w.strip_prefix('#') {
-                Some(n) if !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()) => {
-                    n.trim_start_matches('0') == o.number.to_string()
-                }
-                _ => hay.contains(w.as_str()),
-            })
-        });
-    }
     Ok(out)
 }
 
-pub async fn list(pool: &Db, me: Uuid, f: &OrderFilter) -> AppResult<Vec<Order>> {
-    load(pool, me, None, f).await
-}
-
 pub async fn get(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Order> {
-    let mut order = load(pool, me, Some(id), &OrderFilter::default())
+    let mut order = load(pool, me, &[id])
         .await?
         .pop()
         .ok_or(AppError::NotFound("order"))?;

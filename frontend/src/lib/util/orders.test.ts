@@ -2,15 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
 	blankOrder,
 	discountTooBig,
-	inView,
-	sortOrders,
 	VIEWS,
 	itemKey,
 	localToday,
 	nextStep,
 	otherStep,
 	overdue,
-	pastItems,
 	platesDone,
 	slicedPlates,
 	surchargeOn,
@@ -139,64 +136,6 @@ describe('itemKey', () => {
 	});
 });
 
-describe('pastItems', () => {
-	it('lists each item once, with its newest price', () => {
-		const o = (created_at: string, items: [string, number][]) =>
-			({
-				created_at,
-				items: items.map(([description, unit_price]) => ({ description, unit_price }))
-			}) as unknown as Order;
-		expect(
-			pastItems([
-				o('2026-11-01T00:00:00Z', [['Dice tower', 20]]),
-				o('2026-12-01T00:00:00Z', [
-					['Dice towers', 25],
-					['Dragon', 40]
-				])
-			])
-		).toEqual([
-			{ description: 'Dice towers', unit_price: 25 },
-			{ description: 'Dragon', unit_price: 40 }
-		]);
-	});
-});
-
-describe('order tabs', () => {
-	const o = (status: Order['status'], balance: number) => ({ status, balance });
-
-	it('keeps an unpaid order open, whatever else it is', () => {
-		expect(inView(o('shipped', 20), 'open')).toBe(true);
-		expect(inView(o('completed', 0.01), 'open')).toBe(true);
-		expect(inView(o('shipped', 20), 'done')).toBe(false);
-		// Paid, or overpaid: done.
-		expect(inView(o('shipped', 0), 'open')).toBe(false);
-		expect(inView(o('completed', -5), 'done')).toBe(true);
-	});
-
-	it('shows an archived order only under Archived', () => {
-		const done = { status: 'completed' as const, balance: 0, archived_at: '2026-12-20T10:00:00Z' };
-		for (const v of ['open', 'quotes', 'done', 'cancelled', 'all'])
-			expect(inView(done, v)).toBe(false);
-		expect(inView(done, 'archived')).toBe(true);
-		expect(inView(o('completed', 0), 'archived')).toBe(false);
-	});
-
-	it('leaves quotes and cancelled orders where they are, owed or not', () => {
-		expect(inView(o('quote', 50), 'open')).toBe(false);
-		expect(inView(o('quote', 50), 'quotes')).toBe(true);
-		expect(inView(o('cancelled', 50), 'open')).toBe(false);
-		expect(inView(o('cancelled', 50), 'cancelled')).toBe(true);
-	});
-
-	it('shows orders still being made as open, paid or not', () => {
-		expect(inView(o('printing', 0), 'open')).toBe(true);
-		expect(inView(o('pickup', 30), 'open')).toBe(true);
-		expect(inView(o('delivery', 30), 'open')).toBe(true);
-		expect(inView(o('assembling', 0), 'open')).toBe(true);
-		expect(inView(o('printing', 0), 'all')).toBe(true);
-	});
-});
-
 describe('plates', () => {
 	const plate = (n: number) => ({ plate: n });
 	it("takes the plate count a model's sliced 3MF has", () => {
@@ -289,8 +228,6 @@ describe('tax on an order', () => {
 });
 
 describe('the work board', () => {
-	const o = (status: Order['status'], balance = 0) => ({ status, balance });
-
 	it('has a tab for each stage, then money, then the rest', () => {
 		expect(VIEWS.map((v) => v.label)).toEqual([
 			'To print',
@@ -303,44 +240,5 @@ describe('the work board', () => {
 			'All',
 			'Archived'
 		]);
-		expect(inView(o('confirmed'), 'to_print')).toBe(true);
-		expect(inView(o('assembling'), 'printing')).toBe(true);
-		for (const s of ['ready', 'pickup', 'delivery'] as const)
-			expect(inView(o(s), 'to_send')).toBe(true);
-		expect(inView(o('printing'), 'to_send')).toBe(false);
-	});
-
-	it('shows every order still owed money under Unpaid, at any stage', () => {
-		expect(inView(o('confirmed', 10), 'unpaid')).toBe(true);
-		expect(inView(o('shipped', 10), 'unpaid')).toBe(true);
-		expect(inView(o('shipped', 0), 'unpaid')).toBe(false);
-		expect(inView(o('quote', 10), 'unpaid')).toBe(false);
-		// An unpaid shipped order is no longer to send.
-		expect(inView(o('shipped', 10), 'to_send')).toBe(false);
-	});
-
-	it('sorts by due date with no date last, newest, number or customer', () => {
-		const list = [
-			{ number: 1, due_date: null, created_at: '2026-12-01T00:00:00Z', customer_name: 'Cy' },
-			{
-				number: 2,
-				due_date: '2026-12-20',
-				created_at: '2026-12-03T00:00:00Z',
-				customer_name: null
-			},
-			{
-				number: 3,
-				due_date: '2026-12-05',
-				created_at: '2026-12-02T00:00:00Z',
-				customer_name: 'ada'
-			}
-		];
-		const by = (s: string) => sortOrders(list, s).map((x) => x.number);
-		expect(by('due')).toEqual([3, 2, 1]);
-		expect(by('newest')).toEqual([2, 3, 1]);
-		expect(by('number')).toEqual([3, 2, 1]);
-		expect(by('customer')).toEqual([3, 1, 2]);
-		// Unknown: due.
-		expect(by('nonsense')).toEqual([3, 2, 1]);
 	});
 });

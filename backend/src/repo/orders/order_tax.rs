@@ -114,18 +114,18 @@ pub(super) struct TaxPartRow {
     tax_amount: Decimal,
 }
 
-/// The copies of `$1`'s orders, or of the one `$2` names.
+/// The copies of the orders [`orders_query`] is for.
 pub(super) const TAX_ROWS: &str = "SELECT t.order_id, t.tax_rate_id, t.name, t.label, \
      t.rate_source, t.prices_include, t.shipping_taxed, t.round_each, t.country, t.region, \
      t.postal_code, t.shipping_net, t.shipping_tax, t.untaxed_reason, t.untaxed_note, \
      t.seller_tax_id, t.changed_by_hand \
      FROM order_tax t JOIN orders o ON o.id = t.order_id \
-     WHERE o.owner_id = $1 AND ($2 IS NULL OR t.order_id = $2)";
+     WHERE o.owner_id = $1 AND {ORDERS}";
 
 /// Their parts.
 pub(super) const TAX_PART_ROWS: &str = "SELECT x.order_id, x.name, x.rate, x.taxable_amount, \
      x.tax_amount FROM order_taxes x JOIN orders o ON o.id = x.order_id \
-     WHERE o.owner_id = $1 AND ($2 IS NULL OR x.order_id = $2) ORDER BY x.sort_order, x.id";
+     WHERE o.owner_id = $1 AND {ORDERS} ORDER BY x.sort_order, x.id";
 
 /// Each order's copy, from the rows of `TAX_ROWS` and `TAX_PART_ROWS`.
 pub(super) fn assemble(rows: Vec<TaxRow>, parts: Vec<TaxPartRow>) -> HashMap<Uuid, OrderTax> {
@@ -197,8 +197,8 @@ async fn saved(tx: &mut Tx, me: Uuid, id: Uuid) -> AppResult<Saved> {
     let Some(row) = row else {
         return Err(AppError::NotFound("order"));
     };
-    let rows: Vec<TaxRow> = tx.all(q(TAX_ROWS).bind(me).bind(Some(id))).await?;
-    let parts: Vec<TaxPartRow> = tx.all(q(TAX_PART_ROWS).bind(me).bind(Some(id))).await?;
+    let rows: Vec<TaxRow> = tx.all(orders_query(TAX_ROWS, me, &[id])).await?;
+    let parts: Vec<TaxPartRow> = tx.all(orders_query(TAX_PART_ROWS, me, &[id])).await?;
     Ok(Saved {
         mode: row.tax_mode.unwrap_or_default(),
         tax: row.tax,

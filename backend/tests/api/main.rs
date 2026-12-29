@@ -36,6 +36,7 @@ mod maintenance;
 mod misc;
 mod notifications;
 mod openapi;
+mod order_lists;
 mod orders;
 mod paging;
 mod photos;

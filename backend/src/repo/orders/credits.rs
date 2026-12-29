@@ -553,7 +553,7 @@ async fn next_number(tx: &mut Tx, me: Uuid, take: bool) -> AppResult<i32> {
 pub(super) async fn of_orders(
     pool: &Db,
     me: Uuid,
-    only: Option<Uuid>,
+    only: &[Uuid],
 ) -> AppResult<HashMap<Uuid, Vec<Credit>>> {
     let mut out: HashMap<Uuid, Vec<Credit>> = HashMap::new();
     #[derive(sqlx::FromRow)]
@@ -600,31 +600,27 @@ pub(super) async fn of_orders(
     let mut by_credit_items: HashMap<Uuid, Vec<CreditItem>> = HashMap::new();
     let mut by_credit_taxes: HashMap<Uuid, Vec<CreditTax>> = HashMap::new();
     let rows: Vec<Row> = pool
-        .all(
-            q(
-                "SELECT c.id, c.order_id, c.number, c.credited_on, c.charged, c.tax, c.money, \
+        .all(orders_query(
+            "SELECT c.id, c.order_id, c.number, c.credited_on, c.charged, c.tax, c.money, \
                c.shipping, c.shipping_tax, c.tax_estimated, c.reason, c.note, c.refund_id, \
                c.created_at FROM order_credits c JOIN orders o ON o.id = c.order_id \
-               WHERE o.owner_id = $1 AND ($2 IS NULL OR o.id = $2) ORDER BY c.number",
-            )
-            .bind(me)
-            .bind(only),
-        )
+               WHERE o.owner_id = $1 AND {ORDERS} ORDER BY c.number",
+            me,
+            only,
+        ))
         .await?;
     if rows.is_empty() {
         return Ok(out);
     }
     let items: Vec<ItemRow> = pool
-        .all(
-            q(
-                "SELECT ci.credit_id, ci.item_id, ci.quantity, ci.charged, ci.tax \
+        .all(orders_query(
+            "SELECT ci.credit_id, ci.item_id, ci.quantity, ci.charged, ci.tax \
                FROM order_credit_items ci JOIN order_credits c ON c.id = ci.credit_id \
                JOIN orders o ON o.id = c.order_id \
-               WHERE o.owner_id = $1 AND ($2 IS NULL OR o.id = $2)",
-            )
-            .bind(me)
-            .bind(only),
-        )
+               WHERE o.owner_id = $1 AND {ORDERS}",
+            me,
+            only,
+        ))
         .await?;
     for r in items {
         by_credit_items
@@ -638,15 +634,15 @@ pub(super) async fn of_orders(
             });
     }
     let taxes: Vec<TaxRow> = pool
-        .all(
-            q("SELECT t.credit_id, t.name, t.rate, t.tax_amount \
+        .all(orders_query(
+            "SELECT t.credit_id, t.name, t.rate, t.tax_amount \
                FROM order_credit_taxes t JOIN order_credits c ON c.id = t.credit_id \
                JOIN orders o ON o.id = c.order_id \
-               WHERE o.owner_id = $1 AND ($2 IS NULL OR o.id = $2) \
-               ORDER BY t.credit_id, t.sort_order")
-            .bind(me)
-            .bind(only),
-        )
+               WHERE o.owner_id = $1 AND {ORDERS} \
+               ORDER BY t.credit_id, t.sort_order",
+            me,
+            only,
+        ))
         .await?;
     for r in taxes {
         by_credit_taxes

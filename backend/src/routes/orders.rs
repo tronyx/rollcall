@@ -6,12 +6,12 @@ use crate::{
     models::{
         Customer, CustomerData, CustomerMatch, CustomerMatchQuery, EmailInvoice, EtsyCallback,
         EtsyConnect, EtsyConnectUrl, EtsyStatus, EtsySync, HistoryEntry, InvoiceEmailSettings,
-        InvoiceSettings, KeepDocument, LinkOrderPrint, MarkPrinted, MergeCustomer, NewAddress,
-        NewCredit, NewCustomer, NewOrder, NewPayment, NewPaymentMethod, NewShopMember, NewTaxRate,
-        NotForOrder, NotSameCustomer, Order, OrderDocument, OrderFilter, OrderSettings,
-        OrderTotals, PaymentMethod, PrintSuggestion, SaveEtsy, SetOrderStatus, ShopAccess,
-        ShopInvitation, ShopInvite, ShopMember, ShopRole, TaxRate, TaxReport, TaxReportQuery,
-        TaxSettings, TotalsQuery, User,
+        InvoiceSettings, ItemSuggestion, KeepDocument, LinkOrderPrint, MarkPrinted, MergeCustomer,
+        NewAddress, NewCredit, NewCustomer, NewOrder, NewPayment, NewPaymentMethod, NewShopMember,
+        NewTaxRate, NotForOrder, NotSameCustomer, Order, OrderBoard, OrderBoardQuery,
+        OrderDocument, OrderFilter, OrderSettings, OrderTotals, PaymentMethod, PrintSuggestion,
+        SaveEtsy, SetOrderStatus, ShopAccess, ShopInvitation, ShopInvite, ShopMember, ShopRole,
+        TaxRate, TaxReport, TaxReportQuery, TaxSettings, TotalsQuery, User,
     },
     repo::orders,
 };
@@ -123,6 +123,8 @@ pub fn routes() -> OpenApiRouter<AppState> {
             )
             .routes(routes!(document_file))
             .routes(routes!(list, create))
+            .routes(routes!(board))
+            .routes(routes!(item_suggestions))
             .routes(routes!(show, update))
             .routes(routes!(archive))
             .routes(routes!(unarchive))
@@ -434,15 +436,48 @@ async fn put_settings(
     get,
     path = "/orders",
     summary = "Your orders, newest first",
-    params(OrderFilter),
+    description = "Every order that matches, or a page of them with `limit`: \
+                   `X-Next-Cursor` then says there are more, and `X-Total-Count` how many \
+                   match in all.",
+    params(OrderFilter, super::paged::Cursor),
     responses((status = 200, body = [Order])),
 )]
 async fn list(
     State(s): State<AppState>,
     shop: InShop,
     Query(f): Query<OrderFilter>,
-) -> AppResult<Json<Vec<Order>>> {
-    Ok(Json(orders::list(&s.pool, shop.id(), &f).await?))
+    Query(at): Query<super::paged::Cursor>,
+) -> AppResult<Response> {
+    let page = orders::page(&s.pool, shop.id(), &f, at.cursor.as_deref()).await?;
+    Ok(super::paged::paged(page))
+}
+
+#[utoipa::path(
+    get,
+    path = "/orders/board",
+    summary = "How many orders are at each stage, late and still to print",
+    params(OrderBoardQuery),
+    responses((status = 200, body = OrderBoard)),
+)]
+async fn board(
+    State(s): State<AppState>,
+    shop: InShop,
+    Query(query): Query<OrderBoardQuery>,
+) -> AppResult<Json<OrderBoard>> {
+    Ok(Json(orders::board(&s.pool, shop.id(), &query).await?))
+}
+
+#[utoipa::path(
+    get,
+    path = "/orders/item-suggestions",
+    summary = "Items you sold before, newest first, once each with the last price",
+    responses((status = 200, body = [ItemSuggestion])),
+)]
+async fn item_suggestions(
+    State(s): State<AppState>,
+    shop: InShop,
+) -> AppResult<Json<Vec<ItemSuggestion>>> {
+    Ok(Json(orders::item_suggestions(&s.pool, shop.id()).await?))
 }
 
 #[utoipa::path(

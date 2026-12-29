@@ -874,6 +874,98 @@ pub struct OrderFilter {
     pub customer_id: Option<Uuid>,
     /// Words in the number, customer, items, source or its number there.
     pub q: Option<String>,
+    /// Only the orders of one tab of the Orders page.
+    #[param(inline)]
+    pub view: Option<OrderView>,
+    /// `number` when left out.
+    #[param(inline)]
+    pub sort: Option<OrderSort>,
+    /// How many a page holds, at most 500. Left out with no cursor, every
+    /// order that matches.
+    pub limit: Option<i64>,
+}
+
+/// The tabs of the Orders page: the stages of the work, money owed, and
+/// the rest. An order owed money is `unpaid` whatever its status, and stays
+/// off `done` until it's paid; quotes and cancelled orders aren't owed
+/// anything. An archived order is only in `archived`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum OrderView {
+    /// Confirmed.
+    ToPrint,
+    /// Printing or assembling.
+    Printing,
+    /// Ready, or waiting for pickup or delivery.
+    ToSend,
+    Unpaid,
+    Quotes,
+    /// Shipped or completed, and paid.
+    Done,
+    Cancelled,
+    All,
+    Archived,
+    /// Still being made, waiting to reach the customer, or unpaid.
+    Open,
+}
+
+/// How the order list is sorted.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum OrderSort {
+    /// By due date, those without one last.
+    Due,
+    /// The latest made first.
+    Newest,
+    /// The highest number first.
+    #[default]
+    Number,
+    /// By customer, those without one last.
+    Customer,
+}
+
+/// `GET /api/orders/board`.
+#[derive(Debug, Clone, Default, Deserialize, utoipa::IntoParams)]
+pub struct OrderBoardQuery {
+    /// Only this customer's orders.
+    pub customer_id: Option<Uuid>,
+    /// Today where you are, to tell what's late; in UTC when left out.
+    pub today: Option<NaiveDate>,
+}
+
+/// What the Orders page's tabs and tiles count, over every order.
+#[derive(Debug, Clone, Default, Serialize, utoipa::ToSchema)]
+pub struct OrderBoard {
+    /// Every order, archived ones too.
+    pub orders: i64,
+    pub views: OrderViewCounts,
+    /// Pieces the open orders still need printed.
+    pub to_print_pieces: i64,
+    /// Orders past their due date and not yet with the customer.
+    pub late: i64,
+}
+
+/// How many orders each tab has.
+#[derive(Debug, Clone, Default, Serialize, utoipa::ToSchema)]
+pub struct OrderViewCounts {
+    pub to_print: i64,
+    pub printing: i64,
+    pub to_send: i64,
+    pub unpaid: i64,
+    pub quotes: i64,
+    pub done: i64,
+    pub cancelled: i64,
+    pub all: i64,
+    pub archived: i64,
+    pub open: i64,
+}
+
+/// An item sold before, to suggest for a new one.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct ItemSuggestion {
+    pub description: String,
+    /// Its price the last time.
+    pub unit_price: Decimal,
 }
 
 /// `GET`, `PUT /api/orders/invoice`: what your invoices and quotes carry.

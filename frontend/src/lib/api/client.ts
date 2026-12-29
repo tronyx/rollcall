@@ -111,6 +111,8 @@ import type {
 	NewShopMember,
 	Order,
 	OrderDocument,
+	ItemSuggestion,
+	OrderBoard,
 	OrderFilter,
 	OrderStatus,
 	NewOrder,
@@ -1069,7 +1071,15 @@ export const api = {
 	cancelShopInvite: (userId: string) => request<void>('DELETE', `/orders/invites/${userId}`),
 	setOrderSettings: (enabled: boolean) =>
 		request<{ enabled: boolean }>('PUT', '/orders/settings', { enabled }),
+	/** Every order that matches, highest number first unless sorted. */
 	orders: (filter: OrderFilter = {}) => request<Order[]>('GET', `/orders${toQuery(filter)}`),
+	/** One page of orders; `total` counts every order that matches. */
+	ordersPage: (filter: OrderFilter) => paged<Order>(`/orders${toQuery(filter)}`),
+	/** How many orders each tab has, are late, and the pieces still to print. */
+	orderBoard: (filter: { customer_id?: string | null; today?: string }) =>
+		request<OrderBoard>('GET', `/orders/board${toQuery(filter)}`),
+	/** Items sold before, newest first, once each with the last price. */
+	itemSuggestions: () => request<ItemSuggestion[]>('GET', '/orders/item-suggestions'),
 	order: (id: string) => request<Order>('GET', `/orders/${id}`),
 	createOrder: (body: NewOrder) => request<Order>('POST', '/orders', body),
 	updateOrder: (id: string, body: NewOrder) => request<Order>('PUT', `/orders/${id}`, body),
