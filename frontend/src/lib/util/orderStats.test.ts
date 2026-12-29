@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Order, OrderLine } from '#lib/api/types.ts';
+import type { Credit, Order, OrderLine } from '#lib/api/types.ts';
 import { orderStats } from './orderStats.ts';
 
 let n = 0;
@@ -182,5 +182,86 @@ describe('orderStats', () => {
 		expect(s.orders).toBe(0);
 		expect(s.average).toBe(0);
 		expect(s.months).toHaveLength(6);
+	});
+});
+
+describe('orderStats with tax and credit notes', () => {
+	const credit = (c: Partial<Credit>): Credit => ({
+		id: 'c1',
+		number: 1,
+		credited_on: '2026-12-10',
+		shipping: 0,
+		shipping_tax: 0,
+		tax_estimated: false,
+		reason: null,
+		note: null,
+		refund_id: null,
+		taxes: [],
+		created_at: '2026-12-10T10:00:00Z',
+		charged: 0,
+		tax: 0,
+		money: 0,
+		items: [],
+		...c
+	});
+
+	it('takes credit notes off what was sold', () => {
+		const dragon = line('Dragon', 2, 18);
+		const o = order({
+			items: [dragon],
+			tax: 2.97,
+			total: 38.97,
+			before_tax: 36,
+			credited: 19.49,
+			net_total: 19.48,
+			credits: [
+				credit({
+					charged: 18,
+					tax: 1.49,
+					money: 19.49,
+					items: [{ item_id: dragon.id, quantity: 1, charged: 18, tax: 1.49 }]
+				})
+			]
+		} as Partial<Order> & { items: OrderLine[] });
+		const s = orderStats([o], 6, today);
+		expect(s.sold).toBe(19.48);
+		expect(s.months.at(-1)?.amount).toBe(19.48);
+		expect(s.byCustomer[0].amount).toBe(19.48);
+		// Without tax: what was sold before tax, less what came back before tax.
+		const w = orderStats([o], 6, today, { withoutTax: true });
+		expect(w.sold).toBe(18);
+		expect(w.items).toBe(18);
+	});
+
+	it('leaves out tax on top, the VAT inside prices, and a marketplace’s tax', () => {
+		const vase = { ...line('Vase', 1, 36), tax_amount: 6 };
+		const vat = order({
+			currency: 'GBP',
+			items: [vase],
+			tax: 0,
+			tax_included: 6,
+			tax_mode: 'rate',
+			tax_details: { prices_include: true, shipping_tax: 0 },
+			before_tax: 30,
+			total: 36
+		} as unknown as Partial<Order> & { items: OrderLine[] });
+		const w = orderStats([vat], 6, today, { withoutTax: true });
+		expect(w.sold).toBe(30);
+		expect(w.items).toBe(30);
+		expect(w.byItem[0].amount).toBe(30);
+		// With it, as charged.
+		expect(orderStats([vat], 6, today).sold).toBe(36);
+
+		const etsy = order({
+			items: [line('Dragon', 3, 10)],
+			discount: 3,
+			shipping: 5,
+			tax: 2.49,
+			total: 34.49,
+			before_tax: 32,
+			tax_collected_by: 'marketplace'
+		} as Partial<Order> & { items: OrderLine[] });
+		expect(orderStats([etsy], 6, today, { withoutTax: true }).sold).toBe(32);
+		expect(orderStats([etsy], 6, today).sold).toBe(34.49);
 	});
 });
