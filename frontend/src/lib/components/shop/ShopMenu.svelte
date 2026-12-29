@@ -27,7 +27,7 @@
 			href: resolve('/shop/sales'),
 			label: 'Sales report',
 			icon: 'chart',
-			on: (id) => id === '/shop/sales'
+			on: (id) => id.startsWith('/shop/sales')
 		},
 		{
 			href: resolve('/shop/pricing'),
