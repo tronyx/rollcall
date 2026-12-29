@@ -34,6 +34,30 @@ pub struct QueueEntry {
     /// the entries above it take theirs. None when that isn't known: no
     /// sliced 3MF, or nothing left to print.
     pub covered: Option<bool>,
+    /// How many pieces one copy makes, such as 14 clips on a plate.
+    pub pieces_each: i32,
+    /// The order items it prints for, oldest due first.
+    pub for_items: Vec<QueueFor>,
+}
+
+/// An order item a queue entry prints for.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct QueueFor {
+    pub order_item_id: Uuid,
+    pub order_id: Uuid,
+    pub number: i32,
+    pub customer_name: Option<String>,
+    pub description: String,
+    pub due_date: Option<chrono::NaiveDate>,
+    /// The pieces of it this entry prints.
+    pub pieces: i32,
+}
+
+/// Pieces of an order item for a queue entry to print.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct QueueItemPieces {
+    pub order_item_id: Uuid,
+    pub pieces: i32,
 }
 
 /// One filament an entry still needs.
@@ -63,6 +87,15 @@ pub struct NewQueueEntry {
     pub printer_id: Option<Uuid>,
     #[serde(default)]
     pub note: Option<String>,
+    /// How many pieces one copy makes. Left out, as many as the model's
+    /// latest print with its pieces set made, or 1.
+    #[serde(default)]
+    pub pieces_each: Option<i32>,
+    /// The order items it prints for, each of the entry's model. With
+    /// these and no `copies`, the copies are their pieces over
+    /// `pieces_each`, rounded up.
+    #[serde(default)]
+    pub for_items: Vec<QueueItemPieces>,
 }
 
 /// `PUT /api/queue/{id}`: everything but the model and its place.
@@ -77,6 +110,12 @@ pub struct UpdateQueueEntry {
     pub note: Option<String>,
     #[serde(default)]
     pub done_by_hand: i32,
+    /// Left out, kept.
+    #[serde(default)]
+    pub pieces_each: Option<i32>,
+    /// Left out, kept; sent, they replace the entry's.
+    #[serde(default)]
+    pub for_items: Option<Vec<QueueItemPieces>>,
 }
 
 /// `PUT /api/queue/order`: every entry's id, top first.

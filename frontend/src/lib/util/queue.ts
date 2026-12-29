@@ -50,24 +50,38 @@ export type OrderLineToQueue = {
 	left: number;
 };
 
+/** A queue entry, as far as covering orders goes. */
+type QueuedLike = {
+	model_id: string;
+	copies: number;
+	done: number;
+	/** Pieces a copy makes; 1 when left out. */
+	pieces_each?: number;
+	/** The order items it prints for. */
+	for_items?: { order_item_id: string; pieces: number }[];
+};
+
 /** Open order items of a model with pieces still to print, less what the
- * queue already has to go of that model. Queue entries aren't tied to an
- * order, so its copies to go cover the oldest orders' pieces first, one
- * copy a piece, as queueing from here adds them. */
-export function orderLinesToQueue(
-	orders: OrderLike[],
-	queue: { model_id: string; copies: number; done: number }[]
-): OrderLineToQueue[] {
+ * queue already has for them. An entry for order items covers their
+ * pieces, printed or not, as its prints are linked to the orders. An entry
+ * for no order covers its pieces to go, oldest orders first. */
+export function orderLinesToQueue(orders: OrderLike[], queue: QueuedLike[]): OrderLineToQueue[] {
+	const linked = new Map<string, number>();
 	const waiting = new Map<string, number>();
 	for (const e of queue) {
-		const toGo = e.copies - e.done;
+		if (e.for_items?.length) {
+			for (const f of e.for_items)
+				linked.set(f.order_item_id, (linked.get(f.order_item_id) ?? 0) + f.pieces);
+			continue;
+		}
+		const toGo = (e.copies - e.done) * (e.pieces_each ?? 1);
 		if (toGo > 0) waiting.set(e.model_id, (waiting.get(e.model_id) ?? 0) + toGo);
 	}
-	// What each item still needs once the queue's copies are shared out.
+	// What each item still needs once the queue's pieces are shared out.
 	const needs = new Map<string, number>();
 	for (const o of [...orders].sort((a, b) => a.number - b.number)) {
 		for (const i of o.items) {
-			const left = i.quantity - i.printed;
+			const left = i.quantity - i.printed - (linked.get(i.id) ?? 0);
 			if (!i.model_id || left <= 0) continue;
 			const covered = Math.min(left, waiting.get(i.model_id) ?? 0);
 			waiting.set(i.model_id, (waiting.get(i.model_id) ?? 0) - covered);
