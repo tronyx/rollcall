@@ -39,6 +39,7 @@ mod openapi;
 mod orders;
 mod paging;
 mod photos;
+mod print_suggestions;
 mod printers;
 mod printers_bambu;
 mod prints;

@@ -16,6 +16,7 @@
 		OrderTotals as Totals,
 		PaymentMethod,
 		Print,
+		PrintSuggestion,
 		TaxRate,
 		TaxSettings
 	} from '#lib/api/types.ts';
@@ -60,6 +61,9 @@
 	let filaments = $state<Filament[]>([]);
 	let models = $state<LibraryModel[]>([]);
 	let prints = $state<Print[]>([]);
+	// Finished prints that look made for this order, as the page opened:
+	// kept while you count them, so each keeps its undo.
+	let suggestions = $state<PrintSuggestion[]>([]);
 	let methods = $state<PaymentMethod[]>([]);
 	let taxSettings = $state<TaxSettings | null>(null);
 	let taxRates = $state<TaxRate[]>([]);
@@ -110,6 +114,9 @@
 				order = await api.order(id);
 				draft = toDraft(order);
 				prints = await api.prints({ limit: 100 }).catch(() => []);
+				suggestions = (await api.printSuggestions().catch(() => [])).filter((s) =>
+					s.parts.some((p) => p.order_id === id)
+				);
 				methods = await api.paymentMethods().catch(() => []);
 			}
 		} catch (e) {
@@ -955,6 +962,10 @@
 			onprinted={markPrinted}
 			onlink={link}
 			onunlink={unlink}
+			{suggestions}
+			onsuggested={async () => {
+				if (order) took(await api.order(order.id));
+			}}
 		/>
 	{/if}
 {/if}
