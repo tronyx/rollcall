@@ -118,14 +118,15 @@ These are plain links to each store's search: Rollcall doesn't look anything up,
 
 ### 🛒 Time to reorder
 
-**Time to reorder**, above the spool list, is your shopping list. A filament gets on it in two ways, and each line says why:
+**Time to reorder**, above the spool list, is your shopping list. A filament gets on it in three ways, and each line says why:
 
 - **By count**: you have fewer spools left than you keep. Set **Keep at least** on the [spool page](#-the-spool-page), under **Filament**.
 - **By use**: it runs out soon at the pace you use it, such as "about 9 days left at 32 g a day". Rollcall works out the grams a day from your prints, quick deducts and weigh-ins over the last 30 and 90 days, with the last 30 counting double. A filament you haven't used in the last 30 days isn't suggested this way.
+- **By orders**: your confirmed and printing [orders](orders.md#the-filament-an-order-needs) still need more of it than you have, such as "orders need 640 g and 210 g is left". This needs the Shop turned on, and items with a filament and a sliced model.
 
-How soon is "soon" is yours to set: **Warn me this many days ahead**, under **Settings › General › Reorder suggestions** (14 days to start with; each account has its own). Set it to 0 to go by the spool count only. The same place lists what you're using with how long each lasts, and the same for each material with all its colours together.
+How soon is "soon" is yours to set: **Warn me this many days ahead**, under **Settings › General › Reorder suggestions** (14 days to start with; each account has its own). Set it to 0 to go by the spool count and your orders only. The same place lists what you're using with how long each lasts, and the same for each material with all its colours together.
 
-For a filament you don't want to buy again, select **Not this one** on its line (or **Don't suggest** in the settings, or on the spool page next to **Reorder**). It stays off the list for running out, and still shows when you set a count for it. **Suggest again** puts it back.
+For a filament you don't want to buy again, select **Not this one** on its line (or **Don't suggest** in the settings, or on the spool page next to **Reorder**). It stays off the list for running out, and still shows when you set a count for it or your orders need it. **Suggest again** puts it back.
 
 With a [notification](notifications.md#-notifications) channel that's told about low stock, you hear about each filament once when it gets on the list, and not again until you've restocked it and it runs low once more.
 
