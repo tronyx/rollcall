@@ -27,6 +27,7 @@
 	import SpoolGroups from '#lib/components/home/SpoolGroups.svelte';
 	import WhoseFilter from '#lib/components/home/WhoseFilter.svelte';
 	import { SpoolList } from '#lib/state/spoolList.svelte.ts';
+	import MaterialTiles from '#lib/components/MaterialTiles.svelte';
 	import StatTiles from '#lib/components/StatTiles.svelte';
 	import ListSkeleton from '#lib/components/ListSkeleton.svelte';
 	import { onLiveChange, touches } from '#lib/state/live.ts';
@@ -390,6 +391,12 @@
 		onLowStock={() => (filter.low_stock = !filter.low_stock)}
 		noPriceActive={!!filter.no_price}
 		onNoPrice={() => (filter.no_price = !filter.no_price)}
+	/>
+	<!-- Exact materials here, families in the filter bar: picking one drops the other. -->
+	<MaterialTiles
+		stock={stats?.by_material ?? []}
+		value={filter.material}
+		onpick={(material) => (filter = { ...filter, material, material_family: undefined })}
 	/>
 	{#if list.loading || list.spools.length || narrowed || filter.include_empty || (stats?.spools_in_stock ?? 0) + (stats?.spools_empty ?? 0) > 0}
 		<FilterBar

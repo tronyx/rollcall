@@ -16,6 +16,7 @@ function stats(over: Partial<InventoryStats> = {}): InventoryStats {
 		low_stock_threshold_g: 200,
 		shared_spools_in_stock: 0,
 		shared_remaining_kg: 0,
+		by_material: [],
 		value_left: [],
 		value_converted: 0,
 		value_rates_date: null,

@@ -4126,6 +4126,13 @@
       },
       "InventoryStats": {
         "properties": {
+          "by_material": {
+            "description": "The same spools and weight by material, in the order of its code.\nA material with nothing in stock isn't in it.",
+            "items": {
+              "$ref": "#/components/schemas/MaterialStock"
+            },
+            "type": "array"
+          },
           "low_stock_count": {
             "format": "int64",
             "type": "integer"
@@ -4195,6 +4202,7 @@
           }
         },
         "required": [
+          "by_material",
           "low_stock_count",
           "low_stock_threshold_g",
           "remaining_kg",
@@ -5453,6 +5461,42 @@
           "grams_left",
           "grams_per_day",
           "material_code"
+        ],
+        "type": "object"
+      },
+      "MaterialStock": {
+        "description": "The spools in stock of one material, and what is left on them.",
+        "properties": {
+          "material": {
+            "description": "The material's code, such as `PLA+`.",
+            "type": "string"
+          },
+          "remaining_g": {
+            "format": "double",
+            "type": "number"
+          },
+          "shared_remaining_g": {
+            "description": "Of `remaining_g`, what is on those spools.",
+            "format": "double",
+            "type": "number"
+          },
+          "shared_spools": {
+            "description": "Of `spools`, the ones that are someone else's, in a location shared\nwith you.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "spools": {
+            "description": "Spools in stock, each roll of an entry counted.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "material",
+          "remaining_g",
+          "shared_remaining_g",
+          "shared_spools",
+          "spools"
         ],
         "type": "object"
       },

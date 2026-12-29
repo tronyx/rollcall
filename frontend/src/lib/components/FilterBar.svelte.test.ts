@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Location, SpoolFilter } from '#lib/api/types.ts';
+import type { Location, Material, SpoolFilter } from '#lib/api/types.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { printerList } from '#lib/state/printers.svelte.ts';
 import { fakeServer } from '#lib/testing/server.ts';
@@ -60,6 +60,20 @@ describe('FilterBar', () => {
 		await fireEvent.click(screen.getByRole('button', { name: 'Location: All locations' }));
 		expect(screen.getByRole('checkbox', { name: 'Garage rack (the Shelf)' })).toBeTruthy();
 		expect(screen.getByRole('checkbox', { name: 'Attic' })).toBeTruthy();
+	});
+
+	it('names the exact material picked above, until a family is ticked', async () => {
+		fakeServer(() => []);
+		const props = $state({
+			filter: { material: 'PLA+' } as SpoolFilter,
+			brands: [],
+			materials: [{ code: 'PETG', family: 'PETG' }] as Material[],
+			locations: []
+		});
+		render(FilterBar, props);
+		await fireEvent.click(screen.getByRole('button', { name: 'Material: PLA+' }));
+		await fireEvent.click(screen.getByRole('checkbox', { name: 'PETG' }));
+		expect(screen.getByRole('button', { name: 'Material: PETG' })).toBeTruthy();
 	});
 
 	it('finds the spools not checked for a while, unless that is turned off', async () => {
