@@ -220,7 +220,10 @@ jobs:
       # and now and then one gives up with error 1615 ("Prepared statement
       # needs to be re-prepared"). Both caches can be raised while the
       # server runs; this makes room for every test table.
-      - name: Make room in MySQL's table caches
+      # The databases are kept in memory (--tmpfs above), at most half the
+      # runner's, and a file for each table filled it ("disk is full"). In
+      # one shared file, a test's database takes about 5 MB instead of 12.
+      - name: Make room for the tests' tables in MySQL
         if: matrix.db == 'mysql'
         env:
           DB_ID: ${{ job.services.db.id }}
@@ -228,8 +231,10 @@ jobs:
           docker exec "$DB_ID" mysql -uroot -prollcall --table -e "
             SET GLOBAL table_definition_cache = 32768;
             SET GLOBAL table_open_cache = 32768;
+            SET GLOBAL innodb_file_per_table = OFF;
             SHOW GLOBAL VARIABLES WHERE Variable_name IN
-              ('table_definition_cache', 'table_open_cache');" 2>/dev/null
+              ('table_definition_cache', 'table_open_cache',
+               'innodb_file_per_table');" 2>/dev/null
       # The unit tests (and the OCR ones) don't touch a database, so they
       # run once, with PostgreSQL; the others run only the API tests and
       # the hosted ones (the API with ROLLCALL_HOSTED on, a test program of
@@ -249,6 +254,13 @@ jobs:
       - name: Test the helper on its own
         if: matrix.db == 'postgres'
         run: cargo test --locked -p rollcall-helper
+      # How full the tests left the server's disk, to see it coming.
+      - name: Show the database server's disk use
+        if: always() && matrix.db != 'sqlite' && steps.tests.outcome != 'skipped'
+        env:
+          DB_ID: ${{ job.services.db.id }}
+          DATA: ${{ matrix.data }}
+        run: docker exec "$DB_ID" df -h "$DATA"
       # If a MySQL test fails, this prints the cache sizes, how full they got,
       # and the server's log, to show whether error 1615 is back.
       - name: Show the MySQL server's state
