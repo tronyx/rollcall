@@ -2,7 +2,7 @@
 //! where each order is up to.
 
 use crate::{
-    db::{Db, Dec, OptDec, Tx, new_id, now, q},
+    db::{Db, Dec, OptDec, Query, Tx, new_id, now, q},
     error::{AppError, AppResult},
     models::{
         Address, Customer, CustomerData, CustomerDetails, CustomerKind, CustomerMatch,
@@ -45,6 +45,27 @@ pub(super) fn money(v: Decimal, what: &str) -> AppResult<Decimal> {
     Ok(v)
 }
 
+/// `$first, $first+1, â€¦`: placeholders for `n` values.
+pub(super) fn marks(first: usize, n: usize) -> String {
+    let marks: Vec<String> = (first..first + n).map(|i| format!("${i}")).collect();
+    marks.join(", ")
+}
+
+/// A query about `me`'s orders (`$1`): `{ORDERS}` in it becomes the test
+/// that an order, as `o`, is one of `only`, or nothing when that's empty,
+/// for every order. Binds them all.
+pub(super) fn orders_query(sql: &str, me: Uuid, only: &[Uuid]) -> Query {
+    let these = if only.is_empty() {
+        "1 = 1".to_string()
+    } else {
+        format!("o.id IN ({})", marks(2, only.len()))
+    };
+    only.iter()
+        .fold(q(sql.replace("{ORDERS}", &these)).bind(me), |query, id| {
+            query.bind(*id)
+        })
+}
+
 mod credits;
 mod customers;
 mod details;
@@ -52,6 +73,7 @@ mod documents;
 mod duplicate;
 mod history;
 mod invoice_numbers;
+mod lists;
 mod members;
 mod order_tax;
 mod payments;
@@ -71,6 +93,7 @@ pub use documents::{
 pub use duplicate::duplicate;
 pub use history::{By, customer_history, order_history};
 pub(crate) use invoice_numbers::number_missing;
+pub use lists::*;
 pub use members::*;
 pub use payments::*;
 pub use read::*;

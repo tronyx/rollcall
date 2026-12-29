@@ -2119,11 +2119,31 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Your orders, newest first */
+        /**
+         * Your orders, newest first
+         * @description Every order that matches, or a page of them with `limit`: `X-Next-Cursor` then says there are more, and `X-Total-Count` how many match in all.
+         */
         get: operations["orders_list"];
         put?: never;
         /** Add an order */
         post: operations["orders_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/board": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How many orders are at each stage, late and still to print */
+        get: operations["orders_board"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2282,6 +2302,23 @@ export interface paths {
         get: operations["orders_get_invoice_settings"];
         /** Change what your invoices and quotes carry */
         put: operations["orders_put_invoice_settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/item-suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Items you sold before, newest first, once each with the last price */
+        get: operations["orders_item_suggestions"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -6080,6 +6117,15 @@ export interface components {
              */
             note?: string | null;
         };
+        /** @description An item sold before, to suggest for a new one. */
+        ItemSuggestion: {
+            description: string;
+            /**
+             * Format: double
+             * @description Its price the last time.
+             */
+            unit_price: number;
+        };
         /** @description One item's share in `POST /api/orders/totals`, in the order sent. */
         ItemTotals: {
             /**
@@ -7437,6 +7483,25 @@ export interface components {
              */
             version: number;
         };
+        /** @description What the Orders page's tabs and tiles count, over every order. */
+        OrderBoard: {
+            /**
+             * Format: int64
+             * @description Orders past their due date and not yet with the customer.
+             */
+            late: number;
+            /**
+             * Format: int64
+             * @description Every order, archived ones too.
+             */
+            orders: number;
+            /**
+             * Format: int64
+             * @description Pieces the open orders still need printed.
+             */
+            to_print_pieces: number;
+            views: components["schemas"]["OrderViewCounts"];
+        };
         /** @description A copy of an invoice or quote PDF given out, emailed or downloaded. */
         OrderDocument: {
             /** @description Who gave it out. */
@@ -7690,6 +7755,29 @@ export interface components {
             tax_mode: components["schemas"]["TaxMode"];
             /** Format: double */
             total: number;
+        };
+        /** @description How many orders each tab has. */
+        OrderViewCounts: {
+            /** Format: int64 */
+            all: number;
+            /** Format: int64 */
+            archived: number;
+            /** Format: int64 */
+            cancelled: number;
+            /** Format: int64 */
+            done: number;
+            /** Format: int64 */
+            open: number;
+            /** Format: int64 */
+            printing: number;
+            /** Format: int64 */
+            quotes: number;
+            /** Format: int64 */
+            to_print: number;
+            /** Format: int64 */
+            to_send: number;
+            /** Format: int64 */
+            unpaid: number;
         };
         /** @description What a helper sends to trade its pairing code for its key. */
         PairHelper: {
@@ -14488,6 +14576,16 @@ export interface operations {
                 customer_id?: string;
                 /** @description Words in the number, customer, items, source or its number there. */
                 q?: string;
+                /** @description Only the orders of one tab of the Orders page. */
+                view?: "to_print" | "printing" | "to_send" | "unpaid" | "quotes" | "done" | "cancelled" | "all" | "archived" | "open";
+                /** @description `number` when left out. */
+                sort?: "due" | "newest" | "number" | "customer";
+                /**
+                 * @description How many a page holds, at most 500. Left out with no cursor, every
+                 *     order that matches.
+                 */
+                limit?: number;
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -14498,6 +14596,10 @@ export interface operations {
             /** @description OK. */
             200: {
                 headers: {
+                    /** @description The `cursor` for the next page. Absent on the last page. */
+                    "X-Next-Cursor"?: string;
+                    /** @description How many there are in all, where the list counts them. */
+                    "X-Total-Count"?: number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -14527,6 +14629,32 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Order"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_board: {
+        parameters: {
+            query?: {
+                /** @description Only this customer's orders. */
+                customer_id?: string;
+                /** @description Today where you are, to tell what's late; in UTC when left out. */
+                today?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderBoard"];
                 };
             };
             default: components["responses"]["Error"];
@@ -14822,6 +14950,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InvoiceSettings"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_item_suggestions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemSuggestion"][];
                 };
             };
             default: components["responses"]["Error"];

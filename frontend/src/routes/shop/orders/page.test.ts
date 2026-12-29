@@ -11,6 +11,23 @@ import Page from './+page.svelte';
 
 vi.mock('$app/paths', () => ({ resolve: (p: string) => p, asset: (p: string) => p }));
 
+/** What the board counts, over `orders` orders. */
+function board(orders: number) {
+	const each = { to_print: 1, printing: 2, to_send: 3, unpaid: 4, quotes: 5, done: 6 };
+	return {
+		orders,
+		views: { ...each, cancelled: 7, all: 8, archived: 9, open: 10 },
+		to_print_pieces: 11,
+		late: 0
+	};
+}
+
+/** The filter an order list was asked for; null for any other request. */
+function listAsked(path: string): URLSearchParams | null {
+	const u = new URL(path, 'http://x');
+	return u.pathname === '/orders' ? u.searchParams : null;
+}
+
 let n = 0;
 function order(customer_id: string | null, customer_name: string | null, item: string): Order {
 	n += 1;
@@ -63,25 +80,30 @@ describe('orders of one customer', () => {
 	function open(search: string) {
 		session.user = { id: 'u1', username: 'me', role: 'admin' } as never;
 		history.replaceState(null, '', `/shop/orders${search}`);
-		fakeServer(({ path }) =>
-			path === '/orders'
-				? [
-						order('c1', 'Sam Lee', 'Dragon'),
-						order('c2', 'Sam Lee', 'Lamp'),
-						order(null, null, 'Sam Lee keychain')
-					]
-				: []
-		);
+		const orders = [
+			order('c1', 'Sam Lee', 'Dragon'),
+			order('c2', 'Sam Lee', 'Lamp'),
+			order(null, null, 'Sam Lee keychain')
+		];
+		const asked = fakeServer(({ path }) => {
+			if (path.startsWith('/orders/board')) return board(3);
+			if (path === '/customers/c1') return { id: 'c1', name: 'Sam Lee' };
+			const id = listAsked(path)?.get('customer_id');
+			return listAsked(path) ? orders.filter((o) => !id || o.customer_id === id) : [];
+		});
 		render(Page);
+		return asked;
 	}
 
 	it('shows only that customer, even beside someone of the same name', async () => {
-		open('?view=all&customer_id=c1');
+		const asked = open('?view=all&customer_id=c1');
 		expect(await screen.findByText('Dragon')).toBeTruthy();
 		expect(screen.queryByText('Lamp')).toBeNull();
 		expect(screen.queryByText('Sam Lee keychain')).toBeNull();
 		const chip = screen.getByRole('group', { name: 'Filter' });
-		expect(within(chip).getByText('Customer: Sam Lee')).toBeTruthy();
+		expect(await within(chip).findByText('Customer: Sam Lee')).toBeTruthy();
+		// The counts are of their orders too.
+		expect(asked.some((a) => /^\/orders\/board\?.*customer_id=c1/.test(a.path))).toBe(true);
 	});
 
 	it('clears the customer with the chip, and from the address', async () => {
@@ -125,36 +147,83 @@ describe('the work board', () => {
 		} as unknown as Order;
 	}
 
-	function open(search: string, orders: Order[]) {
+	/** Answers every order list with `orders`, or a page of them by cursor. */
+	function open(search: string, orders: Order[], pages?: Record<string, Order[]>) {
 		session.user = { id: 'u1', username: 'me', role: 'admin' } as never;
 		history.replaceState(null, '', `/shop/orders${search}`);
 		const asked = fakeServer(({ method, path }) => {
 			if (method !== 'GET') return {};
-			if (path === '/orders') return orders;
-			return [];
+			if (path.startsWith('/orders/board')) return board(orders.length);
+			const list = listAsked(path);
+			if (!list) return [];
+			if (!pages || !list.has('limit')) return orders;
+			const at = list.get('cursor');
+			return {
+				body: at ? pages[at] : orders,
+				headers: { 'x-total-count': '3', ...(at ? {} : { 'x-next-cursor': 'c2' }) }
+			};
 		});
 		render(Page);
 		return asked;
 	}
 
+	const numbers = () => screen.getAllByTestId('order-number').map((e) => e.textContent?.trim());
+
 	it('opens on To print, due first, and keeps the tab and sort in the address', async () => {
-		const late = at('confirmed', '2026-12-02');
-		const later = at('confirmed', '2026-12-28');
-		const none = at('confirmed', null);
-		open('?view=open', [none, later, late, at('printing', null)]);
-		await screen.findAllByText(/Dragon/);
+		const o = at('confirmed', '2026-12-02');
+		const asked = open('?view=nonsense', [o]);
+		/** The tab, sort and search of the last page asked for. */
+		const last = () => {
+			const l = asked.map((a) => listAsked(a.path)).filter((p) => p?.has('limit'));
+			return ['view', 'sort', 'q'].map((k) => l.at(-1)?.get(k) ?? null);
+		};
+		await screen.findByText(/Dragon/);
 		expect(screen.getByRole('button', { name: /^To print/ }).getAttribute('aria-pressed')).toBe(
 			'true'
 		);
-		const numbers = () => screen.getAllByTestId('order-number').map((e) => e.textContent?.trim());
-		expect(numbers()).toEqual([`#${late.number}`, `#${later.number}`, `#${none.number}`]);
+		expect(last()).toEqual(['to_print', 'due', null]);
 		const user = userEvent.setup();
 		await user.selectOptions(screen.getByRole('combobox', { name: 'Sort' }), 'number');
-		expect(numbers()).toEqual([`#${none.number}`, `#${later.number}`, `#${late.number}`]);
+		expect(last()).toEqual(['to_print', 'number', null]);
 		await user.click(screen.getByRole('button', { name: /^Printing/ }));
+		expect(last()).toEqual(['printing', 'number', null]);
+		// A search is asked once, when the typing stops.
+		await user.type(screen.getByRole('searchbox', { name: 'Search orders' }), 'drag');
+		await vi.waitFor(() => expect(last()).toEqual(['printing', 'number', 'drag']));
+		expect(asked.some((a) => listAsked(a.path)?.get('q') === 'dra')).toBe(false);
 		const url = new URL(location.href);
 		expect(url.searchParams.get('view')).toBe('printing');
 		expect(url.searchParams.get('sort')).toBe('number');
+		expect(url.searchParams.get('q')).toBe('drag');
+	});
+
+	it('shows the server’s counts, whatever is on the page', async () => {
+		open('', [at('confirmed', null)]);
+		expect(await screen.findByRole('button', { name: 'To print 1' })).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'Archived 9' })).toBeTruthy();
+		expect(screen.getByText('Open orders').parentElement?.textContent).toContain('10');
+		expect(screen.getByText('Still to print').parentElement?.textContent).toContain('11');
+	});
+
+	it('loads more, keeping what is ticked, and as many after a change', async () => {
+		const [a, b, c] = [at('printing', null), at('printing', null), at('printing', null)];
+		// The second page overlaps the first: an order is shown once.
+		const asked = open('?view=printing', [a, b], { c2: [b, c] });
+		const user = userEvent.setup();
+		await user.click(await screen.findByRole('checkbox', { name: `Select #${a.number}` }));
+		expect(screen.getByText('Showing 2 of 3 orders')).toBeTruthy();
+		await user.click(screen.getByRole('button', { name: 'Load more' }));
+		await screen.findByRole('checkbox', { name: `Select #${c.number}` });
+		expect(numbers()).toEqual([`#${a.number}`, `#${b.number}`, `#${c.number}`]);
+		expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+		await user.click(screen.getByRole('checkbox', { name: `Select #${c.number}` }));
+		await user.click(screen.getByRole('button', { name: 'Mark Ready (2)' }));
+		for (const x of [a, c])
+			expect(asked).toContainEqual({
+				method: 'POST',
+				path: `/orders/${x.id}/status`,
+				body: { status: 'ready', note: null }
+			});
 	});
 
 	it('moves a row on, queues what it needs, and sends shipping to the order', async () => {

@@ -44,7 +44,6 @@
 		DELIVERY_METHODS,
 		discountTooBig,
 		orderName,
-		pastItems,
 		toDraft
 	} from '#lib/util/orders.ts';
 	import { onMount } from 'svelte';
@@ -127,8 +126,8 @@
 		load();
 		// Only suggestions: the page works without them.
 		api
-			.orders()
-			.then((all) => (past = pastItems(all)))
+			.itemSuggestions()
+			.then((items) => (past = items))
 			.catch(() => {});
 	});
 
