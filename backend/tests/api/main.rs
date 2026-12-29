@@ -43,6 +43,7 @@ mod printers;
 mod printers_bambu;
 mod prints;
 mod queue;
+mod queue_orders;
 mod rates;
 mod real_helper;
 mod retention;

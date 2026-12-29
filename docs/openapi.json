@@ -7075,6 +7075,13 @@
               "null"
             ]
           },
+          "for_items": {
+            "description": "The order items it prints for, each of the entry's model. With\nthese and no `copies`, the copies are their pieces over\n`pieces_each`, rounded up.",
+            "items": {
+              "$ref": "#/components/schemas/QueueItemPieces"
+            },
+            "type": "array"
+          },
           "model_id": {
             "format": "uuid",
             "type": "string"
@@ -7082,6 +7089,14 @@
           "note": {
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "pieces_each": {
+            "description": "How many pieces one copy makes. Left out, as many as the model's\nlatest print with its pieces set made, or 1.",
+            "format": "int32",
+            "type": [
+              "integer",
               "null"
             ]
           },
@@ -10253,6 +10268,13 @@
             "format": "int32",
             "type": "integer"
           },
+          "for_items": {
+            "description": "The order items it prints for, oldest due first.",
+            "items": {
+              "$ref": "#/components/schemas/QueueFor"
+            },
+            "type": "array"
+          },
           "id": {
             "format": "uuid",
             "type": "string"
@@ -10276,6 +10298,11 @@
               "string",
               "null"
             ]
+          },
+          "pieces_each": {
+            "description": "How many pieces one copy makes, such as 14 clips on a plate.",
+            "format": "int32",
+            "type": "integer"
           },
           "plate": {
             "description": "The plate of its 3MF to print, or None for all of them.",
@@ -10324,17 +10351,85 @@
           "created_at",
           "done",
           "done_by_hand",
+          "for_items",
           "id",
           "model_id",
           "model_name",
           "needs",
           "note",
+          "pieces_each",
           "plate",
           "position",
           "printer_id",
           "printer_name",
           "seconds_each",
           "thumbnail_url"
+        ],
+        "type": "object"
+      },
+      "QueueFor": {
+        "description": "An order item a queue entry prints for.",
+        "properties": {
+          "customer_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": "string"
+          },
+          "due_date": {
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "number": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "order_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "order_item_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "pieces": {
+            "description": "The pieces of it this entry prints.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "customer_name",
+          "description",
+          "due_date",
+          "number",
+          "order_id",
+          "order_item_id",
+          "pieces"
+        ],
+        "type": "object"
+      },
+      "QueueItemPieces": {
+        "description": "Pieces of an order item for a queue entry to print.",
+        "properties": {
+          "order_item_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "pieces": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "order_item_id",
+          "pieces"
         ],
         "type": "object"
       },
@@ -14014,9 +14109,27 @@
             "format": "int32",
             "type": "integer"
           },
+          "for_items": {
+            "description": "Left out, kept; sent, they replace the entry's.",
+            "items": {
+              "$ref": "#/components/schemas/QueueItemPieces"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "note": {
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "pieces_each": {
+            "description": "Left out, kept.",
+            "format": "int32",
+            "type": [
+              "integer",
               "null"
             ]
           },

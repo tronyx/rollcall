@@ -109,4 +109,45 @@ describe('print queue', () => {
 			[8, 1]
 		]);
 	});
+
+	it('counts an entry for order items toward those items, pieces and all', () => {
+		const order = (id: string, number: number, quantity: number, printed = 0) => ({
+			id,
+			number,
+			customer_name: null,
+			items: [
+				{
+					id: `${id}-clip`,
+					description: 'Clip',
+					model_id: 'm1',
+					model_name: 'Clip',
+					quantity,
+					printed
+				}
+			]
+		});
+		const orders = [order('o1', 7, 8), order('o2', 8, 20, 6), order('o3', 9, 10)];
+		// One entry for 8 of order 7 and 14 of order 8, at 14 a plate; the
+		// pieces it's for count whatever's been printed, as its prints are
+		// linked to the orders.
+		const queued = [
+			{
+				model_id: 'm1',
+				copies: 2,
+				done: 1,
+				pieces_each: 14,
+				for_items: [
+					{ order_item_id: 'o1-clip', pieces: 8 },
+					{ order_item_id: 'o2-clip', pieces: 14 }
+				]
+			}
+		];
+		expect(orderLinesToQueue(orders, queued).map((l) => [l.number, l.left])).toEqual([[9, 10]]);
+		// An entry for no orders covers its pieces to go, oldest order first.
+		const loose = [{ model_id: 'm1', copies: 1, done: 0, pieces_each: 14, for_items: [] }];
+		expect(orderLinesToQueue(orders, loose).map((l) => [l.number, l.left])).toEqual([
+			[8, 8],
+			[9, 10]
+		]);
+	});
 });

@@ -7074,9 +7074,21 @@ export interface components {
              * @description 1 to 1000; 1 when not given.
              */
             copies?: number | null;
+            /**
+             * @description The order items it prints for, each of the entry's model. With
+             *     these and no `copies`, the copies are their pieces over
+             *     `pieces_each`, rounded up.
+             */
+            for_items?: components["schemas"]["QueueItemPieces"][];
             /** Format: uuid */
             model_id: string;
             note?: string | null;
+            /**
+             * Format: int32
+             * @description How many pieces one copy makes. Left out, as many as the model's
+             *     latest print with its pieces set made, or 1.
+             */
+            pieces_each?: number | null;
             /** Format: int32 */
             plate?: number | null;
             /** Format: uuid */
@@ -8392,6 +8404,8 @@ export interface components {
              * @description Copies you counted by hand, for ones printed before or elsewhere.
              */
             done_by_hand: number;
+            /** @description The order items it prints for, oldest due first. */
+            for_items: components["schemas"]["QueueFor"][];
             /** Format: uuid */
             id: string;
             /** Format: uuid */
@@ -8403,6 +8417,11 @@ export interface components {
              */
             needs: components["schemas"]["QueueNeed"][];
             note: string | null;
+            /**
+             * Format: int32
+             * @description How many pieces one copy makes, such as 14 clips on a plate.
+             */
+            pieces_each: number;
             /**
              * Format: int32
              * @description The plate of its 3MF to print, or None for all of them.
@@ -8420,6 +8439,31 @@ export interface components {
             seconds_each: number | null;
             /** @description `/api/models/{id}/thumbnail`, or None without one. */
             thumbnail_url: string | null;
+        };
+        /** @description An order item a queue entry prints for. */
+        QueueFor: {
+            customer_name: string | null;
+            description: string;
+            /** Format: date */
+            due_date: string | null;
+            /** Format: int32 */
+            number: number;
+            /** Format: uuid */
+            order_id: string;
+            /** Format: uuid */
+            order_item_id: string;
+            /**
+             * Format: int32
+             * @description The pieces of it this entry prints.
+             */
+            pieces: number;
+        };
+        /** @description Pieces of an order item for a queue entry to print. */
+        QueueItemPieces: {
+            /** Format: uuid */
+            order_item_id: string;
+            /** Format: int32 */
+            pieces: number;
         };
         /** @description One filament an entry still needs. */
         QueueNeed: {
@@ -9916,7 +9960,14 @@ export interface components {
             copies: number;
             /** Format: int32 */
             done_by_hand?: number;
+            /** @description Left out, kept; sent, they replace the entry's. */
+            for_items?: components["schemas"]["QueueItemPieces"][] | null;
             note?: string | null;
+            /**
+             * Format: int32
+             * @description Left out, kept.
+             */
+            pieces_each?: number | null;
             /** Format: int32 */
             plate?: number | null;
             /** Format: uuid */

@@ -779,6 +779,7 @@ pub const TABLES: &[Table] = &[
             ("printer_id", Kind::Uuid),
             ("position", Kind::I32),
             ("done_by_hand", Kind::I32),
+            ("pieces_each", Kind::I32),
             ("note", Kind::Text),
             ("created_at", Kind::Time),
             ("updated_at", Kind::Time),
@@ -1227,6 +1228,16 @@ pub const TABLES: &[Table] = &[
             ("rate", Kind::Dec),
             ("tax_amount", Kind::Dec),
             ("sort_order", Kind::I32),
+        ],
+    },
+    // Which order items a queue entry prints for, and how many pieces of
+    // each.
+    Table {
+        name: "print_queue_items",
+        columns: &[
+            ("queue_id", Kind::Uuid),
+            ("order_item_id", Kind::Uuid),
+            ("pieces", Kind::I32),
         ],
     },
     // The invoice and quote PDFs given out: the files go in the backup's
