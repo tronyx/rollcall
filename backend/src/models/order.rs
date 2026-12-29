@@ -805,6 +805,14 @@ pub struct SetOrderStatus {
     pub status: OrderStatus,
     /// Kept with the change in the order's history.
     pub note: Option<String>,
+    /// Only with `shipped`: the carrier it went with. Left out, kept;
+    /// blank, cleared.
+    #[serde(default)]
+    pub carrier: Option<String>,
+    /// Only with `shipped`: its tracking number. Left out, kept; blank,
+    /// cleared.
+    #[serde(default)]
+    pub tracking: Option<String>,
 }
 
 /// `PUT /api/orders/{id}/items/{item_id}/printed`.

@@ -551,7 +551,16 @@ async fn set_status(
     Json(body): Json<SetOrderStatus>,
 ) -> AppResult<Json<Order>> {
     Ok(Json(
-        orders::set_status(&s.pool, shop.by()?, id, body.status, body.note.as_deref()).await?,
+        orders::ship(
+            &s.pool,
+            shop.by()?,
+            id,
+            body.status,
+            body.note.as_deref(),
+            body.carrier.as_deref(),
+            body.tracking.as_deref(),
+        )
+        .await?,
     ))
 }
 

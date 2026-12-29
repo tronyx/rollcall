@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Notice from '#lib/components/Notice.svelte';
+	import ShipSeveral from '#lib/components/shop/ShipSeveral.svelte';
 	import PageTitle from '#lib/components/PageTitle.svelte';
 	import { resolve } from '$app/paths';
 	import { api, ApiError } from '#lib/api/client.ts';
@@ -160,7 +161,7 @@
 		return by;
 	});
 	// The orders ticked, and their next step when they share one. Shipping
-	// asks for tracking, so it's done from the order for now.
+	// asks for tracking numbers, so it opens the Ship panel instead.
 	const picked = $derived(shown.filter((o) => selected.includes(o.id)));
 	const together = $derived.by(() => {
 		const steps = picked.map(nextStep);
@@ -168,6 +169,11 @@
 		if (!first || first.status === 'shipped') return null;
 		return steps.every((s) => s?.status === first.status && s.label === first.label) ? first : null;
 	});
+	/** Every order ticked is ready to ship. */
+	const shippable = $derived(
+		picked.length > 0 && picked.every((o) => nextStep(o)?.status === 'shipped')
+	);
+	let shippingNow = $state(false);
 	// What the open orders still need: pieces left to print, and how many are late.
 	const open = $derived(theirs.filter((o) => inView(o, 'open')));
 	const late = $derived(open.filter((o) => overdue(o)).length);
@@ -333,6 +339,15 @@
 					>
 						{together.label} ({picked.length})
 					</button>
+				{:else if shippable}
+					<button
+						type="button"
+						class="btn-primary px-3 py-1.5"
+						disabled={busy}
+						onclick={() => (shippingNow = true)}
+					>
+						Ship ({picked.length})
+					</button>
 				{:else}
 					<span class="text-slate-600 dark:text-slate-300">
 						Pick orders at the same stage to move them on together.
@@ -346,6 +361,16 @@
 				</a>
 				<button type="button" class="link-action" onclick={() => (selected = [])}>Clear</button>
 			</div>
+		{/if}
+		{#if shippingNow && shippable}
+			<ShipSeveral
+				orders={picked}
+				ondone={load}
+				onclose={() => {
+					shippingNow = false;
+					selected = [];
+				}}
+			/>
 		{/if}
 		<ul class="grid gap-3">
 			{#each shown as o (o.id)}

@@ -8957,9 +8957,19 @@ export interface components {
         };
         /** @description `POST /api/orders/{id}/status`. */
         SetOrderStatus: {
+            /**
+             * @description Only with `shipped`: the carrier it went with. Left out, kept;
+             *     blank, cleared.
+             */
+            carrier?: string | null;
             /** @description Kept with the change in the order's history. */
             note?: string | null;
             status: components["schemas"]["OrderStatus"];
+            /**
+             * @description Only with `shipped`: its tracking number. Left out, kept; blank,
+             *     cleared.
+             */
+            tracking?: string | null;
         };
         SetPassword: {
             password: string;

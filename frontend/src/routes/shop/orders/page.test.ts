@@ -201,4 +201,27 @@ describe('the work board', () => {
 		expect(screen.queryByRole('button', { name: /\(2\)$/ })).toBeNull();
 		expect(screen.getByText(/at the same stage/)).toBeTruthy();
 	});
+
+	it('ships the ready orders ticked, with a tracking number each', async () => {
+		const a = at('ready', null);
+		const b = at('ready', null);
+		const asked = open('?view=all', [a, b]);
+		const user = userEvent.setup();
+		await user.click(await screen.findByRole('checkbox', { name: `Select #${a.number}` }));
+		await user.click(screen.getByRole('checkbox', { name: `Select #${b.number}` }));
+		await user.click(screen.getByRole('button', { name: 'Ship (2)' }));
+		await user.type(screen.getByLabelText('Carrier, for all'), 'UPS');
+		await user.type(screen.getByLabelText(`Tracking number for #${a.number}`), '1Z1');
+		await user.type(screen.getByLabelText(`Tracking number for #${b.number}`), '1Z2');
+		await user.click(screen.getByRole('button', { name: 'Mark 2 shipped' }));
+		for (const [x, tr] of [
+			[a, '1Z1'],
+			[b, '1Z2']
+		] as const)
+			expect(asked).toContainEqual({
+				method: 'POST',
+				path: `/orders/${x.id}/status`,
+				body: { status: 'shipped', carrier: 'UPS', tracking: tr }
+			});
+	});
 });

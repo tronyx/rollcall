@@ -11672,6 +11672,13 @@
       "SetOrderStatus": {
         "description": "`POST /api/orders/{id}/status`.",
         "properties": {
+          "carrier": {
+            "description": "Only with `shipped`: the carrier it went with. Left out, kept;\nblank, cleared.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "note": {
             "description": "Kept with the change in the order's history.",
             "type": [
@@ -11681,6 +11688,13 @@
           },
           "status": {
             "$ref": "#/components/schemas/OrderStatus"
+          },
+          "tracking": {
+            "description": "Only with `shipped`: its tracking number. Left out, kept; blank,\ncleared.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
