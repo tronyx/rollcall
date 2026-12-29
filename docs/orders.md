@@ -6,7 +6,7 @@
 
 If you sell what you print, Rollcall can keep your orders and customers next to the filament they use. It is off until you turn it on: in **Settings › Shop**, tick **Track orders and customers**. **Shop** then shows in the bar at the top (on a phone or tablet, under **More**). Each account turns it on for itself and has its own orders and customers.
 
-![The Orders page: open orders with what is printed, their status and total, among them a shipped order marked Unpaid](images/orders.png)
+![The Orders page on To print: the stage tabs with their counts, search and sort, and confirmed orders due first, each with what is printed, its total, Start Printing and Queue 8](images/orders.png)
 
 **Orders**, the first page in the Shop, lists your orders by the work they need. Each tab says how many it holds:
 
@@ -31,6 +31,8 @@ Tick orders to work on them together. Orders at the same step move on with one b
 
 When every order you ticked is ready and ships, **Ship (3)** lists them with their addresses. Type the carrier once for all of them and a tracking number for each. **Enter** goes to the next box, so a barcode scanner can fill them in one after another. **Copy address** copies an order's address for its label. **Mark 3 shipped** ships them all.
 
+![Shipping three ticked orders: one carrier for all, and each order's address with Copy address and a box for its tracking number](images/orders-ship.png)
+
 ## 📝 An order
 
 **New order** opens an empty order. Fill in:
@@ -47,7 +49,7 @@ When every order you ticked is ready and ships, **Ship (3)** lists them with the
 - **Carrier** and **Tracking number**, for an order that ships. They're hidden for one that's picked up or dropped off, and kept if you switch back. The invoice gives the tracking number only for an order that ships.
 - **Notes** (just for you), and a **Note on the invoice** in place of your usual one.
 
-![An order's page: the customer, items, prices, an item with 1 of 2 plates printed, totals with what was made, the delivery method, a deposit with the balance still due, the Assembling status and history, and the prints counted toward it with their share of the plate](images/order-page.png)
+![An order's page: who it's for, when it's due and what's left to pay, the next step first among the buttons, its progress, the form, a finished print offered under Items, and each item with its prints and how many are printed](images/order-page.png)
 
 The top of a saved order's page says who it's for, when it's due and what's left to pay, with its steps below and the one it's at marked. The first button is the next step. **Invoice** (or **Quote**) and **Email** are beside it, and **…** has **Packing slip** and **Duplicate**.
 
@@ -208,6 +210,8 @@ The PDF uses the fonts every PDF reader has, which cover Western European letter
 A packing slip goes in the box. It says where the order goes, or that it's for pickup, and lists the items and how many of each, with no prices. It ends with the order's **Note on the invoice**, or your usual one, and carries your logo and business name when you've set them.
 
 **…**, **Packing slip** on an order opens its slip; a quote or a cancelled order has none there. For several, tick them on the Orders page and press **Packing slips (3)**: each order gets a page of its own. **Print** opens your browser's print window, and **Download PDF** saves them all as one file.
+
+![A packing slip: the business name, who it ships to, the items with how many of each, and a note for the customer](images/packing-slip.png)
 
 ## 👥 Customers
 
