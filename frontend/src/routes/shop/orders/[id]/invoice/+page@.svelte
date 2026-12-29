@@ -233,12 +233,19 @@
 					<dd class="tabular-nums">{money(l.amount, order.currency)}</dd>
 				</div>
 			{/each}
-			{#if paymentsOn(order).length && order.status !== 'quote'}
+			{#if (paymentsOn(order).length || order.credits?.length) && order.status !== 'quote'}
 				<div class="flex justify-between border-t border-slate-300 pt-1 font-semibold">
 					<dt>Total</dt>
 					<dd class="tabular-nums">{money(order.total, order.currency)}</dd>
 				</div>
 				{@render inside(order.currency)}
+				<!-- What was taken back, so the balance adds up. -->
+				{#each order.credits ?? [] as c (c.id)}
+					<div class="flex justify-between gap-2">
+						<dt>Credit note CN-{c.number} {dateOnly(c.credited_on)}</dt>
+						<dd class="tabular-nums">−{money(c.money, order.currency)}</dd>
+					</div>
+				{/each}
 				{#each paymentsOn(order) as p (p.id)}
 					<div class="flex justify-between gap-2">
 						<dt>

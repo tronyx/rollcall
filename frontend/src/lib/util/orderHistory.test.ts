@@ -93,6 +93,27 @@ describe('describeEntry', () => {
 		expect(d.lines).toEqual(['Status: Quote']);
 	});
 
+	it('says what a credit note took back', () => {
+		const d = describeEntry(
+			entry({
+				entity: 'credit',
+				action: 'created',
+				changes: {
+					number: [null, 'CN-1'],
+					credited_on: [null, '2026-12-28'],
+					money: [null, 17.9],
+					tax: [null, 1.37],
+					reason: [null, 'Broke in the post']
+				}
+			}),
+			'USD'
+		);
+		expect(d).toEqual({
+			title: 'Credit note CN-1',
+			lines: ['$17.90 back, $1.37 of it tax', 'Broke in the post']
+		});
+	});
+
 	it('says what a refund was, and what was voided', () => {
 		const refund = describeEntry(
 			entry({

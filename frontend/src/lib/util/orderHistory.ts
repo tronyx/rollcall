@@ -109,6 +109,14 @@ export function describeEntry(
 			lines: n ? [n === 1 ? '1 order moved here' : `${n} orders moved here`] : []
 		};
 	}
+	if (e.entity === 'credit') {
+		const tax = Number(after(e, 'tax') ?? 0);
+		const back = money(Number(after(e, 'money')), currency);
+		const lines = [tax ? `${back} back, ${money(tax, currency)} of it tax` : `${back} back`];
+		const reason = after(e, 'reason');
+		if (reason) lines.push(String(reason));
+		return { title: `Credit note ${after(e, 'number') ?? ''}`.trim(), lines };
+	}
 	if (e.entity === 'payment') {
 		const kind = after(e, 'kind') ?? before(e, 'kind');
 		const what = kind === 'refund' ? 'Refund' : 'Payment';
