@@ -20,7 +20,7 @@
 		statusOf,
 		VIEWS
 	} from '#lib/util/orders.ts';
-	import { orderLinesToQueue, type OrderLineToQueue } from '#lib/util/queue.ts';
+	import { orderLinesToQueue, queueEntriesFor, type OrderLineToQueue } from '#lib/util/queue.ts';
 	import { onDestroy, onMount } from 'svelte';
 
 	const list = new OrderList();
@@ -144,11 +144,7 @@
 
 	function queueFor(lines: OrderLineToQueue[]) {
 		act(async () => {
-			for (const l of lines)
-				await api.addToQueue({
-					model_id: l.model_id,
-					for_items: [{ order_item_id: l.line_id, pieces: l.left }]
-				});
+			for (const l of lines) for (const e of queueEntriesFor([l])) await api.addToQueue(e);
 		});
 	}
 
