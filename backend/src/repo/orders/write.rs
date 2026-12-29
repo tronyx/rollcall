@@ -21,6 +21,9 @@ struct CleanItem {
     unit_price: Decimal,
     notes: Option<String>,
     taxable: Option<bool>,
+    /// Empty takes it away; none leaves it as it is.
+    sku: Option<String>,
+    source_item: Option<String>,
 }
 
 /// The most plates a piece of an item is printed on.
@@ -49,6 +52,11 @@ fn clean_item(i: &NewOrderLine) -> AppResult<CleanItem> {
         unit_price: money(i.unit_price, "an item's price")?,
         notes: text(i.notes.as_deref(), "an item's notes", 2000)?,
         taxable: i.taxable,
+        sku: match &i.sku {
+            None => None,
+            Some(s) => Some(text(Some(s), "an item's SKU", 100)?.unwrap_or_default()),
+        },
+        source_item: i.source_item.clone(),
     })
 }
 
@@ -386,7 +394,8 @@ pub(super) async fn write(
                     q(r#"
                     UPDATE order_items SET sort_order = $2, description = $3, model_id = $4,
                                            filament_id = $5, quantity = $6, unit_price = $7,
-                                           notes = $8, plates = coalesce($9, plates)
+                                           notes = $8, plates = coalesce($9, plates),
+                                           sku = nullif(coalesce($10, sku), '')
                     WHERE id = $1
                     "#)
                     .bind(item)
@@ -397,7 +406,8 @@ pub(super) async fn write(
                     .bind(i.quantity)
                     .bind(i.unit_price)
                     .bind(i.notes)
-                    .bind(i.plates),
+                    .bind(i.plates)
+                    .bind(i.sku),
                 )
                 .await?;
             }
@@ -407,8 +417,9 @@ pub(super) async fn write(
                 tx.run(
                     q(r#"
                     INSERT INTO order_items (id, order_id, sort_order, description, model_id,
-                                             filament_id, quantity, unit_price, notes, plates)
-                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                                             filament_id, quantity, unit_price, notes, plates,
+                                             sku, source_item)
+                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
                     "#)
                     .bind(item)
                     .bind(id)
@@ -419,7 +430,9 @@ pub(super) async fn write(
                     .bind(i.quantity)
                     .bind(i.unit_price)
                     .bind(i.notes)
-                    .bind(i.plates.unwrap_or(1)),
+                    .bind(i.plates.unwrap_or(1))
+                    .bind(i.sku.filter(|s| !s.is_empty()))
+                    .bind(i.source_item),
                 )
                 .await?;
             }

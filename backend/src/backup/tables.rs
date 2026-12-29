@@ -1145,6 +1145,8 @@ pub const TABLES: &[Table] = &[
             ("taxable", Kind::Bool),
             ("discount_share", Kind::Dec),
             ("tax_amount", Kind::Dec),
+            ("sku", Kind::Text),
+            ("source_item", Kind::Text),
         ],
     },
     // An order's copy of the tax rate it uses, and of the rate's parts.

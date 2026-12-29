@@ -16,6 +16,7 @@ function line(
 		unit_price,
 		model_id: model ?? null,
 		model_name: model ? `Model ${model}` : null,
+		sku: null,
 		filament_id: null,
 		filament_name: null,
 		color_hex: null,

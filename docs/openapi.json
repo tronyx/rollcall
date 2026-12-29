@@ -6893,6 +6893,13 @@
             "format": "int32",
             "type": "integer"
           },
+          "sku": {
+            "description": "Your own code for it, up to 100 characters. Left out, one already\nsaved keeps its own; empty takes it away.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "taxable": {
             "description": "Whether a worked-out tax covers it. Left out, a new item is taxed and\none already saved keeps its own.",
             "type": [
@@ -8097,6 +8104,13 @@
             "format": "int32",
             "type": "integer"
           },
+          "sku": {
+            "description": "Your own code for it, such as an Etsy listing's SKU.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "tax_amount": {
             "format": "double",
             "type": [
@@ -8129,6 +8143,7 @@
           "printed_by_hand",
           "prints",
           "quantity",
+          "sku",
           "tax_amount",
           "taxable",
           "unit_price"

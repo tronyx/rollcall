@@ -71,7 +71,7 @@ async fn a_duplicate_is_a_quote_with_the_same_items_and_tax() {
             "tax_details": { "mode": "rate", "rate_id": rate["id"] },
             "items": [
                 { "description": "Dragon", "quantity": 2, "unit_price": 18, "plates": 2,
-                  "notes": "Blue" },
+                  "notes": "Blue", "sku": "DRG-1" },
                 { "description": "Stand", "quantity": 1, "unit_price": 6, "taxable": false }
             ]
         })),
@@ -98,6 +98,7 @@ async fn a_duplicate_is_a_quote_with_the_same_items_and_tax() {
     assert_eq!(items[0]["quantity"], 2);
     assert_eq!(items[0]["plates"], 2);
     assert_eq!(items[0]["notes"], "Blue");
+    assert_eq!(items[0]["sku"], "DRG-1");
     assert_eq!(items[1]["taxable"], false);
     assert_ne!(items[0]["id"], o["items"][0]["id"]);
     // The same tax, worked out again.

@@ -158,7 +158,7 @@ impl Row {
 }
 
 /// Keeps the orders with every word of `words` in the number, customer,
-/// items, source, reference, notes or tracking.
+/// items and their SKUs, source, reference, notes or tracking.
 async fn search(pool: &Db, me: Uuid, list: &mut Vec<Row>, words: &str) -> AppResult<()> {
     let words: Vec<String> = words.split_whitespace().map(str::to_lowercase).collect();
     if words.is_empty() {
@@ -168,12 +168,15 @@ async fn search(pool: &Db, me: Uuid, list: &mut Vec<Row>, words: &str) -> AppRes
     struct Item {
         order_id: Uuid,
         description: String,
+        sku: Option<String>,
     }
     let mut items: HashMap<Uuid, String> = HashMap::new();
     for i in pool
         .all::<Item>(
-            q("SELECT i.order_id, i.description FROM order_items i \
-               JOIN orders o ON o.id = i.order_id WHERE o.owner_id = $1")
+            q(
+                "SELECT i.order_id, i.description, i.sku FROM order_items i \
+               JOIN orders o ON o.id = i.order_id WHERE o.owner_id = $1",
+            )
             .bind(me),
         )
         .await?
@@ -181,6 +184,10 @@ async fn search(pool: &Db, me: Uuid, list: &mut Vec<Row>, words: &str) -> AppRes
         let all = items.entry(i.order_id).or_default();
         all.push(' ');
         all.push_str(&i.description);
+        if let Some(sku) = &i.sku {
+            all.push(' ');
+            all.push_str(sku);
+        }
     }
     list.retain(|o| {
         let hay = [

@@ -145,10 +145,16 @@ fn receipt(id: i64, buyer: i64, shipped: bool) -> Value {
         "transactions": [
             {
                 "title": "Articulated dragon",
+                "listing_id": 777,
                 "quantity": 2,
                 "price": money(1000),
-                "sku": "DRG-1",
-                "variations": [{ "formatted_name": "Color", "formatted_value": "Blue" }],
+                "sku": " DRG-1 ",
+                "variations": [
+                    { "property_id": 513, "formatted_name": "Size", "formatted_value": "Large" },
+                    { "property_id": 200, "formatted_name": "Color", "formatted_value": "Blue" },
+                    { "property_id": 54, "formatted_name": "Personalization",
+                      "formatted_value": "Robin" },
+                ],
                 "expected_ship_date": 1_765_300_000,
             },
             { "title": "Keychain", "quantity": 1, "price": money(1000), "variations": [] },
@@ -316,10 +322,27 @@ async fn etsy_orders_come_in_once_and_move_on() {
     assert_eq!(h[0]["actor_id"], Value::Null);
     let items = o["items"].as_array().unwrap();
     assert_eq!(items.len(), 2);
-    assert_eq!(items[0]["description"], "Articulated dragon (Color: Blue)");
+    assert_eq!(
+        items[0]["description"],
+        "Articulated dragon (Size: Large, Color: Blue, Personalization: Robin)"
+    );
     assert_eq!(items[0]["quantity"], 2);
     assert_eq!(items[0]["unit_price"], 10.0);
-    assert_eq!(items[0]["notes"], "SKU DRG-1");
+    assert_eq!(items[0]["sku"], "DRG-1");
+    assert_eq!(items[0]["notes"], Value::Null);
+    assert_eq!(items[1]["sku"], Value::Null);
+    // Which listing and options it was, without what the buyer typed; none
+    // for a sale that doesn't say its listing.
+    let from: Vec<(Option<String>,)> = pool
+        .all(rollcall::db::q(
+            "SELECT source_item FROM order_items ORDER BY sort_order",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(
+        from,
+        vec![(Some("777|color: blue|size: large".into()),), (None,)]
+    );
     assert_eq!(o["discount"], 3.0);
     assert_eq!(o["shipping"], 5.0);
     assert_eq!(o["tax"], 2.49);
