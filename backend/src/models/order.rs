@@ -1140,3 +1140,48 @@ pub struct EtsySync {
     pub updated: u32,
     pub status: EtsyStatus,
 }
+
+/// Why an order's item isn't in the filament the order needs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum UncountedReason {
+    NoModel,
+    /// Its model has no sliced 3MF, so nothing says how many grams.
+    NotSliced,
+    NoFilament,
+}
+
+/// An item whose filament can't be worked out.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct UncountedItem {
+    pub order_item_id: Uuid,
+    pub description: String,
+    pub reason: UncountedReason,
+}
+
+/// A filament an order still needs, in grams.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct FilamentNeed {
+    pub filament_id: Uuid,
+    pub name: String,
+    pub color_hex: Option<String>,
+    /// For the pieces still to print.
+    pub needed_g: Decimal,
+    /// On the shop's spools not used up.
+    pub on_hand_g: Decimal,
+    /// What the shop's other confirmed and printing orders still need.
+    pub other_orders_g: Decimal,
+    /// How much more all of them need than there is, or 0.
+    pub short_g: Decimal,
+}
+
+/// `GET /api/orders/{id}/filament`.
+#[derive(Debug, Clone, Default, Serialize, utoipa::ToSchema)]
+pub struct OrderFilament {
+    pub filaments: Vec<FilamentNeed>,
+    /// Items left out, and why.
+    pub uncounted: Vec<UncountedItem>,
+    /// A model here prints in more filaments than its item's one, and the
+    /// others aren't counted.
+    pub more_colors: bool,
+}

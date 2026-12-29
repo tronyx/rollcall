@@ -113,6 +113,7 @@ import type {
 	NewShopMember,
 	Order,
 	OrderDocument,
+	OrderFilament,
 	ItemSuggestion,
 	OrderBoard,
 	OrderFilter,
@@ -1165,6 +1166,7 @@ export const api = {
 	voidPayment: (id: string, paymentId: string) =>
 		request<Order>('POST', `/orders/${id}/payments/${paymentId}/void`),
 	refreshCustomerDetails: (id: string) => request<Order>('POST', `/orders/${id}/customer-details`),
+	orderFilament: (id: string) => request<OrderFilament>('GET', `/orders/${id}/filament`),
 	orderHistory: (id: string) => request<HistoryEntry[]>('GET', `/orders/${id}/history`),
 	customerHistory: (id: string) => request<HistoryEntry[]>('GET', `/customers/${id}/history`),
 	orderDocuments: (id: string) => request<OrderDocument[]>('GET', `/orders/${id}/documents`),

@@ -53,6 +53,7 @@ describe('stock that runs out', () => {
 		expect(onlyByPace({ reasons: ['days'] })).toBe(true);
 		expect(onlyByPace({ reasons: ['count', 'days'] })).toBe(false);
 		expect(onlyByPace({ reasons: ['count'] })).toBe(false);
+		expect(onlyByPace({ reasons: ['days', 'orders'] })).toBe(false);
 		expect(onlyByPace({ reasons: [] })).toBe(false);
 	});
 });
