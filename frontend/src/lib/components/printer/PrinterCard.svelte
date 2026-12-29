@@ -32,6 +32,7 @@
 		confirming = false,
 		busy = false,
 		onselect,
+		ondetails,
 		onedit,
 		ondelete,
 		onconfirm,
@@ -52,6 +53,8 @@
 		confirming?: boolean;
 		busy?: boolean;
 		onselect: () => void;
+		/** Opens its live view, connection and maintenance. */
+		ondetails?: () => void;
 		onedit: () => void;
 		/** Asks to delete it; `onconfirm` deletes it. */
 		ondelete: () => void;
@@ -311,6 +314,16 @@
 				oncancel={() => oncancel?.()}
 			/>
 		{:else}
+			{#if ondetails}
+				<button
+					type="button"
+					class="mr-auto inline-flex items-center gap-1.5 rounded px-3 py-2 font-semibold text-accent-700 hover:text-accent-800 pointer-coarse:min-h-11 dark:text-accent-400 dark:hover:text-accent-300"
+					aria-label="View details of {p.name}"
+					onclick={ondetails}
+				>
+					View details
+				</button>
+			{/if}
 			<button
 				type="button"
 				data-write

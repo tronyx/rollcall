@@ -34,7 +34,8 @@
 		lg: 'sm:max-w-lg',
 		xl: 'sm:max-w-xl',
 		'2xl': 'sm:max-w-2xl',
-		'3xl': 'sm:max-w-3xl'
+		'3xl': 'sm:max-w-3xl',
+		'6xl': 'sm:max-w-6xl'
 	};
 
 	const max = $derived(WIDTHS[width]);

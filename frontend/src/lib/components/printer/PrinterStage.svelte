@@ -297,7 +297,7 @@
 				model={p.model}
 				name={p.name}
 				photoUrl={p.photo_url}
-				sizeClass="size-40"
+				sizeClass="size-40 sm:size-48"
 				decorative
 			/>
 		</div>
@@ -375,7 +375,7 @@
 				model={p.model}
 				name={p.name}
 				photoUrl={p.photo_url}
-				sizeClass="size-36 lg:size-48"
+				sizeClass="size-36 lg:size-56"
 				decorative
 			/>
 		</div>
@@ -388,88 +388,94 @@
 	</div>
 {/if}
 
-{#each groups as g (g.key)}
-	<div class="mt-5" role="group" aria-label={g.label}>
-		<div class="flex flex-wrap items-center justify-between gap-x-3 text-sm">
-			<span>
-				<b>{g.label}</b>
-				<span class="text-slate-600 dark:text-slate-400">
-					· {g.trays.length === 1 ? '1 slot' : `${g.trays.length} slots`}
-				</span>
-			</span>
-			{#if g.ams && (g.ams.humidity_pct != null || g.ams.humidity_level != null || g.ams.temperature_c != null)}
-				<span class="flex items-center gap-3 text-slate-600 dark:text-slate-400">
-					{#if g.ams.humidity_pct != null}
-						<span class="inline-flex items-center gap-1" title="Humidity">
-							<MenuIcon name="droplet" class="size-3.5" />
-							<span class="sr-only">Humidity</span>
-							<b class="font-mono text-slate-900 tabular-nums dark:text-slate-100">
-								{g.ams.humidity_pct}%
-							</b>
+{#if groups.length}
+	<!-- Units side by side, each as wide as its slots, so many one-slot units
+	     (AMS HT) fill a row instead of a column. -->
+	<div class="mt-5 flex flex-wrap items-start gap-x-6 gap-y-5">
+		{#each groups as g (g.key)}
+			<div class="min-w-0 max-w-full" role="group" aria-label={g.label}>
+				<div class="flex flex-wrap items-center justify-between gap-x-3 text-sm">
+					<span>
+						<b>{g.label}</b>
+						<span class="text-slate-600 dark:text-slate-400">
+							· {g.trays.length === 1 ? '1 slot' : `${g.trays.length} slots`}
 						</span>
-					{:else if g.ams.humidity_level != null}
-						<!-- Units without a sensor in percent give a level, as amsAir words it. -->
-						<span class="inline-flex items-center gap-1">
-							<MenuIcon name="droplet" class="size-3.5" />
-							<span>
-								humidity level
-								<b class="font-mono text-slate-900 tabular-nums dark:text-slate-100">
-									{g.ams.humidity_level}
-								</b>
-								of 5
+					</span>
+					{#if g.ams && (g.ams.humidity_pct != null || g.ams.humidity_level != null || g.ams.temperature_c != null)}
+						<span class="flex items-center gap-3 text-slate-600 dark:text-slate-400">
+							{#if g.ams.humidity_pct != null}
+								<span class="inline-flex items-center gap-1" title="Humidity">
+									<MenuIcon name="droplet" class="size-3.5" />
+									<span class="sr-only">Humidity</span>
+									<b class="font-mono text-slate-900 tabular-nums dark:text-slate-100">
+										{g.ams.humidity_pct}%
+									</b>
+								</span>
+							{:else if g.ams.humidity_level != null}
+								<!-- Units without a sensor in percent give a level, as amsAir words it. -->
+								<span class="inline-flex items-center gap-1">
+									<MenuIcon name="droplet" class="size-3.5" />
+									<span>
+										humidity level
+										<b class="font-mono text-slate-900 tabular-nums dark:text-slate-100">
+											{g.ams.humidity_level}
+										</b>
+										of 5
+									</span>
+								</span>
+							{/if}
+							{#if g.ams.temperature_c != null}
+								<span class="inline-flex items-center gap-1" title="Temperature">
+									<MenuIcon name="thermometer" class="size-3.5" />
+									<span class="sr-only">Temperature</span>
+									<b class="font-mono text-slate-900 tabular-nums dark:text-slate-100">
+										{Math.round(g.ams.temperature_c)}°
+									</b>
+								</span>
+							{/if}
+						</span>
+					{/if}
+				</div>
+				<div class="mt-2 flex flex-wrap gap-2">
+					{#each g.trays as [tr, i] (tr.slot)}
+						{@const on = active?.slot === tr.slot}
+						<button
+							type="button"
+							class="flex w-19 min-w-0 flex-col items-center gap-1 rounded-xl bg-raised px-1.5 pt-2.5 pb-2 motion-safe:transition {on
+								? 'ring-2 ring-accent-500'
+								: 'ring-1 ring-line hover:ring-line-strong'}"
+							aria-label={trayLabel(tr, i)}
+							aria-current={on ? 'true' : undefined}
+							onclick={() => (picked = tr.slot)}
+						>
+							<span
+								class="text-xs font-bold {on
+									? 'text-accent-600 dark:text-accent-400'
+									: 'text-slate-600 dark:text-slate-400'}"
+							>
+								{tr.position != null ? tr.position + 1 : i + 1}
 							</span>
-						</span>
-					{/if}
-					{#if g.ams.temperature_c != null}
-						<span class="inline-flex items-center gap-1" title="Temperature">
-							<MenuIcon name="thermometer" class="size-3.5" />
-							<span class="sr-only">Temperature</span>
-							<b class="font-mono text-slate-900 tabular-nums dark:text-slate-100">
-								{Math.round(g.ams.temperature_c)}°
-							</b>
-						</span>
-					{/if}
-				</span>
-			{/if}
-		</div>
-		<div class="mt-2 grid grid-cols-[repeat(auto-fill,minmax(4.75rem,1fr))] gap-2">
-			{#each g.trays as [tr, i] (tr.slot)}
-				{@const on = active?.slot === tr.slot}
-				<button
-					type="button"
-					class="flex min-w-0 flex-col items-center gap-1 rounded-xl bg-raised px-1.5 pt-2.5 pb-2 motion-safe:transition {on
-						? 'ring-2 ring-accent-500'
-						: 'ring-1 ring-line hover:ring-line-strong'}"
-					aria-label={trayLabel(tr, i)}
-					aria-current={on ? 'true' : undefined}
-					onclick={() => (picked = tr.slot)}
-				>
-					<span
-						class="text-xs font-bold {on
-							? 'text-accent-600 dark:text-accent-400'
-							: 'text-slate-600 dark:text-slate-400'}"
-					>
-						{tr.position != null ? tr.position + 1 : i + 1}
-					</span>
-					<SpoolRing
-						color={isEmptyTray(tr) ? null : (tr.color_hex ?? '')}
-						remain={tr.remain_pct}
-						size="lg"
-						label={trayLabel(tr, i)}
-					/>
-					<span class="max-w-full truncate text-xs font-semibold">
-						{isEmptyTray(tr) ? 'Empty' : (tr.filament_type ?? 'Filament')}
-					</span>
-					{#if tr.remain_pct != null && !isEmptyTray(tr)}
-						<span class="text-xs text-slate-600 tabular-nums dark:text-slate-400">
-							{tr.remain_pct}%
-						</span>
-					{/if}
-				</button>
-			{/each}
-		</div>
+							<SpoolRing
+								color={isEmptyTray(tr) ? null : (tr.color_hex ?? '')}
+								remain={tr.remain_pct}
+								size="lg"
+								label={trayLabel(tr, i)}
+							/>
+							<span class="max-w-full truncate text-xs font-semibold">
+								{isEmptyTray(tr) ? 'Empty' : (tr.filament_type ?? 'Filament')}
+							</span>
+							{#if tr.remain_pct != null && !isEmptyTray(tr)}
+								<span class="text-xs text-slate-600 tabular-nums dark:text-slate-400">
+									{tr.remain_pct}%
+								</span>
+							{/if}
+						</button>
+					{/each}
+				</div>
+			</div>
+		{/each}
 	</div>
-{/each}
+{/if}
 
 <Modal
 	open={pickedTray != null}
