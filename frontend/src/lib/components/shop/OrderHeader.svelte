@@ -11,6 +11,7 @@
 		write,
 		oninvoice,
 		onemail,
+		onduplicate,
 		onstep,
 		onstatus
 	}: {
@@ -21,6 +22,8 @@
 		/** The invoice link was followed: changes are saved first. */
 		oninvoice: (e: MouseEvent) => void;
 		onemail: () => void;
+		/** Copy it into a new quote. */
+		onduplicate: () => void;
 		/** The next step was pressed, which may ask for more first. */
 		onstep: (status: OrderStatus) => void;
 		/** The other step was pressed. */
@@ -69,6 +72,14 @@
 			{#if write}
 				<button type="button" class="btn-outline font-semibold" disabled={busy} onclick={onemail}>
 					Email
+				</button>
+				<button
+					type="button"
+					class="btn-outline font-semibold"
+					disabled={busy}
+					onclick={onduplicate}
+				>
+					Duplicate
 				</button>
 			{/if}
 			{#if step && write}

@@ -119,7 +119,13 @@ pub(super) async fn record_status(
 }
 
 /// Writes the order's fields and items; `id` is new when `created`.
-async fn write(tx: &mut Tx, by: By, id: Uuid, input: &NewOrder, created: bool) -> AppResult<()> {
+pub(super) async fn write(
+    tx: &mut Tx,
+    by: By,
+    id: Uuid,
+    input: &NewOrder,
+    created: bool,
+) -> AppResult<()> {
     let me = by.shop;
     if input.items.len() > MAX_ITEMS {
         return Err(AppError::BadRequest(format!(
