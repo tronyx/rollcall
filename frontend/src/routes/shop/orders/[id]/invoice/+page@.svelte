@@ -27,6 +27,7 @@
 		invoiceDue,
 		invoiceFileName,
 		invoiceKind,
+		invoiceNumber,
 		invoicePdf,
 		pdfBase64,
 		waysToPay
@@ -83,7 +84,7 @@
 </script>
 
 <svelte:head>
-	<title>{order ? `${kind} ${orderName(order)}` : 'Invoice'} · Rollcall</title>
+	<title>{order ? `${kind} ${invoiceNumber(order)}` : 'Invoice'} · Rollcall</title>
 </svelte:head>
 
 {#snippet billTo(c: CustomerDetails)}
@@ -154,9 +155,10 @@
 				</div>
 			{/if}
 			<div class={branded ? 'text-right' : ''}>
-				<h1 class="text-2xl font-bold">{kind} {orderName(order)}</h1>
+				<h1 class="text-2xl font-bold">{kind} {invoiceNumber(order)}</h1>
 				<p class="mt-1 text-sm text-slate-600">
-					{dayOf(order.created_at)}{#if order.due_date}
+					{#if order.status !== 'quote' && order.invoice_number}Order {orderName(order)}
+						{' · '}{/if}{dayOf(order.created_at)}{#if order.due_date}
 						{' · '}Due {dateOnly(order.due_date)}{/if}
 				</p>
 				{#if order.source || order.external_ref}

@@ -904,6 +904,10 @@ async fn finish_tables(tx: &mut Tx, has_roles: bool, has_delivery: bool) -> Resu
     ] {
         tx.run(q(sql)).await.context(what)?;
     }
+    // A backup from before invoice numbers: orders past Quote get theirs.
+    crate::repo::orders::number_missing(tx)
+        .await
+        .context("numbering older invoices")?;
     // A backup from before customer_sources keeps each Etsy buyer's id on
     // their customer: it moves to customer_sources (one already there is
     // left as it is, so a newer backup is unchanged).

@@ -394,6 +394,9 @@ pub struct Order {
     pub id: Uuid,
     /// 1, 2, 3 for each account: what the order is called, as "#12".
     pub number: i32,
+    /// Its invoice's number: the shop's next, given the first time the
+    /// order is past Quote (and not cancelled), and kept. Null for a quote.
+    pub invoice_number: Option<i32>,
     pub customer_id: Option<Uuid>,
     pub customer_name: Option<String>,
     /// The customer's address it ships to.

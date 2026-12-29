@@ -4,6 +4,7 @@ import {
 	invoiceBranded,
 	invoiceClosing,
 	invoiceFileName,
+	invoiceNumber,
 	invoicePdf,
 	pdfMoney,
 	pdfText,
@@ -134,6 +135,24 @@ describe('invoicePdf', () => {
 	it('names the file after the order', () => {
 		expect(invoiceFileName(order)).toBe('Invoice 12.pdf');
 		expect(invoiceFileName({ ...order, status: 'quote' })).toBe('Quote 12.pdf');
+		expect(invoiceFileName({ ...order, invoice_number: 7 })).toBe('Invoice 7.pdf');
+	});
+
+	it('calls an invoice by its own number, and a quote by its order', () => {
+		expect(invoiceNumber({ ...order, invoice_number: 7 })).toBe('7');
+		expect(invoiceNumber(order)).toBe('#12');
+		expect(invoiceNumber({ ...order, status: 'quote', invoice_number: null })).toBe('#12');
+	});
+
+	it('names its order beside an invoice number', async () => {
+		const doc = await invoicePdf({
+			order: { ...order, invoice_number: 7 } as Order,
+			brand: {},
+			methods: []
+		});
+		const raw = doc.output();
+		expect(raw).toContain('Invoice 7');
+		expect(raw).toContain('Order #12');
 	});
 
 	it('lists the ways to pay that go on invoices, recommended first', () => {

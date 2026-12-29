@@ -4,6 +4,7 @@
 use super::{
     details,
     history::{self, By},
+    invoice_numbers,
     order_tax::{self, TaxLine},
     *,
 };
@@ -435,6 +436,7 @@ async fn write(tx: &mut Tx, by: By, id: Uuid, input: &NewOrder, created: bool) -
     }
     settle(tx, id, at).await?;
     details::keep(tx, id, &before).await?;
+    invoice_numbers::give(tx, by.shop, id).await?;
     let changes = history::diff(&before, &history::snapshot(tx, id).await?);
     if created || !changes.is_empty() {
         let action = if created { "created" } else { "changed" };
@@ -648,6 +650,7 @@ pub async fn set_status(
         .await?;
         record_status(&mut tx, id, status, note.clone(), at).await?;
         details::keep(&mut tx, id, &was).await?;
+        invoice_numbers::give(&mut tx, me, id).await?;
         let mut changes = history::change("status", json!(before), json!(status));
         if let Some(n) = &note {
             changes.insert("note".into(), json!([null, n]));
