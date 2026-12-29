@@ -934,7 +934,11 @@ pub const TABLES: &[Table] = &[
     // none: new orders then number on from the highest one.
     Table {
         name: "order_numbers",
-        columns: &[("owner_id", Kind::Uuid), ("last_number", Kind::I32)],
+        columns: &[
+            ("owner_id", Kind::Uuid),
+            ("last_number", Kind::I32),
+            ("last_invoice", Kind::I32),
+        ],
     },
     // The Shop's history of changes to orders and payments. Older backups
     // have none: a restore leaves it empty.
@@ -1076,6 +1080,7 @@ pub const TABLES: &[Table] = &[
             ("id", Kind::Uuid),
             ("owner_id", Kind::Uuid),
             ("number", Kind::I32),
+            ("invoice_number", Kind::I32),
             ("customer_id", Kind::Uuid),
             ("status", Kind::Text),
             ("source", Kind::Text),

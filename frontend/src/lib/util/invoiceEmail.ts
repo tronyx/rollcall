@@ -2,8 +2,7 @@
 // details filled in.
 import type { Customer, InvoiceSettings, Order } from '#lib/api/types.ts';
 import { money } from '#lib/util/format.ts';
-import { orderName } from '#lib/util/orders.ts';
-import { invoiceDue, invoiceKind } from '#lib/util/invoicePdf.ts';
+import { invoiceDue, invoiceKind, invoiceNumber } from '#lib/util/invoicePdf.ts';
 
 export const DEFAULT_SUBJECT = '{Kind} {number} from {business}';
 export const DEFAULT_MESSAGE =
@@ -12,7 +11,7 @@ export const DEFAULT_MESSAGE =
 /** What the placeholders stand for, as listed in Settings. */
 export const PLACEHOLDERS = [
 	['{Kind}', 'Invoice or Quote ({kind} in lower case)'],
-	['{number}', 'the order number, such as #12'],
+	['{number}', "the invoice's number, such as 7, or a quote's order number, such as #12"],
 	['{customer}', "the customer's name"],
 	['{business}', 'your business name'],
 	['{total}', "the order's total"],
@@ -38,7 +37,7 @@ export function fillTemplate(
 	const values: Record<string, string> = {
 		Kind: kind,
 		kind: kind.toLowerCase(),
-		number: orderName(order),
+		number: invoiceNumber(order),
 		customer: greeted(customer),
 		business: brand.business_name ?? '',
 		total: money(order.total, order.currency),

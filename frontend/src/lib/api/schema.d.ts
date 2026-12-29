@@ -7038,6 +7038,12 @@ export interface components {
             id: string;
             /** @description Printed at the bottom of its invoice, in place of your usual note. */
             invoice_note: string | null;
+            /**
+             * Format: int32
+             * @description Its invoice's number: the shop's next, given the first time the
+             *     order is past Quote (and not cancelled), and kept. Null for a quote.
+             */
+            invoice_number: number | null;
             items: components["schemas"]["OrderLine"][];
             notes: string | null;
             /**

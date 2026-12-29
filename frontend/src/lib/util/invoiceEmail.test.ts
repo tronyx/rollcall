@@ -30,6 +30,11 @@ describe('fillTemplate', () => {
 		);
 	});
 
+	it("gives an invoice's own number", () => {
+		const invoice = { ...order, invoice_number: 7 } as Order;
+		expect(fillTemplate('{Kind} {number}', invoice, null, {})).toBe('Invoice 7');
+	});
+
 	it('asks a quote for its total and leaves no gaps where details are missing', () => {
 		const quote = { ...order, status: 'quote' } as Order;
 		expect(fillTemplate(DEFAULT_SUBJECT, quote, null, {})).toBe('Quote #12');

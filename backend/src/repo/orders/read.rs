@@ -10,6 +10,7 @@ use rust_decimal::prelude::ToPrimitive;
 struct OrderRow {
     id: Uuid,
     number: i32,
+    invoice_number: Option<i32>,
     customer_id: Option<Uuid>,
     customer_name: Option<String>,
     customer_kind: Option<CustomerKind>,
@@ -214,7 +215,7 @@ pub(super) async fn load(
     let rows: Vec<OrderRow> = pool
         .all(
             q(r#"
-        SELECT o.id, o.number, o.customer_id, c.name AS customer_name, c.kind AS customer_kind,
+        SELECT o.id, o.number, o.invoice_number, o.customer_id, c.name AS customer_name, c.kind AS customer_kind,
                c.company AS customer_company, c.email AS customer_email,
                c.phone AS customer_phone, c.tax_id AS customer_tax_id, o.customer_details,
                o.address_id,
@@ -524,6 +525,7 @@ pub(super) async fn load(
             profit: cost.map(|c| subtotal - r.discount - items_tax - c),
             id: r.id,
             number: r.number,
+            invoice_number: r.invoice_number,
             customer_id: r.customer_id,
             // What the order calls them: a business by its name.
             customer_name: customer_details

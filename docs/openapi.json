@@ -7180,6 +7180,14 @@
               "null"
             ]
           },
+          "invoice_number": {
+            "description": "Its invoice's number: the shop's next, given the first time the\norder is past Quote (and not cancelled), and kept. Null for a quote.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/OrderLine"
@@ -7332,6 +7340,7 @@
           "grams",
           "id",
           "invoice_note",
+          "invoice_number",
           "items",
           "notes",
           "number",

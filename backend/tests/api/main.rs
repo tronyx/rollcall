@@ -25,6 +25,7 @@ mod filaments;
 mod helper_connections;
 mod helpers;
 mod import_export;
+mod invoice_numbers;
 mod jobs;
 mod library;
 mod locations;

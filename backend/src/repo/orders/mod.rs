@@ -49,6 +49,7 @@ mod customers;
 mod details;
 mod documents;
 mod history;
+mod invoice_numbers;
 mod members;
 mod order_tax;
 mod payments;
@@ -63,6 +64,7 @@ pub use documents::{
     FOLDER as DOCUMENTS_FOLDER, file as document_file, keep_download, list as documents,
 };
 pub use history::{By, customer_history, order_history};
+pub(crate) use invoice_numbers::number_missing;
 pub use members::*;
 pub use payments::*;
 pub use read::*;

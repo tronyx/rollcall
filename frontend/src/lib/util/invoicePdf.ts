@@ -27,9 +27,22 @@ export function invoiceKind(order: Pick<Order, 'status'>): 'Quote' | 'Invoice' {
 	return order.status === 'quote' ? 'Quote' : 'Invoice';
 }
 
-/** The file's name, such as "Invoice 12.pdf". */
-export function invoiceFileName(order: Pick<Order, 'status' | 'number'>): string {
-	return `${invoiceKind(order)} ${order.number}.pdf`;
+/** What the invoice or quote is called by: an invoice by its own number
+ * ("7"), a quote, or an order from before invoice numbers, by the order's
+ * ("#12"). */
+export function invoiceNumber(
+	order: Pick<Order, 'status' | 'number'> & { invoice_number?: number | null }
+): string {
+	return order.status !== 'quote' && order.invoice_number
+		? String(order.invoice_number)
+		: orderName(order);
+}
+
+/** The file's name, such as "Invoice 7.pdf". */
+export function invoiceFileName(
+	order: Pick<Order, 'status' | 'number'> & { invoice_number?: number | null }
+): string {
+	return `${invoiceKind(order)} ${invoiceNumber(order).replace('#', '')}.pdf`;
 }
 
 /** What's left to pay: the whole total on a quote. */
@@ -222,8 +235,11 @@ export async function invoicePdf({ order, brand, methods, tax }: InvoiceParts): 
 
 	// The top: the business on the left and the title on the right, or the
 	// title on the left and who it's for on the right.
-	const title = `${taxed.title ?? kind} ${orderName(order)}`;
+	const title = `${taxed.title ?? kind} ${invoiceNumber(order)}`;
+	// Its own number, the order's beside it.
+	const own = kind === 'Invoice' && !!order.invoice_number;
 	const dated = [
+		own ? `Order ${orderName(order)}` : '',
 		dateOnly(order.ordered_on),
 		order.due_date ? `Due ${dateOnly(order.due_date)}` : ''
 	]
