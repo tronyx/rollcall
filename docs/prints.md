@@ -39,7 +39,7 @@ Select **Prints** in the bar at the top to see them.
 
 ### 🔎 Finding printers
 
-You don't have to look up a printer's address. On **Printers and equipment**, select the printer and choose **+ Connect this printer**. The form starts with **Find printers**.
+You don't have to look up a printer's address. On **Printers and equipment**, choose **View details** on the printer's card, then **+ Connect this printer**. The form starts with **Find printers**.
 
 ![The connection form with Find printers and Scan an address range above a list of four printers found: three with a Use this printer button and one marked Already added](images/find-printers.png)
 
@@ -83,7 +83,7 @@ When the printer doesn't share the file, the slice from the slicer script gives 
 **Set up the [slicer script](#set-up-the-slicer-script-once) too.** Most Bambu Lab printers don't share the print's file: one printing from internal storage (such as the X2D and P3C) never does, and neither does a print started from MakerWorld or the printer's screen. Without the script, those prints are logged with no grams, and you enter them by hand. With it, the slice the script sent waits until the printer reports the print, and then takes its grams.
 
 1. On the printer's screen, find its **IP address** and **access code** in the network (WLAN) settings, and its **serial number** in the device settings.
-2. On **Printers and equipment**, add the printer, select it, and choose **+ Connect this printer**. Pick **Bambu Lab**, enter the three and choose **Connect**. [Find printers](#-finding-printers) can fill in the address and serial number for you. The card shows when it's connected and what the printer is doing.
+2. On **Printers and equipment**, add the printer, choose **View details** on its card, then **+ Connect this printer**. Pick **Bambu Lab**, enter the three and choose **Connect**. [Find printers](#-finding-printers) can fill in the address and serial number for you. The card shows when it's connected and what the printer is doing.
 3. Under **Spools in the printer**, pick the spool in each AMS slot and the external spool holder. Change it when you swap a spool.
 
 Bambu Lab spools have an RFID tag that the AMS reads, and Rollcall uses it so you pick each one only once. A slot with a tag shows **RFID: pick once**. When you pick the spool for it, Rollcall links the tag to that spool (**Matched by RFID**). From then on, loading that spool into any AMS slot, on any of your printers, puts it there by itself:
@@ -160,7 +160,7 @@ When the G-code defines its objects (OrcaSlicer, PrusaSlicer and SuperSlicer do 
 
 This connection has been tested against a simulated printer but not yet on a real one. If a print isn't logged or its grams look wrong, please [open an issue](https://github.com/tronyx/rollcall/issues) with what the printer's card and the log say.
 
-1. On **Printers and equipment**, add the printer, select it, and choose **+ Connect this printer**.
+1. On **Printers and equipment**, add the printer, choose **View details** on its card, then **+ Connect this printer**.
 2. Pick **Klipper (Moonraker), Snapmaker U1** and enter the address you open Mainsail or Fluidd at, like `192.168.1.60` or `voron.local`. [Find printers](#-finding-printers) can fill in the address for you. Rollcall uses Moonraker's port, 7125, unless you add another: `voron.local:80` goes through Mainsail's or Fluidd's web server instead.
 3. If Moonraker asks for an API key, copy it from the Mainsail or Fluidd settings (or open `http://<printer>:7125/access/api_key` from a trusted computer). Leave it empty if Rollcall's address is in `trusted_clients` under `[authorization]` in `moonraker.conf`. Choose **Connect**.
 4. Under **Spools in the printer**, pick the spool on each tool. A printer with one extruder has one, **Extruder**. With a toolchanger or a filament changer, slicer filament 1 is tool T0, filament 2 is T1, and so on, as the `T` commands number them.
@@ -207,7 +207,7 @@ This is meant for the MK4, MK3.9, CORE One, XL and MINI with PrusaLink turned on
 This connection has been tested against a simulated printer but not yet on a real one. If a print isn't logged or its grams look wrong, please [open an issue](https://github.com/tronyx/rollcall/issues) with what the printer's card and the log say.
 
 1. On the printer, open **Settings › Network › PrusaLink**, turn it on, and note the **IP address**, the **user name** (usually `maker`) and the **password**.
-2. On **Printers and equipment**, add the printer, select it, and choose **+ Connect this printer**.
+2. On **Printers and equipment**, add the printer, choose **View details** on its card, then **+ Connect this printer**.
 3. Pick **Prusa (PrusaLink)**, enter the three and choose **Connect**. For an older PrusaLink that uses an API key, leave the user name empty and enter the key as the password. [Find printers](#-finding-printers) can fill in the address for you.
 4. Under **Spools in the printer**, pick the spool on each tool. A printer with one extruder has one, **Extruder**. With an MMU or on an XL, slicer filament 1 is tool T0, filament 2 is T1, and so on.
 
@@ -228,7 +228,7 @@ Rollcall follows any printer run by OctoPrint. It checks OctoPrint every few sec
 This connection has been tested against a simulated printer but not yet on a real one. If a print isn't logged or its grams look wrong, please [open an issue](https://github.com/tronyx/rollcall/issues) with what the printer's card and the log say.
 
 1. In OctoPrint, open **Settings › Application Keys**, enter a name such as `Rollcall` and choose **Generate**. Copy the key.
-2. On **Printers and equipment**, add the printer, select it, and choose **+ Connect this printer**.
+2. On **Printers and equipment**, add the printer, choose **View details** on its card, then **+ Connect this printer**.
 3. Pick **OctoPrint**, enter the address you open OctoPrint at and the key, and choose **Connect**. Add the port when it isn't 80: OctoPi answers on 80, and OctoPrint started by itself listens on 5000, as in `192.168.1.80:5000`. [Find printers](#-finding-printers) can fill in the address for you.
 4. Under **Spools in the printer**, pick the spool on each tool. A printer with one extruder has one, **Extruder**. With more, slicer filament 1 is tool T0, filament 2 is T1, and so on.
 

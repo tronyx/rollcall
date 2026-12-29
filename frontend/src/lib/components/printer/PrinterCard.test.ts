@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { render, screen } from '@testing-library/svelte';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/svelte';
+import { describe, expect, it, vi } from 'vitest';
 import type { Printer, PrinterLive, PrinterTelemetry, Tray } from '#lib/api/types.ts';
 import PrinterCard from './PrinterCard.svelte';
 
@@ -75,6 +75,27 @@ function card(l: PrinterLive | null) {
 }
 
 describe('PrinterCard', () => {
+	it('opens its details from its own button, not by selecting it', async () => {
+		const onselect = vi.fn();
+		const ondetails = vi.fn();
+		render(PrinterCard, {
+			printer,
+			live: null,
+			kind: null,
+			selected: false,
+			itemCount: 0,
+			fitted: [],
+			maintenanceDue: 0,
+			onselect,
+			ondetails,
+			onedit: () => {},
+			ondelete: () => {}
+		});
+		await fireEvent.click(screen.getByRole('button', { name: 'View details of H3C' }));
+		expect(ondetails).toHaveBeenCalledOnce();
+		expect(onselect).not.toHaveBeenCalled();
+	});
+
 	it('printing card shows job, time left and temperatures', () => {
 		const { container } = card(
 			live(
