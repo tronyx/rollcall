@@ -2,7 +2,7 @@
 //! items.
 
 use super::{
-    details,
+    credits, details,
     history::{self, By},
     invoice_numbers,
     order_tax::{self, TaxLine},
@@ -155,6 +155,11 @@ async fn write(tx: &mut Tx, by: By, id: Uuid, input: &NewOrder, created: bool) -
         json!({})
     } else {
         history::snapshot(tx, id).await?
+    };
+    let held = if created {
+        None
+    } else {
+        credits::held(tx, id).await?
     };
     if let Some(c) = input.customer_id {
         yours(tx, "customers", me, c, "customer").await?;
@@ -437,6 +442,7 @@ async fn write(tx: &mut Tx, by: By, id: Uuid, input: &NewOrder, created: bool) -
     settle(tx, id, at).await?;
     details::keep(tx, id, &before).await?;
     invoice_numbers::give(tx, by.shop, id).await?;
+    credits::still_held(tx, id, held).await?;
     let changes = history::diff(&before, &history::snapshot(tx, id).await?);
     if created || !changes.is_empty() {
         let action = if created { "created" } else { "changed" };

@@ -7,7 +7,7 @@ use crate::{
         Customer, CustomerData, CustomerMatch, CustomerMatchQuery, EmailInvoice, EtsyCallback,
         EtsyConnect, EtsyConnectUrl, EtsyStatus, EtsySync, HistoryEntry, InvoiceEmailSettings,
         InvoiceSettings, KeepDocument, LinkOrderPrint, MarkPrinted, MergeCustomer, NewAddress,
-        NewCustomer, NewOrder, NewPayment, NewPaymentMethod, NewShopMember, NewTaxRate,
+        NewCredit, NewCustomer, NewOrder, NewPayment, NewPaymentMethod, NewShopMember, NewTaxRate,
         NotSameCustomer, Order, OrderDocument, OrderFilter, OrderSettings, OrderTotals,
         PaymentMethod, SaveEtsy, SetOrderStatus, ShopAccess, ShopInvitation, ShopInvite,
         ShopMember, ShopRole, TaxRate, TaxSettings, TotalsQuery, User,
@@ -145,6 +145,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
             .routes(routes!(add_address))
             .routes(routes!(update_address, remove_address))
             .routes(routes!(add_payment))
+            .routes(routes!(add_credit))
             .routes(routes!(void_payment))
             .routes(routes!(payment_methods, add_payment_method))
             .routes(routes!(update_payment_method, remove_payment_method))
@@ -1061,6 +1062,29 @@ async fn remove_address(
     let me = shop.writer()?;
     Ok(Json(
         orders::delete_address(&s.pool, me, id, address_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/orders/{id}/credits",
+    summary = "Take some of an order back on a credit note",
+    description = "Items (how many of each) and the shipping, an amount, or tax alone, with \
+        its tax worked out from the order's copied rate (estimated when the order's tax was \
+        typed). The credit's money is paid back as a refund in the same step unless \
+        `refund` is false. The order's total stays as invoiced: `net_total` is what it \
+        comes to now.",
+    responses((status = 201, body = Order)),
+)]
+async fn add_credit(
+    State(s): State<AppState>,
+    shop: InShop,
+    Path(id): Path<Uuid>,
+    Json(body): Json<NewCredit>,
+) -> AppResult<(StatusCode, Json<Order>)> {
+    Ok((
+        StatusCode::CREATED,
+        Json(orders::add_credit(&s.pool, shop.by()?, id, &body).await?),
     ))
 }
 

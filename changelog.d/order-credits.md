@@ -1,0 +1,3 @@
+### Added
+
+- **API › Orders**: `POST /api/orders/{id}/credits` takes some of an order back on a credit note with a number of its own (CN-1, CN-2). You can take back items (how many of each), the shipping, an amount, or only the tax. Its tax comes from the order's copied rate, split over the rate's parts, or is estimated when the order's tax was typed. Its money goes back as a refund in the same step, unless you send `"refund": false`. The order's total stays as invoiced. `credits`, `credited` and `net_total` show what came back and what the order comes to now, and the balance is worked out from `net_total`. Once an order has a credit, its prices, discount, shipping and tax can't change.

@@ -1773,6 +1773,156 @@
         ],
         "type": "object"
       },
+      "Credit": {
+        "description": "A credit note: some of an order taken back, with its tax. Amounts are\npositive.",
+        "properties": {
+          "charged": {
+            "description": "What of the prices and shipping comes back (tax inside it, when\nprices include tax).",
+            "format": "double",
+            "type": "number"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "credited_on": {
+            "format": "date",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CreditItem"
+            },
+            "type": "array"
+          },
+          "money": {
+            "description": "What the customer gets back: charged, with tax on top when it was\nadded.",
+            "format": "double",
+            "type": "number"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "number": {
+            "description": "Its number in the shop's count of credit notes: CN-1, CN-2.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "refund_id": {
+            "description": "The refund that paid it back; null when it wasn't.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "shipping": {
+            "description": "Of charged and tax, what was for shipping.",
+            "format": "double",
+            "type": "number"
+          },
+          "shipping_tax": {
+            "format": "double",
+            "type": "number"
+          },
+          "tax": {
+            "format": "double",
+            "type": "number"
+          },
+          "tax_estimated": {
+            "description": "Whether its tax is an estimate (an order whose tax was typed).",
+            "type": "boolean"
+          },
+          "taxes": {
+            "description": "Its tax by the order's rate's parts.",
+            "items": {
+              "$ref": "#/components/schemas/CreditTax"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "charged",
+          "created_at",
+          "credited_on",
+          "id",
+          "items",
+          "money",
+          "note",
+          "number",
+          "reason",
+          "refund_id",
+          "shipping",
+          "shipping_tax",
+          "tax",
+          "tax_estimated",
+          "taxes"
+        ],
+        "type": "object"
+      },
+      "CreditItem": {
+        "description": "How many of an item came back on a credit note.",
+        "properties": {
+          "charged": {
+            "format": "double",
+            "type": "number"
+          },
+          "item_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "quantity": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "tax": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "charged",
+          "item_id",
+          "quantity",
+          "tax"
+        ],
+        "type": "object"
+      },
+      "CreditTax": {
+        "description": "A part of a credit note's tax.",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "rate": {
+            "format": "double",
+            "type": "number"
+          },
+          "tax_amount": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "rate",
+          "tax_amount"
+        ],
+        "type": "object"
+      },
       "CurrencyPrices": {
         "description": "The prices paid in one currency.",
         "properties": {
@@ -5849,6 +5999,96 @@
         ],
         "description": "A new token, with its secret. The secret is only ever returned here."
       },
+      "NewCredit": {
+        "description": "`POST /api/orders/{id}/credits`: one kind of credit at a time: `items`\nand `shipping`, an `amount`, or `tax_only`.",
+        "properties": {
+          "amount": {
+            "description": "Money back for no item in particular, tax included, split over what\nis left of the order.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "credited_on": {
+            "description": "Today in UTC unless given.",
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "items": {
+            "description": "Items coming back, and how many of each.",
+            "items": {
+              "$ref": "#/components/schemas/NewCreditItem"
+            },
+            "type": "array"
+          },
+          "method": {
+            "description": "The refund's method.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "refund": {
+            "description": "Pay it back as a refund (at most what was paid). True unless sent.",
+            "type": "boolean"
+          },
+          "shipping": {
+            "description": "Whether the shipping comes back too (what is left of it).",
+            "type": "boolean"
+          },
+          "tax": {
+            "description": "For an order whose tax was typed: how much of the credit is tax.\nLeft out, its share of the order's tax, marked as an estimate.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "tax_only": {
+            "description": "Only tax back, as for a certificate that came late.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "NewCreditItem": {
+        "description": "An item coming back on a credit note.",
+        "properties": {
+          "item_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "quantity": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "item_id",
+          "quantity"
+        ],
+        "type": "object"
+      },
       "NewCustomer": {
         "description": "`POST /api/customers`, `PUT /api/customers/{id}`.",
         "properties": {
@@ -7072,7 +7312,7 @@
             ]
           },
           "balance": {
-            "description": "total - amount_paid: what is still owed (below 0 when overpaid).",
+            "description": "net_total - amount_paid: what is still owed (below 0 when overpaid).",
             "format": "double",
             "type": "number"
           },
@@ -7116,6 +7356,18 @@
           "created_at": {
             "format": "date-time",
             "type": "string"
+          },
+          "credited": {
+            "description": "The credits' money added up.",
+            "format": "double",
+            "type": "number"
+          },
+          "credits": {
+            "description": "What its credit notes took back, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/Credit"
+            },
+            "type": "array"
           },
           "currency": {
             "type": "string"
@@ -7193,6 +7445,11 @@
               "$ref": "#/components/schemas/OrderLine"
             },
             "type": "array"
+          },
+          "net_total": {
+            "description": "What the order comes to now: total - credited.",
+            "format": "double",
+            "type": "number"
           },
           "notes": {
             "type": [
@@ -7328,6 +7585,8 @@
           "carrier",
           "cost",
           "created_at",
+          "credited",
+          "credits",
           "currency",
           "customer_details",
           "customer_id",
@@ -7342,6 +7601,7 @@
           "invoice_note",
           "invoice_number",
           "items",
+          "net_total",
           "notes",
           "number",
           "ordered_on",
@@ -23590,6 +23850,64 @@
           }
         ],
         "summary": "Archive an order that's a quote, shipped, completed or cancelled, hiding it from the lists",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/{id}/credits": {
+      "post": {
+        "description": "Items (how many of each) and the shipping, an amount, or tax alone, with its tax worked out from the order's copied rate (estimated when the order's tax was typed). The credit's money is paid back as a refund in the same step unless `refund` is false. The order's total stays as invoiced: `net_total` is what it comes to now.",
+        "operationId": "orders_add_credit",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewCredit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            },
+            "description": "Created."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Take some of an order back on a credit note",
         "tags": [
           "Orders"
         ]
