@@ -336,3 +336,48 @@ async fn a_credited_order_keeps_its_money() {
     assert_eq!(o["notes"], "Sent a new one");
     assert_eq!(amount(&o["credited"]), 17.9);
 }
+
+#[tokio::test]
+async fn a_customer_owes_what_the_order_comes_to_now() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "sam").await;
+    let (_, c) = call(
+        &app,
+        Method::POST,
+        "/customers",
+        Some(json!({ "name": "Avery Brooks" })),
+    )
+    .await;
+    let (status, o) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(json!({
+            "status": "confirmed",
+            "customer_id": c["id"],
+            "items": [{ "description": "Dragon", "quantity": 4, "unit_price": 25 }]
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{o}");
+    let o = pay(&app, &o, 100.0).await;
+    let (status, _) = credit(
+        &app,
+        &o,
+        json!({ "amount": 30, "reason": "Late", "method": "Card" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    // 30 came back and was refunded: they spent 70, paid 70, owe nothing.
+    let (_, c) = call(
+        &app,
+        Method::GET,
+        &format!("/customers/{}", c["id"].as_str().unwrap()),
+        None,
+    )
+    .await;
+    assert_eq!(amount(&c["spent"]["USD"]), 70.0, "{c}");
+    assert_eq!(amount(&c["paid"]["USD"]), 70.0, "{c}");
+    assert!(c["owed"].get("USD").is_none(), "{c}");
+}
