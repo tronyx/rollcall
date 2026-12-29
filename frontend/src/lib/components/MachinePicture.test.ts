@@ -23,6 +23,31 @@ describe('MachinePicture', () => {
 		expect(screen.queryByRole('img', { name: /Drawing of/ })).toBeNull();
 	});
 
+	it("shows the maker's photo of a model when asked, and the drawing otherwise", async () => {
+		render(MachinePicture, { kind: 'printer', model: 'Bambu Lab H3C', maker: true });
+		const img = screen.getByRole('img', { name: 'Photo of Bambu Lab H3C' });
+		expect(img.tagName).toBe('IMG');
+		expect(img.getAttribute('src')).toMatch(/bambu-lab-h3c.*\.webp/);
+	});
+
+	it('keeps the drawing for a model with no photo, even when asked', async () => {
+		render(MachinePicture, { kind: 'printer', model: 'Bambu Lab P1P', maker: true });
+		const pic = await screen.findByRole('img', { name: 'Drawing of Bambu Lab P1P' });
+		await waitFor(() => expect(pic.querySelector('svg')).not.toBeNull());
+	});
+
+	it("puts an attached photo before the maker's", () => {
+		render(MachinePicture, {
+			kind: 'printer',
+			model: 'Bambu Lab H3C',
+			photoUrl: '/api/photos/1/file',
+			name: 'Shop H3C',
+			maker: true
+		});
+		expect(screen.getByRole('img', { name: 'Picture of Shop H3C' })).toBeTruthy();
+		expect(screen.queryByRole('img', { name: /Photo of/ })).toBeNull();
+	});
+
 	it('falls back to a drawing for an unknown model', async () => {
 		render(MachinePicture, { kind: 'dryer', model: 'Nothing Like It' });
 		const pic = await screen.findByRole('img', { name: 'Drawing of Nothing Like It' });
