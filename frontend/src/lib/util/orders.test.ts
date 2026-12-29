@@ -5,7 +5,9 @@ import {
 	VIEWS,
 	itemKey,
 	localToday,
+	nextAction,
 	nextStep,
+	orderSteps,
 	otherStep,
 	overdue,
 	platesDone,
@@ -17,7 +19,7 @@ import {
 	toDraft,
 	totals
 } from './orders.ts';
-import type { Order } from '#lib/api/types.ts';
+import type { Order, OrderStatus } from '#lib/api/types.ts';
 
 describe('orders', () => {
 	it('adds up the items, then discount, shipping and tax', () => {
@@ -240,5 +242,54 @@ describe('the work board', () => {
 			'All',
 			'Archived'
 		]);
+	});
+});
+
+describe('the steps of an order', () => {
+	const steps = (status: OrderStatus, delivery_method: 'ship' | 'pickup' | 'delivery' = 'ship') =>
+		orderSteps({ status, delivery_method }).map((s) => `${s.label}:${s.at}`);
+
+	it('says which are done, which it is at, and what is to come', () => {
+		expect(steps('ready')).toEqual([
+			'Confirmed:done',
+			'Printing:done',
+			'Ready:now',
+			'Shipped:next',
+			'Completed:next'
+		]);
+	});
+
+	it('follows how it reaches the customer', () => {
+		expect(steps('ready', 'pickup')[3]).toBe('Pending pickup:next');
+		expect(steps('delivery', 'delivery')[3]).toMatch(/:now$/);
+		// Moved to pickup by hand, though it ships.
+		expect(steps('pickup')[3]).toBe('Pending pickup:now');
+	});
+
+	it('has a step for a quote or assembling only while it is one', () => {
+		expect(steps('quote')[0]).toBe('Quote:now');
+		expect(steps('assembling')[2]).toBe('Assembling:now');
+		expect(steps('confirmed')).toHaveLength(5);
+	});
+
+	it('ends with every step done, and has none once cancelled', () => {
+		expect(steps('completed').at(-1)).toBe('Completed:done');
+		expect(steps('cancelled')).toEqual([]);
+	});
+});
+
+describe('the action on an order', () => {
+	const at = (status: OrderStatus, pieces: number, printed: number) =>
+		nextAction({ status, delivery_method: 'ship', pieces, printed });
+
+	it('is the next step', () => {
+		expect(at('confirmed', 3, 2)?.label).toBe('Start Printing');
+		// Nothing to print is not everything printed.
+		expect(at('confirmed', 0, 0)?.label).toBe('Start Printing');
+	});
+
+	it('skips printing when everything is printed', () => {
+		expect(at('confirmed', 3, 3)).toEqual({ status: 'ready', label: 'Mark Ready' });
+		expect(at('quote', 3, 3)?.status).toBe('confirmed');
 	});
 });

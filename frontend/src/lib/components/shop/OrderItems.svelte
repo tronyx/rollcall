@@ -9,12 +9,22 @@
 
 <script lang="ts">
 	// An order's items, as the form edits them: what, how many, the price,
-	// and the filament and model each is printed from.
+	// and the filament and model each is printed from. Under a saved item is
+	// what's printed of it, which saves by itself.
 	import { api } from '#lib/api/client.ts';
-	import type { LibraryModel, NewOrder, Order, OrderLine } from '#lib/api/types.ts';
+	import type {
+		LibraryModel,
+		NewOrder,
+		Order,
+		OrderLine,
+		Print,
+		PrintSuggestion
+	} from '#lib/api/types.ts';
 	import Help from '#lib/components/Help.svelte';
 	import { money } from '#lib/util/format.ts';
 	import { slicedPlates } from '#lib/util/orders.ts';
+	import OrderItemPrinted from './OrderItemPrinted.svelte';
+	import PrintSuggestionNote from './PrintSuggestionNote.svelte';
 
 	let {
 		draft = $bindable(),
@@ -24,7 +34,12 @@
 		past,
 		busy,
 		write,
+		prints,
+		suggestions = [],
 		onprinted,
+		onlink,
+		onunlink,
+		onsuggested = () => {},
 		taxOn = false
 	}: {
 		/** The order's form. */
@@ -37,8 +52,17 @@
 		past: { description: string; unit_price: number }[];
 		busy: boolean;
 		write: boolean;
-		/** A saved item was ticked printed, or not: how many of it are now. */
+		/** Your recent prints, to count toward an item. */
+		prints: Print[];
+		/** Finished prints that look made for this order. */
+		suggestions?: PrintSuggestion[];
+		/** How many of a saved item are printed now, by hand. */
 		onprinted: (item: OrderLine, printed: number) => void;
+		/** Counts a print toward an item; true when it went through. */
+		onlink: (itemId: string, printId: string, pieces: number) => Promise<boolean>;
+		onunlink: (itemId: string, printId: string) => void;
+		/** After a suggestion is counted, marked or undone. */
+		onsuggested?: () => void;
 		/** Tax is worked out: each item can be left out of it. */
 		taxOn?: boolean;
 	} = $props();
@@ -79,6 +103,13 @@
 <fieldset class="card" disabled={!write}>
 	<legend class="sr-only">Items</legend>
 	<h2 class="mb-2 font-semibold">Items</h2>
+	{#if order && suggestions.length}
+		<div class="mb-4 space-y-2" role="group" aria-label="Prints to count">
+			{#each suggestions as s (s.print_id)}
+				<PrintSuggestionNote suggestion={s} {write} showPrint onchange={onsuggested} />
+			{/each}
+		</div>
+	{/if}
 	<datalist id="past-items">
 		{#each past as p (p.description)}
 			<option value={p.description}>
@@ -184,23 +215,17 @@
 					</label>
 				{/if}
 				{#if saved}
-					<label class="mt-2 flex w-fit items-center gap-2 text-sm">
-						<input
-							type="checkbox"
-							class="size-4 accent-emerald-600"
-							checked={saved.printed >= saved.quantity}
-							disabled={busy}
-							onchange={(e) => onprinted(saved, e.currentTarget.checked ? saved.quantity : 0)}
+					{#key saved.id}
+						<OrderItemPrinted
+							item={saved}
+							{prints}
+							{busy}
+							{write}
+							{onprinted}
+							{onlink}
+							{onunlink}
 						/>
-						<span class="font-medium">Printed</span>
-						<span
-							class="tabular-nums {saved.printed >= saved.quantity
-								? 'text-emerald-700 dark:text-emerald-400'
-								: 'text-slate-500 dark:text-slate-400'}"
-						>
-							{Math.min(saved.printed, saved.quantity)} of {saved.quantity}
-						</span>
-					</label>
+					{/key}
 				{/if}
 			</li>
 		{/each}

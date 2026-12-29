@@ -165,12 +165,70 @@ export function otherStep(o: Pick<Order, 'status'>): { status: OrderStatus; labe
 	return o.status === 'printing' ? { status: 'assembling', label: 'Start Assembling' } : null;
 }
 
-/** "#12". */
+/** Every piece of it is printed, and there is something to print. */
+export function allPrinted(o: Pick<Order, 'pieces' | 'printed'>): boolean {
+	return o.pieces > 0 && o.printed >= o.pieces;
+}
+
+/**
+ * The next step to offer on the order's page: as `nextStep`, but a
+ * confirmed order that is all printed goes straight to Ready.
+ */
+export function nextAction(
+	o: Pick<Order, 'status' | 'delivery_method' | 'pieces' | 'printed'>
+): ReturnType<typeof nextStep> {
+	return nextStep(o.status === 'confirmed' && allPrinted(o) ? { ...o, status: 'printing' } : o);
+}
+
+/** The other way on, offered beside `nextAction`. */
+export function otherAction(
+	o: Pick<Order, 'status' | 'pieces' | 'printed'>
+): ReturnType<typeof otherStep> {
+	return otherStep(o.status === 'confirmed' && allPrinted(o) ? { status: 'printing' } : o);
+}
+
+export interface OrderStep {
+	status: OrderStatus;
+	label: string;
+	at: 'done' | 'now' | 'next';
+}
+
+/**
+ * The steps an order goes through, and which it's at. Quote and Assembling
+ * are steps only while it's at them; a cancelled order has none.
+ */
+export function orderSteps(o: Pick<Order, 'status' | 'delivery_method'>): OrderStep[] {
+	if (o.status === 'cancelled') return [];
+	// How it leaves: where it is now, else how it's to be delivered.
+	const leaves: OrderStatus =
+		o.status === 'shipped' || o.status === 'pickup' || o.status === 'delivery'
+			? o.status
+			: o.delivery_method === 'ship'
+				? 'shipped'
+				: o.delivery_method;
+	const path: OrderStatus[] = [
+		...(o.status === 'quote' ? (['quote'] as const) : []),
+		'confirmed',
+		'printing',
+		...(o.status === 'assembling' ? (['assembling'] as const) : []),
+		'ready',
+		leaves,
+		'completed'
+	];
+	const now = path.indexOf(o.status);
+	return path.map((status, n) => ({
+		status,
+		label: statusOf(status).label,
+		at: n < now || o.status === 'completed' ? 'done' : n === now ? 'now' : 'next'
+	}));
+}
+
 /** The payments and refunds an invoice lists: those not voided. */
 export function paymentsOn(o: Pick<Order, 'payments'>): Order['payments'] {
 	return o.payments.filter((p) => !p.voided_at);
 }
 
+/** "#12". */
 export function orderName(o: Pick<Order, 'number'>): string {
 	return `#${o.number}`;
 }

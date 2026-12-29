@@ -27,7 +27,6 @@
 	import OrderPayments from '#lib/components/OrderPayments.svelte';
 	import OrderHeader from '#lib/components/shop/OrderHeader.svelte';
 	import OrderItems, { filamentLabel } from '#lib/components/shop/OrderItems.svelte';
-	import OrderPrinted from '#lib/components/shop/OrderPrinted.svelte';
 	import OrderDocuments from '#lib/components/shop/OrderDocuments.svelte';
 	import OrderHistory from '#lib/components/shop/OrderHistory.svelte';
 	import OrderStatusCard from '#lib/components/shop/OrderStatusCard.svelte';
@@ -235,7 +234,7 @@
 	}
 	const key = (d: NewOrder) => JSON.stringify(bodyOf(d));
 
-	// Changes on screen that aren't saved yet. The Printed ticks, payments
+	// Changes on screen that aren't saved yet. What's printed, payments
 	// and status buttons save at once, so only the form counts.
 	const dirty = $derived.by(() => {
 		if (!draft) return false;
@@ -381,13 +380,6 @@
 	}
 	/** Pieces still to print, for a word before it goes out. */
 	const unprinted = $derived(order ? Math.max(0, order.pieces - order.printed) : 0);
-	/** Every piece is printed but the order isn't marked ready yet. */
-	const allPrinted = $derived(
-		!!order &&
-			order.pieces > 0 &&
-			unprinted === 0 &&
-			(order.status === 'confirmed' || order.status === 'printing')
-	);
 	async function stepOn(status: OrderStatus) {
 		if (status === 'shipped') return startShipping();
 		// The button follows the delivery method on screen, so a changed one
@@ -569,29 +561,6 @@
 				</p>
 			{/if}
 		</form>
-	{:else if allPrinted && write}
-		<div class="mb-4">
-			<Notice kind="info">
-				Everything on this order is printed.
-				<button
-					type="button"
-					class="link-action ml-1 font-semibold"
-					disabled={busy}
-					onclick={() => setStatus('ready')}
-				>
-					Mark It Ready
-				</button>
-				or
-				<button
-					type="button"
-					class="link-action font-semibold"
-					disabled={busy}
-					onclick={() => setStatus('assembling')}
-				>
-					Start Assembling It
-				</button>
-			</Notice>
-		</div>
 	{/if}
 
 	<div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
@@ -774,7 +743,14 @@
 				{past}
 				{busy}
 				{write}
+				{prints}
+				{suggestions}
 				onprinted={markPrinted}
+				onlink={link}
+				onunlink={unlink}
+				onsuggested={async () => {
+					if (order) took(await api.order(order.id));
+				}}
 				taxOn={taxOn && draft.tax_details?.mode === 'rate'}
 			/>
 
@@ -953,22 +929,6 @@
 			{/if}
 		</aside>
 	</div>
-
-	{#if order?.items.length}
-		<OrderPrinted
-			{order}
-			{prints}
-			{busy}
-			{write}
-			onprinted={markPrinted}
-			onlink={link}
-			onunlink={unlink}
-			{suggestions}
-			onsuggested={async () => {
-				if (order) took(await api.order(order.id));
-			}}
-		/>
-	{/if}
 {/if}
 
 {#if chosen}

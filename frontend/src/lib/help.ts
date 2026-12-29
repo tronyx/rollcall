@@ -402,6 +402,10 @@ export const HELP = {
 		text: 'How many plates one piece is printed on. Each print counted toward the item is then one plate, and a piece is printed once all its plates are.',
 		doc: 'orders/#-whats-printed'
 	},
+	'order.countPrint': {
+		text: 'Counts a print toward this item, with how many of it the print made. What the print took and cost goes toward the order.',
+		doc: 'orders/#-whats-printed'
+	},
 	'order.discount': {
 		text: 'Taken off the items, in the order’s currency. It can be as much as the whole order, shipping and tax included.',
 		doc: 'orders/#-an-order'
