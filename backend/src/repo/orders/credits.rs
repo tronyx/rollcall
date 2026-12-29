@@ -64,7 +64,9 @@ struct Part {
 #[derive(sqlx::FromRow)]
 struct ItemDone {
     item_id: Uuid,
-    quantity: i64,
+    // A sum: a DECIMAL on MySQL, so read as one everywhere.
+    #[sqlx(try_from = "Dec")]
+    quantity: Decimal,
     #[sqlx(try_from = "Dec")]
     charged: Decimal,
     #[sqlx(try_from = "Dec")]
@@ -302,7 +304,7 @@ pub async fn add_credit(pool: &Db, by: By, id: Uuid, input: &NewCredit) -> AppRe
                 .iter()
                 .find(|b| b.item_id == item.id)
                 .map(|b| Done {
-                    quantity: Decimal::from(b.quantity),
+                    quantity: b.quantity,
                     charged: b.charged,
                     tax: b.tax,
                 })
