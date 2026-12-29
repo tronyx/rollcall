@@ -62,6 +62,9 @@ struct ItemRow {
     model_name: Option<String>,
     product_option_id: Option<Uuid>,
     product_id: Option<Uuid>,
+    pieces_per_plate: Option<i32>,
+    in_stock: Option<Dec>,
+    from_stock: Option<Dec>,
     from_listing: bool,
     remembered_option_id: Option<Uuid>,
     filament_id: Option<Uuid>,
@@ -222,7 +225,11 @@ pub(super) async fn load(pool: &Db, me: Uuid, only: &[Uuid]) -> AppResult<Vec<Or
         .all(orders_query(
             r#"
         SELECT i.id, i.order_id, i.description, i.sku, i.model_id, md.name AS model_name,
-               i.product_option_id, po.product_id,
+               i.product_option_id, po.product_id, pd.pieces_per_plate,
+               (SELECT sum(st.pieces) FROM product_stock st
+                WHERE st.option_id = i.product_option_id) AS in_stock,
+               (SELECT sum(tk.pieces) FROM order_item_stock tk
+                WHERE tk.item_id = i.id) AS from_stock,
                i.source_item IS NOT NULL AS from_listing,
                ps.option_id AS remembered_option_id, i.filament_id,
                b.name AS brand_name, m.code AS material_code, f.color_name, f.color_hex,
@@ -232,6 +239,7 @@ pub(super) async fn load(pool: &Db, me: Uuid, only: &[Uuid]) -> AppResult<Vec<Or
         JOIN orders o ON o.id = i.order_id
         LEFT JOIN models md ON md.id = i.model_id
         LEFT JOIN product_options po ON po.id = i.product_option_id
+        LEFT JOIN products pd ON pd.id = po.product_id
         LEFT JOIN product_sources ps
                ON ps.owner_id = o.owner_id AND ps.source_item = i.source_item
         LEFT JOIN filaments f ON f.id = i.filament_id
@@ -309,6 +317,25 @@ pub(super) async fn load(pool: &Db, me: Uuid, only: &[Uuid]) -> AppResult<Vec<Or
         .await?;
     let all_pieces: HashMap<Uuid, Decimal> =
         shares.into_iter().map(|s| (s.print_id, s.pieces)).collect();
+    // What's kept of them as stock, or was before it was counted off.
+    let stocked: HashMap<Uuid, i64> = pool
+        .all::<Share>(orders_query(
+            r#"
+        SELECT s.print_id, sum(s.pieces + s.discarded) AS pieces FROM product_stock s
+        WHERE s.print_id IN (
+            SELECT l.print_id FROM order_item_prints l
+            JOIN order_items i ON i.id = l.item_id
+            JOIN orders o ON o.id = i.order_id
+            WHERE o.owner_id = $1 AND {ORDERS})
+        GROUP BY s.print_id
+        "#,
+            me,
+            only,
+        ))
+        .await?
+        .into_iter()
+        .map(|s| (s.print_id, s.pieces.to_i64().unwrap_or(0)))
+        .collect();
     let power: Vec<PowerCost> = pool
         .all(orders_query(
             r#"
@@ -415,7 +442,22 @@ pub(super) async fn load(pool: &Db, me: Uuid, only: &[Uuid]) -> AppResult<Vec<Or
                 here.0 += Decimal::from(l.pieces);
                 let linked = Decimal::from(l.pieces);
                 let all = plate_total(all_pieces.get(&l.print_id).copied(), l.plate_pieces, linked);
+                // Left over to keep, for an item that says which product it is.
+                let left_over = match i.pieces_per_plate {
+                    Some(per_plate) if i.plates <= 1 && !failed && !l.awaiting_print => {
+                        stock::left_over(
+                            l.plate_pieces.unwrap_or(per_plate),
+                            all_pieces
+                                .get(&l.print_id)
+                                .and_then(|n| n.to_i64())
+                                .unwrap_or(0),
+                            stocked.get(&l.print_id).copied().unwrap_or(0),
+                        )
+                    }
+                    _ => 0,
+                };
                 prints.push(OrderPrint {
+                    left_over,
                     print_id: l.print_id,
                     name: l.name,
                     finished_at: l.finished_at,
@@ -456,6 +498,8 @@ pub(super) async fn load(pool: &Db, me: Uuid, only: &[Uuid]) -> AppResult<Vec<Or
                 plates_printed,
                 printed,
                 printed_by_hand: i.printed_by_hand,
+                in_stock: i.in_stock.and_then(|n| n.0.to_i32()).unwrap_or(0),
+                from_stock: i.from_stock.and_then(|n| n.0.to_i32()).unwrap_or(0),
                 prints,
                 taxable: i.taxable.unwrap_or(true),
                 discount_share: i.discount_share,

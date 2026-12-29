@@ -29,6 +29,8 @@ function line(
 		plates_printed: 0,
 		printed: 0,
 		printed_by_hand: 0,
+		in_stock: 0,
+		from_stock: 0,
 		prints: [],
 		taxable: true,
 		discount_share: null,

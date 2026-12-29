@@ -33,7 +33,7 @@
 		productPrice,
 		quantityChanged
 	} from '#lib/util/products.ts';
-	import OrderItemPrinted from './OrderItemPrinted.svelte';
+	import OrderItemPrinted, { type StockChange } from './OrderItemPrinted.svelte';
 	import PrintSuggestionNote from './PrintSuggestionNote.svelte';
 	import ProductPicker from './ProductPicker.svelte';
 
@@ -50,6 +50,7 @@
 		prints,
 		suggestions = [],
 		onprinted,
+		onstock,
 		onlink,
 		onunlink,
 		onsuggested = () => {},
@@ -75,6 +76,7 @@
 		suggestions?: PrintSuggestion[];
 		/** How many of a saved item are printed now, by hand. */
 		onprinted: (item: OrderLine, printed: number) => void;
+		onstock: (itemId: string, what: StockChange) => void;
 		/** Counts a print toward an item; true when it went through. */
 		onlink: (itemId: string, printId: string, pieces: number) => Promise<boolean>;
 		onunlink: (itemId: string, printId: string) => void;
@@ -363,6 +365,8 @@
 							{onprinted}
 							{onlink}
 							{onunlink}
+							takes={['confirmed', 'printing', 'assembling'].includes(order?.status ?? '')}
+							{onstock}
 						/>
 					{/key}
 				{/if}

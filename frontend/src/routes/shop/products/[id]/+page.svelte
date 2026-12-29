@@ -154,6 +154,19 @@
 		}
 	}
 
+	/** Leaves what's typed in the form as it is. */
+	async function setStock(optionId: string, pieces: number) {
+		busy = true;
+		error = null;
+		try {
+			product = await api.setOptionStock(id, optionId, pieces);
+		} catch (err) {
+			error = err instanceof ApiError ? err.message : 'Could not set the stock.';
+		} finally {
+			busy = false;
+		}
+	}
+
 	async function remove() {
 		busy = true;
 		error = null;
@@ -290,7 +303,15 @@
 			</label>
 		</fieldset>
 
-		<ProductOptions bind:options={draft.options} currency={draft.currency} {filaments} {write} />
+		<ProductOptions
+			bind:options={draft.options}
+			currency={draft.currency}
+			{filaments}
+			{write}
+			saved={product?.options}
+			{busy}
+			onstock={setStock}
+		/>
 
 		{#if write}
 			<div

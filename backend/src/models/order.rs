@@ -341,6 +341,9 @@ pub struct OrderPrint {
     pub plate_objects: Option<i32>,
     /// This link's share of `grams`: its pieces out of all the print made.
     pub share_grams: Decimal,
+    /// Pieces it made that are in no order and not in stock, for an item
+    /// sold from a product.
+    pub left_over: i32,
 }
 
 /// One line of an order.
@@ -382,6 +385,10 @@ pub struct OrderLine {
     /// Of `printed`, the pieces marked printed by hand rather than by a
     /// counted print.
     pub printed_by_hand: i32,
+    /// Pieces of its product option in stock.
+    pub in_stock: i32,
+    /// Of `printed`, the pieces it took from stock.
+    pub from_stock: i32,
     pub prints: Vec<OrderPrint>,
     /// Whether a worked-out tax covers it.
     pub taxable: bool,
@@ -768,7 +775,8 @@ pub struct HistoryEntry {
     /// The order it was about; null for a change to the customer itself.
     pub order_id: Option<Uuid>,
     /// `created`, `changed`, `status`, `deleted`, `emailed`, `print_linked`,
-    /// `print_unlinked` or `printed_by_hand`.
+    /// `print_unlinked`, `printed_by_hand`, `stock_kept`, `stock_used` or
+    /// `stock_returned`.
     pub action: String,
     #[schema(value_type = std::collections::HashMap<String, Vec<serde_json::Value>>)]
     pub changes: serde_json::Value,
@@ -887,6 +895,9 @@ pub struct SuggestedPart {
     pub description: String,
     /// How many of the item, or with several plates to a piece, plates.
     pub pieces: i32,
+    /// Once it's counted: pieces the print made beyond its orders, which
+    /// can be kept as stock of the item's product.
+    pub left_over: i32,
 }
 
 /// `PUT /api/orders/print-suggestions/{print_id}/not-for-order`.

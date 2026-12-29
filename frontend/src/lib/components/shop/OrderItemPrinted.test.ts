@@ -16,6 +16,8 @@ const item = {
 	printed_by_hand: 1,
 	plates: 1,
 	plates_printed: 0,
+	in_stock: 0,
+	from_stock: 0,
 	prints: [
 		{
 			print_id: 'p1',
@@ -26,7 +28,8 @@ const item = {
 			grams: 6,
 			share_grams: 6,
 			finished_at: null,
-			failed: false
+			failed: false,
+			left_over: 0
 		}
 	]
 } as unknown as OrderLine;
@@ -36,7 +39,12 @@ const prints = [
 ] as unknown as Print[];
 
 function show(over: Record<string, unknown> = {}) {
-	const on = { onprinted: vi.fn(), onlink: vi.fn(async () => true), onunlink: vi.fn() };
+	const on = {
+		onprinted: vi.fn(),
+		onlink: vi.fn(async () => true),
+		onunlink: vi.fn(),
+		onstock: vi.fn()
+	};
 	render(OrderItemPrinted, { item, prints, busy: false, write: true, ...on, ...over });
 	return on;
 }
@@ -67,6 +75,33 @@ describe("what's printed of an item", () => {
 		await user.type(screen.getByLabelText('Pieces it made'), '3');
 		await user.click(screen.getByRole('button', { name: 'Count it' }));
 		expect(on.onlink).toHaveBeenCalledWith('i1', 'p2', 3);
+	});
+
+	it('keeps leftovers, takes what it needs from stock, and puts it back', async () => {
+		const stocked = {
+			...item,
+			in_stock: 9,
+			from_stock: 1,
+			prints: [{ ...item.prints[0], left_over: 22 }]
+		};
+		const on = show({ item: stocked, takes: true });
+		const user = userEvent.setup();
+		expect(screen.getByText(/22 left over/)).toBeTruthy();
+		await user.click(screen.getByRole('button', { name: 'Keep as stock' }));
+		expect(on.onstock).toHaveBeenLastCalledWith('i1', { keep: 'p1' });
+		// It has 2 of 6.
+		await user.click(screen.getByRole('button', { name: 'Use 4' }));
+		expect(on.onstock).toHaveBeenLastCalledWith('i1', { take: 4 });
+		await user.click(screen.getByRole('button', { name: 'Put back' }));
+		expect(on.onstock).toHaveBeenLastCalledWith('i1', 'return');
+	});
+
+	it('offers no stock to an order past printing, or to a viewer', () => {
+		show({ item: { ...item, in_stock: 9 } });
+		expect(screen.queryByRole('button', { name: /^Use/ })).toBeNull();
+		document.body.replaceChildren();
+		show({ item: { ...item, in_stock: 9, from_stock: 1 }, takes: true, write: false });
+		expect(screen.queryByRole('button')).toBeNull();
 	});
 
 	it('keeps its boxes out of the form around it', () => {

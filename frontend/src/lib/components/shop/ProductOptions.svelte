@@ -1,7 +1,7 @@
 <script lang="ts">
 	// A product's options, such as its colors, as the form edits them: each
 	// with its own SKU, filament, price and quantity prices.
-	import type { Filament } from '#lib/api/types.ts';
+	import type { Filament, ProductOption } from '#lib/api/types.ts';
 	import Help from '#lib/components/Help.svelte';
 	import { blankOption, type OptionDraft } from '#lib/util/products.ts';
 	import { filamentLabel } from './OrderItems.svelte';
@@ -10,13 +10,22 @@
 		options = $bindable(),
 		currency,
 		filaments,
-		write
+		write,
+		saved = [],
+		busy = false,
+		onstock
 	}: {
 		options: OptionDraft[];
 		currency: string;
 		filaments: Filament[];
 		write: boolean;
+		/** The options as saved, for their stock. */
+		saved?: ProductOption[];
+		busy?: boolean;
+		/** Sets an option's stock, which saves by itself. */
+		onstock?: (optionId: string, pieces: number) => void;
 	} = $props();
+	const stockOf = (o: OptionDraft) => saved.find((s) => s.id === o.id)?.stock;
 
 	const uid = $props.id();
 	const quiet =
@@ -137,6 +146,27 @@
 								</li>
 							{/each}
 						</ul>
+					{/if}
+					{#if stockOf(o) !== undefined}
+						<!-- Saved by itself, so it's kept out of the form. -->
+						<div class="mt-3 flex items-center gap-2 text-sm">
+							<label for="{uid}-stock-{i}" class="field-label">In stock</label>
+							<Help id="product.stock" label="In stock" />
+							<input
+								id="{uid}-stock-{i}"
+								type="number"
+								form=""
+								min="0"
+								max="100000"
+								step="1"
+								value={stockOf(o)}
+								disabled={busy}
+								class="field w-24 py-1"
+								onchange={(e) =>
+									o.id &&
+									onstock?.(o.id, Math.max(0, Math.round(Number(e.currentTarget.value) || 0)))}
+							/>
+						</div>
 					{/if}
 					{#if write}
 						<div class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">

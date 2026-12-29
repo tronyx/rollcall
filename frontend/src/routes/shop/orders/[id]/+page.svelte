@@ -38,6 +38,7 @@
 	import { owes } from '#lib/util/customers.ts';
 	import { billsTo, shipsTo } from '#lib/util/addresses.ts';
 	import OrderTotals from '#lib/components/shop/OrderTotals.svelte';
+	import type { StockChange } from '#lib/components/shop/OrderItemPrinted.svelte';
 	import { canWorkShop } from '#lib/state/prefs.svelte.ts';
 	import {
 		addressLines,
@@ -507,6 +508,22 @@
 		}
 	}
 
+	/** Keeps leftovers as stock, takes some for an item, or puts them back. */
+	async function stock(itemId: string, what: StockChange) {
+		if (!order) return;
+		busy = true;
+		error = null;
+		try {
+			if (what === 'return') took(await api.returnStock(order.id, itemId));
+			else if ('keep' in what) took(await api.keepLeftover(order.id, itemId, what.keep));
+			else took(await api.useStock(order.id, itemId, what.take));
+		} catch (err) {
+			error = err instanceof ApiError ? err.message : 'Could not change the stock.';
+		} finally {
+			busy = false;
+		}
+	}
+
 	const hint = 'text-xs text-slate-500 dark:text-slate-400';
 	const write = $derived(canWorkShop());
 </script>
@@ -755,6 +772,7 @@
 				onprinted={markPrinted}
 				onlink={link}
 				onunlink={unlink}
+				onstock={stock}
 				onsuggested={async () => {
 					if (order) took(await api.order(order.id));
 				}}
