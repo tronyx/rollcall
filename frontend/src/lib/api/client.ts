@@ -1107,6 +1107,13 @@ export const api = {
 		}),
 	unlinkOrderPrint: (id: string, itemId: string, printId: string) =>
 		request<Order>('DELETE', `/orders/${id}/items/${itemId}/prints/${printId}`),
+	/** Keeps what's left over of a print as stock of the item's product. */
+	keepLeftover: (id: string, itemId: string, printId: string) =>
+		request<Order>('POST', `/orders/${id}/items/${itemId}/prints/${printId}/stock`),
+	useStock: (id: string, itemId: string, pieces: number) =>
+		request<Order>('POST', `/orders/${id}/items/${itemId}/stock`, { pieces }),
+	returnStock: (id: string, itemId: string) =>
+		request<Order>('DELETE', `/orders/${id}/items/${itemId}/stock`),
 	/** Finished prints that look made for open orders. */
 	printSuggestions: () => request<PrintSuggestion[]>('GET', '/orders/print-suggestions'),
 	/** Counts a print toward the orders it's suggested for; gives what it counted. */
@@ -1122,6 +1129,8 @@ export const api = {
 	updateProduct: (id: string, body: NewProduct) => request<Product>('PUT', `/products/${id}`, body),
 	archiveProduct: (id: string) => request<Product>('POST', `/products/${id}/archive`),
 	unarchiveProduct: (id: string) => request<Product>('POST', `/products/${id}/unarchive`),
+	setOptionStock: (id: string, optionId: string, pieces: number) =>
+		request<Product>('PUT', `/products/${id}/options/${optionId}/stock`, { pieces }),
 	deleteProduct: (id: string) => request<void>('DELETE', `/products/${id}`),
 	customers: () => request<Customer[]>('GET', '/customers'),
 	customer: (id: string) => request<Customer>('GET', `/customers/${id}`),

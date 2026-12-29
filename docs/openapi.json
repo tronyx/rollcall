@@ -3903,7 +3903,7 @@
         "description": "One change in the Shop's history: who made it (an account, or `via`\nwhat, such as Etsy), when, and each field changed as `[before, after]`.",
         "properties": {
           "action": {
-            "description": "`created`, `changed`, `status`, `deleted`, `emailed`, `print_linked`,\n`print_unlinked` or `printed_by_hand`.",
+            "description": "`created`, `changed`, `status`, `deleted`, `emailed`, `print_linked`,\n`print_unlinked`, `printed_by_hand`, `stock_kept`, `stock_used` or\n`stock_returned`.",
             "type": "string"
           },
           "actor_id": {
@@ -8247,9 +8247,19 @@
             "description": "Whether it says which Etsy listing it was, so its product can be\nremembered for the listing's next orders.",
             "type": "boolean"
           },
+          "from_stock": {
+            "description": "Of `printed`, the pieces it took from stock.",
+            "format": "int32",
+            "type": "integer"
+          },
           "id": {
             "format": "uuid",
             "type": "string"
+          },
+          "in_stock": {
+            "description": "Pieces of its product option in stock.",
+            "format": "int32",
+            "type": "integer"
           },
           "model_id": {
             "description": "The model from the library it is, if any.",
@@ -8354,7 +8364,9 @@
           "filament_id",
           "filament_name",
           "from_listing",
+          "from_stock",
           "id",
+          "in_stock",
           "model_id",
           "model_name",
           "notes",
@@ -8392,6 +8404,11 @@
             "description": "The filament it took, in grams.",
             "format": "double",
             "type": "number"
+          },
+          "left_over": {
+            "description": "Pieces it made that are in no order and not in stock, for an item\nsold from a product.",
+            "format": "int32",
+            "type": "integer"
           },
           "name": {
             "type": "string"
@@ -8431,6 +8448,7 @@
           "failed",
           "finished_at",
           "grams",
+          "left_over",
           "name",
           "pieces",
           "plate_objects",
@@ -10704,6 +10722,11 @@
               "string",
               "null"
             ]
+          },
+          "stock": {
+            "description": "Pieces made and not in an order.",
+            "format": "int32",
+            "type": "integer"
           }
         },
         "required": [
@@ -10714,7 +10737,8 @@
           "name",
           "price",
           "quantity_prices",
-          "sku"
+          "sku",
+          "stock"
         ],
         "type": "object"
       },
@@ -13544,6 +13568,19 @@
         ],
         "type": "object"
       },
+      "StockPieces": {
+        "description": "`PUT /api/products/{id}/options/{option_id}/stock`, and how many an\norder's item takes with `POST /api/orders/{id}/items/{item_id}/stock`.",
+        "properties": {
+          "pieces": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pieces"
+        ],
+        "type": "object"
+      },
       "StorageUse": {
         "description": "`GET /api/storage`: what your uploads take, and the limit if there is one.",
         "properties": {
@@ -13605,6 +13642,11 @@
             "format": "uuid",
             "type": "string"
           },
+          "left_over": {
+            "description": "Once it's counted: pieces the print made beyond its orders, which\ncan be kept as stock of the item's product.",
+            "format": "int32",
+            "type": "integer"
+          },
           "number": {
             "format": "int32",
             "type": "integer"
@@ -13623,6 +13665,7 @@
           "customer_name",
           "description",
           "item_id",
+          "left_over",
           "number",
           "order_id",
           "pieces"
@@ -26111,6 +26154,200 @@
         ]
       }
     },
+    "/api/orders/{id}/items/{item_id}/prints/{print_id}/stock": {
+      "post": {
+        "operationId": "orders_keep_leftover",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "print_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "409": {
+            "description": "Nothing is left over"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Keep what's left over of a print as stock of the item's product",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/{id}/items/{item_id}/stock": {
+      "delete": {
+        "operationId": "orders_return_stock",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "409": {
+            "description": "It took nothing"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Put back all an item took from stock",
+        "tags": [
+          "Orders"
+        ]
+      },
+      "post": {
+        "operationId": "orders_use_stock",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockPieces"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "409": {
+            "description": "Fewer are in stock"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Take pieces of an item from its product's stock",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
     "/api/orders/{id}/payments": {
       "post": {
         "operationId": "orders_add_payment",
@@ -29000,6 +29237,73 @@
           }
         ],
         "summary": "Archive a product, so new orders don't offer it",
+        "tags": [
+          "Products"
+        ]
+      }
+    },
+    "/api/products/{id}/options/{option_id}/stock": {
+      "put": {
+        "description": "Pieces added this way have no print, so an order that takes them has no cost for them.",
+        "operationId": "products_set_stock",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "option_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockPieces"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Product"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Set how many of an option are in stock",
         "tags": [
           "Products"
         ]

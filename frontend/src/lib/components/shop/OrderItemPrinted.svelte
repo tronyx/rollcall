@@ -1,3 +1,7 @@
+<script module lang="ts">
+	export type StockChange = { keep: string } | { take: number } | 'return';
+</script>
+
 <script lang="ts">
 	// What's printed of one saved item: ticked off or counted, and the
 	// prints counted toward it. It saves by itself, though it sits in the
@@ -15,7 +19,9 @@
 		write,
 		onprinted,
 		onlink,
-		onunlink
+		onunlink,
+		takes = false,
+		onstock
 	}: {
 		item: OrderLine;
 		/** Your recent prints, to count toward it. */
@@ -27,6 +33,10 @@
 		/** Counts a print toward it; true when it went through. */
 		onlink: (itemId: string, printId: string, pieces: number) => Promise<boolean>;
 		onunlink: (itemId: string, printId: string) => void;
+		/** Whether its order is at a stage that takes pieces from stock. */
+		takes?: boolean;
+		/** Keeps a print's leftovers, takes pieces from stock or puts them back. */
+		onstock: (itemId: string, what: StockChange) => void;
 	} = $props();
 
 	const hint = 'text-xs text-slate-500 dark:text-slate-400';
@@ -34,6 +44,8 @@
 	const all = $derived(item.printed >= item.quantity);
 	const plateText = $derived(platesDone(item));
 	const unit = $derived(item.plates > 1 ? 'plate' : 'piece');
+	/** As many as it still needs, or all there are. */
+	const usable = $derived(takes ? Math.min(item.in_stock, item.quantity - item.printed) : 0);
 	// Prints a slice still waits on can't be counted yet; newest first.
 	const linkable = $derived(prints.filter((p) => !p.awaiting_print));
 
@@ -101,6 +113,36 @@
 			</span>
 		{/if}
 	</div>
+	{#if write && (usable > 0 || item.from_stock > 0)}
+		<p class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+			{#if usable > 0}
+				<span>
+					{item.in_stock} in stock.
+					<button
+						type="button"
+						class="link-action"
+						disabled={busy}
+						onclick={() => onstock(item.id, { take: usable })}
+					>
+						Use {usable}
+					</button>
+				</span>
+			{/if}
+			{#if item.from_stock > 0}
+				<span>
+					{item.from_stock} from stock.
+					<button
+						type="button"
+						class="link-action"
+						disabled={busy}
+						onclick={() => onstock(item.id, 'return')}
+					>
+						Put back
+					</button>
+				</span>
+			{/if}
+		</p>
+	{/if}
 	{#if item.prints.length}
 		<ul class="mt-2 space-y-1 text-sm">
 			{#each item.prints as p (p.print_id)}
@@ -140,6 +182,19 @@
 						>
 							Unlink
 						</button>
+						{#if p.left_over > 0}
+							<span class="basis-full text-xs">
+								{p.left_over} left over.
+								<button
+									type="button"
+									class="link-action"
+									disabled={busy}
+									onclick={() => onstock(item.id, { keep: p.print_id })}
+								>
+									Keep as stock
+								</button>
+							</span>
+						{/if}
 					{/if}
 				</li>
 			{/each}

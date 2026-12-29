@@ -62,6 +62,7 @@ mod spool_tags;
 mod spoolman;
 mod spools;
 mod stats;
+mod stock;
 mod stocktake;
 mod tax;
 mod tax_orders;

@@ -34,8 +34,8 @@
 		q = params.get('q') ?? '';
 		ready = true;
 		load();
-		// Models and filaments bring their names and colors.
-		return onLiveChange(['products', 'models', 'filaments'], () => load());
+		// Models and filaments bring their names and colors, orders the stock.
+		return onLiveChange(['products', 'models', 'filaments', 'orders'], () => load());
 	});
 
 	$effect(() => {
@@ -72,7 +72,13 @@
 		const [first] = p.options;
 		const options =
 			p.options.length > 1 ? `${p.options.length} options` : [first?.name, first?.sku];
-		return [options, printedAs(p), p.model_name !== p.name && p.model_name]
+		const stock = p.options.reduce((n, o) => n + o.stock, 0);
+		return [
+			stock > 0 && `${stock} in stock`,
+			options,
+			printedAs(p),
+			p.model_name !== p.name && p.model_name
+		]
 			.flat()
 			.filter(Boolean)
 			.join(' · ');

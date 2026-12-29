@@ -3,13 +3,13 @@
 //!
 //! A print is offered when it's finished and not failed, of a model an open
 //! order item still needs, finished after that order was made, not counted
-//! toward any order yet, and not marked "not for an order". Its pieces go
+//! toward any order yet nor kept as stock, and not marked "not for an order". Its pieces go
 //! to the items of a queue entry for its model first, then to the other
 //! open items of the model, due first, each up to what it still needs.
 //! Prints are shared out oldest first, so two prints don't both offer the
 //! same pieces.
 
-use super::{By, history, payments::lock_order};
+use super::{By, history, payments::lock_order, stock};
 use crate::{
     db::{Db, q},
     error::{AppError, AppResult},
@@ -116,6 +116,7 @@ pub async fn print_suggestions(pool: &Db, shop: Uuid) -> AppResult<Vec<PrintSugg
         WHERE p.owner_id = $1 AND p.model_id IS NOT NULL AND p.outcome <> 'failed'
           AND p.awaiting_print = $2 AND p.printing_on IS NULL AND p.not_for_order = $2
           AND NOT EXISTS (SELECT 1 FROM order_item_prints x WHERE x.print_id = p.id)
+          AND NOT EXISTS (SELECT 1 FROM product_stock s WHERE s.print_id = p.id)
         ORDER BY at, p.id
         "#)
             .bind(shop)
@@ -179,6 +180,7 @@ pub async fn print_suggestions(pool: &Db, shop: Uuid) -> AppResult<Vec<PrintSugg
                     item_id: i.id,
                     description: i.description.clone(),
                     pieces: i32::try_from(take).unwrap_or(i32::MAX),
+                    left_over: 0,
                 });
             }
         }
@@ -200,7 +202,7 @@ pub async fn print_suggestions(pool: &Db, shop: Uuid) -> AppResult<Vec<PrintSugg
 /// what it counted, for an undo.
 pub async fn count_suggested(pool: &Db, by: By, print: Uuid) -> AppResult<PrintSuggestion> {
     let shop = by.shop;
-    let s = print_suggestions(pool, shop)
+    let mut s = print_suggestions(pool, shop)
         .await?
         .into_iter()
         .find(|s| s.print_id == print)
@@ -245,6 +247,10 @@ pub async fn count_suggested(pool: &Db, by: By, print: Uuid) -> AppResult<PrintS
             changes,
         )
         .await?;
+    }
+    // Known only now that they're counted.
+    for part in &mut s.parts {
+        part.left_over = stock::keepable(&mut tx, part.item_id, print).await?;
     }
     tx.commit().await?;
     Ok(s)

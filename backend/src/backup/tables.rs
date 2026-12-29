@@ -1317,6 +1317,27 @@ pub const TABLES: &[Table] = &[
         ],
     },
     Table {
+        name: "product_stock",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("option_id", Kind::Uuid),
+            ("print_id", Kind::Uuid),
+            ("pieces", Kind::I32),
+            ("discarded", Kind::I32),
+            ("created_at", Kind::Time),
+        ],
+    },
+    Table {
+        name: "order_item_stock",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("item_id", Kind::Uuid),
+            ("option_id", Kind::Uuid),
+            ("print_id", Kind::Uuid),
+            ("pieces", Kind::I32),
+        ],
+    },
+    Table {
         name: "order_events",
         columns: &[
             ("id", Kind::Uuid),

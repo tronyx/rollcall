@@ -2908,6 +2908,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/orders/{id}/items/{item_id}/prints/{print_id}/stock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Keep what's left over of a print as stock of the item's product */
+        post: operations["orders_keep_leftover"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/items/{item_id}/stock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Take pieces of an item from its product's stock */
+        post: operations["orders_use_stock"];
+        /** Put back all an item took from stock */
+        delete: operations["orders_return_stock"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/orders/{id}/payments": {
         parameters: {
             query?: never;
@@ -3525,6 +3560,26 @@ export interface paths {
         put?: never;
         /** Archive a product, so new orders don't offer it */
         post: operations["products_archive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/products/{id}/options/{option_id}/stock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set how many of an option are in stock
+         * @description Pieces added this way have no print, so an order that takes them has no cost for them.
+         */
+        put: operations["products_set_stock"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -6019,7 +6074,8 @@ export interface components {
         HistoryEntry: {
             /**
              * @description `created`, `changed`, `status`, `deleted`, `emailed`, `print_linked`,
-             *     `print_unlinked` or `printed_by_hand`.
+             *     `print_unlinked`, `printed_by_hand`, `stock_kept`, `stock_used` or
+             *     `stock_returned`.
              */
             action: string;
             /** Format: uuid */
@@ -7773,8 +7829,18 @@ export interface components {
              *     remembered for the listing's next orders.
              */
             from_listing: boolean;
+            /**
+             * Format: int32
+             * @description Of `printed`, the pieces it took from stock.
+             */
+            from_stock: number;
             /** Format: uuid */
             id: string;
+            /**
+             * Format: int32
+             * @description Pieces of its product option in stock.
+             */
+            in_stock: number;
             /**
              * Format: uuid
              * @description The model from the library it is, if any.
@@ -7844,6 +7910,12 @@ export interface components {
              * @description The filament it took, in grams.
              */
             grams: number;
+            /**
+             * Format: int32
+             * @description Pieces it made that are in no order and not in stock, for an item
+             *     sold from a product.
+             */
+            left_over: number;
             name: string;
             /**
              * Format: int32
@@ -8791,6 +8863,11 @@ export interface components {
             quantity_prices: components["schemas"]["QuantityPrice"][];
             /** @description Your own code for it, used once in the shop. */
             sku: string | null;
+            /**
+             * Format: int32
+             * @description Pieces made and not in an order.
+             */
+            stock: number;
         };
         /** @description A group of prints, to see what one thing took and cost. */
         Project: {
@@ -9952,6 +10029,14 @@ export interface components {
             /** Format: int32 */
             spools_left: number;
         };
+        /**
+         * @description `PUT /api/products/{id}/options/{option_id}/stock`, and how many an
+         *     order's item takes with `POST /api/orders/{id}/items/{item_id}/stock`.
+         */
+        StockPieces: {
+            /** Format: int32 */
+            pieces: number;
+        };
         /** @description `GET /api/storage`: what your uploads take, and the limit if there is one. */
         StorageUse: {
             /** Format: int64 */
@@ -9972,6 +10057,12 @@ export interface components {
             description: string;
             /** Format: uuid */
             item_id: string;
+            /**
+             * Format: int32
+             * @description Once it's counted: pieces the print made beyond its orders, which
+             *     can be kept as stock of the item's product.
+             */
+            left_over: number;
             /** Format: int32 */
             number: number;
             /** Format: uuid */
@@ -16181,6 +16272,104 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    orders_keep_leftover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                item_id: string;
+                print_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            /** @description Nothing is left over */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_use_stock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StockPieces"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            /** @description Fewer are in stock */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_return_stock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            /** @description It took nothing */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     orders_add_payment: {
         parameters: {
             query?: never;
@@ -17631,6 +17820,34 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Product"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    products_set_stock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                option_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StockPieces"];
+            };
+        };
         responses: {
             /** @description OK. */
             200: {

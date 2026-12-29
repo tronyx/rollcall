@@ -3,7 +3,7 @@ use crate::openapi::area;
 use crate::{
     AppState,
     error::AppResult,
-    models::{NewProduct, Product},
+    models::{NewProduct, Product, StockPieces},
     repo::orders,
 };
 use axum::{
@@ -21,7 +21,8 @@ pub fn routes() -> OpenApiRouter<AppState> {
             .routes(routes!(list, create))
             .routes(routes!(show, update, remove))
             .routes(routes!(archive))
-            .routes(routes!(unarchive)),
+            .routes(routes!(unarchive))
+            .routes(routes!(set_stock)),
     )
 }
 
@@ -129,5 +130,24 @@ async fn unarchive(
 ) -> AppResult<Json<Product>> {
     Ok(Json(
         orders::set_product_archived(&s.pool, shop.writer()?, id, false).await?,
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/products/{id}/options/{option_id}/stock",
+    summary = "Set how many of an option are in stock",
+    description = "Pieces added this way have no print, so an order that takes them has no cost \
+                   for them.",
+    responses((status = 200, body = Product)),
+)]
+async fn set_stock(
+    State(s): State<AppState>,
+    shop: InShop,
+    Path((id, option_id)): Path<(Uuid, Uuid)>,
+    Json(body): Json<StockPieces>,
+) -> AppResult<Json<Product>> {
+    Ok(Json(
+        orders::set_stock(&s.pool, shop.writer()?, id, option_id, body.pieces).await?,
     ))
 }

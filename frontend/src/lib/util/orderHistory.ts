@@ -173,6 +173,15 @@ export function describeEntry(
 				title: 'Marked printed',
 				lines: [`${item}: ${before(e, 'printed_by_hand')} → ${pieces(after(e, 'printed_by_hand'))}`]
 			};
+		case 'stock_kept':
+			return {
+				title: 'Leftovers kept as stock',
+				lines: [`${item}: ${pieces(after(e, 'pieces'))}`]
+			};
+		case 'stock_used':
+			return { title: 'Taken from stock', lines: [`${item}: ${pieces(after(e, 'pieces'))}`] };
+		case 'stock_returned':
+			return { title: 'Put back in stock', lines: [`${item}: ${pieces(after(e, 'pieces'))}`] };
 		default:
 			return {
 				title: 'Changed',

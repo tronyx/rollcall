@@ -414,6 +414,10 @@ export const HELP = {
 		text: 'The ways you sell it, such as its colors or sizes. Each has its own SKU, filament and price. With only one, its name can stay empty.',
 		doc: 'orders/#-an-order'
 	},
+	'product.stock': {
+		text: "Pieces made and not in an order yet. What's left over of a print goes here from an order's page, and an order that takes some pays their share of the print. Correct the count here: pieces you add have no cost.",
+		doc: 'orders/#-an-order'
+	},
 	'product.quantityPrices': {
 		text: 'A lower price for each piece when someone buys more of the same option, such as 10 each from 10 pieces.',
 		doc: 'orders/#-an-order'

@@ -240,3 +240,14 @@ describe('whoMade', () => {
 		expect(whoMade(entry({ actor_id: null, actor_name: null }))).toBe('A removed account');
 	});
 });
+
+describe('stock in the history', () => {
+	it.each([
+		['stock_kept', 'Leftovers kept as stock'],
+		['stock_used', 'Taken from stock'],
+		['stock_returned', 'Put back in stock']
+	])('says %s in words', (action, title) => {
+		const e = entry({ action, changes: { item: [null, 'Vase'], pieces: [null, 2] } });
+		expect(describeEntry(e, 'USD')).toEqual({ title, lines: ['Vase: 2 pieces'] });
+	});
+});

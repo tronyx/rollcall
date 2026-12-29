@@ -11,7 +11,7 @@ use crate::{
         NewTaxRate, NotForOrder, NotSameCustomer, Order, OrderBoard, OrderBoardQuery,
         OrderDocument, OrderFilter, OrderSettings, OrderTotals, PaymentMethod, PrintSuggestion,
         SaveEtsy, SetOrderStatus, ShopAccess, ShopInvitation, ShopInvite, ShopMember, ShopRole,
-        TaxRate, TaxReport, TaxReportQuery, TaxSettings, TotalsQuery, User,
+        StockPieces, TaxRate, TaxReport, TaxReportQuery, TaxSettings, TotalsQuery, User,
     },
     repo::orders,
 };
@@ -90,79 +90,103 @@ impl axum::extract::FromRequestParts<AppState> for InShop {
     }
 }
 
+// In parts, as one chain of them all takes more stack than a debug build's
+// main thread has on Windows.
 pub fn routes() -> OpenApiRouter<AppState> {
     area(
         "Orders",
         OpenApiRouter::default()
-            .routes(routes!(get_settings, put_settings))
-            .routes(routes!(shop, leave_shop))
-            .routes(routes!(invitations))
-            .routes(routes!(accept_invite))
-            .routes(routes!(decline_invite))
-            .routes(routes!(members))
-            .routes(routes!(remove_member))
-            .routes(routes!(invites, invite))
-            .routes(routes!(cancel_invite))
-            .routes(routes!(get_invoice_settings, put_invoice_settings))
-            .routes(routes!(get_tax_settings, put_tax_settings))
-            .routes(routes!(order_totals))
-            .routes(routes!(tax_rates, add_tax_rate))
-            .routes(routes!(update_tax_rate, remove_tax_rate))
-            .routes(routes!(archive_tax_rate))
-            .routes(routes!(unarchive_tax_rate))
-            .routes(routes!(get_email_settings, put_email_settings))
-            // A PDF of up to 5 MB, in base64, and the message: more than
-            // the 2 MB every other JSON body is held to.
-            .routes(
-                routes!(email_invoice)
-                    .layer(DefaultBodyLimit::max(orders::MAX_PDF * 4 / 3 + 256 * 1024)),
-            )
-            .routes(
-                routes!(list_documents, keep_document)
-                    .layer(DefaultBodyLimit::max(orders::MAX_PDF * 4 / 3 + 64 * 1024)),
-            )
-            .routes(routes!(document_file))
-            .routes(routes!(list, create))
-            .routes(routes!(board))
-            .routes(routes!(item_suggestions))
-            .routes(routes!(show, update))
-            .routes(routes!(archive))
-            .routes(routes!(unarchive))
-            .routes(routes!(set_status))
-            .routes(routes!(history))
-            .routes(routes!(order_filament))
-            .routes(routes!(refresh_details))
-            .routes(routes!(link_print))
-            .routes(routes!(print_suggestions))
-            .routes(routes!(count_suggested))
-            .routes(routes!(not_for_order))
-            .routes(routes!(mark_printed))
-            .routes(routes!(unlink_print))
-            .routes(routes!(customers, create_customer))
-            .routes(routes!(customer_matches))
-            .routes(routes!(customer, update_customer, remove_customer))
-            .routes(routes!(archive_customer))
-            .routes(routes!(merge_customer))
-            .routes(routes!(customer_history))
-            .routes(routes!(customers_csv))
-            .routes(routes!(customer_data))
-            .routes(routes!(erase_customer))
-            .routes(routes!(not_same_customer))
-            .routes(routes!(unarchive_customer))
-            .routes(routes!(add_address))
-            .routes(routes!(update_address, remove_address))
-            .routes(routes!(add_payment))
-            .routes(routes!(add_credit))
-            .routes(routes!(duplicate_order))
-            .routes(routes!(tax_report))
-            .routes(routes!(void_payment))
-            .routes(routes!(payment_methods, add_payment_method))
-            .routes(routes!(update_payment_method, remove_payment_method))
-            .routes(routes!(etsy_status, save_etsy, remove_etsy))
-            .routes(routes!(etsy_connect))
-            .routes(routes!(etsy_callback))
-            .routes(routes!(etsy_sync)),
+            .merge(settings_routes())
+            .merge(order_routes())
+            .merge(customer_routes())
+            .merge(money_routes()),
     )
+}
+
+fn settings_routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::default()
+        .routes(routes!(get_settings, put_settings))
+        .routes(routes!(shop, leave_shop))
+        .routes(routes!(invitations))
+        .routes(routes!(accept_invite))
+        .routes(routes!(decline_invite))
+        .routes(routes!(members))
+        .routes(routes!(remove_member))
+        .routes(routes!(invites, invite))
+        .routes(routes!(cancel_invite))
+        .routes(routes!(get_invoice_settings, put_invoice_settings))
+        .routes(routes!(get_tax_settings, put_tax_settings))
+        .routes(routes!(order_totals))
+        .routes(routes!(tax_rates, add_tax_rate))
+        .routes(routes!(update_tax_rate, remove_tax_rate))
+        .routes(routes!(archive_tax_rate))
+        .routes(routes!(unarchive_tax_rate))
+        .routes(routes!(get_email_settings, put_email_settings))
+        // A PDF of up to 5 MB, in base64, and the message: more than
+        // the 2 MB every other JSON body is held to.
+        .routes(
+            routes!(email_invoice)
+                .layer(DefaultBodyLimit::max(orders::MAX_PDF * 4 / 3 + 256 * 1024)),
+        )
+        .routes(
+            routes!(list_documents, keep_document)
+                .layer(DefaultBodyLimit::max(orders::MAX_PDF * 4 / 3 + 64 * 1024)),
+        )
+        .routes(routes!(document_file))
+}
+
+fn order_routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::default()
+        .routes(routes!(list, create))
+        .routes(routes!(board))
+        .routes(routes!(item_suggestions))
+        .routes(routes!(show, update))
+        .routes(routes!(archive))
+        .routes(routes!(unarchive))
+        .routes(routes!(set_status))
+        .routes(routes!(history))
+        .routes(routes!(order_filament))
+        .routes(routes!(refresh_details))
+        .routes(routes!(link_print))
+        .routes(routes!(print_suggestions))
+        .routes(routes!(count_suggested))
+        .routes(routes!(not_for_order))
+        .routes(routes!(mark_printed))
+        .routes(routes!(unlink_print))
+        .routes(routes!(keep_leftover))
+        .routes(routes!(use_stock, return_stock))
+}
+
+fn customer_routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::default()
+        .routes(routes!(customers, create_customer))
+        .routes(routes!(customer_matches))
+        .routes(routes!(customer, update_customer, remove_customer))
+        .routes(routes!(archive_customer))
+        .routes(routes!(merge_customer))
+        .routes(routes!(customer_history))
+        .routes(routes!(customers_csv))
+        .routes(routes!(customer_data))
+        .routes(routes!(erase_customer))
+        .routes(routes!(not_same_customer))
+        .routes(routes!(unarchive_customer))
+        .routes(routes!(add_address))
+        .routes(routes!(update_address, remove_address))
+}
+
+fn money_routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::default()
+        .routes(routes!(add_payment))
+        .routes(routes!(add_credit))
+        .routes(routes!(duplicate_order))
+        .routes(routes!(tax_report))
+        .routes(routes!(void_payment))
+        .routes(routes!(payment_methods, add_payment_method))
+        .routes(routes!(update_payment_method, remove_payment_method))
+        .routes(routes!(etsy_status, save_etsy, remove_etsy))
+        .routes(routes!(etsy_connect))
+        .routes(routes!(etsy_callback))
+        .routes(routes!(etsy_sync))
 }
 
 #[utoipa::path(
@@ -818,6 +842,55 @@ async fn unlink_print(
 ) -> AppResult<Json<Order>> {
     Ok(Json(
         orders::unlink_print(&s.pool, shop.by()?, id, item_id, print_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/orders/{id}/items/{item_id}/prints/{print_id}/stock",
+    summary = "Keep what's left over of a print as stock of the item's product",
+    responses((status = 200, body = Order), (status = 409, description = "Nothing is left over")),
+)]
+async fn keep_leftover(
+    State(s): State<AppState>,
+    shop: InShop,
+    Path((id, item_id, print_id)): Path<(Uuid, Uuid, Uuid)>,
+) -> AppResult<Json<Order>> {
+    Ok(Json(
+        orders::keep_leftover(&s.pool, shop.by()?, id, item_id, print_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/orders/{id}/items/{item_id}/stock",
+    summary = "Take pieces of an item from its product's stock",
+    responses((status = 200, body = Order), (status = 409, description = "Fewer are in stock")),
+)]
+async fn use_stock(
+    State(s): State<AppState>,
+    shop: InShop,
+    Path((id, item_id)): Path<(Uuid, Uuid)>,
+    Json(body): Json<StockPieces>,
+) -> AppResult<Json<Order>> {
+    Ok(Json(
+        orders::use_stock(&s.pool, shop.by()?, id, item_id, body.pieces).await?,
+    ))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/orders/{id}/items/{item_id}/stock",
+    summary = "Put back all an item took from stock",
+    responses((status = 200, body = Order), (status = 409, description = "It took nothing")),
+)]
+async fn return_stock(
+    State(s): State<AppState>,
+    shop: InShop,
+    Path((id, item_id)): Path<(Uuid, Uuid)>,
+) -> AppResult<Json<Order>> {
+    Ok(Json(
+        orders::return_stock(&s.pool, shop.by()?, id, item_id).await?,
     ))
 }
 

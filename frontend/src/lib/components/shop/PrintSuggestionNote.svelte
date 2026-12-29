@@ -22,6 +22,8 @@
 
 	let done = $state<'counted' | 'not' | null>(null);
 	let counted = $state<PrintSuggestion | null>(null);
+	/** The leftovers kept as stock, if any. */
+	let kept = $state(0);
 	let busy = $state(false);
 	let error = $state<string | null>(null);
 
@@ -48,6 +50,11 @@
 			await api.setNotForOrder(suggestion.print_id, true);
 			done = 'not';
 		});
+	const keep = (p: PrintSuggestion['parts'][number]) =>
+		act(async () => {
+			await api.keepLeftover(p.order_id, p.item_id, suggestion.print_id);
+			kept = p.left_over;
+		});
 	const undo = () =>
 		act(async () => {
 			if (done === 'counted' && counted) {
@@ -61,6 +68,7 @@
 		});
 
 	const parts = $derived((counted ?? suggestion).parts);
+	const extra = $derived(kept ? undefined : counted?.parts.find((p) => p.left_over > 0));
 </script>
 
 {#snippet orders()}
@@ -77,7 +85,9 @@
 	role="status"
 >
 	{#if done === 'counted'}
-		Counted toward {@render orders()}.
+		Counted toward {@render orders()}.{#if extra}
+			{extra.left_over} left over.{:else if kept}
+			{kept} kept as stock.{/if}
 	{:else if done === 'not'}
 		Marked as not for an order.
 	{:else}
@@ -87,7 +97,14 @@
 	{#if write}
 		<span class="ml-1 inline-flex flex-wrap gap-3" data-write>
 			{#if done}
-				<button type="button" class="link-action" disabled={busy} onclick={undo}>Undo</button>
+				{#if extra}
+					<button type="button" class="link-action" disabled={busy} onclick={() => keep(extra)}>
+						Keep as stock
+					</button>
+				{/if}
+				{#if !kept}
+					<button type="button" class="link-action" disabled={busy} onclick={undo}>Undo</button>
+				{/if}
 			{:else}
 				<button type="button" class="link-action" disabled={busy} onclick={count}>Count it</button>
 				<button type="button" class="link-action" disabled={busy} onclick={notForOrder}>

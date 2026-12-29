@@ -393,6 +393,7 @@ pub(super) async fn write(
         .filter(|i| existing.contains(i))
         .collect();
     for gone in existing.iter().filter(|i| !kept.contains(i)) {
+        stock::item_gone(tx, *gone).await?;
         tx.run(q("DELETE FROM order_item_prints WHERE item_id = $1").bind(*gone))
             .await?;
         tx.run(q("DELETE FROM order_items WHERE id = $1").bind(*gone))
@@ -823,7 +824,7 @@ pub async fn archive(pool: &Db, by: By, id: Uuid, archived: bool) -> AppResult<O
 }
 
 /// The item a change to it is about, for its history.
-async fn item_named(
+pub(super) async fn item_named(
     tx: &mut Tx,
     item: Uuid,
 ) -> AppResult<serde_json::Map<String, serde_json::Value>> {
@@ -836,7 +837,7 @@ async fn item_named(
 }
 
 /// The order's item, checked to be yours.
-async fn item_of(tx: &mut Tx, me: Uuid, order: Uuid, item: Uuid) -> AppResult<()> {
+pub(super) async fn item_of(tx: &mut Tx, me: Uuid, order: Uuid, item: Uuid) -> AppResult<()> {
     let found: Option<Uuid> = tx
         .scalar_opt(
             q(
@@ -939,6 +940,7 @@ pub async fn set_printed_by_hand(
             .bind(input.pieces),
     )
     .await?;
+    stock::marked_by_hand(&mut tx, item, input.pieces).await?;
     if was != input.pieces {
         let mut changes = item_named(&mut tx, item).await?;
         changes.insert("printed_by_hand".into(), json!([was, input.pieces]));
@@ -978,6 +980,7 @@ pub async fn unlink_print(
     if n == 0 {
         return Err(AppError::NotFound("print"));
     }
+    stock::print_unlinked(&mut tx, item, print).await?;
     let mut changes = item_named(&mut tx, item).await?;
     changes.insert("print_id".into(), json!([print, null]));
     history::record(

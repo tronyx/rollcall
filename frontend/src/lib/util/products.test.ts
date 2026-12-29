@@ -27,6 +27,7 @@ const option = (over: Record<string, unknown> = {}) => ({
 	color_hex: '#0000FF',
 	price: 12.5,
 	quantity_prices: [{ from: 10, price: 10 }],
+	stock: 0,
 	...over
 });
 const product = (over: Record<string, unknown> = {}) =>

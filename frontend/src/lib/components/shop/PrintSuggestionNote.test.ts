@@ -5,7 +5,8 @@ import { describe, expect, it, vi } from 'vitest';
 const api = vi.hoisted(() => ({
 	countSuggested: vi.fn(),
 	setNotForOrder: vi.fn(async () => undefined),
-	unlinkOrderPrint: vi.fn(async () => ({}))
+	unlinkOrderPrint: vi.fn(async () => ({})),
+	keepLeftover: vi.fn(async () => ({}))
 }));
 vi.mock('#lib/api/client.ts', async (original) => ({
 	...(await original<typeof import('#lib/api/client.ts')>()),
@@ -20,7 +21,8 @@ const part = (n: number, pieces: number) => ({
 	customer_name: n === 7 ? 'Ada' : null,
 	item_id: `i${n}`,
 	description: 'Clip',
-	pieces
+	pieces,
+	left_over: 0
 });
 const suggestion = {
 	print_id: 'p1',
@@ -47,6 +49,20 @@ describe('a print suggestion', () => {
 		expect(api.unlinkOrderPrint).toHaveBeenCalledWith('o7', 'i7', 'p1');
 		expect(api.unlinkOrderPrint).toHaveBeenCalledWith('o8', 'i8', 'p1');
 		expect(await screen.findByRole('button', { name: 'Count it' })).toBeTruthy();
+	});
+
+	it('offers to keep what is left over once it is counted', async () => {
+		api.countSuggested.mockResolvedValueOnce({
+			...suggestion,
+			parts: [part(7, 6), { ...part(8, 2), left_over: 22 }]
+		});
+		render(Note, { suggestion, write: true, onchange: () => {} });
+		await fireEvent.click(screen.getByRole('button', { name: 'Count it' }));
+		await fireEvent.click(await screen.findByRole('button', { name: 'Keep as stock' }));
+		expect(api.keepLeftover).toHaveBeenCalledWith('o8', 'i8', 'p1');
+		expect(await screen.findByText(/22 kept as stock/)).toBeTruthy();
+		// Its stock would be left behind.
+		expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
 	});
 
 	it('marks a print not for an order, and undoes that', async () => {

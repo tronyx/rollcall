@@ -3,6 +3,7 @@
 use super::write::{MAX_PLATES, currency, default_currency, yours};
 use super::*;
 use crate::models::{NewProduct, NewProductOption, Product, ProductOption, QuantityPrice};
+use rust_decimal::prelude::ToPrimitive;
 
 /// The most options one product has.
 const MAX_OPTIONS: usize = 100;
@@ -41,6 +42,7 @@ struct OptionRow {
     color_hex: Option<String>,
     #[sqlx(try_from = "Dec")]
     price: Decimal,
+    stock: Option<Dec>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -78,7 +80,8 @@ async fn read(tx: &mut Tx, me: Uuid, only: Option<Uuid>) -> AppResult<Vec<Produc
         .all(ask(format!(
             "SELECT o.id, o.product_id, o.name, o.sku, o.filament_id, b.name AS brand_name, \
              m.code AS material_code, f.color_name, f.color_hex, \
-             o.price FROM product_options o JOIN products p ON p.id = o.product_id \
+             o.price, (SELECT sum(s.pieces) FROM product_stock s WHERE s.option_id = o.id) AS stock \
+             FROM product_options o JOIN products p ON p.id = o.product_id \
              LEFT JOIN filaments f ON f.id = o.filament_id LEFT JOIN brands b ON b.id = f.brand_id \
              LEFT JOIN materials m ON m.id = f.material_id \
              WHERE p.owner_id = $1{one} ORDER BY o.sort_order, o.id"
@@ -115,6 +118,7 @@ async fn read(tx: &mut Tx, me: Uuid, only: Option<Uuid>) -> AppResult<Vec<Produc
                 },
                 color_hex: o.color_hex,
                 price: o.price,
+                stock: o.stock.and_then(|n| n.0.to_i32()).unwrap_or(0),
             });
     }
     Ok(rows
@@ -398,6 +402,15 @@ async fn write_options(
     }
     for id in &had {
         if !kept.contains(id) {
+            let stock: Option<Dec> = tx
+                .scalar(q("SELECT sum(pieces) FROM product_stock WHERE option_id = $1").bind(*id))
+                .await?;
+            if stock.is_some_and(|n| n.0 > Decimal::ZERO) {
+                return Err(AppError::Conflict(
+                    "An option with pieces in stock can't be removed. Set its stock to 0 first."
+                        .into(),
+                ));
+            }
             tx.run(q("DELETE FROM product_options WHERE id = $1").bind(*id))
                 .await?;
         }

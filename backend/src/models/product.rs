@@ -45,6 +45,15 @@ pub struct ProductOption {
     pub price: Decimal,
     /// Prices for more at once, the fewest first.
     pub quantity_prices: Vec<QuantityPrice>,
+    /// Pieces made and not in an order.
+    pub stock: i32,
+}
+
+/// `PUT /api/products/{id}/options/{option_id}/stock`, and how many an
+/// order's item takes with `POST /api/orders/{id}/items/{item_id}/stock`.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct StockPieces {
+    pub pieces: i32,
 }
 
 /// The price of each piece from so many on, such as 4 each from 10.

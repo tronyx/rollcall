@@ -40,7 +40,8 @@ const dragon = (version = 1, over: Record<string, unknown> = {}) => ({
 			filament_name: null,
 			color_hex: null,
 			price: 12.5,
-			quantity_prices: [{ from: 10, price: 10 }]
+			quantity_prices: [{ from: 10, price: 10 }],
+			stock: 4
 		}
 	],
 	...over
@@ -237,5 +238,24 @@ describe("a product's page", () => {
 			path === '/products/p1' ? refusal(404, 'not_found', 'product not found') : undefined
 		);
 		expect(await screen.findByText("This product isn't here")).toBeTruthy();
+	});
+
+	it("sets an option's stock by itself, leaving the form as typed", async () => {
+		const asked = open('p1', (method, path) => {
+			if (method !== 'PUT' || path !== '/products/p1/options/o1/stock') return undefined;
+			const p = dragon();
+			return { ...p, options: [{ ...p.options[0], stock: 7 }] };
+		});
+		const user = userEvent.setup();
+		const box = (await screen.findByLabelText('In stock')) as HTMLInputElement;
+		expect(box.value).toBe('4');
+		await user.type(screen.getByLabelText(/^Name/), ' XL');
+		await user.clear(box);
+		await user.type(box, '7');
+		await user.tab();
+		await waitFor(() => expect(sent(asked, 'PUT')).toEqual([{ pieces: 7 }]));
+		await waitFor(() => expect(box.disabled).toBe(false));
+		expect(box.value).toBe('7');
+		expect((screen.getByLabelText(/^Name/) as HTMLInputElement).value).toBe('Dragon XL');
 	});
 });
