@@ -2,8 +2,9 @@
 	// What's printed of a saved order: each item ticked off or counted, and
 	// the prints counted toward it.
 	import { resolve } from '$app/paths';
-	import type { Order, OrderLine, Print } from '#lib/api/types.ts';
+	import type { Order, OrderLine, Print, PrintSuggestion } from '#lib/api/types.ts';
 	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
+	import PrintSuggestionNote from './PrintSuggestionNote.svelte';
 	import { dayOf, grams, printedAt } from '#lib/util/format.ts';
 	import { platesDone } from '#lib/util/orders.ts';
 
@@ -14,7 +15,9 @@
 		write,
 		onprinted,
 		onlink,
-		onunlink
+		onunlink,
+		suggestions = [],
+		onsuggested = () => {}
 	}: {
 		order: Order;
 		/** Your recent prints, to count toward an item. */
@@ -26,6 +29,10 @@
 		/** Counts a print toward an item; true when it went through. */
 		onlink: (itemId: string, printId: string, pieces: number) => Promise<boolean>;
 		onunlink: (itemId: string, printId: string) => void;
+		/** Finished prints that look made for this order. */
+		suggestions?: PrintSuggestion[];
+		/** After one is counted, marked or undone. */
+		onsuggested?: () => void;
 	} = $props();
 
 	const hint = 'text-xs text-slate-500 dark:text-slate-400';
@@ -53,6 +60,13 @@
 		For a model printed one plate at a time, give the item its plates: each print counted toward it
 		is then a plate, and a piece is printed once all its plates are.
 	</p>
+	{#if suggestions.length}
+		<div class="mb-4 space-y-2" aria-label="Prints to count">
+			{#each suggestions as s (s.print_id)}
+				<PrintSuggestionNote suggestion={s} {write} showPrint onchange={onsuggested} />
+			{/each}
+		</div>
+	{/if}
 	<ul class="space-y-4">
 		{#each order.items as item (item.id)}
 			{@const plateText = platesDone(item)}

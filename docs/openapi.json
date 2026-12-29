@@ -7291,6 +7291,18 @@
         ],
         "type": "object"
       },
+      "NotForOrder": {
+        "description": "`PUT /api/orders/print-suggestions/{print_id}/not-for-order`.",
+        "properties": {
+          "not_for_order": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "not_for_order"
+        ],
+        "type": "object"
+      },
       "NotSameCustomer": {
         "description": "`POST /api/customers/{id}/not-same`.",
         "properties": {
@@ -9720,6 +9732,50 @@
           "material_code",
           "product_name",
           "remaining_weight_g"
+        ],
+        "type": "object"
+      },
+      "PrintSuggestion": {
+        "description": "A finished print that looks made for open orders: what counting it\nwould count, to do with one press.",
+        "properties": {
+          "finished_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "model_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "parts": {
+            "description": "The order items it would count toward, its queue entry's first,\nthen the others due first.",
+            "items": {
+              "$ref": "#/components/schemas/SuggestedPart"
+            },
+            "type": "array"
+          },
+          "pieces": {
+            "description": "The pieces it made: the print's, its queue entry's pieces a copy,\nor 1.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "print_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "print_name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "finished_at",
+          "model_id",
+          "parts",
+          "pieces",
+          "print_id",
+          "print_name"
         ],
         "type": "object"
       },
@@ -13000,6 +13056,46 @@
         "required": [
           "planned_min",
           "temperature_c"
+        ],
+        "type": "object"
+      },
+      "SuggestedPart": {
+        "description": "Pieces of a print to count toward one order item.",
+        "properties": {
+          "customer_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": "string"
+          },
+          "item_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "number": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "order_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "pieces": {
+            "description": "How many of the item, or with several plates to a piece, plates.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "customer_name",
+          "description",
+          "item_id",
+          "number",
+          "order_id",
+          "pieces"
         ],
         "type": "object"
       },
@@ -23588,6 +23684,145 @@
         "summary": "Find the filament in a pasted order email",
         "tags": [
           "Filaments"
+        ]
+      }
+    },
+    "/api/orders/print-suggestions": {
+      "get": {
+        "description": "Each finished print of a model an open order still needs, not counted toward an order yet nor marked not for one, with the order items counting it would count toward: its queue entry's first, then the others due first.",
+        "operationId": "orders_print_suggestions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PrintSuggestion"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Finished prints that look made for open orders",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/print-suggestions/{print_id}/count": {
+      "post": {
+        "description": "Counts it toward every order item of its suggestion at once, and gives what it counted. 404 when it has no suggestion; 409 when it was counted meanwhile.",
+        "operationId": "orders_count_suggested",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "print_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintSuggestion"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Count a print toward the orders it's suggested for",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/print-suggestions/{print_id}/not-for-order": {
+      "put": {
+        "description": "Stops suggesting it, or with `false`, suggests it again.",
+        "operationId": "orders_not_for_order",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "print_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotForOrder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Done; nothing to send back."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Say a print isn't for an order",
+        "tags": [
+          "Orders"
         ]
       }
     },

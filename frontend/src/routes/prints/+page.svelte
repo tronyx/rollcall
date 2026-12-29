@@ -12,6 +12,10 @@
 	import PrintCard from '#lib/components/prints/PrintCard.svelte';
 	import ProjectPanel from '#lib/components/prints/ProjectPanel.svelte';
 	import SlicerScriptHelp from '#lib/components/prints/SlicerScriptHelp.svelte';
+	import PrintSuggestionNote from '#lib/components/shop/PrintSuggestionNote.svelte';
+	import { api } from '#lib/api/client.ts';
+	import type { PrintSuggestion } from '#lib/api/types.ts';
+	import { prefs } from '#lib/state/prefs.svelte.ts';
 	import { onLiveChange } from '#lib/state/live.ts';
 	import { loadPrinters, printerList } from '#lib/state/printers.svelte.ts';
 	import { NO_PRINTER, PrintsView } from '#lib/state/printsView.svelte.ts';
@@ -31,6 +35,21 @@
 		{ value: NO_PRINTER, label: 'No printer' },
 		...printerList.printers.map((p) => ({ value: p.id, label: p.name }))
 	]);
+
+	// Finished prints that look made for open orders, with the Shop on. Kept
+	// as loaded while you count or mark them, so each keeps its undo.
+	let suggestions = $state<PrintSuggestion[]>([]);
+	const suggestionOf = $derived(new Map(suggestions.map((s) => [s.print_id, s])));
+	function loadSuggestions() {
+		if (!prefs.orders) return;
+		api
+			.printSuggestions()
+			.then((s) => (suggestions = s))
+			.catch(() => {});
+	}
+	$effect(() => {
+		if (prefs.orders) loadSuggestions();
+	});
 
 	let fileInput = $state<HTMLInputElement>();
 	let loggingByHand = $state(false);
@@ -218,6 +237,15 @@
 	<ul class="space-y-3" data-write-all>
 		{#each view.shown as p (p.id)}
 			<PrintCard {view} print={p} />
+			{#if suggestionOf.get(p.id)}
+				<li class="-mt-2">
+					<PrintSuggestionNote
+						suggestion={suggestionOf.get(p.id)!}
+						write
+						onchange={() => view.load()}
+					/>
+				</li>
+			{/if}
 		{/each}
 	</ul>
 	{#if view.next}
