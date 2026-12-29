@@ -425,7 +425,8 @@ describe('duplicating an order', () => {
 		});
 		render(Page);
 		const user = userEvent.setup();
-		await user.click(await screen.findByRole('button', { name: 'Duplicate' }));
+		await user.click(await screen.findByRole('button', { name: 'More actions' }));
+		await user.click(screen.getByRole('button', { name: 'Duplicate' }));
 		await waitFor(() =>
 			expect(asked.some((a) => a.method === 'POST' && a.path === '/orders/o1/duplicate')).toBe(true)
 		);
@@ -449,12 +450,62 @@ describe('the packing slip', () => {
 			return [];
 		});
 		const { unmount } = render(Page);
-		const link = await screen.findByRole('link', { name: 'Packing slip' });
+		await userEvent.click(await screen.findByRole('button', { name: 'More actions' }));
+		const link = screen.getByRole('link', { name: 'Packing slip' });
 		expect(link.getAttribute('href')).toBe('/shop/orders/slips?ids=o1');
 		unmount();
 		status = 'quote';
 		render(Page);
 		await screen.findByRole('link', { name: 'Quote' });
+		await userEvent.click(screen.getByRole('button', { name: 'More actions' }));
 		expect(screen.queryByRole('link', { name: 'Packing slip' })).toBeNull();
+	});
+});
+
+describe("what's printed, on the items", () => {
+	afterEach(() => {
+		session.user = null;
+		where.params.id = 'new';
+		vi.unstubAllGlobals();
+	});
+
+	it('marks pieces printed from the item, and leaves the form as it was', async () => {
+		where.params.id = 'o1';
+		session.user = { id: 'u1', username: 'me', role: 'admin' } as never;
+		const line = (printed: number) => ({
+			id: 'i1',
+			description: 'Dragon',
+			quantity: 3,
+			unit_price: 5,
+			plates: 1,
+			plates_printed: 0,
+			printed,
+			printed_by_hand: printed,
+			model_id: null,
+			filament_id: null,
+			filament_name: null,
+			color_hex: null,
+			taxable: true,
+			prints: []
+		});
+		const with_ = (printed: number) => ({
+			status: 200,
+			body: { ...order(2, 'printing'), items: [line(printed)], pieces: 3, printed }
+		});
+		const asked = fakeServer(({ method, path }) => {
+			if (method === 'GET' && path === '/orders/o1') return with_(0);
+			if (path === '/orders/o1/items/i1/printed') return with_(3);
+			if (path.startsWith('/settings')) return { default_currency: 'USD' };
+			return [];
+		});
+		render(Page);
+		await userEvent.click(await screen.findByRole('checkbox', { name: 'Dragon printed' }));
+		await waitFor(() =>
+			expect(asked.some((a) => a.path === '/orders/o1/items/i1/printed')).toBe(true)
+		);
+		// Once, on the item: there's no second list of it.
+		expect(await screen.findByText('Everything on this order is printed.')).toBeTruthy();
+		expect(screen.getAllByRole('checkbox', { name: 'Dragon printed' })).toHaveLength(1);
+		expect(screen.queryByText('Unsaved changes')).toBeNull();
 	});
 });
