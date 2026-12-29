@@ -181,7 +181,10 @@ async fn a_month_adds_up_by_who_collected_and_why() {
 
     let places = usd["places"].as_array().unwrap();
     // Sold with no address, so the place isn't known: a check says so.
-    let tx = places.iter().find(|p| p["name"] == "Sales tax").expect("Texas");
+    let tx = places
+        .iter()
+        .find(|p| p["name"] == "Sales tax")
+        .expect("Texas");
     assert_eq!(tx["region"], Value::Null);
     assert_eq!(amount(&tx["rate"]), 8.25);
     assert_eq!(amount(&tx["taxed"]), 64.45);
@@ -333,7 +336,11 @@ async fn taxed_sales_go_by_where_they_went() {
     let places = currency(&r, "USD")["places"].as_array().unwrap().clone();
     let tx = places
         .iter()
-        .find(|p| p["region"].as_str().is_some_and(|r| r.eq_ignore_ascii_case("TX")))
+        .find(|p| {
+            p["region"]
+                .as_str()
+                .is_some_and(|r| r.eq_ignore_ascii_case("TX"))
+        })
         .unwrap_or_else(|| panic!("{places:?}"));
     assert_eq!(tx["country"], "US", "{tx}");
     assert_eq!(amount(&tx["taxed"]), 100.0);
