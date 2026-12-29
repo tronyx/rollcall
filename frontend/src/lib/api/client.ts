@@ -98,6 +98,7 @@ import type {
 	NewCustomer,
 	NewAddress,
 	NewCredit,
+	TaxReport,
 	NewPayment,
 	NewPaymentMethod,
 	NewTaxRate,
@@ -1124,6 +1125,8 @@ export const api = {
 		request<Order>('PUT', `/orders/${id}/items/${itemId}/printed`, { pieces }),
 	addPayment: (id: string, body: NewPayment) =>
 		request<Order>('POST', `/orders/${id}/payments`, body),
+	taxReport: (from: string, to: string) =>
+		request<TaxReport>('GET', `/orders/tax-report?from=${from}&to=${to}`),
 	addCredit: (id: string, body: NewCredit) => request<Order>('POST', `/orders/${id}/credits`, body),
 	voidPayment: (id: string, paymentId: string) =>
 		request<Order>('POST', `/orders/${id}/payments/${paymentId}/void`),

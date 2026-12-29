@@ -3,6 +3,7 @@
 	// they sold, over a range of months.
 	import Notice from '#lib/components/Notice.svelte';
 	import PageTitle from '#lib/components/PageTitle.svelte';
+	import SalesTabs from '#lib/components/shop/SalesTabs.svelte';
 	import { resolve } from '$app/paths';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Order } from '#lib/api/types.ts';
@@ -100,6 +101,8 @@
 		{/each}
 	</div>
 </header>
+
+<SalesTabs on="sales" />
 
 {#if error}<div class="mb-3"><Notice kind="error">{error}</Notice></div>{/if}
 
