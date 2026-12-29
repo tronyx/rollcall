@@ -92,6 +92,8 @@ Under **Settings › Shop**, **Tax**, tick **Work out tax from saved rates**. Th
 
 A rate no order has used can be deleted. One that has been used is archived instead: new orders no longer offer it, and the orders that used it keep it.
 
+![Settings › Shop › Tax: tax worked out from saved rates, the country you're registered in, your tax ID, and an Austin, TX rate of 8.25% in three parts, with shipping taxed](images/tax-settings.png)
+
 ### An order's tax
 
 With tax on, a new order takes the rate its address suggests (or the pickup rate), and says when no saved rate covers the address. **Tax** on the order can also be:
@@ -104,6 +106,8 @@ With tax on, a new order takes the rate its address suggests (or the pickup rate
 Tax on shipping and Prices include tax can be turned on or off for one order, and an item's **Taxed** box leaves it out of the tax. The totals show the tax by name and rate, such as **Sales tax (8.25%)**, as the server works them out.
 
 An order keeps its own copy of its rate, so changing a saved rate changes no order. When the saved rate has changed since, the order says so, such as "Austin, TX is now 8.5%. This order uses 8.25%.", with **Use the new rate**. The order's **History** notes each change to its tax.
+
+![An order worked out at Austin's 8.25% sales tax, with a credit note for one dragon that was refunded: invoiced $69.77, comes to $51.87 now, nothing due](images/order-tax.png)
 
 ### Customers who don't pay tax
 
@@ -123,6 +127,8 @@ Once an order is invoiced, its prices, discount, shipping and tax stay as they w
 - the tax alone, such as for an exemption certificate that came late.
 
 The tax comes from the order's rate. Where you typed the order's tax, it's estimated, and you can say what it was. **Refund the money** records the refund in the same step, at most what was paid, so the balance stays right; untick it to only lower what the order comes to. Each credit note has a number of its own (CN-1, CN-2), a reason and a day, and a page that names the invoice, to print or download as a PDF. The invoice lists its credit notes, and the order's **History** shows each one.
+
+![Credit note CN-2 for invoice 7: one dragon taken back, $16.53 plus $1.37 sales tax, refunded to the card](images/credit-note.png)
 
 ## 🧾 What's printed
 
@@ -247,6 +253,8 @@ The **Tax** tab beside **Sales** adds up a period's tax: a month, a quarter or a
 - **Check these**: orders to look at before you file, each linked: tax typed by hand, no way to tell who collected the tax, no tax and no reason, taxed with no address, or cancelled with money still on it.
 
 Sales count on the day they were ordered, credit notes on their own day; quotes and cancelled orders are left out. **Download CSV** saves one row per sale and per credit note, for your accountant or a spreadsheet. Keep the CSV you file with: changing an old order changes its period. It's a report from the rates and choices you entered, not a tax return.
+
+![The tax report for December: the summary down to the tax to pay, taxed sales in Texas at 8.25%, and sales with no tax by reason](images/tax-report.png)
 
 ## 🔌 In the API
 
