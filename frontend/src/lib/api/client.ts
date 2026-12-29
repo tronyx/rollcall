@@ -96,6 +96,8 @@ import type {
 	Customer,
 	CustomerMatch,
 	NewCustomer,
+	NewProduct,
+	Product,
 	NewAddress,
 	NewCredit,
 	TaxReport,
@@ -1113,6 +1115,13 @@ export const api = {
 		request<void>('PUT', `/orders/print-suggestions/${printId}/not-for-order`, {
 			not_for_order: notForOrder
 		}),
+	products: () => request<Product[]>('GET', '/products'),
+	product: (id: string) => request<Product>('GET', `/products/${id}`),
+	createProduct: (body: NewProduct) => request<Product>('POST', '/products', body),
+	updateProduct: (id: string, body: NewProduct) => request<Product>('PUT', `/products/${id}`, body),
+	archiveProduct: (id: string) => request<Product>('POST', `/products/${id}/archive`),
+	unarchiveProduct: (id: string) => request<Product>('POST', `/products/${id}/unarchive`),
+	deleteProduct: (id: string) => request<void>('DELETE', `/products/${id}`),
 	customers: () => request<Customer[]>('GET', '/customers'),
 	customer: (id: string) => request<Customer>('GET', `/customers/${id}`),
 	/** Customers who may be the one described: the same email, phone or name. */

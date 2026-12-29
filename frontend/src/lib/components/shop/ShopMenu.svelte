@@ -24,6 +24,12 @@
 			on: (id) => id.startsWith('/shop/customers')
 		},
 		{
+			href: resolve('/shop/products'),
+			label: 'Products',
+			icon: 'cube',
+			on: (id) => id.startsWith('/shop/products')
+		},
+		{
 			href: resolve('/shop/sales'),
 			label: 'Sales report',
 			icon: 'chart',
