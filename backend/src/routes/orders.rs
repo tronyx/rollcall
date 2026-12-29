@@ -8,9 +8,10 @@ use crate::{
         EtsyConnect, EtsyConnectUrl, EtsyStatus, EtsySync, HistoryEntry, InvoiceEmailSettings,
         InvoiceSettings, KeepDocument, LinkOrderPrint, MarkPrinted, MergeCustomer, NewAddress,
         NewCredit, NewCustomer, NewOrder, NewPayment, NewPaymentMethod, NewShopMember, NewTaxRate,
-        NotSameCustomer, Order, OrderDocument, OrderFilter, OrderSettings, OrderTotals,
-        PaymentMethod, SaveEtsy, SetOrderStatus, ShopAccess, ShopInvitation, ShopInvite,
-        ShopMember, ShopRole, TaxRate, TaxReport, TaxReportQuery, TaxSettings, TotalsQuery, User,
+        NotForOrder, NotSameCustomer, Order, OrderDocument, OrderFilter, OrderSettings,
+        OrderTotals, PaymentMethod, PrintSuggestion, SaveEtsy, SetOrderStatus, ShopAccess,
+        ShopInvitation, ShopInvite, ShopMember, ShopRole, TaxRate, TaxReport, TaxReportQuery,
+        TaxSettings, TotalsQuery, User,
     },
     repo::orders,
 };
@@ -129,6 +130,9 @@ pub fn routes() -> OpenApiRouter<AppState> {
             .routes(routes!(history))
             .routes(routes!(refresh_details))
             .routes(routes!(link_print))
+            .routes(routes!(print_suggestions))
+            .routes(routes!(count_suggested))
+            .routes(routes!(not_for_order))
             .routes(routes!(mark_printed))
             .routes(routes!(unlink_print))
             .routes(routes!(customers, create_customer))
@@ -649,6 +653,57 @@ async fn history(
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<Vec<HistoryEntry>>> {
     Ok(Json(orders::order_history(&s.pool, shop.id(), id).await?))
+}
+
+#[utoipa::path(
+    get,
+    path = "/orders/print-suggestions",
+    summary = "Finished prints that look made for open orders",
+    description = "Each finished print of a model an open order still needs, not counted toward an \
+                   order yet nor marked not for one, with the order items counting it would count \
+                   toward: its queue entry's first, then the others due first.",
+    responses((status = 200, body = [PrintSuggestion])),
+)]
+async fn print_suggestions(
+    State(s): State<AppState>,
+    shop: InShop,
+) -> AppResult<Json<Vec<PrintSuggestion>>> {
+    Ok(Json(orders::print_suggestions(&s.pool, shop.id()).await?))
+}
+
+#[utoipa::path(
+    post,
+    path = "/orders/print-suggestions/{print_id}/count",
+    summary = "Count a print toward the orders it's suggested for",
+    description = "Counts it toward every order item of its suggestion at once, and gives what \
+                   it counted. 404 when it has no suggestion; 409 when it was counted meanwhile.",
+    responses((status = 200, body = PrintSuggestion)),
+)]
+async fn count_suggested(
+    State(s): State<AppState>,
+    shop: InShop,
+    Path(print_id): Path<Uuid>,
+) -> AppResult<Json<PrintSuggestion>> {
+    Ok(Json(
+        orders::count_suggested(&s.pool, shop.by()?, print_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/orders/print-suggestions/{print_id}/not-for-order",
+    summary = "Say a print isn't for an order",
+    description = "Stops suggesting it, or with `false`, suggests it again.",
+    responses((status = 204)),
+)]
+async fn not_for_order(
+    State(s): State<AppState>,
+    shop: InShop,
+    Path(print_id): Path<Uuid>,
+    Json(body): Json<NotForOrder>,
+) -> AppResult<StatusCode> {
+    orders::set_not_for_order(&s.pool, shop.by()?, print_id, body.not_for_order).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[utoipa::path(

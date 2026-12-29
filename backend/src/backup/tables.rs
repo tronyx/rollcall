@@ -695,6 +695,7 @@ pub const TABLES: &[Table] = &[
             ("skipped_grams", Kind::Dec),
             ("skipped_at", Kind::I32),
             ("printing_on", Kind::Uuid),
+            ("not_for_order", Kind::Bool),
         ],
     },
     Table {

@@ -115,6 +115,7 @@ import type {
 	OrderStatus,
 	NewOrder,
 	PlannedFilament,
+	PrintSuggestion,
 	QueueEntry,
 	NewQueueEntry,
 	UpdateQueueEntry,
@@ -1090,6 +1091,15 @@ export const api = {
 		}),
 	unlinkOrderPrint: (id: string, itemId: string, printId: string) =>
 		request<Order>('DELETE', `/orders/${id}/items/${itemId}/prints/${printId}`),
+	/** Finished prints that look made for open orders. */
+	printSuggestions: () => request<PrintSuggestion[]>('GET', '/orders/print-suggestions'),
+	/** Counts a print toward the orders it's suggested for; gives what it counted. */
+	countSuggested: (printId: string) =>
+		request<PrintSuggestion>('POST', `/orders/print-suggestions/${printId}/count`),
+	setNotForOrder: (printId: string, notForOrder: boolean) =>
+		request<void>('PUT', `/orders/print-suggestions/${printId}/not-for-order`, {
+			not_for_order: notForOrder
+		}),
 	customers: () => request<Customer[]>('GET', '/customers'),
 	customer: (id: string) => request<Customer>('GET', `/customers/${id}`),
 	/** Customers who may be the one described: the same email, phone or name. */

@@ -2343,6 +2343,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/orders/print-suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Finished prints that look made for open orders
+         * @description Each finished print of a model an open order still needs, not counted toward an order yet nor marked not for one, with the order items counting it would count toward: its queue entry's first, then the others due first.
+         */
+        get: operations["orders_print_suggestions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/print-suggestions/{print_id}/count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Count a print toward the orders it's suggested for
+         * @description Counts it toward every order item of its suggestion at once, and gives what it counted. 404 when it has no suggestion; 409 when it was counted meanwhile.
+         */
+        post: operations["orders_count_suggested"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/print-suggestions/{print_id}/not-for-order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Say a print isn't for an order
+         * @description Stops suggesting it, or with `false`, suggests it again.
+         */
+        put: operations["orders_not_for_order"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/orders/settings": {
         parameters: {
             query?: never;
@@ -7153,6 +7213,10 @@ export interface components {
             /** @description The changes on GitHub. */
             url: string;
         };
+        /** @description `PUT /api/orders/print-suggestions/{print_id}/not-for-order`. */
+        NotForOrder: {
+            not_for_order: boolean;
+        };
         /** @description `POST /api/customers/{id}/not-same`. */
         NotSameCustomer: {
             /**
@@ -8164,6 +8228,30 @@ export interface components {
             product_name: string | null;
             /** Format: double */
             remaining_weight_g: number;
+        };
+        /**
+         * @description A finished print that looks made for open orders: what counting it
+         *     would count, to do with one press.
+         */
+        PrintSuggestion: {
+            /** Format: date-time */
+            finished_at: string | null;
+            /** Format: uuid */
+            model_id: string;
+            /**
+             * @description The order items it would count toward, its queue entry's first,
+             *     then the others due first.
+             */
+            parts: components["schemas"]["SuggestedPart"][];
+            /**
+             * Format: int32
+             * @description The pieces it made: the print's, its queue entry's pieces a copy,
+             *     or 1.
+             */
+            pieces: number;
+            /** Format: uuid */
+            print_id: string;
+            print_name: string;
         };
         Printer: {
             /**
@@ -9491,6 +9579,22 @@ export interface components {
             planned_min: number | null;
             /** Format: int32 */
             temperature_c: number | null;
+        };
+        /** @description Pieces of a print to count toward one order item. */
+        SuggestedPart: {
+            customer_name: string | null;
+            description: string;
+            /** Format: uuid */
+            item_id: string;
+            /** Format: int32 */
+            number: number;
+            /** Format: uuid */
+            order_id: string;
+            /**
+             * Format: int32
+             * @description How many of the item, or with several plates to a piece, plates.
+             */
+            pieces: number;
         };
         /** @description The 409 of `POST /api/spools/{id}/tags`, for the API's description. */
         TagElsewhereAnswer: {
@@ -14776,6 +14880,75 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["OrderItems"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_print_suggestions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrintSuggestion"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_count_suggested: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                print_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrintSuggestion"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_not_for_order: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                print_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotForOrder"];
+            };
+        };
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };
