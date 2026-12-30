@@ -793,7 +793,7 @@
 								class="field mt-1 w-full"
 							/>
 							<datalist id="order-sources">
-								{#each ['Etsy', 'eBay', 'Shopify', 'Amazon Handmade', 'Facebook Marketplace', 'In person', 'Commission'] as s (s)}
+								{#each ['Etsy', 'WooCommerce', 'eBay', 'Shopify', 'Amazon Handmade', 'Facebook Marketplace', 'In person', 'Commission'] as s (s)}
 									<option value={s}></option>
 								{/each}
 							</datalist>

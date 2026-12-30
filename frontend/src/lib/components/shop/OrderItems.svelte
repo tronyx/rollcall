@@ -214,9 +214,9 @@
 											item.remember_product = on === kept ? undefined : on;
 										}}
 									/>
-									Use it for this Etsy listing's next orders
+									Use it for this listing's next orders
 								</label>
-								<Help id="order.remember" label="Use it for this Etsy listing's next orders" />
+								<Help id="order.remember" label="Use it for this listing's next orders" />
 							</span>
 						{/if}
 					</div>

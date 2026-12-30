@@ -656,7 +656,7 @@ describe("remembering an Etsy listing's product", () => {
 		remembered_option_id: null
 	};
 	const box = () =>
-		screen.queryByRole('checkbox', { name: /Use it for this Etsy listing/ }) as HTMLInputElement;
+		screen.queryByRole('checkbox', { name: /Use it for this listing/ }) as HTMLInputElement;
 	const sentItem = (asked: { method: string; body: unknown }[]) =>
 		(asked.find((a) => a.method === 'PUT')!.body as { items: Record<string, unknown>[] }).items[0];
 

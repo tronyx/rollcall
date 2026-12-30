@@ -237,7 +237,7 @@ impl Notifier {
         for o in orders::news(&self.pool, shop, since, crate::db::now()).await? {
             use orders::OrderNewsKind as K;
             let (key, event) = match o.what {
-                K::FromEtsy => ("onew", Event::EtsyOrder),
+                K::CameIn => ("onew", Event::EtsyOrder),
                 K::Due => ("odue", Event::OrderDue),
                 K::Late => ("olate", Event::OrderDue),
                 K::PaymentLate => ("opay", Event::PaymentLate),
