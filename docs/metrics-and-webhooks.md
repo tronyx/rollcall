@@ -63,11 +63,11 @@ More fields may be added later, so ignore the ones you don't know.
 | `drying_finished` | A drying run reached its planned time (a spool set to **Drying** without the Dry dialog gets a run of its filament's drying time) | `spool` | `Prusament ASA · Prusa Orange`, `4 h at 80°C are up` |
 | `maintenance_due` | A printer's maintenance task is due, or an item on a printer reached a replace-after limit | `equipment` | `Hardened steel nozzle`, `262 of 250 h` |
 | `equipment_low` | An item has fewer than its Keep at least | `equipment` | `Brass nozzle 0.4`, `1 left, keep 2` |
-| `etsy_order` | An order came in from Etsy or WooCommerce | `order` | `#12 · Pat Doe`, `42.50 USD, due 2026-12-12` |
+| `etsy_order` | An order came in from Etsy | `order` | `#12 · Pat Doe`, `42.50 USD, due 2026-12-12` |
 | `quote_accepted` | A customer accepted a quote through its link | `order` | `#12 · Pat Doe`, `42.50 USD, by Pat Doe` |
 | `order_due` | An open order is due, and again once it's late | `order` | `#12 · Pat Doe`, `due 2026-12-12` or `was due 2026-12-12` |
 | `payment_late` | An order isn't paid and its date to pay by has passed | `order` | `#12 · Pat Doe`, `30.00 USD was to be paid by 2026-12-20` |
-| `order_paid` | An order's payments cover its total (not for Etsy or WooCommerce orders) | `order` | `#12 · Pat Doe`, `42.50 USD` |
+| `order_paid` | An order's payments cover its total (not for Etsy orders) | `order` | `#12 · Pat Doe`, `42.50 USD` |
 | `order_status` | An order moved to another status | `order` | `#12 · Pat Doe`, `Ready → Shipped, by sam` |
 | `backup_failed` | A backup couldn't be made, didn't pass its check, or couldn't be copied to the remote storage (admins) | `backup` | `Automatic backup`, the error |
 | `backup_ok` | A backup was made, and passed its check and was copied where those are on (admins) | `backup` | `Backup`, `2026-12-05 03:00 UTC` |
