@@ -21,7 +21,7 @@ Under **Settings › Notifications**, add where Rollcall should tell you things,
 | **Maintenance due: a printer task, or a part to replace** | A printer's [maintenance](printers.md#-maintenance) task came due, or an item on a printer reached a limit you set for it (see [wear](printers.md#-wear-and-when-to-replace)). Told once, until you mark the task done or reset the item's counters | Yes |
 | **Nozzles, plates or other spares running low** | An item has fewer than its **Keep at least** (see [running low](printers.md#-running-low)). Told once, and again only after it has been back at its minimum | No |
 | **New online order** | An order came in from [Etsy](orders.md#-etsy) or [WooCommerce](orders.md#-woocommerce). Ones placed more than a week before they came in aren't told | Yes |
-| **Quote accepted** | A customer accepted a quote through the [link](orders.md#a-link-for-the-customer) you sent them | Yes |
+| **Quote accepted** | A customer accepted a quote through [the link you sent them](orders.md#a-link-for-the-customer) | Yes |
 | **Order due, or late** | An open order's due date has come, and again once it has passed | Yes |
 | **Payment late** | An order isn't paid, and the [date to pay by](orders.md#when-to-pay-by) has passed | Yes |
 | **Order paid** | An order's payments cover its total. Orders from Etsy and WooCommerce aren't told, as most come in paid | No |
