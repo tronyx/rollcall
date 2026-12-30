@@ -437,6 +437,7 @@ pub async fn add_credit(pool: &Db, by: By, id: Uuid, input: &NewCredit) -> AppRe
                 method,
                 credited_on,
                 note,
+                None,
             )
             .await?,
         )

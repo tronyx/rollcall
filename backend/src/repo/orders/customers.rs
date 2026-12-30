@@ -725,13 +725,43 @@ pub async fn customer_data(pool: &Db, me: Uuid, id: Uuid) -> AppResult<CustomerD
     };
     let mut orders = super::list(pool, me, &filter).await?;
     orders.sort_by_key(|o| (o.created_at, o.number));
-    let history = history::customer_entries(pool, me, id, None).await?;
+    orders.iter_mut().for_each(leave_out_costs);
+    let mut history = history::customer_entries(pool, me, id, None).await?;
+    history.retain_mut(says_more_than_costs);
     Ok(CustomerData {
         exported_at: Utc::now(),
         customer,
         orders,
         history,
     })
+}
+
+/// Takes what an order cost you, and made you, off the copy a customer gets.
+fn leave_out_costs(o: &mut Order) {
+    o.cost = None;
+    o.profit = None;
+    o.fees = Decimal::ZERO;
+    o.costs.clear();
+    o.postage = None;
+    o.labor_minutes = None;
+    o.labor_rate = None;
+    o.labor_cost = Decimal::ZERO;
+    for p in &mut o.payments {
+        p.fee = None;
+    }
+}
+
+/// Takes the same out of a history entry; false when it said nothing else.
+fn says_more_than_costs(e: &mut HistoryEntry) -> bool {
+    let Some(changes) = e.changes.as_object_mut() else {
+        return true;
+    };
+    let had = changes.len();
+    changes.retain(|k, _| {
+        !["fee", "costs", "postage", "labor_minutes", "labor_rate"].contains(&k.as_str())
+    });
+    // A corrected fee also says which payment it was, by its amount.
+    changes.len() == had || changes.keys().any(|k| k != "amount")
 }
 
 /// What an erased customer is called from then on.

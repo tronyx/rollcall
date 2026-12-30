@@ -249,6 +249,7 @@ pub const TABLES: &[Table] = &[
             ("invoice_reply_to", Kind::Text),
             ("invoice_email_subject", Kind::Text),
             ("invoice_email_message", Kind::Text),
+            ("labor_per_hour", Kind::Dec),
             ("share_filaments", Kind::Bool),
             ("stocktake_flag_months", Kind::I32),
             ("tax_enabled", Kind::Bool),
@@ -973,6 +974,8 @@ pub const TABLES: &[Table] = &[
             ("on_invoices", Kind::Bool),
             ("sort_order", Kind::I32),
             ("created_at", Kind::Time),
+            ("fee_pct", Kind::Dec),
+            ("fee_flat", Kind::Dec),
         ],
     },
     Table {
@@ -1159,6 +1162,19 @@ pub const TABLES: &[Table] = &[
             ("tax_included", Kind::Dec),
             ("tax_mode", Kind::Text),
             ("tax_collected_by", Kind::Text),
+            ("postage", Kind::Dec),
+            ("labor_minutes", Kind::I32),
+            ("labor_rate", Kind::Dec),
+        ],
+    },
+    Table {
+        name: "order_costs",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("order_id", Kind::Uuid),
+            ("sort_order", Kind::I32),
+            ("label", Kind::Text),
+            ("amount", Kind::Dec),
         ],
     },
     Table {
@@ -1174,6 +1190,7 @@ pub const TABLES: &[Table] = &[
             ("kind", Kind::Text),
             ("voided_at", Kind::Time),
             ("voided_by", Kind::Uuid),
+            ("fee", Kind::Dec),
         ],
     },
     Table {

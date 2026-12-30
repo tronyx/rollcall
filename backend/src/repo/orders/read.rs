@@ -47,6 +47,11 @@ struct OrderRow {
     tracking: Option<String>,
     notes: Option<String>,
     invoice_note: Option<String>,
+    #[sqlx(try_from = "OptDec")]
+    postage: Option<Decimal>,
+    labor_minutes: Option<i32>,
+    #[sqlx(try_from = "OptDec")]
+    labor_rate: Option<Decimal>,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
     version: i32,
@@ -114,6 +119,8 @@ struct PaymentRow {
     note: Option<String>,
     voided_at: Option<DateTime<Utc>>,
     voided_by: Option<String>,
+    #[sqlx(try_from = "OptDec")]
+    fee: Option<Decimal>,
 }
 
 impl PaymentRow {
@@ -129,6 +136,7 @@ impl PaymentRow {
                 note: self.note,
                 voided_at: self.voided_at,
                 voided_by: self.voided_by,
+                fee: self.fee,
             },
         )
     }
@@ -209,7 +217,7 @@ pub(super) async fn load(pool: &Db, me: Uuid, only: &[Uuid]) -> AppResult<Vec<Or
                o.external_ref, o.currency, o.discount, o.shipping, o.tax, o.tax_included,
                o.tax_mode, o.tax_collected_by, o.ordered_on,
                o.due_date, o.delivery_method, o.paid_at, o.shipped_at, o.archived_at, o.carrier, o.tracking, o.notes,
-               o.invoice_note, o.created_at, o.updated_at, o.version
+               o.invoice_note, o.postage, o.labor_minutes, o.labor_rate, o.created_at, o.updated_at, o.version
         FROM orders o
         LEFT JOIN customers c ON c.id = o.customer_id
         WHERE o.owner_id = $1 AND {ORDERS}
@@ -392,7 +400,7 @@ pub(super) async fn load(pool: &Db, me: Uuid, only: &[Uuid]) -> AppResult<Vec<Or
         .all::<PaymentRow>(orders_query(
             r#"
         SELECT p.order_id, p.id, coalesce(p.kind, 'payment') AS kind, p.amount, p.method,
-               p.paid_on, p.note, p.voided_at, u.username AS voided_by
+               p.paid_on, p.note, p.voided_at, u.username AS voided_by, p.fee
         FROM order_payments p
         JOIN orders o ON o.id = p.order_id
         LEFT JOIN users u ON u.id = p.voided_by
@@ -410,6 +418,7 @@ pub(super) async fn load(pool: &Db, me: Uuid, only: &[Uuid]) -> AppResult<Vec<Or
     }
 
     let mut credits_by_order = credits::of_orders(pool, me, only).await?;
+    let mut costs_by_order = costs::of_orders(pool, me, only).await?;
 
     let addresses: HashMap<Uuid, Address> = addresses_of(pool, me, None, only, true)
         .await?
@@ -531,12 +540,12 @@ pub(super) async fn load(pool: &Db, me: Uuid, only: &[Uuid]) -> AppResult<Vec<Or
         let tax_included = r.tax_included.unwrap_or_default();
         let tax_details = copies.remove(&r.id);
         // What the items earned leaves out the tax inside their prices.
-        let items_tax = tax_included
-            - tax_details
-                .as_ref()
-                .filter(|d| d.prices_include)
-                .and_then(|d| d.shipping_tax)
-                .unwrap_or_default();
+        let shipping_tax = tax_details
+            .as_ref()
+            .filter(|d| d.prices_include)
+            .and_then(|d| d.shipping_tax)
+            .unwrap_or_default();
+        let items_tax = tax_included - shipping_tax;
         let payments = payments_by_order.remove(&r.id).unwrap_or_default();
         // Paid less refunded, leaving out what was voided.
         let amount_paid: Decimal = payments
@@ -547,6 +556,20 @@ pub(super) async fn load(pool: &Db, me: Uuid, only: &[Uuid]) -> AppResult<Vec<Or
                 PaymentKind::Refund => -p.amount,
             })
             .sum();
+        let fees: Decimal = payments
+            .iter()
+            .filter(|p| p.voided_at.is_none())
+            .filter_map(|p| p.fee)
+            .sum();
+        let costs = costs_by_order.remove(&r.id).unwrap_or_default();
+        let labor_cost = costs::labor(r.labor_minutes, r.labor_rate);
+        let besides = fees + labor_cost + costs.iter().map(|c| c.amount).sum::<Decimal>();
+        // What sending it made or lost, once what it cost is known. Until
+        // then the shipping charged is taken to have gone on sending it.
+        let sent = r
+            .postage
+            .map(|p| r.shipping - shipping_tax - p)
+            .unwrap_or_default();
         let credits = credits_by_order.remove(&r.id).unwrap_or_default();
         let credited: Decimal = credits.iter().map(|c| c.money).sum();
         let net_total = total - credited;
@@ -556,7 +579,13 @@ pub(super) async fn load(pool: &Db, me: Uuid, only: &[Uuid]) -> AppResult<Vec<Or
             .and_then(|a| addresses.get(&a).cloned());
         let customer_details = details(&r, address.as_ref(), billing_address.as_ref());
         out.push(Order {
-            profit: cost.map(|c| subtotal - r.discount - items_tax - c),
+            profit: cost.map(|c| subtotal - r.discount - items_tax - c - besides + sent),
+            fees,
+            costs,
+            postage: r.postage,
+            labor_minutes: r.labor_minutes,
+            labor_rate: r.labor_rate,
+            labor_cost,
             id: r.id,
             number: r.number,
             invoice_number: r.invoice_number,

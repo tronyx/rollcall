@@ -17,6 +17,7 @@ const pay = (p: Partial<Payment>): Payment => ({
 	note: null,
 	voided_at: null,
 	voided_by: null,
+	fee: null,
 	...p
 });
 
