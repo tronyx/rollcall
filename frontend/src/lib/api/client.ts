@@ -95,6 +95,7 @@ import type {
 	NewProject,
 	Customer,
 	CustomerMatch,
+	CustomersImported,
 	NewCustomer,
 	NewProduct,
 	Product,
@@ -1149,6 +1150,9 @@ export const api = {
 				Object.entries(q).filter((e): e is [string, string] => !!e[1])
 			)}`
 		),
+	/** Adds many at once; with `check`, only says what would happen. */
+	importCustomers: (customers: NewCustomer[], check: boolean) =>
+		request<CustomersImported>('POST', '/customers/import', { customers, check }),
 	createCustomer: (body: NewCustomer) => request<Customer>('POST', '/customers', body),
 	updateCustomer: (id: string, body: NewCustomer) =>
 		request<Customer>('PUT', `/customers/${id}`, body),

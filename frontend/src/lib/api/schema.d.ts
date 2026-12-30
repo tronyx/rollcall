@@ -689,6 +689,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/customers/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add many customers at once
+         * @description All or none: one that's wrong adds nobody, and the answer says which. One already there is left out and listed: a customer with the same email; for one without an email, the same name and phone number; with neither, the same name. With `check`, nothing is saved and the answer says what would happen. At most 5000 customers and 10 MB.
+         */
+        post: operations["orders_import_customers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/customers/matches": {
         parameters: {
             query?: never;
@@ -5597,6 +5617,13 @@ export interface components {
          * @enum {string}
          */
         CustomerTaxStatus: "taxable" | "exempt" | "reverse_charge";
+        /** @description What an import of customers did, or with `check` would do. */
+        CustomersImported: {
+            /** @description How many were added. */
+            created: number;
+            /** @description The ones left out because they're there already. */
+            skipped: components["schemas"]["SkippedCustomer"][];
+        };
         /**
          * @description How an order reaches its customer.
          * @enum {string}
@@ -6305,6 +6332,13 @@ export interface components {
             spool_id: string | null;
             /** Format: double */
             temperature_c: number | null;
+        };
+        /** @description `POST /api/customers/import`: many customers at once. */
+        ImportCustomers: {
+            /** @description Only say what would happen: nothing is saved. */
+            check?: boolean;
+            /** @description At most 5000, each as when adding one. */
+            customers: components["schemas"]["NewCustomer"][];
         };
         /**
          * @description `GET /api/admin/integrations`: the mail server and MQTT broker, without
@@ -9979,6 +10013,22 @@ export interface components {
          * @enum {string}
          */
         ShopRole: "owner" | "staff" | "viewer";
+        /** @description One an import left out. */
+        SkippedCustomer: {
+            /**
+             * Format: uuid
+             * @description The customer they are; null for one earlier in the same list.
+             */
+            customer_id: string | null;
+            name: string;
+            /**
+             * @description What is the same: `email`; without an email, `phone` (their name and
+             *     phone); with neither, `name`.
+             */
+            on: string;
+            /** @description Which one in the list, counting from 1. */
+            row: number;
+        };
         SlicedFilament: {
             color_hex: string | null;
             filament_type: string | null;
@@ -12534,6 +12584,31 @@ export interface operations {
                 };
                 content: {
                     "text/csv": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_import_customers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportCustomers"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomersImported"];
                 };
             };
             default: components["responses"]["Error"];

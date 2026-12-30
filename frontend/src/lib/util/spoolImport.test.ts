@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { convert, detect, guessMapping, parseCsv, readFile, toCsv } from './spoolImport.ts';
+import { convert, detect, guessMapping, toCsv } from './spoolImport.ts';
+import { parseCsv, readFile } from './tableFile.ts';
 
 const SPOOLMAN_CSV = [
 	'archived,comment,filament.color_hex,filament.diameter,filament.material,filament.multi_color_hexes,filament.name,filament.price,filament.spool_weight,filament.vendor.empty_spool_weight,filament.vendor.name,filament.weight,id,initial_weight,location,lot_nr,price,spool_weight,used_weight',

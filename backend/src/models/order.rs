@@ -230,6 +230,38 @@ pub struct NewCustomer {
     pub payment_days: Option<Option<i32>>,
 }
 
+/// `POST /api/customers/import`: many customers at once.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct ImportCustomers {
+    /// At most 5000, each as when adding one.
+    pub customers: Vec<NewCustomer>,
+    /// Only say what would happen: nothing is saved.
+    #[serde(default)]
+    pub check: bool,
+}
+
+/// What an import of customers did, or with `check` would do.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct CustomersImported {
+    /// How many were added.
+    pub created: usize,
+    /// The ones left out because they're there already.
+    pub skipped: Vec<SkippedCustomer>,
+}
+
+/// One an import left out.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct SkippedCustomer {
+    /// Which one in the list, counting from 1.
+    pub row: usize,
+    pub name: String,
+    /// What is the same: `email`; without an email, `phone` (their name and
+    /// phone); with neither, `name`.
+    pub on: String,
+    /// The customer they are; null for one earlier in the same list.
+    pub customer_id: Option<Uuid>,
+}
+
 /// `GET /api/customers/{id}/export`: everything kept about a customer, to
 /// give them when they ask.
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
