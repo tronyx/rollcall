@@ -11,9 +11,10 @@ use crate::{
         NewCustomer, NewOrder, NewPackage, NewParcels, NewPayment, NewPaymentMethod, NewShopMember,
         NewTaxRate, NotForOrder, NotSameCustomer, Order, OrderBoard, OrderBoardQuery,
         OrderDocument, OrderFilter, OrderSettings, OrderTotals, OrdersImported, Package,
-        PaymentMethod, PrintSuggestion, SaveEtsy, SetOrderCosts, SetOrderStatus, SetPaymentFee,
-        ShopAccess, ShopCosts, ShopInvitation, ShopInvite, ShopMember, ShopRole, StockPieces,
-        TaxRate, TaxReport, TaxReportQuery, TaxSettings, TotalsQuery, User,
+        PaymentMethod, PrintSuggestion, SaveEtsy, SaveWoo, SetOrderCosts, SetOrderStatus,
+        SetPaymentFee, ShopAccess, ShopCosts, ShopInvitation, ShopInvite, ShopMember, ShopRole,
+        StockPieces, TaxRate, TaxReport, TaxReportQuery, TaxSettings, TotalsQuery, User, WooStatus,
+        WooSync,
     },
     repo::orders,
 };
@@ -200,6 +201,8 @@ fn money_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(etsy_connect))
         .routes(routes!(etsy_callback))
         .routes(routes!(etsy_sync))
+        .routes(routes!(woo_status, save_woo, remove_woo))
+        .routes(routes!(woo_sync))
 }
 
 #[utoipa::path(
@@ -1910,5 +1913,66 @@ async fn etsy_sync(State(s): State<AppState>, shop: InShop) -> AppResult<Json<Et
         added,
         updated,
         status,
+    }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/orders/woocommerce",
+    summary = "Your WooCommerce store, and how reading its orders last went",
+    responses((status = 200, body = WooStatus)),
+)]
+async fn woo_status(State(s): State<AppState>, shop: InShop) -> AppResult<Json<WooStatus>> {
+    Ok(Json(crate::repo::woo::status(&s.pool, shop.id()).await?))
+}
+
+#[utoipa::path(
+    put,
+    path = "/orders/woocommerce",
+    summary = "Save your WooCommerce store's address and a key to it",
+    description = "The key is made in WooCommerce › Settings › Advanced › REST API, with Read \
+                   permission. It's tried at the store before it's saved. Another store needs \
+                   its own key.",
+    request_body = SaveWoo,
+    responses((status = 200, body = WooStatus)),
+)]
+async fn save_woo(
+    State(s): State<AppState>,
+    shop: InShop,
+    Json(body): Json<SaveWoo>,
+) -> AppResult<Json<WooStatus>> {
+    let me = shop.owner()?;
+    Ok(Json(crate::woo::save(&s.pool, me, &body).await?))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/orders/woocommerce",
+    summary = "Forget your WooCommerce store and the key to it",
+    description = "The orders that came from it stay.",
+    responses((status = 204)),
+)]
+async fn remove_woo(State(s): State<AppState>, shop: InShop) -> AppResult<StatusCode> {
+    let me = shop.owner()?;
+    crate::repo::woo::delete(&s.pool, me).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    post,
+    path = "/orders/woocommerce/sync",
+    summary = "Read your WooCommerce orders now",
+    description = "New orders come in with their customer and addresses; orders paid, completed \
+                   or cancelled at the store move on. It also happens every 15 minutes. Nothing \
+                   is changed at the store.",
+    responses((status = 200, body = WooSync)),
+)]
+async fn woo_sync(State(s): State<AppState>, shop: InShop) -> AppResult<Json<WooSync>> {
+    let me = shop.writer()?;
+    let (added, updated) = crate::woo::sync(&s.pool, &s.events, me).await?;
+    Ok(Json(WooSync {
+        added,
+        updated,
+        status: crate::repo::woo::status(&s.pool, me).await?,
     }))
 }

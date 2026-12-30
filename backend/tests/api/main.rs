@@ -72,6 +72,7 @@ mod tax;
 mod tax_orders;
 mod tax_report;
 mod tunnel;
+mod woo;
 
 /// A copy of the MySQL template is the same as the template, which is a
 /// database migrated the usual way: the same tables, each made the same way,

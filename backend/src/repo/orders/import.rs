@@ -180,12 +180,12 @@ pub async fn import_orders(pool: &Db, by: By, input: &ImportOrders) -> AppResult
     let source = text(Some(&input.source), "where they came from", 200)?.ok_or_else(|| {
         AppError::BadRequest("say where the orders came from, such as Shopify".into())
     })?;
-    // Spelled as Etsy's own orders are, so reading Etsy finds these too.
-    let source = if source.eq_ignore_ascii_case(crate::etsy::SOURCE) {
-        crate::etsy::SOURCE.into()
-    } else {
-        source
-    };
+    // Spelled as Etsy's and WooCommerce's own orders are, so reading them
+    // finds these too.
+    let source = [crate::etsy::SOURCE, crate::woo::SOURCE]
+        .into_iter()
+        .find(|s| source.eq_ignore_ascii_case(s))
+        .map_or(source, Into::into);
     if input.orders.is_empty() {
         return Err(AppError::BadRequest("there are no orders to add".into()));
     }

@@ -42,6 +42,15 @@ impl By {
             via: Some(crate::etsy::SOURCE),
         }
     }
+
+    /// A change WooCommerce brought into the shop.
+    pub fn woo(shop: Uuid) -> Self {
+        Self {
+            shop,
+            actor: None,
+            via: Some(crate::woo::SOURCE),
+        }
+    }
 }
 
 /// Keeps one change. `changes` holds each field's `[before, after]`.
