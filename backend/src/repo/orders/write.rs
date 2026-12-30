@@ -66,6 +66,39 @@ fn clean_item(i: &NewOrderLine) -> AppResult<CleanItem> {
     })
 }
 
+/// What [`write`] would refuse in a new order whose tax is typed, found
+/// without touching the database.
+pub(super) fn check_new(o: &NewOrder) -> AppResult<()> {
+    if o.items.is_empty() {
+        return Err(AppError::BadRequest("it has no items".into()));
+    }
+    if o.items.len() > MAX_ITEMS {
+        return Err(AppError::BadRequest(format!(
+            "an order holds at most {MAX_ITEMS} items"
+        )));
+    }
+    let items: Vec<CleanItem> = o.items.iter().map(clean_item).collect::<AppResult<_>>()?;
+    let subtotal: Decimal = items
+        .iter()
+        .map(|i| Decimal::from(i.quantity) * i.unit_price)
+        .sum();
+    let shipping = money(o.shipping, "shipping")?;
+    let tax = money(o.tax.unwrap_or_default(), "tax")?;
+    if money(o.discount, "a discount")? > subtotal + shipping + tax {
+        return Err(AppError::BadRequest(
+            "the discount is more than the order comes to".into(),
+        ));
+    }
+    if let Some(c) = o.currency.as_deref().filter(|c| !c.trim().is_empty()) {
+        currency(c)?;
+    }
+    text(o.external_ref.as_deref(), "its number", 200)?;
+    text(o.carrier.as_deref(), "the carrier", 100)?;
+    text(o.tracking.as_deref(), "the tracking number", 200)?;
+    text(o.notes.as_deref(), "notes", 5000)?;
+    Ok(())
+}
+
 /// Fails unless `id` is a row of yours in `table`.
 pub(super) async fn yours(
     tx: &mut Tx,

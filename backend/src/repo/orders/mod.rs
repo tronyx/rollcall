@@ -74,6 +74,7 @@ mod details;
 mod documents;
 mod duplicate;
 mod history;
+mod import;
 mod invoice_numbers;
 mod lists;
 mod members;
@@ -100,6 +101,7 @@ pub use documents::{
 };
 pub use duplicate::duplicate;
 pub use history::{By, customer_history, order_history};
+pub use import::{import_customers, import_orders};
 pub(crate) use invoice_numbers::number_missing;
 pub use lists::*;
 pub use members::*;

@@ -6,13 +6,14 @@ use crate::{
     models::{
         Customer, CustomerData, CustomerMatch, CustomerMatchQuery, CustomersImported, EmailInvoice,
         EtsyCallback, EtsyConnect, EtsyConnectUrl, EtsyStatus, EtsySync, HistoryEntry,
-        ImportCustomers, InvoiceEmailSettings, InvoiceSettings, ItemSuggestion, KeepDocument,
-        LinkOrderPrint, MarkPrinted, MergeCustomer, NewAddress, NewCredit, NewCustomer, NewOrder,
-        NewPayment, NewPaymentMethod, NewShopMember, NewTaxRate, NotForOrder, NotSameCustomer,
-        Order, OrderBoard, OrderBoardQuery, OrderDocument, OrderFilter, OrderSettings, OrderTotals,
-        PaymentMethod, PrintSuggestion, SaveEtsy, SetOrderCosts, SetOrderStatus, SetPaymentFee,
-        ShopAccess, ShopCosts, ShopInvitation, ShopInvite, ShopMember, ShopRole, StockPieces,
-        TaxRate, TaxReport, TaxReportQuery, TaxSettings, TotalsQuery, User,
+        ImportCustomers, ImportOrders, InvoiceEmailSettings, InvoiceSettings, ItemSuggestion,
+        KeepDocument, LinkOrderPrint, MarkPrinted, MergeCustomer, NewAddress, NewCredit,
+        NewCustomer, NewOrder, NewPayment, NewPaymentMethod, NewShopMember, NewTaxRate,
+        NotForOrder, NotSameCustomer, Order, OrderBoard, OrderBoardQuery, OrderDocument,
+        OrderFilter, OrderSettings, OrderTotals, OrdersImported, PaymentMethod, PrintSuggestion,
+        SaveEtsy, SetOrderCosts, SetOrderStatus, SetPaymentFee, ShopAccess, ShopCosts,
+        ShopInvitation, ShopInvite, ShopMember, ShopRole, StockPieces, TaxRate, TaxReport,
+        TaxReportQuery, TaxSettings, TotalsQuery, User,
     },
     repo::orders,
 };
@@ -140,6 +141,7 @@ fn settings_routes() -> OpenApiRouter<AppState> {
 fn order_routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::default()
         .routes(routes!(list, create))
+        .routes(routes!(import_orders).layer(DefaultBodyLimit::max(10 * 1024 * 1024)))
         .routes(routes!(board))
         .routes(routes!(item_suggestions))
         .routes(routes!(show, update))
@@ -1098,6 +1100,28 @@ async fn create_customer(
     Ok((
         StatusCode::CREATED,
         Json(orders::create_customer(&s.pool, me, &body).await?),
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/orders/import",
+    summary = "Add many orders at once",
+    description = "All or none: one that's wrong adds nothing, and the answer says which. An \
+                   order whose number is there already from the same `source` is left out and \
+                   listed. Customers are added unless they're there already (see \
+                   `POST /api/customers/import`), and so are addresses. Orders are numbered \
+                   from the oldest. With `check`, nothing is saved and the answer says what \
+                   would happen. At most 1000 orders and 10 MB.",
+    responses((status = 200, body = OrdersImported)),
+)]
+async fn import_orders(
+    State(s): State<AppState>,
+    shop: InShop,
+    Json(body): Json<ImportOrders>,
+) -> AppResult<Json<OrdersImported>> {
+    Ok(Json(
+        orders::import_orders(&s.pool, shop.by()?, &body).await?,
     ))
 }
 

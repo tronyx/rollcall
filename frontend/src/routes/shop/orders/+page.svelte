@@ -3,6 +3,7 @@
 	import LoadMore from '#lib/components/LoadMore.svelte';
 	import TellCustomer from '#lib/components/shop/TellCustomer.svelte';
 	import { sendAll } from '#lib/util/statusEmail.ts';
+	import OrderImportDialog from '#lib/components/shop/OrderImportDialog.svelte';
 	import ShipSeveral from '#lib/components/shop/ShipSeveral.svelte';
 	import PageTitle from '#lib/components/PageTitle.svelte';
 	import { resolve } from '$app/paths';
@@ -190,6 +191,7 @@
 		picked.length > 0 && picked.every((o) => nextStep(o)?.status === 'shipped')
 	);
 	let shippingNow = $state(false);
+	let importing = $state(false);
 	let telling = $state<TellCustomer>();
 
 	function itemsLine(o: Order): string {
@@ -208,6 +210,9 @@
 	<PageTitle eyebrow="Shop" title="Orders" />
 	<div class="flex flex-wrap gap-2">
 		{#if canWorkShop()}
+			<button type="button" class="btn-outline" data-write onclick={() => (importing = true)}>
+				Import
+			</button>
 			<a href={resolve('/shop/orders/[id]', { id: 'new' })} class="btn-primary" data-write>
 				+ New order
 			</a>
@@ -326,7 +331,8 @@
 			<p class="font-semibold">No orders yet</p>
 			<p class="mt-1 text-sm text-slate-600 dark:text-slate-300" data-write>
 				Add one for each sale: who it's for, what to print, and what it costs. Link the prints you
-				make for it to see what it cost you and what you made.
+				make for it to see what it cost you and what you made. Import brings in the orders you have
+				from another shop's file.
 			</p>
 		</div>
 	{:else if !shown.length}
@@ -560,4 +566,8 @@
 			/>
 		{/if}
 	{/if}
+{/if}
+
+{#if canWorkShop()}
+	<OrderImportDialog bind:open={importing} onimported={refresh} />
 {/if}

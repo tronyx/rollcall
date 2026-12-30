@@ -2,10 +2,7 @@
 
 use super::{By, history, *};
 use crate::db::insert_ignore;
-use crate::models::{
-    CustomerTax, CustomerTaxStatus, CustomersImported, ExemptReason, ImportCustomers,
-    SkippedCustomer,
-};
+use crate::models::{CustomerTax, CustomerTaxStatus, ExemptReason};
 
 #[derive(sqlx::FromRow)]
 struct CustomerRow {
@@ -392,13 +389,13 @@ async fn with_orders(
         .collect())
 }
 
-struct CleanCustomer {
-    name: String,
+pub(super) struct CleanCustomer {
+    pub(super) name: String,
     /// None keeps the kind and company a customer has.
     kind: Option<CustomerKind>,
     company: Option<String>,
-    email: Option<String>,
-    phone: Option<String>,
+    pub(super) email: Option<String>,
+    pub(super) phone: Option<String>,
     notes: Option<String>,
     /// None keeps the tags a customer has.
     tags: Option<Vec<String>>,
@@ -552,7 +549,7 @@ pub async fn create_customer(pool: &Db, me: Uuid, input: &NewCustomer) -> AppRes
 }
 
 /// A customer to add and their addresses, checked.
-fn clean_new(input: &NewCustomer) -> AppResult<(CleanCustomer, Vec<CleanAddress>)> {
+pub(super) fn clean_new(input: &NewCustomer) -> AppResult<(CleanCustomer, Vec<CleanAddress>)> {
     let c = clean_customer(input)?;
     let addresses = input
         .addresses
@@ -562,104 +559,8 @@ fn clean_new(input: &NewCustomer) -> AppResult<(CleanCustomer, Vec<CleanAddress>
     Ok((c, addresses))
 }
 
-/// The most customers one import takes.
-const MAX_IMPORT: usize = 5000;
-
-/// Who a customer is to an import: by their email; without one, by their
-/// name and phone; with neither, by their name. One with an email is never
-/// matched by anything else, so a namesake isn't left out.
-fn import_key(
-    name: &str,
-    email: Option<&str>,
-    phone: Option<&str>,
-) -> (&'static str, String, String) {
-    let name = name
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_lowercase();
-    if let Some(e) = email_key(email) {
-        ("email", e, String::new())
-    } else if let Some(p) = phone_key(phone) {
-        ("phone", p, name)
-    } else {
-        ("name", name, String::new())
-    }
-}
-
-/// Adds many customers, or with `check` only says what would happen. Ones
-/// already there are left out and listed; one that's wrong adds none.
-pub async fn import_customers(
-    pool: &Db,
-    me: Uuid,
-    input: &ImportCustomers,
-) -> AppResult<CustomersImported> {
-    if input.customers.is_empty() {
-        return Err(AppError::BadRequest("there are no customers to add".into()));
-    }
-    if input.customers.len() > MAX_IMPORT {
-        return Err(AppError::BadRequest(format!(
-            "an import takes at most {MAX_IMPORT} customers; split the file"
-        )));
-    }
-    // Everyone there, by each way a row may name them.
-    let mut seen: HashMap<(&'static str, String, String), Option<Uuid>> = HashMap::new();
-    let there: Vec<(Uuid, String, Option<String>, Option<String>)> = pool
-        .all(
-            q("SELECT id, name, email, phone FROM customers WHERE owner_id = $1 ORDER BY id")
-                .bind(me),
-        )
-        .await?;
-    for (id, name, email, phone) in &there {
-        for key in [
-            import_key(name, email.as_deref(), phone.as_deref()),
-            import_key(name, None, phone.as_deref()),
-            import_key(name, None, None),
-        ] {
-            seen.entry(key).or_insert(Some(*id));
-        }
-    }
-    let mut add = vec![];
-    let mut skipped = vec![];
-    for (i, c) in input.customers.iter().enumerate() {
-        let (c, addresses) = clean_new(c).map_err(|e| match e {
-            AppError::BadRequest(m) => {
-                let name = [Some(c.name.as_str()), c.company.as_deref()]
-                    .into_iter()
-                    .flatten()
-                    .map(str::trim)
-                    .find(|n| !n.is_empty())
-                    .map(|n| format!(" ({})", n.chars().take(60).collect::<String>()))
-                    .unwrap_or_default();
-                AppError::BadRequest(format!("customer {}{name}: {m}", i + 1))
-            }
-            e => e,
-        })?;
-        let key = import_key(&c.name, c.email.as_deref(), c.phone.as_deref());
-        if let Some(id) = seen.get(&key) {
-            skipped.push(SkippedCustomer {
-                row: i + 1,
-                name: c.name,
-                on: key.0.into(),
-                customer_id: *id,
-            });
-            continue;
-        }
-        seen.insert(key, None);
-        add.push((c, addresses));
-    }
-    let created = add.len();
-    if !input.check {
-        let mut tx = pool.begin().await?;
-        for (c, addresses) in add {
-            insert_customer(&mut tx, me, c, addresses).await?;
-        }
-        tx.commit().await?;
-    }
-    Ok(CustomersImported { created, skipped })
-}
-
-async fn insert_customer(
+/// Adds a checked customer with their addresses; returns their id.
+pub(super) async fn insert_customer(
     tx: &mut Tx,
     me: Uuid,
     c: CleanCustomer,
@@ -1167,7 +1068,7 @@ pub(super) async fn addresses_of(
     Ok(list)
 }
 
-struct CleanAddress {
+pub(super) struct CleanAddress {
     label: String,
     recipient: Option<String>,
     line1: String,
@@ -1226,7 +1127,59 @@ pub async fn add_address(
     customer(pool, me, customer_id).await
 }
 
-async fn insert_address(tx: &mut Tx, customer_id: Uuid, a: CleanAddress) -> AppResult<()> {
+/// The customer's address that is the same line for line, whatever its name
+/// and case, or else `a` added to them, named apart from their others.
+pub(super) async fn same_or_new_address(
+    tx: &mut Tx,
+    customer_id: Uuid,
+    mut a: CleanAddress,
+) -> AppResult<Uuid> {
+    #[derive(sqlx::FromRow)]
+    struct There {
+        id: Uuid,
+        label: String,
+        recipient: Option<String>,
+        line1: String,
+        line2: Option<String>,
+        city: Option<String>,
+        region: Option<String>,
+        postal_code: Option<String>,
+        country: Option<String>,
+    }
+    let there: Vec<There> = tx
+        .all(
+            q(
+                "SELECT id, label, recipient, line1, line2, city, region, postal_code, country \
+                 FROM customer_addresses WHERE customer_id = $1 ORDER BY created_at, id",
+            )
+            .bind(customer_id),
+        )
+        .await?;
+    let eq = |x: Option<&str>, y: Option<&str>| {
+        x.unwrap_or_default().trim().to_lowercase() == y.unwrap_or_default().trim().to_lowercase()
+    };
+    let same = there.iter().find(|t| {
+        eq(Some(&t.line1), Some(&a.line1))
+            && eq(t.line2.as_deref(), a.line2.as_deref())
+            && eq(t.city.as_deref(), a.city.as_deref())
+            && eq(t.region.as_deref(), a.region.as_deref())
+            && eq(t.postal_code.as_deref(), a.postal_code.as_deref())
+            && eq(t.country.as_deref(), a.country.as_deref())
+            && eq(t.recipient.as_deref(), a.recipient.as_deref())
+    });
+    if let Some(t) = same {
+        return Ok(t.id);
+    }
+    let name = a.label.clone();
+    let mut n = 1;
+    while there.iter().any(|t| eq(Some(&t.label), Some(&a.label))) {
+        n += 1;
+        a.label = format!("{name} {n}");
+    }
+    insert_address(tx, customer_id, a).await
+}
+
+async fn insert_address(tx: &mut Tx, customer_id: Uuid, a: CleanAddress) -> AppResult<Uuid> {
     let id = new_id();
     tx.run(
         q(r#"
@@ -1248,7 +1201,8 @@ async fn insert_address(tx: &mut Tx, customer_id: Uuid, a: CleanAddress) -> AppR
         .bind(a.country_code.filter(|c| !c.is_empty())),
     )
     .await?;
-    mark_defaults(tx, customer_id, id, a.ships_default, a.bills_default).await
+    mark_defaults(tx, customer_id, id, a.ships_default, a.bills_default).await?;
+    Ok(id)
 }
 
 /// Makes the address the customer's default for shipping or billing, and

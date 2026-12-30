@@ -96,6 +96,8 @@ import type {
 	Customer,
 	CustomerMatch,
 	CustomersImported,
+	ImportOrder,
+	OrdersImported,
 	NewCustomer,
 	NewProduct,
 	Product,
@@ -1092,6 +1094,9 @@ export const api = {
 	/** Items sold before, newest first, once each with the last price. */
 	itemSuggestions: () => request<ItemSuggestion[]>('GET', '/orders/item-suggestions'),
 	order: (id: string) => request<Order>('GET', `/orders/${id}`),
+	/** Adds many at once; with `check`, only says what would happen. */
+	importOrders: (source: string, orders: ImportOrder[], check: boolean) =>
+		request<OrdersImported>('POST', '/orders/import', { source, orders, check }),
 	createOrder: (body: NewOrder) => request<Order>('POST', '/orders', body),
 	updateOrder: (id: string, body: NewOrder) => request<Order>('PUT', `/orders/${id}`, body),
 	/** What an order would come to, its tax worked out, saving nothing. */
