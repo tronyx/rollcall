@@ -1,9 +1,11 @@
 <script lang="ts">
 	// The picture of a printer or dryer: the photo someone attached, or else our
-	// own drawing of its model. The drawings are files bundled with the app, not
+	// own drawing of its model. Where asked, the maker's product photo comes
+	// between the two. The drawings are files bundled with the app, not
 	// user input, so they go in as markup and take their colors from the theme.
 	import { drawingStem, loadDrawing, loadedDrawing, type Kind } from '#lib/drawings/catalog.ts';
 	import { serverUrl } from '#lib/api/client.ts';
+	import { makerPhoto } from '#lib/photos/photos.ts';
 
 	let {
 		kind,
@@ -12,7 +14,8 @@
 		name = '',
 		size = 64,
 		sizeClass = '',
-		decorative = false
+		decorative = false,
+		maker = false
 	}: {
 		kind: Kind;
 		model?: string | null;
@@ -26,17 +29,21 @@
 		sizeClass?: string;
 		/** Hidden from screen readers, for a picture beside text that already names the machine. */
 		decorative?: boolean;
+		/** Shows the maker's product photo of the model, if we have one, in place of the drawing. */
+		maker?: boolean;
 	} = $props();
 
 	const box = $derived(sizeClass ? undefined : `width: ${size}px; height: ${size}px`);
 	const label = $derived(`Drawing of ${model?.trim() || `a ${kind}`}`);
 	const stem = $derived(drawingStem(kind, model));
+	const makerSrc = $derived(maker && !photoUrl ? makerPhoto(kind, model) : null);
 	// Shown at once when another card already loaded it; else fetched, with the
 	// box keeping its size meanwhile.
 	let markup = $state('');
 	$effect(() => {
 		const k = kind;
 		const s = stem;
+		if (makerSrc) return;
 		const have = loadedDrawing(k, s);
 		if (have !== undefined) {
 			markup = have;
@@ -59,6 +66,15 @@
 		width={size}
 		height={size}
 		class="shrink-0 rounded-lg object-contain {sizeClass}"
+		style={box}
+	/>
+{:else if makerSrc}
+	<img
+		src={makerSrc}
+		alt={decorative ? '' : `Photo of ${model?.trim() || `a ${kind}`}`}
+		width={size}
+		height={size}
+		class="shrink-0 object-contain {sizeClass}"
 		style={box}
 	/>
 {:else}

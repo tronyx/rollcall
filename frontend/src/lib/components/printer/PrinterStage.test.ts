@@ -268,6 +268,16 @@ describe('PrinterStage', () => {
 		expect(screen.queryAllByRole('group')).toHaveLength(0);
 	});
 
+	it("shows the maker's photo of a known model, live or offline", () => {
+		const photo = (c: Element) => c.querySelector('img[src*="bambu-lab-h3c"]');
+		const on = stage(
+			connection(live({}, { nozzles: [{ current_c: 215, target_c: 215 }] }), [], 'bambu')
+		);
+		expect(photo(on.container)).not.toBeNull();
+		on.unmount();
+		expect(photo(stage(null).container)).not.toBeNull();
+	});
+
 	it('a connected printer with nothing to show has no stage', () => {
 		const { container } = stage(connection(live()));
 		expect(container.querySelector('svg[viewBox="0 0 288 256"]')).toBeNull();

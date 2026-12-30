@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import type { Printer, PrinterLive, PrinterTelemetry, Tray } from '#lib/api/types.ts';
 import PrinterCard from './PrinterCard.svelte';
@@ -75,6 +75,12 @@ function card(l: PrinterLive | null) {
 }
 
 describe('PrinterCard', () => {
+	it("keeps the drawing, not the maker's photo, on the card", async () => {
+		const { container } = card(null);
+		await waitFor(() => expect(container.querySelector('svg')).not.toBeNull());
+		expect(container.querySelector('img[src*=".webp"]')).toBeNull();
+	});
+
 	it('opens its details from its own button, not by selecting it', async () => {
 		const onselect = vi.fn();
 		const ondetails = vi.fn();

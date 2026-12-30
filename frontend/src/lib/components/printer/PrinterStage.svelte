@@ -299,6 +299,7 @@
 				photoUrl={p.photo_url}
 				sizeClass="size-40 sm:size-48"
 				decorative
+				maker
 			/>
 		</div>
 		<div class="min-w-0 text-sm">
@@ -377,6 +378,7 @@
 				photoUrl={p.photo_url}
 				sizeClass="size-36 lg:size-56"
 				decorative
+				maker
 			/>
 		</div>
 		<div class="contents lg:col-start-1 lg:row-start-1 lg:flex lg:flex-col lg:gap-12">
