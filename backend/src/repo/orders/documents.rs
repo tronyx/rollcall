@@ -165,6 +165,7 @@ pub async fn list(pool: &Db, me: Uuid, order: Uuid) -> AppResult<Vec<OrderDocume
         .all(
             q(
                 "SELECT d.id, d.kind, d.number, d.size, d.sent_to, u.username AS actor_name, \
+                    EXISTS (SELECT 1 FROM quote_links l WHERE l.document_id = d.id) AS for_link, \
                     d.created_at \
              FROM order_documents d LEFT JOIN users u ON u.id = d.actor_id \
              WHERE d.order_id = $1 ORDER BY d.created_at DESC, d.id DESC",

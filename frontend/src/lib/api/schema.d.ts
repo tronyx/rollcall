@@ -5950,6 +5950,8 @@ export interface components {
         /** @description A line of the quote, as its customer sees it. */
         CustomerQuoteItem: {
             description: string;
+            /** @description The filament it's printed in, if chosen. */
+            filament: string | null;
             /** Format: int32 */
             quantity: number;
             /** Format: double */
@@ -8485,7 +8487,7 @@ export interface components {
             profit: number | null;
             /**
              * Format: date-time
-             * @description When its customer last accepted the quote through a link.
+             * @description When its customer accepted the quote through its last link.
              */
             quote_accepted_at: string | null;
             quote_link: components["schemas"]["QuoteLink"] | null;
@@ -8576,6 +8578,8 @@ export interface components {
             actor_name: string | null;
             /** Format: date-time */
             created_at: string;
+            /** @description Whether it's what a link for the customer shows. */
+            for_link: boolean;
             /** Format: uuid */
             id: string;
             /** @description `invoice`, or `quote` for an order still at Quote. */
@@ -8585,7 +8589,10 @@ export interface components {
              * @description The order's number when it was given out.
              */
             number: number;
-            /** @description Who it was emailed to, or null when it was downloaded. */
+            /**
+             * @description Who it was emailed to, or null when it was downloaded or put behind a
+             *     link.
+             */
             sent_to: string | null;
             /**
              * Format: int64

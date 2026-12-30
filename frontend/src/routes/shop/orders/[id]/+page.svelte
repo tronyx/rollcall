@@ -32,6 +32,7 @@
 	import OrderDocuments from '#lib/components/shop/OrderDocuments.svelte';
 	import OrderFilament from '#lib/components/shop/OrderFilament.svelte';
 	import OrderHistory from '#lib/components/shop/OrderHistory.svelte';
+	import QuoteLink from '#lib/components/shop/QuoteLink.svelte';
 	import OrderStatusCard from '#lib/components/shop/OrderStatusCard.svelte';
 	import { costs, dateOnly, localToday } from '#lib/util/format.ts';
 	import CustomerEditDialog from '#lib/components/shop/CustomerEditDialog.svelte';
@@ -1005,6 +1006,7 @@
 			<OrderTotals {draft} {order} {preview} {previewing} {previewError} />
 
 			{#if order}
+				<QuoteLink {order} {methods} {write} {dirty} onchanged={took} />
 				<OrderPayments {order} {methods} {write} onchanged={took} />
 				<OrderCosts {order} {write} onchanged={took} />
 				<OrderCredits {order} {methods} {write} onchanged={took} />

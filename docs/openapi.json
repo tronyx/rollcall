@@ -2491,6 +2491,13 @@
           "description": {
             "type": "string"
           },
+          "filament": {
+            "description": "The filament it's printed in, if chosen.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "quantity": {
             "format": "int32",
             "type": "integer"
@@ -2502,6 +2509,7 @@
         },
         "required": [
           "description",
+          "filament",
           "quantity",
           "unit_price"
         ],
@@ -8676,7 +8684,7 @@
             ]
           },
           "quote_accepted_at": {
-            "description": "When its customer last accepted the quote through a link.",
+            "description": "When its customer accepted the quote through its last link.",
             "format": "date-time",
             "type": [
               "string",
@@ -8920,6 +8928,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "for_link": {
+            "description": "Whether it's what a link for the customer shows.",
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "type": "string"
@@ -8934,7 +8946,7 @@
             "type": "integer"
           },
           "sent_to": {
-            "description": "Who it was emailed to, or null when it was downloaded.",
+            "description": "Who it was emailed to, or null when it was downloaded or put behind a\nlink.",
             "type": [
               "string",
               "null"
@@ -8949,6 +8961,7 @@
         "required": [
           "actor_name",
           "created_at",
+          "for_link",
           "id",
           "kind",
           "number",

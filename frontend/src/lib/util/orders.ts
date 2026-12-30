@@ -270,6 +270,11 @@ export function quoteExpired(
 	return o.status === 'quote' && !!o.valid_until && o.valid_until < localToday(today);
 }
 
+/** Whether a quote's customer accepted it, and it's yours to confirm. */
+export function quoteAccepted(o: Pick<Order, 'quote_accepted_at' | 'status'>): boolean {
+	return o.status === 'quote' && !!o.quote_accepted_at;
+}
+
 /** What a deposit comes to on an order of `total`, before it's saved. */
 export function depositOn(d: NewOrder['deposit'], total: number): number {
 	const asked = d?.pct != null ? Math.round(total * d.pct) / 100 : (d?.fixed ?? 0);

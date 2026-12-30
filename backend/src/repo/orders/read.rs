@@ -229,7 +229,10 @@ pub(super) async fn load(pool: &Db, me: Uuid, only: &[Uuid]) -> AppResult<Vec<Or
                o.tax_mode, o.tax_collected_by, o.ordered_on,
                o.due_date, o.payment_due_on, o.valid_until, o.deposit_pct, o.deposit_fixed, o.delivery_method, o.paid_at, o.shipped_at, o.archived_at, o.carrier, o.tracking, o.notes,
                o.invoice_note, o.postage, o.package_id, o.weight_oz, o.labor_minutes, o.labor_rate, o.costs_from_products, o.created_at, o.updated_at, o.version,
-               (SELECT max(l.accepted_at) FROM quote_links l WHERE l.order_id = o.id) AS quote_accepted_at
+               (SELECT l.accepted_at FROM quote_links l
+                WHERE l.order_id = o.id AND l.cancelled_at IS NULL
+                  AND (l.token_hash IS NOT NULL OR l.accepted_at IS NOT NULL)
+                ORDER BY l.created_at DESC, l.id DESC LIMIT 1) AS quote_accepted_at
         FROM orders o
         LEFT JOIN customers c ON c.id = o.customer_id
         WHERE o.owner_id = $1 AND {ORDERS}

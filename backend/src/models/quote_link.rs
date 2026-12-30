@@ -78,6 +78,9 @@ pub struct AcceptQuote {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct CustomerQuoteItem {
     pub description: String,
+    /// The filament it's printed in, if chosen.
+    #[serde(default)]
+    pub filament: Option<String>,
     pub quantity: i32,
     pub unit_price: Decimal,
 }

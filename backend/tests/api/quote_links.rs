@@ -167,7 +167,7 @@ async fn a_customer_sees_the_quote_and_accepts_it() {
     assert_eq!(v["quote"]["customer_name"], "Pat");
     assert_eq!(
         v["quote"]["items"],
-        json!([{ "description": "Vase", "quantity": 2, "unit_price": 35.0 }])
+        json!([{ "description": "Vase", "filament": null, "quantity": 2, "unit_price": 35.0 }])
     );
     // Nothing the shop keeps to itself.
     let text = v.to_string();
@@ -230,6 +230,15 @@ async fn a_customer_sees_the_quote_and_accepts_it() {
     assert_eq!(h[0]["via"], "The customer");
     assert_eq!(h[0]["changes"]["name"][1], "Pat Doe");
     assert!(!h.to_string().contains(&token));
+
+    let docs = ok(
+        &s.alice,
+        Method::GET,
+        &format!("{}/documents", s.order),
+        None,
+    )
+    .await;
+    assert_eq!(docs[0]["for_link"], true);
 
     // Changed and confirmed after: the customer still sees what they
     // accepted, and the shop that it changed.
@@ -335,6 +344,12 @@ async fn a_cancelled_link_opens_nothing() {
     s.open("/customer/quote/accept", &token).await;
     let o = ok(&s.alice, Method::DELETE, &s.link_path(), None).await;
     assert_eq!(o["quote_link"]["state"], "accepted");
+    assert!(o["quote_accepted_at"].is_string());
+    // A new one asks again, so the quote no longer counts as accepted.
+    s.link().await;
+    assert_eq!(s.get().await["quote_accepted_at"], Value::Null);
+    ok(&s.alice, Method::DELETE, &s.link_path(), None).await;
+    assert!(s.get().await["quote_accepted_at"].is_string());
     let (status, _) = s.open("/customer/quote", &token).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }

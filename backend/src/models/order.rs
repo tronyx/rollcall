@@ -726,7 +726,7 @@ pub struct Order {
     /// The last link made for its customer to accept the quote with, unless
     /// it was cancelled. Only on `GET /api/orders/{id}`.
     pub quote_link: Option<crate::models::QuoteLink>,
-    /// When its customer last accepted the quote through a link.
+    /// When its customer accepted the quote through its last link.
     pub quote_accepted_at: Option<DateTime<Utc>>,
     /// What the customer paid toward it and was refunded, oldest first,
     /// voided ones included.
@@ -1426,8 +1426,11 @@ pub struct OrderDocument {
     pub number: i32,
     /// Its size in bytes.
     pub size: i64,
-    /// Who it was emailed to, or null when it was downloaded.
+    /// Who it was emailed to, or null when it was downloaded or put behind a
+    /// link.
     pub sent_to: Option<String>,
+    /// Whether it's what a link for the customer shows.
+    pub for_link: bool,
     /// Who gave it out.
     pub actor_name: Option<String>,
     pub created_at: DateTime<Utc>,
