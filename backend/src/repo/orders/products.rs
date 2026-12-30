@@ -14,6 +14,40 @@ const MAX_PIECES: i32 = 1000;
 /// The most minutes one piece takes: a week and a half of days and nights.
 const MAX_MINUTES: i32 = 15_000;
 
+/// What a weight is of, for checking it.
+pub(super) enum Weight {
+    /// One piece of a product.
+    Piece,
+    /// A package with nothing in it, which may round to nothing.
+    Empty,
+    /// An order in its package.
+    Packed,
+}
+
+impl Weight {
+    /// The weight in ounces to the hundredth, or an error.
+    pub(super) fn check(&self, oz: Decimal) -> AppResult<Decimal> {
+        /// A thousand pounds.
+        const MAX: Decimal = Decimal::from_parts(16_000, 0, 0, false, 0);
+        let oz = oz.round_dp(2);
+        let (what, least) = match self {
+            Self::Piece => ("a piece", "more than 0"),
+            Self::Empty => ("an empty package", "0"),
+            Self::Packed => ("a packed order", "more than 0"),
+        };
+        let low = match self {
+            Self::Empty => oz < Decimal::ZERO,
+            _ => oz <= Decimal::ZERO,
+        };
+        if low || oz > MAX {
+            return Err(AppError::BadRequest(format!(
+                "{what} weighs {least} to {MAX} ounces"
+            )));
+        }
+        Ok(oz)
+    }
+}
+
 #[derive(sqlx::FromRow)]
 struct ProductRow {
     id: Uuid,
@@ -27,6 +61,8 @@ struct ProductRow {
     packaging: Option<Decimal>,
     #[sqlx(try_from = "OptDec")]
     labor_minutes: Option<Decimal>,
+    #[sqlx(try_from = "OptDec")]
+    weight_oz: Option<Decimal>,
     notes: Option<String>,
     version: i32,
     archived_at: Option<DateTime<Utc>>,
@@ -73,7 +109,7 @@ async fn read(tx: &mut Tx, me: Uuid, only: Option<Uuid>) -> AppResult<Vec<Produc
     let rows: Vec<ProductRow> = tx
         .all(ask(format!(
             "SELECT p.id, p.name, p.model_id, md.name AS model_name, p.plates, \
-             p.pieces_per_plate, p.currency, p.packaging, p.labor_minutes, p.notes, p.version, p.archived_at, p.created_at, \
+             p.pieces_per_plate, p.currency, p.packaging, p.labor_minutes, p.weight_oz, p.notes, p.version, p.archived_at, p.created_at, \
              p.updated_at, \
              (SELECT count(DISTINCT i.order_id) FROM order_items i \
               JOIN product_options o ON o.id = i.product_option_id \
@@ -140,6 +176,7 @@ async fn read(tx: &mut Tx, me: Uuid, only: Option<Uuid>) -> AppResult<Vec<Produc
             currency: p.currency.trim().to_string(),
             packaging: p.packaging,
             labor_minutes: p.labor_minutes,
+            weight_oz: p.weight_oz,
             notes: p.notes,
             archived_at: p.archived_at,
             created_at: p.created_at,
@@ -311,6 +348,10 @@ pub async fn save_product(
         .packaging
         .map(|p| money(p, "packing a piece"))
         .transpose()?;
+    let weight_oz = input
+        .weight_oz
+        .map(|w| Weight::Piece.check(w))
+        .transpose()?;
     let labor_minutes = input.labor_minutes.map(|m| m.round_dp(2));
     if labor_minutes.is_some_and(|m| m < Decimal::ZERO || m > Decimal::from(MAX_MINUTES)) {
         return Err(AppError::BadRequest(format!(
@@ -357,7 +398,7 @@ pub async fn save_product(
                     "UPDATE products SET name = $2, model_id = $3, plates = $4, \
                    pieces_per_plate = $5, currency = coalesce($6, currency), notes = $7, \
                    version = version + 1, updated_at = $8, packaging = $9, \
-                   labor_minutes = $10 WHERE id = $1",
+                   labor_minutes = $10, weight_oz = $11 WHERE id = $1",
                 )
                 .bind(id)
                 .bind(name)
@@ -368,7 +409,8 @@ pub async fn save_product(
                 .bind(notes)
                 .bind(at)
                 .bind(packaging)
-                .bind(labor_minutes),
+                .bind(labor_minutes)
+                .bind(weight_oz),
             )
             .await?;
             id
@@ -379,7 +421,7 @@ pub async fn save_product(
                 q(
                     "INSERT INTO products (id, owner_id, name, model_id, plates, \
                    pieces_per_plate, currency, notes, version, created_at, updated_at, packaging, \
-                   labor_minutes) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1, $9, $9, $10, $11)",
+                   labor_minutes, weight_oz) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1, $9, $9, $10, $11, $12)",
                 )
                 .bind(id)
                 .bind(me)
@@ -391,7 +433,8 @@ pub async fn save_product(
                 .bind(notes)
                 .bind(at)
                 .bind(packaging)
-                .bind(labor_minutes),
+                .bind(labor_minutes)
+                .bind(weight_oz),
             )
             .await?;
             id

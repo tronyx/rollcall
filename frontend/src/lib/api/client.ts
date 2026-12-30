@@ -105,6 +105,8 @@ import type {
 	NewCredit,
 	TaxReport,
 	NewPayment,
+	NewPackage,
+	NewParcel,
 	NewPaymentMethod,
 	SetOrderCosts,
 	ShopCosts,
@@ -113,6 +115,7 @@ import type {
 	TaxRate,
 	TaxSettings,
 	InvoiceSettings,
+	Package,
 	PaymentMethod,
 	HistoryEntry,
 	NewShopMember,
@@ -1221,6 +1224,14 @@ export const api = {
 	etsySync: () => request<EtsySync>('POST', '/orders/etsy/sync'),
 	emailInvoice: (id: string, body: EmailInvoice) =>
 		request<Order>('POST', `/orders/${id}/email`, body, SLOW),
+	packages: () => request<Package[]>('GET', '/packages'),
+	addPackage: (body: NewPackage) => request<Package>('POST', '/packages', body),
+	updatePackage: (id: string, body: NewPackage) => request<Package>('PUT', `/packages/${id}`, body),
+	deletePackage: (id: string) => request<void>('DELETE', `/packages/${id}`),
+	/** What orders are sent in and weigh, all saved or none. */
+	setParcels: (parcels: NewParcel[]) => request<void>('PUT', '/orders/parcels', { parcels }),
+	/** Where the browser downloads orders as a file for Pirate Ship. */
+	pirateShipUrl: (ids: string[]) => serverUrl(`/api/orders/pirate-ship.csv?ids=${ids.join(',')}`),
 	paymentMethods: () => request<PaymentMethod[]>('GET', '/payment-methods'),
 	addPaymentMethod: (body: NewPaymentMethod) =>
 		request<PaymentMethod>('POST', '/payment-methods', body),

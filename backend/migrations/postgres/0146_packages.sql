@@ -1,0 +1,18 @@
+-- The boxes and mailers a shop sends orders in: inches, and what one weighs
+-- empty in ounces. A flat one has no height.
+CREATE TABLE packages (
+    id          UUID PRIMARY KEY,
+    owner_id    UUID NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    name        VARCHAR(100) NOT NULL CHECK (length(trim(name)) > 0),
+    length_in   NUMERIC(6,2) NOT NULL CHECK (length_in > 0),
+    width_in    NUMERIC(6,2) NOT NULL CHECK (width_in > 0),
+    height_in   NUMERIC(6,2) CHECK (height_in > 0),
+    weight_oz   NUMERIC(8,2) NOT NULL DEFAULT 0 CHECK (weight_oz >= 0),
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX packages_owner_idx ON packages (owner_id);
+-- What one piece of a product weighs.
+ALTER TABLE products ADD COLUMN weight_oz NUMERIC(8,2);
+-- What an order is sent in, and what it weighs packed.
+ALTER TABLE orders ADD COLUMN package_id UUID REFERENCES packages (id) ON DELETE SET NULL;
+ALTER TABLE orders ADD COLUMN weight_oz NUMERIC(8,2);

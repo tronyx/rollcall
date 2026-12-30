@@ -230,6 +230,53 @@ pub struct NewCustomer {
     pub payment_days: Option<Option<i32>>,
 }
 
+/// A box or mailer orders are sent in: inches and ounces.
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+pub struct Package {
+    pub id: Uuid,
+    pub name: String,
+    #[sqlx(try_from = "crate::db::Dec")]
+    pub length_in: Decimal,
+    #[sqlx(try_from = "crate::db::Dec")]
+    pub width_in: Decimal,
+    /// Null for a flat one, such as a mailer.
+    #[sqlx(try_from = "crate::db::OptDec")]
+    pub height_in: Option<Decimal>,
+    /// What it weighs empty.
+    #[sqlx(try_from = "crate::db::Dec")]
+    pub weight_oz: Decimal,
+}
+
+/// `POST /api/packages`, `PUT /api/packages/{id}`.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct NewPackage {
+    pub name: String,
+    pub length_in: Decimal,
+    pub width_in: Decimal,
+    #[serde(default)]
+    pub height_in: Option<Decimal>,
+    #[serde(default)]
+    pub weight_oz: Decimal,
+}
+
+/// `PUT /api/orders/parcels`.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct NewParcels {
+    /// At most 500.
+    pub parcels: Vec<NewParcel>,
+}
+
+/// What one order is sent in. Each left out is cleared.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct NewParcel {
+    pub order_id: Uuid,
+    #[serde(default)]
+    pub package_id: Option<Uuid>,
+    /// With everything in it, in ounces.
+    #[serde(default)]
+    pub weight_oz: Option<Decimal>,
+}
+
 /// `POST /api/orders/import`: many orders at once, from one place.
 #[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct ImportOrders {
@@ -621,6 +668,10 @@ pub struct Order {
     pub archived_at: Option<DateTime<Utc>>,
     pub carrier: Option<String>,
     pub tracking: Option<String>,
+    /// The package size it's sent in, and what it weighs packed, in ounces.
+    /// Set with `PUT /api/orders/parcels`.
+    pub package_id: Option<Uuid>,
+    pub weight_oz: Option<Decimal>,
     pub notes: Option<String>,
     /// Printed at the bottom of its invoice, in place of your usual note.
     pub invoice_note: Option<String>,

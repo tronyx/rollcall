@@ -316,9 +316,21 @@
 						class="field mt-1 w-full"
 					/>
 				</label>
+				<label class="block">
+					<span class="field-label">Weight per piece (oz)</span>
+					<input
+						type="number"
+						min="0.01"
+						max="16000"
+						step="0.01"
+						bind:value={draft.weight_oz}
+						class="field mt-1 w-full"
+					/>
+				</label>
 			</div>
 			<p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
 				What packing one costs you, and your time for it. New orders start their costs from these.
+				The weight fills in what an order weighs for Pirate Ship.
 			</p>
 			<label class="mt-3 block">
 				<span class="field-label">Notes (only you see them)</span>

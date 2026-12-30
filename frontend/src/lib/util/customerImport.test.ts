@@ -50,6 +50,23 @@ describe('customers from a file', () => {
 		expect({ nameless, streetless }).toEqual({ nameless: 0, streetless: 1 });
 	});
 
+	it("takes off the ' a file puts before a ZIP or phone number to keep it as text", () => {
+		const { customers } = read(
+			[
+				'Name,Phone,Address,Zip',
+				"Dana,'555-0100,1 Elm St,'02139",
+				"O'Neil,,'Round House,K1A 0B1"
+			].join('\n')
+		);
+		expect(customers[0].phone).toBe('555-0100');
+		expect(customers[0].addresses?.[0].postal_code).toBe('02139');
+		expect(customers[1].name).toBe("O'Neil");
+		expect(customers[1].addresses?.[0]).toMatchObject({
+			line1: "'Round House",
+			postal_code: 'K1A 0B1'
+		});
+	});
+
 	it("reads Rollcall's own download", () => {
 		const { customers } = read(
 			[

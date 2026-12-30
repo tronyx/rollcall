@@ -4,6 +4,7 @@
 	// address to copy onto the label.
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Order } from '#lib/api/types.ts';
+	import PirateShip from '#lib/components/shop/PirateShip.svelte';
 	import TellCustomer from '#lib/components/shop/TellCustomer.svelte';
 	import { addressLines, orderName } from '#lib/util/orders.ts';
 	import { sendAll, type Ready } from '#lib/util/statusEmail.ts';
@@ -88,6 +89,8 @@
 		}
 	}
 </script>
+
+<PirateShip {orders} />
 
 <form class="card mb-4 space-y-3 p-4" aria-label="Ship orders" onsubmit={ship}>
 	<div class="flex flex-wrap items-end justify-between gap-3">

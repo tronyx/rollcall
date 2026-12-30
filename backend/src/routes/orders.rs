@@ -8,12 +8,12 @@ use crate::{
         EtsyCallback, EtsyConnect, EtsyConnectUrl, EtsyStatus, EtsySync, HistoryEntry,
         ImportCustomers, ImportOrders, InvoiceEmailSettings, InvoiceSettings, ItemSuggestion,
         KeepDocument, LinkOrderPrint, MarkPrinted, MergeCustomer, NewAddress, NewCredit,
-        NewCustomer, NewOrder, NewPayment, NewPaymentMethod, NewShopMember, NewTaxRate,
-        NotForOrder, NotSameCustomer, Order, OrderBoard, OrderBoardQuery, OrderDocument,
-        OrderFilter, OrderSettings, OrderTotals, OrdersImported, PaymentMethod, PrintSuggestion,
-        SaveEtsy, SetOrderCosts, SetOrderStatus, SetPaymentFee, ShopAccess, ShopCosts,
-        ShopInvitation, ShopInvite, ShopMember, ShopRole, StockPieces, TaxRate, TaxReport,
-        TaxReportQuery, TaxSettings, TotalsQuery, User,
+        NewCustomer, NewOrder, NewPackage, NewParcels, NewPayment, NewPaymentMethod, NewShopMember,
+        NewTaxRate, NotForOrder, NotSameCustomer, Order, OrderBoard, OrderBoardQuery,
+        OrderDocument, OrderFilter, OrderSettings, OrderTotals, OrdersImported, Package,
+        PaymentMethod, PrintSuggestion, SaveEtsy, SetOrderCosts, SetOrderStatus, SetPaymentFee,
+        ShopAccess, ShopCosts, ShopInvitation, ShopInvite, ShopMember, ShopRole, StockPieces,
+        TaxRate, TaxReport, TaxReportQuery, TaxSettings, TotalsQuery, User,
     },
     repo::orders,
 };
@@ -190,6 +190,10 @@ fn money_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(void_payment))
         .routes(routes!(set_payment_fee))
         .routes(routes!(set_costs))
+        .routes(routes!(packages, add_package))
+        .routes(routes!(update_package, remove_package))
+        .routes(routes!(set_parcels))
+        .routes(routes!(pirate_ship_csv))
         .routes(routes!(payment_methods, add_payment_method))
         .routes(routes!(update_payment_method, remove_payment_method))
         .routes(routes!(etsy_status, save_etsy, remove_etsy))
@@ -1632,6 +1636,118 @@ async fn unarchive_tax_rate(
     Ok(Json(
         orders::set_tax_rate_archived(&s.pool, me, id, false).await?,
     ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/packages",
+    summary = "The boxes and mailers you send orders in",
+    responses((status = 200, body = [Package])),
+)]
+async fn packages(State(s): State<AppState>, shop: InShop) -> AppResult<Json<Vec<Package>>> {
+    Ok(Json(orders::packages(&s.pool, shop.id()).await?))
+}
+
+#[utoipa::path(
+    post,
+    path = "/packages",
+    summary = "Add a package size",
+    responses((status = 201, body = Package)),
+)]
+async fn add_package(
+    State(s): State<AppState>,
+    shop: InShop,
+    Json(body): Json<NewPackage>,
+) -> AppResult<(StatusCode, Json<Package>)> {
+    let me = shop.owner()?;
+    Ok((
+        StatusCode::CREATED,
+        Json(orders::add_package(&s.pool, me, &body).await?),
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/packages/{id}",
+    summary = "Change a package size",
+    responses((status = 200, body = Package)),
+)]
+async fn update_package(
+    State(s): State<AppState>,
+    shop: InShop,
+    Path(id): Path<Uuid>,
+    Json(body): Json<NewPackage>,
+) -> AppResult<Json<Package>> {
+    let me = shop.owner()?;
+    Ok(Json(orders::update_package(&s.pool, me, id, &body).await?))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/packages/{id}",
+    summary = "Delete a package size; orders sent in it keep their weight",
+    responses((status = 204)),
+)]
+async fn remove_package(
+    State(s): State<AppState>,
+    shop: InShop,
+    Path(id): Path<Uuid>,
+) -> AppResult<StatusCode> {
+    let me = shop.owner()?;
+    orders::delete_package(&s.pool, me, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    put,
+    path = "/orders/parcels",
+    summary = "Set what orders are sent in and weigh",
+    description = "All or none. The orders keep their `version`.",
+    responses((status = 204)),
+)]
+async fn set_parcels(
+    State(s): State<AppState>,
+    shop: InShop,
+    Json(body): Json<NewParcels>,
+) -> AppResult<StatusCode> {
+    orders::set_parcels(&s.pool, shop.writer()?, &body.parcels).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, serde::Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+struct ParcelFile {
+    /// The orders' ids, with commas between; at most 500.
+    ids: String,
+}
+
+#[utoipa::path(
+    get,
+    path = "/orders/pirate-ship.csv",
+    summary = "Orders as a file Pirate Ship reads",
+    description = "Each order's address, package and weight, to upload at Pirate Ship and buy \
+                   the labels there. Every order needs an address.",
+    params(ParcelFile),
+    responses((status = 200, description = "A CSV file, one row per order.", body = String, content_type = "text/csv")),
+)]
+async fn pirate_ship_csv(
+    State(s): State<AppState>,
+    shop: InShop,
+    Query(f): Query<ParcelFile>,
+) -> AppResult<impl axum::response::IntoResponse> {
+    let ids = f
+        .ids
+        .split(',')
+        .filter(|i| !i.trim().is_empty())
+        .map(|i| {
+            i.trim()
+                .parse::<Uuid>()
+                .map_err(|_| AppError::BadRequest("that isn't an order's id".into()))
+        })
+        .collect::<AppResult<Vec<_>>>()?;
+    let csv = orders::pirate_ship_csv(&s.pool, shop.id(), &ids).await?;
+    let day = chrono::Utc::now().format("%Y-%m-%d");
+    Ok(csv_file(&format!("rollcall-pirate-ship-{day}.csv"), csv))
 }
 
 #[utoipa::path(

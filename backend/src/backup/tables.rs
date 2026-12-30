@@ -971,6 +971,19 @@ pub const TABLES: &[Table] = &[
         ],
     },
     Table {
+        name: "packages",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("owner_id", Kind::Uuid),
+            ("name", Kind::Text),
+            ("length_in", Kind::Dec),
+            ("width_in", Kind::Dec),
+            ("height_in", Kind::Dec),
+            ("weight_oz", Kind::Dec),
+            ("created_at", Kind::Time),
+        ],
+    },
+    Table {
         name: "payment_methods",
         columns: &[
             ("id", Kind::Uuid),
@@ -1075,6 +1088,7 @@ pub const TABLES: &[Table] = &[
             ("updated_at", Kind::Time),
             ("packaging", Kind::Dec),
             ("labor_minutes", Kind::Dec),
+            ("weight_oz", Kind::Dec),
         ],
     },
     Table {
@@ -1183,6 +1197,8 @@ pub const TABLES: &[Table] = &[
             ("payment_due_on", Kind::Date),
             ("deposit_pct", Kind::Dec),
             ("deposit_fixed", Kind::Dec),
+            ("package_id", Kind::Uuid),
+            ("weight_oz", Kind::Dec),
         ],
     },
     Table {
