@@ -89,8 +89,8 @@
 			methods = m;
 			to = c?.email ?? '';
 			const start = emailTemplate(what, s);
-			subject = fillTemplate(start.subject, o, c, b);
-			message = fillTemplate(start.message, o, c, b);
+			subject = fillTemplate(start.subject, o, c, b, m);
+			message = fillTemplate(start.message, o, c, b, m);
 			mail = s;
 			opened = { to, subject, message };
 		} catch (e) {

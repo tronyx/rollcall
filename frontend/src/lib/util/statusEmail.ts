@@ -7,7 +7,8 @@ import type {
 	EmailKind,
 	InvoiceEmailSettings,
 	InvoiceSettings,
-	Order
+	Order,
+	PaymentMethod
 } from '#lib/api/types.ts';
 import { emailTemplate, fillTemplate } from '#lib/util/invoiceEmail.ts';
 import { orderName } from '#lib/util/orders.ts';
@@ -29,13 +30,14 @@ export function statusEmail(
 	o: Order,
 	c: Customer,
 	settings: InvoiceEmailSettings,
-	brand: InvoiceSettings
+	brand: InvoiceSettings,
+	methods: PaymentMethod[] = []
 ): EmailInvoice {
 	const t = emailTemplate(kind, settings);
 	return {
 		to: c.email?.trim() ?? '',
-		subject: fillTemplate(t.subject, o, c, brand),
-		text: fillTemplate(t.message, o, c, brand),
+		subject: fillTemplate(t.subject, o, c, brand, methods),
+		text: fillTemplate(t.message, o, c, brand, methods),
 		kind
 	};
 }

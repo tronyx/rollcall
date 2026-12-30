@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Order, PaymentMethod } from '#lib/api/types.ts';
 import {
+	emailPayLink,
 	invoiceBranded,
 	invoiceClosing,
 	invoiceDated,
@@ -8,6 +9,7 @@ import {
 	invoiceFileName,
 	invoiceNumber,
 	invoicePdf,
+	payLink,
 	pdfMoney,
 	pdfText,
 	waysToPay
@@ -192,6 +194,38 @@ describe('invoicePdf', () => {
 
 	it('lists the ways to pay that go on invoices, recommended first', () => {
 		expect(waysToPay(methods).map((m) => m.name)).toEqual(['Venmo', 'Card']);
+	});
+
+	const paypal = {
+		...methods[0],
+		name: 'PayPal',
+		link: 'https://paypal.me/sams/{amount}{currency}'
+	} as PaymentMethod;
+
+	it('fills a payment link in with what is due, and any surcharge', () => {
+		expect(payLink(paypal, 15, 'USD')).toBe('https://paypal.me/sams/15.75USD');
+		const plain = { ...paypal, surcharge_pct: 0, surcharge_flat: 0 };
+		expect(payLink(plain, 1500, 'JPY')).toBe('https://paypal.me/sams/1500JPY');
+		expect(payLink(plain, 0, 'USD')).toBeNull();
+		expect(payLink({ ...plain, link: null }, 15, 'USD')).toBeNull();
+		expect(payLink({ ...plain, link: 'javascript:alert(1)' }, 15, 'USD')).toBeNull();
+	});
+
+	it('puts the link and its QR code on the PDF, while something is due', async () => {
+		const raw = (await invoicePdf({ order, brand: {}, methods: [paypal] })).output();
+		expect(raw).toContain('/URI (https://paypal.me/sams/15.75USD)');
+		expect(raw).toContain('(paypal.me/sams/15.75USD)');
+		const paid = { ...order, balance: 0 } as Order;
+		expect(
+			(await invoicePdf({ order: paid, brand: {}, methods: [paypal] })).output()
+		).not.toContain('paypal.me');
+	});
+
+	it('gives an email the link of the first way to pay that has one', () => {
+		const other = { ...paypal, recommended: true, link: 'https://pay.example.com/sam' };
+		expect(emailPayLink(order, [paypal, other])).toBe('https://pay.example.com/sam');
+		expect(emailPayLink(order, [{ ...other, on_invoices: false }])).toBe('');
+		expect(emailPayLink({ ...order, status: 'cancelled' }, [paypal])).toBe('');
 	});
 
 	it('keeps to the characters the PDF fonts have', () => {

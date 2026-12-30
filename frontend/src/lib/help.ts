@@ -203,6 +203,10 @@ export const HELP = {
 		text: 'What paying this way adds: a percent of what’s due, a fixed amount, or both. Invoices and quotes show the total with it for each method.',
 		doc: 'orders/#payment-methods'
 	},
+	'payments.link': {
+		text: 'A web address where customers can pay you, such as your PayPal.Me page. Invoices and quotes show it with a QR code. {amount} in it becomes what’s due, with any surcharge, and {currency} its currency. Rollcall doesn’t see these payments: record them on the order yourself.',
+		doc: 'orders/#payment-methods'
+	},
 	'payments.fee': {
 		text: 'What being paid this way costs you, such as a card processor’s fee: a percent of the payment, a fixed amount, or both. New payments start from it, and it comes off the order’s profit. It never shows on an invoice.',
 		doc: 'orders/#payment-methods'

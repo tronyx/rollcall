@@ -446,7 +446,7 @@ pub async fn void_payment(pool: &Db, by: By, id: Uuid, payment: Uuid) -> AppResu
 /// The most payment methods an account keeps.
 const MAX_METHODS: i64 = 50;
 
-const METHOD_COLUMNS: &str = "id, name, details, surcharge_pct, surcharge_flat, coalesce(fee_pct, 0) AS fee_pct, \
+const METHOD_COLUMNS: &str = "id, name, details, link, surcharge_pct, surcharge_flat, coalesce(fee_pct, 0) AS fee_pct, \
      coalesce(fee_flat, 0) AS fee_flat, recommended, on_invoices";
 
 pub async fn payment_methods(pool: &Db, me: Uuid) -> AppResult<Vec<PaymentMethod>> {
@@ -464,10 +464,50 @@ pub async fn payment_methods(pool: &Db, me: Uuid) -> AppResult<Vec<PaymentMethod
 struct CleanMethod {
     name: String,
     details: Option<String>,
+    link: Option<String>,
     surcharge_pct: Decimal,
     surcharge_flat: Decimal,
     fee_pct: Option<Decimal>,
     fee_flat: Option<Decimal>,
+}
+
+/// A payment link as it's kept: an https address, as it's opened by whoever
+/// has the invoice, where only `{amount}` and `{currency}` are filled in.
+fn clean_link(link: Option<&str>) -> AppResult<Option<String>> {
+    let Some(link) = text(link, "a payment link", 500)? else {
+        return Ok(None);
+    };
+    let filled = link
+        .replace("{amount}", "25.00")
+        .replace("{currency}", "USD");
+    if filled.contains(['{', '}']) {
+        return Err(AppError::BadRequest(
+            "A payment link can only have {amount} and {currency} filled in.".into(),
+        ));
+    }
+    let address = url::Url::parse(&filled)
+        .ok()
+        .filter(|u| u.username().is_empty() && u.password().is_none());
+    let (Some(rest), Some(_), false) = (
+        link.strip_prefix("https://"),
+        address,
+        link.contains(char::is_whitespace),
+    ) else {
+        return Err(AppError::BadRequest(
+            "A payment link is a web address that starts with https://.".into(),
+        ));
+    };
+    // The site itself is never filled in.
+    if rest
+        .split(['/', '?', '#'])
+        .next()
+        .is_some_and(|site| site.contains('{'))
+    {
+        return Err(AppError::BadRequest(
+            "Put {amount} and {currency} after the site's name in a payment link.".into(),
+        ));
+    }
+    Ok(Some(link))
 }
 
 fn clean_method(input: &NewPaymentMethod) -> AppResult<CleanMethod> {
@@ -486,6 +526,7 @@ fn clean_method(input: &NewPaymentMethod) -> AppResult<CleanMethod> {
         fee_flat: input.fee_flat.map(|f| money(f, "a fee")).transpose()?,
         name,
         details: text(input.details.as_deref(), "a payment method's details", 500)?,
+        link: clean_link(input.link.as_deref())?,
         surcharge_pct: pct,
         surcharge_flat: money(input.surcharge_flat, "a surcharge")?,
     })
@@ -530,8 +571,8 @@ pub async fn add_payment_method(
         q(r#"
         INSERT INTO payment_methods (id, owner_id, name, details, surcharge_pct, surcharge_flat,
                                      recommended, on_invoices, sort_order, created_at,
-                                     fee_pct, fee_flat)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+                                     fee_pct, fee_flat, link)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
         "#)
         .bind(id)
         .bind(me)
@@ -544,7 +585,8 @@ pub async fn add_payment_method(
         .bind(last + 1)
         .bind(now())
         .bind(m.fee_pct)
-        .bind(m.fee_flat),
+        .bind(m.fee_flat)
+        .bind(m.link),
     )
     .await?;
     tx.commit().await?;
@@ -564,7 +606,8 @@ pub async fn update_payment_method(
             UPDATE payment_methods SET name = $3, details = $4, surcharge_pct = $5,
                                        surcharge_flat = $6, recommended = $7, on_invoices = $8,
                                        fee_pct = coalesce($9, fee_pct),
-                                       fee_flat = coalesce($10, fee_flat)
+                                       fee_flat = coalesce($10, fee_flat),
+                                       link = CASE WHEN $11 THEN $12 ELSE link END
             WHERE id = $1 AND owner_id = $2
             "#)
             .bind(id)
@@ -576,7 +619,9 @@ pub async fn update_payment_method(
             .bind(input.recommended)
             .bind(input.on_invoices)
             .bind(m.fee_pct)
-            .bind(m.fee_flat),
+            .bind(m.fee_flat)
+            .bind(input.link.is_some())
+            .bind(m.link),
         )
         .await?;
     if changed == 0 {

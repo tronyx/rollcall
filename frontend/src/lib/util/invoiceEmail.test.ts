@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Order } from '#lib/api/types.ts';
+import type { Order, PaymentMethod } from '#lib/api/types.ts';
 import {
 	DEFAULT_MESSAGE,
 	DEFAULT_REMINDER,
@@ -63,6 +63,21 @@ describe('fillTemplate', () => {
 		);
 		const paid = { ...quote, deposit: { ...deposit, due: 0 } };
 		expect(fillTemplate(DEFAULT_MESSAGE, paid, null, {})).not.toMatch(/deposit/);
+	});
+
+	it('gives a link to pay with while there is one', () => {
+		const way = {
+			name: 'PayPal',
+			on_invoices: true,
+			surcharge_pct: 0,
+			surcharge_flat: 0,
+			link: 'https://paypal.me/sams/{amount}'
+		} as unknown as PaymentMethod;
+		expect(fillTemplate(DEFAULT_MESSAGE, order, null, {}, [way])).toContain(
+			'The amount due is $15.00.\nPay online: https://paypal.me/sams/15.00\n\nThank you!'
+		);
+		expect(fillTemplate(DEFAULT_REMINDER, order, null, {}, [way])).toContain('Pay online: https');
+		expect(fillTemplate(DEFAULT_REMINDER, order, null, {})).not.toContain('Pay online');
 	});
 
 	it('asks a quote for what is left and leaves no gaps where details are missing', () => {

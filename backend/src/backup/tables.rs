@@ -1014,6 +1014,7 @@ pub const TABLES: &[Table] = &[
             ("created_at", Kind::Time),
             ("fee_pct", Kind::Dec),
             ("fee_flat", Kind::Dec),
+            ("link", Kind::Text),
         ],
     },
     Table {

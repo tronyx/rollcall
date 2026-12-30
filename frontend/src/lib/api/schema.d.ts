@@ -7797,6 +7797,8 @@ export interface components {
              * @description Left out, a saved method keeps its own.
              */
             fee_pct?: number | null;
+            /** @description Left out, a saved method keeps its own; empty takes it off. */
+            link?: string | null;
             name: string;
             on_invoices?: boolean;
             recommended?: boolean;
@@ -8796,6 +8798,11 @@ export interface components {
             fee_pct: number;
             /** Format: uuid */
             id: string;
+            /**
+             * @description Where to pay this way online, an https address. `{amount}` in it
+             *     stands for what's asked for and `{currency}` for the order's currency.
+             */
+            link: string | null;
             /** @description Such as Cash, Venmo or Card. */
             name: string;
             /** @description Listed on invoices and quotes. */
