@@ -120,6 +120,18 @@ describe('the Payments card', () => {
 		expect(asked[0].body).toMatchObject({ amount: 30, method: 'Card', fee: null });
 	});
 
+	it('starts a payment at the deposit while it is to pay', async () => {
+		render(OrderPayments, {
+			order: { ...order([], 0), deposit: { pct: 50, fixed: null, amount: 15, due: 15 } },
+			methods: [],
+			write: true,
+			onchanged: () => {}
+		});
+		expect(screen.getByText('$15.00 to pay')).toBeTruthy();
+		await userEvent.setup().click(screen.getByRole('button', { name: '+ Add payment' }));
+		expect((screen.getByLabelText('Amount *') as HTMLInputElement).value).toBe('15');
+	});
+
 	it('records a refund', async () => {
 		const asked = fakeServer(() => order([pay({})], 30));
 		render(OrderPayments, {

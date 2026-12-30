@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // The top of an order's page: the next action first, how far along it is,
 // and the less used actions in a menu.
-import { render, screen, within } from '@testing-library/svelte';
+import { cleanup, render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { Order } from '#lib/api/types.ts';
@@ -66,6 +66,15 @@ describe("the top of an order's page", () => {
 		await user.click(screen.getByRole('button', { name: 'More actions' }));
 		await user.click(screen.getByRole('button', { name: 'Remind them to pay' }));
 		expect(on.onremind).toHaveBeenCalledTimes(2);
+	});
+
+	it('marks a deposit until it is paid, on a quote too', () => {
+		const deposit = { pct: 50, fixed: null, amount: 9, due: 9 };
+		show(order({ status: 'quote', deposit }));
+		expect(screen.getByText('Deposit to pay: $9.00')).toBeTruthy();
+		cleanup();
+		show(order({ deposit: { ...deposit, due: 0 } }));
+		expect(screen.queryByText(/Deposit/)).toBeNull();
 	});
 
 	it('says no payment date once it is paid', async () => {

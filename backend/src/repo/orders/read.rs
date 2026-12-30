@@ -40,6 +40,10 @@ struct OrderRow {
     ordered_on: Option<NaiveDate>,
     due_date: Option<NaiveDate>,
     payment_due_on: Option<NaiveDate>,
+    #[sqlx(try_from = "OptDec")]
+    deposit_pct: Option<Decimal>,
+    #[sqlx(try_from = "OptDec")]
+    deposit_fixed: Option<Decimal>,
     delivery_method: DeliveryMethod,
     paid_at: Option<DateTime<Utc>>,
     shipped_at: Option<DateTime<Utc>>,
@@ -218,7 +222,7 @@ pub(super) async fn load(pool: &Db, me: Uuid, only: &[Uuid]) -> AppResult<Vec<Or
                o.source,
                o.external_ref, o.currency, o.discount, o.shipping, o.tax, o.tax_included,
                o.tax_mode, o.tax_collected_by, o.ordered_on,
-               o.due_date, o.payment_due_on, o.delivery_method, o.paid_at, o.shipped_at, o.archived_at, o.carrier, o.tracking, o.notes,
+               o.due_date, o.payment_due_on, o.deposit_pct, o.deposit_fixed, o.delivery_method, o.paid_at, o.shipped_at, o.archived_at, o.carrier, o.tracking, o.notes,
                o.invoice_note, o.postage, o.labor_minutes, o.labor_rate, o.costs_from_products, o.created_at, o.updated_at, o.version
         FROM orders o
         LEFT JOIN customers c ON c.id = o.customer_id
@@ -618,6 +622,13 @@ pub(super) async fn load(pool: &Db, me: Uuid, only: &[Uuid]) -> AppResult<Vec<Or
             ordered_on: r.ordered_on.unwrap_or_else(|| r.created_at.date_naive()),
             due_date: r.due_date,
             payment_due_on: r.payment_due_on,
+            deposit: deposit(
+                r.deposit_pct,
+                r.deposit_fixed,
+                net_total,
+                amount_paid,
+                r.status == OrderStatus::Cancelled,
+            ),
             delivery_method: r.delivery_method,
             paid_at: r.paid_at,
             shipped_at: r.shipped_at,
@@ -664,4 +675,32 @@ pub async fn get(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Order> {
         )
         .await?;
     Ok(order)
+}
+
+/// The deposit an order that comes to `total` asks for, and what's left of
+/// it once `paid` is paid.
+fn deposit(
+    pct: Option<Decimal>,
+    fixed: Option<Decimal>,
+    total: Decimal,
+    paid: Decimal,
+    cancelled: bool,
+) -> Option<crate::models::Deposit> {
+    let asked = match (pct, fixed) {
+        (Some(p), _) => cents(total * p / Decimal::ONE_HUNDRED),
+        (None, Some(f)) => f,
+        (None, None) => return None,
+    };
+    let amount = asked.min(total).max(Decimal::ZERO);
+    let due = if cancelled {
+        Decimal::ZERO
+    } else {
+        (amount - paid).clamp(Decimal::ZERO, amount)
+    };
+    Some(crate::models::Deposit {
+        pct,
+        fixed,
+        amount,
+        due,
+    })
 }

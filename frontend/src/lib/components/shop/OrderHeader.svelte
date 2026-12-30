@@ -91,6 +91,13 @@
 							<span aria-hidden="true">◐</span> Part paid
 						</span>
 					{/if}
+					{#if order.deposit && order.deposit.due > 0}
+						<span
+							class="rounded-full px-2.5 py-0.5 text-sm font-semibold text-amber-800 ring-1 ring-amber-300 dark:text-amber-300 dark:ring-amber-800"
+						>
+							Deposit to pay: {money(order.deposit.due, order.currency)}
+						</span>
+					{/if}
 				{/if}
 			</div>
 			{#if order}

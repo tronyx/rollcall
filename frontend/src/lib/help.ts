@@ -446,6 +446,10 @@ export const HELP = {
 		text: 'Counts a print toward this item, with how many of it the print made. What the print took and cost goes toward the order.',
 		doc: 'orders/#-whats-printed'
 	},
+	'order.deposit': {
+		text: 'What you ask for before you start, as a percent of the order or an amount. The quote and its email ask for it, and the order is marked until it’s paid. You can still start work without it.',
+		doc: 'orders/#-an-order'
+	},
 	'order.discount': {
 		text: 'Taken off the items, in the order’s currency. It can be as much as the whole order, shipping and tax included.',
 		doc: 'orders/#-an-order'

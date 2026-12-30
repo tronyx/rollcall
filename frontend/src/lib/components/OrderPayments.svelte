@@ -41,7 +41,9 @@
 	unsaved(() => !!adding && changed({ amount, method, paidOn, note, fee }, opened), 'the payment');
 
 	function start(kind: PaymentKind) {
-		amount = kind === 'payment' && order.balance > 0 ? order.balance : '';
+		// The deposit first, while it's still to pay.
+		const next = order.deposit?.due || order.balance;
+		amount = kind === 'payment' && next > 0 ? next : '';
 		method = kind === 'payment' ? (methods.find((m) => m.recommended)?.name ?? '') : '';
 		paidOn = localToday();
 		note = '';
@@ -205,6 +207,27 @@
 				{money(Math.abs(order.balance), order.currency)}
 			</dd>
 		</div>
+		{#if order.deposit}
+			<div class="flex justify-between">
+				<dt>
+					Deposit{order.deposit.pct != null ? ` (${order.deposit.pct}%)` : ''} of {money(
+						order.deposit.amount,
+						order.currency
+					)}
+				</dt>
+				<dd
+					class="tabular-nums {order.deposit.due > 0
+						? 'text-amber-700 dark:text-amber-400'
+						: 'text-emerald-700 dark:text-emerald-400'}"
+				>
+					{#if order.deposit.due > 0}
+						{money(order.deposit.due, order.currency)} to pay
+					{:else if order.status !== 'cancelled'}
+						Paid
+					{/if}
+				</dd>
+			</div>
+		{/if}
 	</dl>
 
 	{#if write}

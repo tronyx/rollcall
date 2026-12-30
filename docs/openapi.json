@@ -2440,6 +2440,44 @@
         ],
         "type": "string"
       },
+      "Deposit": {
+        "description": "The deposit an order asks for before work starts. It's asked for, never\nenforced: an unpaid one stops nothing.",
+        "properties": {
+          "amount": {
+            "description": "What it comes to, at most what the order does.",
+            "format": "double",
+            "type": "number"
+          },
+          "due": {
+            "description": "What's left of it to pay: 0 once the payments cover it, and on a\ncancelled order.",
+            "format": "double",
+            "type": "number"
+          },
+          "fixed": {
+            "description": "The amount it is, when it's an amount.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "pct": {
+            "description": "The percent of the order it is, when it's a percent.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "amount",
+          "due",
+          "fixed",
+          "pct"
+        ],
+        "type": "object"
+      },
       "DiscoveryResult": {
         "description": "What a search for printers found.",
         "properties": {
@@ -6414,6 +6452,28 @@
         ],
         "type": "object"
       },
+      "NewDeposit": {
+        "description": "A deposit to ask for: one of the two.",
+        "properties": {
+          "fixed": {
+            "description": "An amount, above 0.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "pct": {
+            "description": "A percent of what the order comes to, above 0 and at most 100.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "NewDryer": {
         "description": "`POST /api/dryers` and `PUT /api/dryers/{id}`.",
         "properties": {
@@ -6832,6 +6892,17 @@
               {
                 "$ref": "#/components/schemas/DeliveryMethod",
                 "description": "Left out, a new order ships and one already saved keeps its own."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "deposit": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NewDeposit",
+                "description": "The deposit to ask for. Left out, one already saved keeps its own;\nnull takes it away."
               },
               {
                 "type": "null"
@@ -7849,6 +7920,17 @@
           "delivery_method": {
             "$ref": "#/components/schemas/DeliveryMethod"
           },
+          "deposit": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Deposit",
+                "description": "The deposit it asks for; null for none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "discount": {
             "format": "double",
             "type": "number"
@@ -8093,6 +8175,7 @@
           "customer_id",
           "customer_name",
           "delivery_method",
+          "deposit",
           "discount",
           "due_date",
           "events",

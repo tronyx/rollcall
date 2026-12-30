@@ -25,7 +25,8 @@
 		invoiceBranded,
 		invoiceClosing,
 		invoiceDated,
-		invoiceDue,
+		invoiceAsks,
+		invoiceDeposit,
 		invoiceFileName,
 		invoiceKind,
 		invoiceNumber,
@@ -80,7 +81,8 @@
 	const closing = $derived(order ? invoiceClosing(order, brand) : '');
 	const taxed = $derived(order ? invoiceTax(order, tax) : null);
 	const kind = $derived(taxed?.title ?? (order ? invoiceKind(order) : 'Invoice'));
-	const due = $derived(order ? invoiceDue(order) : 0);
+	const due = $derived(order ? invoiceAsks(order) : 0);
+	const deposit = $derived(order ? invoiceDeposit(order) : null);
 	const ways = $derived(waysToPay(methods));
 </script>
 
@@ -232,7 +234,7 @@
 					<dd class="tabular-nums">{money(l.amount, order.currency)}</dd>
 				</div>
 			{/each}
-			{#if (paymentsOn(order).length || order.credits?.length) && order.status !== 'quote'}
+			{#if paymentsOn(order).length || order.credits?.length}
 				<div class="flex justify-between border-t border-slate-300 pt-1 font-semibold">
 					<dt>Total</dt>
 					<dd class="tabular-nums">{money(order.total, order.currency)}</dd>
@@ -268,6 +270,12 @@
 					<dd class="tabular-nums">{money(order.total, order.currency)}</dd>
 				</div>
 				{@render inside(order.currency)}
+			{/if}
+			{#if deposit}
+				<div class="flex justify-between font-semibold">
+					<dt>{deposit.label}</dt>
+					<dd class="tabular-nums">{money(deposit.amount, order.currency)}</dd>
+				</div>
 			{/if}
 		</dl>
 		{#snippet inside(currency: string)}

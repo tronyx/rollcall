@@ -45,9 +45,30 @@ export function invoiceFileName(
 	return `${invoiceKind(order)} ${invoiceNumber(order).replace('#', '')}.pdf`;
 }
 
-/** What's left to pay: the whole total on a quote. */
+/** What's left to pay, on a quote too: a deposit may be paid on it. */
 export function invoiceDue(order: Order): number {
-	return order.status === 'quote' ? order.total : order.balance;
+	return order.balance;
+}
+
+/** The deposit still to pay, as the invoice or quote asks for it; null when
+ * there's none. */
+export function invoiceDeposit(
+	order: Pick<Order, 'deposit'>
+): { label: string; amount: number } | null {
+	const d = order.deposit;
+	if (!d || d.due <= 0) return null;
+	if (d.due < d.amount) return { label: 'Left of the deposit', amount: d.due };
+	return {
+		label: d.pct != null ? `Deposit to start (${d.pct}%)` : 'Deposit to start',
+		amount: d.due
+	};
+}
+
+/** What the ways to pay are for: on a quote its deposit, while one is still
+ * to pay, else what's left. */
+export function invoiceAsks(order: Order): number {
+	const deposit = order.status === 'quote' ? invoiceDeposit(order) : null;
+	return deposit?.amount ?? invoiceDue(order);
 }
 
 /** When it's to be paid by, while something is: "Dec 20, 2026", or ''. A
@@ -377,7 +398,7 @@ export async function invoicePdf({ order, brand, methods, tax }: InvoiceParts): 
 	};
 	const counted = paymentsOn(order);
 	const credits = order.credits ?? [];
-	if ((counted.length || credits.length) && order.status !== 'quote') {
+	if (counted.length || credits.length) {
 		rule();
 		row('Total', m(order.total), 'bold');
 		inside();
@@ -396,6 +417,8 @@ export async function invoicePdf({ order, brand, methods, tax }: InvoiceParts): 
 		row('Total', m(order.total), 'bold', 12);
 		inside();
 	}
+	const deposit = invoiceDeposit(order);
+	if (deposit) row(deposit.label, m(deposit.amount), 'bold');
 
 	// What the tax is, and who it's due to.
 	const said = [...taxed.notes, ...(taxed.sellerId ? [taxed.sellerId] : [])];
@@ -410,7 +433,7 @@ export async function invoicePdf({ order, brand, methods, tax }: InvoiceParts): 
 	}
 
 	// How to pay.
-	const due = invoiceDue(order);
+	const due = invoiceAsks(order);
 	const ways = waysToPay(methods);
 	if (ways.length && due > 0) {
 		y += 16;

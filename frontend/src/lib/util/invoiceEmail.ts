@@ -2,11 +2,17 @@
 // details filled in.
 import type { Customer, InvoiceSettings, Order } from '#lib/api/types.ts';
 import { money } from '#lib/util/format.ts';
-import { invoiceDue, invoiceKind, invoiceNumber, invoicePayBy } from '#lib/util/invoicePdf.ts';
+import {
+	invoiceDeposit,
+	invoiceDue,
+	invoiceKind,
+	invoiceNumber,
+	invoicePayBy
+} from '#lib/util/invoicePdf.ts';
 
 export const DEFAULT_SUBJECT = '{Kind} {number} from {business}';
 export const DEFAULT_MESSAGE =
-	'Hi {customer},\n\nYour {kind} {number} is attached. The amount due is {due}.\nPlease pay by {pay_by}.\n\nThank you!\n{business}';
+	'Hi {customer},\n\nYour {kind} {number} is attached. The amount due is {due}.\nTo start, please pay a deposit of {deposit}.\nPlease pay by {pay_by}.\n\nThank you!\n{business}';
 export const DEFAULT_REMINDER_SUBJECT = 'Reminder: {kind} {number} from {business}';
 export const DEFAULT_REMINDER =
 	'Hi {customer},\n\nThis is a reminder that {due} is still to pay on {kind} {number}, which is attached.\nThe date to pay by: {pay_by}.\n\nIf you have just paid, thank you, and please ignore this.\n{business}';
@@ -19,6 +25,7 @@ export const PLACEHOLDERS = [
 	['{business}', 'your business name'],
 	['{total}', "the order's total"],
 	['{due}', 'what is left to pay'],
+	['{deposit}', 'what is left of the deposit; a line with it is left out when there is none'],
 	['{pay_by}', 'the date to pay by; a line with it is left out when there is none']
 ] as const;
 
@@ -47,12 +54,14 @@ export function fillTemplate(
 		total: money(order.total, order.currency),
 		due: money(Math.max(0, invoiceDue(order)), order.currency)
 	};
-	const payBy = invoicePayBy(order);
-	values.pay_by = payBy;
+	const deposit = invoiceDeposit(order);
+	values.pay_by = invoicePayBy(order);
+	values.deposit = deposit ? money(deposit.amount, order.currency) : '';
+	const missing = ['pay_by', 'deposit'].filter((k) => !values[k]);
 	const lines = template.split('\n');
 	return (
 		lines
-			.filter((l) => payBy || lines.length === 1 || !l.includes('{pay_by}'))
+			.filter((l) => lines.length === 1 || !missing.some((k) => l.includes(`{${k}}`)))
 			.join('\n')
 			.replace(/\{(\w+)\}/g, (all, key: string) => values[key] ?? all)
 			// A placeholder left empty leaves no stray words behind it.

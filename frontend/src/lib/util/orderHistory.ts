@@ -23,6 +23,7 @@ const FIELDS: Record<string, string> = {
 	ordered_on: 'Ordered',
 	due_date: 'Due',
 	payment_due_on: 'Pay by',
+	deposit: 'Deposit',
 	delivery_method: 'Delivery',
 	carrier: 'Carrier',
 	tracking: 'Tracking number',
@@ -58,6 +59,8 @@ const IDS = new Set(['customer_id', 'address_id', 'billing_address_id']);
 function shown(field: string, v: unknown, currency: string): string {
 	if (v === null || v === undefined || v === '') return 'none';
 	if (MONEY.has(field)) return money(Number(v), currency);
+	// A percent, as "50%", or an amount.
+	if (field === 'deposit') return typeof v === 'number' ? money(v, currency) : String(v);
 	if (DATES.has(field)) return dateOnly(String(v));
 	if (field === 'status') return statusOf(v as OrderStatus).label;
 	if (field === 'tax_mode') return TAX_MODES[String(v)] ?? String(v);

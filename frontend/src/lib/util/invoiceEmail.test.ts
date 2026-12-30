@@ -55,11 +55,21 @@ describe('fillTemplate', () => {
 		expect(fillTemplate('{Kind} {number}', invoice, null, {})).toBe('Invoice 7');
 	});
 
-	it('asks a quote for its total and leaves no gaps where details are missing', () => {
+	it('asks for the deposit until it is paid', () => {
+		const deposit = { pct: 50, fixed: null, amount: 17.5, due: 17.5 };
+		const quote = { ...order, status: 'quote', balance: 35, deposit } as Order;
+		expect(fillTemplate(DEFAULT_MESSAGE, quote, null, {})).toContain(
+			'The amount due is $35.00.\nTo start, please pay a deposit of $17.50.\n\nThank you!'
+		);
+		const paid = { ...quote, deposit: { ...deposit, due: 0 } };
+		expect(fillTemplate(DEFAULT_MESSAGE, paid, null, {})).not.toMatch(/deposit/);
+	});
+
+	it('asks a quote for what is left and leaves no gaps where details are missing', () => {
 		const quote = { ...order, status: 'quote' } as Order;
 		expect(fillTemplate(DEFAULT_SUBJECT, quote, null, {})).toBe('Quote #12');
 		expect(fillTemplate(DEFAULT_MESSAGE, quote, null, {})).toBe(
-			'Hi,\n\nYour quote #12 is attached. The amount due is $35.00.\n\nThank you!'
+			'Hi,\n\nYour quote #12 is attached. The amount due is $15.00.\n\nThank you!'
 		);
 		expect(fillTemplate('{unknown} {total}', quote, null, {})).toBe('{unknown} $35.00');
 	});

@@ -8,6 +8,7 @@ use super::{
     order_tax::{self, TaxLine},
     *,
 };
+use crate::models::NewDeposit;
 use crate::models::{ItemTotals, OrderTotals};
 use serde_json::json;
 
@@ -269,6 +270,8 @@ pub(super) async fn write(
         ));
     }
 
+    let deposit = clean_deposit(input.deposit.clone().flatten())?;
+
     if created {
         // The shop's count of the numbers it has given out, or its highest
         // order where that's behind (an older backup restored).
@@ -370,7 +373,9 @@ pub(super) async fn write(
         q("UPDATE orders SET address_id = $2, invoice_note = $3, \
            delivery_method = coalesce($4, delivery_method), \
            ordered_on = coalesce($5, ordered_on), billing_address_id = $6, \
-           payment_due_on = CASE WHEN $7 THEN $8 ELSE payment_due_on END WHERE id = $1")
+           payment_due_on = CASE WHEN $7 THEN $8 ELSE payment_due_on END, \
+           deposit_pct = CASE WHEN $9 THEN $10 ELSE deposit_pct END, \
+           deposit_fixed = CASE WHEN $9 THEN $11 ELSE deposit_fixed END WHERE id = $1")
         .bind(id)
         .bind(input.address_id)
         .bind(invoice_note)
@@ -383,7 +388,10 @@ pub(super) async fn write(
                 .filter(|b| Some(*b) != input.address_id),
         )
         .bind(input.payment_due_on.is_some())
-        .bind(input.payment_due_on.flatten()),
+        .bind(input.payment_due_on.flatten())
+        .bind(input.deposit.is_some())
+        .bind(deposit.pct)
+        .bind(deposit.fixed),
     )
     .await?;
 
@@ -501,6 +509,40 @@ pub(super) async fn write(
         history::record(tx, by, "order", id, Some(id), action, changes).await?;
     }
     Ok(())
+}
+
+/// The deposit to ask for, checked: a percent or an amount, not both.
+fn clean_deposit(d: Option<NewDeposit>) -> AppResult<NewDeposit> {
+    let Some(d) = d else {
+        return Ok(NewDeposit::default());
+    };
+    match (d.pct, d.fixed) {
+        (Some(p), None) => {
+            let p = p.round_dp(2);
+            if p <= Decimal::ZERO || p > Decimal::ONE_HUNDRED {
+                return Err(AppError::BadRequest(
+                    "A deposit is more than 0 and at most 100 percent.".into(),
+                ));
+            }
+            Ok(NewDeposit {
+                pct: Some(p),
+                fixed: None,
+            })
+        }
+        (None, Some(f)) => {
+            let f = money(f, "the deposit")?;
+            if f.is_zero() {
+                return Err(AppError::BadRequest("A deposit is more than 0.".into()));
+            }
+            Ok(NewDeposit {
+                pct: None,
+                fixed: Some(f),
+            })
+        }
+        _ => Err(AppError::BadRequest(
+            "A deposit is a percent or an amount: send one of them.".into(),
+        )),
+    }
 }
 
 /// Whether each item is taxed: as sent, or else as it was, or else it is.
