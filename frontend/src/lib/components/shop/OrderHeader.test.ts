@@ -33,6 +33,7 @@ function show(o: Order, write = true) {
 		oninvoice: vi.fn(),
 		onemail: vi.fn(),
 		onremind: vi.fn(),
+		ontell: vi.fn(),
 		onduplicate: vi.fn(),
 		onstep: vi.fn(),
 		onstatus: vi.fn()
@@ -75,6 +76,18 @@ describe("the top of an order's page", () => {
 		cleanup();
 		show(order({ deposit: { ...deposit, due: 0 } }));
 		expect(screen.queryByText(/Deposit/)).toBeNull();
+	});
+
+	it('writes that it has shipped, but not to an Etsy buyer', async () => {
+		const user = userEvent.setup();
+		const on = show(order({ status: 'shipped' }));
+		await user.click(screen.getByRole('button', { name: 'More actions' }));
+		await user.click(screen.getByRole('button', { name: 'Email that it shipped' }));
+		expect(on.ontell).toHaveBeenCalledOnce();
+		cleanup();
+		show(order({ status: 'shipped', source: 'Etsy' }));
+		await user.click(screen.getByRole('button', { name: 'More actions' }));
+		expect(screen.queryByRole('button', { name: /Email that/ })).toBeNull();
 	});
 
 	it('says no payment date once it is paid', async () => {

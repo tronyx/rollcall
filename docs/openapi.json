@@ -2770,8 +2770,12 @@
         "type": "object"
       },
       "EmailInvoice": {
-        "description": "`POST /api/orders/{id}/email`: an order's invoice or quote, emailed to a\ncustomer, with the invoice as a PDF file the browser made.",
+        "description": "`POST /api/orders/{id}/email`: an email about an order to its customer,\nsuch as its invoice or quote, as a PDF file the browser made.",
         "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/EmailKind",
+            "description": "What it's about; the invoice or quote unless given. A reminder is\nfor an order with something left to pay, `shipped` for one that has\nshipped and `pickup` for one that's ready for pickup. The last two\naren't for orders from Etsy, which tells its buyers itself."
+          },
           "pdf": {
             "description": "The invoice as a PDF, in base64, at most 5 MB. Left out, the email\ngoes without it.",
             "type": [
@@ -2785,10 +2789,6 @@
               "string",
               "null"
             ]
-          },
-          "reminder": {
-            "description": "It asks for what's left to pay, which the order's history then says.",
-            "type": "boolean"
           },
           "subject": {
             "type": "string"
@@ -2807,6 +2807,16 @@
           "text"
         ],
         "type": "object"
+      },
+      "EmailKind": {
+        "description": "What an email to a customer is about, which the order's history says.",
+        "enum": [
+          "invoice",
+          "reminder",
+          "shipped",
+          "pickup"
+        ],
+        "type": "string"
       },
       "Equipment": {
         "description": "A piece of equipment or an accessory, with its brand and printer names.",
@@ -3966,7 +3976,7 @@
         "description": "One change in the Shop's history: who made it (an account, or `via`\nwhat, such as Etsy), when, and each field changed as `[before, after]`.",
         "properties": {
           "action": {
-            "description": "`created`, `changed`, `status`, `deleted`, `emailed`, `reminded`, `print_linked`,\n`print_unlinked`, `printed_by_hand`, `stock_kept`, `stock_used` or\n`stock_returned`.",
+            "description": "`created`, `changed`, `status`, `deleted`, `emailed`, `reminded`, `told_shipped`, `told_pickup`, `print_linked`,\n`print_unlinked`, `printed_by_hand`, `stock_kept`, `stock_used` or\n`stock_returned`.",
             "type": "string"
           },
           "actor_id": {
@@ -4387,10 +4397,24 @@
         "type": "object"
       },
       "InvoiceEmailSettings": {
-        "description": "`GET`, `PUT /api/orders/email`: how invoices and quotes are emailed to\ncustomers. In the subject and message, `{number}`, `{customer}`,\n`{business}`, `{total}`, `{due}` and `{pay_by}` are filled in when one is\nwritten.",
+        "description": "`GET`, `PUT /api/orders/email`: how invoices and quotes are emailed to\ncustomers. In the subjects and messages, `{number}`, `{order}`,\n`{customer}`, `{business}`, `{total}`, `{due}`, `{deposit}`, `{pay_by}`,\n`{carrier}` and `{tracking}` are filled in when one is written.",
         "properties": {
           "message": {
             "description": "The message above the invoice.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pickup_message": {
+            "description": "The message that says an order is ready to pick up.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pickup_subject": {
+            "description": "The subject of the email that says an order is ready to pick up.",
             "type": [
               "string",
               "null"
@@ -4427,6 +4451,20 @@
           "server_ready": {
             "description": "The server has a mail server to send with (read only).",
             "type": "boolean"
+          },
+          "shipped_message": {
+            "description": "The message that says an order has shipped.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "shipped_subject": {
+            "description": "The subject of the email that says an order has shipped.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "subject": {
             "description": "The subject an email starts with.",
@@ -26373,7 +26411,7 @@
             ]
           }
         ],
-        "summary": "Email an order's invoice or quote to a customer",
+        "summary": "Email a customer an order's invoice or quote, or how it's getting on",
         "tags": [
           "Orders"
         ]

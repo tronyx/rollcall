@@ -4,7 +4,17 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { Order } from '#lib/api/types.ts';
 
-const api = vi.hoisted(() => ({ shipOrder: vi.fn(async () => ({})) }));
+const api = vi.hoisted(() => ({
+	shipOrder: vi.fn(async () => ({})),
+	emailInvoice: vi.fn(async () => ({})),
+	invoiceSettings: vi.fn(async () => ({})),
+	invoiceEmailSettings: vi.fn(async () => ({ server_ready: true })),
+	customer: vi.fn(async (id: string) => ({
+		id,
+		name: `Pat ${id}`,
+		email: id === 'c9' ? null : `${id}@example.com`
+	}))
+}));
 vi.mock('#lib/api/client.ts', async (original) => ({
 	...(await original<typeof import('#lib/api/client.ts')>()),
 	api
@@ -52,6 +62,45 @@ describe('shipping several orders', () => {
 		expect(api.shipOrder).toHaveBeenCalledWith('o8', 'USPS', '9400222');
 		expect(ondone).toHaveBeenCalled();
 		expect(onclose).toHaveBeenCalled();
+	});
+
+	it('tells the customers it can, only when ticked, with the tracking typed here', async () => {
+		localStorage.clear();
+		api.emailInvoice.mockClear();
+		const at = (n: number, over: object = {}) =>
+			({
+				...order(n),
+				customer_id: `c${n}`,
+				delivery_method: 'ship',
+				currency: 'USD',
+				total: 20,
+				balance: 0,
+				...over
+			}) as Order;
+		const ondone = vi.fn();
+		render(Ship, {
+			orders: [at(7), at(8, { source: 'Etsy' }), at(9)],
+			ondone,
+			onclose: () => {}
+		});
+		const user = userEvent.setup();
+		const tick = (await screen.findByRole('checkbox', {
+			name: /Email 1 customer/
+		})) as HTMLInputElement;
+		expect(tick.checked).toBe(false);
+		expect(screen.getByText(/#8: Etsy tells its buyers itself; #9: no email address/)).toBeTruthy();
+		await user.type(screen.getByLabelText('Tracking number for #7'), '9400111');
+		await user.click(tick);
+		await user.click(screen.getByRole('button', { name: 'See the email' }));
+		expect(screen.getByText(/Tracking number: 9400111/)).toBeTruthy();
+		api.emailInvoice.mockRejectedValueOnce(new Error('no'));
+		await user.click(screen.getByRole('button', { name: 'Mark 3 shipped' }));
+		expect(api.emailInvoice).toHaveBeenCalledTimes(1);
+		expect(api.emailInvoice).toHaveBeenCalledWith(
+			'o7',
+			expect.objectContaining({ to: 'c7@example.com', kind: 'shipped' })
+		);
+		expect(ondone).toHaveBeenCalledWith(expect.stringMatching(/the email for #7 didn’t go/));
 	});
 
 	it('copies an address for the label', async () => {

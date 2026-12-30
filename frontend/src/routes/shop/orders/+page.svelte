@@ -1,6 +1,8 @@
 <script lang="ts">
 	import Notice from '#lib/components/Notice.svelte';
 	import LoadMore from '#lib/components/LoadMore.svelte';
+	import TellCustomer from '#lib/components/shop/TellCustomer.svelte';
+	import { sendAll } from '#lib/util/statusEmail.ts';
 	import ShipSeveral from '#lib/components/shop/ShipSeveral.svelte';
 	import PageTitle from '#lib/components/PageTitle.svelte';
 	import { resolve } from '$app/paths';
@@ -134,12 +136,15 @@
 
 	/** Moves orders on to their next step, one after another. */
 	function moveOn(list: Order[]) {
+		// Only the orders ticked have the tick box to email them.
+		const emails = list === picked ? (telling?.emails() ?? []) : [];
 		act(async () => {
 			for (const o of list) {
 				const step = nextStep(o);
 				if (step) await api.setOrderStatus(o.id, step.status);
 			}
 			selected = [];
+			if (emails.length) actionError = (await sendAll(emails)).problem;
 		});
 	}
 
@@ -185,6 +190,7 @@
 		picked.length > 0 && picked.every((o) => nextStep(o)?.status === 'shipped')
 	);
 	let shippingNow = $state(false);
+	let telling = $state<TellCustomer>();
 
 	function itemsLine(o: Order): string {
 		const parts = o.items.map((i) =>
@@ -367,12 +373,20 @@
 					Packing slips ({picked.length})
 				</a>
 				<button type="button" class="link-action" onclick={() => (selected = [])}>Clear</button>
+				{#if together?.status === 'pickup'}
+					<div class="basis-full">
+						<TellCustomer bind:this={telling} kind="pickup" orders={picked} />
+					</div>
+				{/if}
 			</div>
 		{/if}
 		{#if shippingNow && shippable}
 			<ShipSeveral
 				orders={picked}
-				ondone={refresh}
+				ondone={(problem) => {
+					actionError = problem;
+					refresh();
+				}}
 				onclose={() => {
 					shippingNow = false;
 					selected = [];

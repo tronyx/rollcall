@@ -22,6 +22,7 @@
 		oninvoice,
 		onemail,
 		onremind,
+		ontell,
 		onduplicate,
 		onstep,
 		onstatus
@@ -35,6 +36,8 @@
 		onemail: () => void;
 		/** Write to the customer about what's left to pay. */
 		onremind: () => void;
+		/** Write to the customer that it has shipped or is ready. */
+		ontell: () => void;
 		/** Copy it into a new quote. */
 		onduplicate: () => void;
 		/** The next step was pressed, which may ask for more first. */
@@ -48,6 +51,13 @@
 	const other = $derived(order ? otherAction(order) : null);
 	const steps = $derived(order ? orderSteps(order) : []);
 	const live = $derived(!!order && order.status !== 'quote' && order.status !== 'cancelled');
+
+	/** Its customer can be told how it's doing: Etsy tells its own. */
+	const tellable = $derived(
+		!!order &&
+			(order.status === 'shipped' || order.status === 'pickup') &&
+			order.source?.trim().toLowerCase() !== 'etsy'
+	);
 
 	// The less used actions. A disclosure, not a menu, like Find it.
 	let open = $state(false);
@@ -215,6 +225,22 @@
 									>
 										Packing slip
 									</a>
+								</li>
+							{/if}
+							{#if tellable && write}
+								<li>
+									<button
+										type="button"
+										class={entry}
+										disabled={busy}
+										onclick={() => {
+											trigger?.focus();
+											open = false;
+											ontell();
+										}}
+									>
+										{order.status === 'pickup' ? 'Email that it’s ready' : 'Email that it shipped'}
+									</button>
 								</li>
 							{/if}
 							{#if live && write && order.balance > 0}

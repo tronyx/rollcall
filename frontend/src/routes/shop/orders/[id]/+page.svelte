@@ -7,6 +7,7 @@
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type {
 		Customer,
+		EmailKind,
 		Filament,
 		LibraryModel,
 		NewOrder,
@@ -46,10 +47,13 @@
 		blankOrder,
 		DELIVERY_METHODS,
 		discountTooBig,
+		nextAction,
 		orderName,
 		toDraft
 	} from '#lib/util/orders.ts';
 	import { onMount } from 'svelte';
+	import TellCustomer from '#lib/components/shop/TellCustomer.svelte';
+	import { sendAll, type Ready } from '#lib/util/statusEmail.ts';
 	import DepositField from '#lib/components/shop/DepositField.svelte';
 	import Help from '#lib/components/Help.svelte';
 	const uid = $props.id();
@@ -59,8 +63,10 @@
 
 	let order = $state<Order | null>(null);
 	let emailing = $state(false);
-	/** The email reminds them of what's left to pay. */
-	let reminding = $state(false);
+	/** What the email is about. */
+	let about = $state<EmailKind>('invoice');
+	/** The tick box to email the customer as the order moves on. */
+	let telling = $state<TellCustomer>();
 	let draft = $state<NewOrder | null>(null);
 	let customers = $state<Customer[]>([]);
 	let filaments = $state<Filament[]>([]);
@@ -303,9 +309,9 @@
 	}
 
 	// Email and the invoice show the saved order, so changes are saved first.
-	async function openEmail(remind = false) {
+	async function openEmail(what: EmailKind = 'invoice') {
 		if (dirty && !(await saveNow())) return;
-		reminding = remind;
+		about = what;
 		emailing = true;
 	}
 	/** The invoice or packing slip link was followed: changes are saved first. */
@@ -358,7 +364,7 @@
 		}
 	}
 
-	async function setStatus(status: OrderStatus, withNote = '') {
+	async function setStatus(status: OrderStatus, withNote = '', emails: Ready[] = []) {
 		if (!order) return;
 		busy = true;
 		error = null;
@@ -366,6 +372,11 @@
 			took(await api.setOrderStatus(order.id, status, withNote));
 			if (draft) draft.status = order.status;
 			note = '';
+			if (emails.length) {
+				const { orders, problem } = await sendAll(emails);
+				if (orders.length) took(orders[orders.length - 1]);
+				error = problem;
+			}
 		} catch (err) {
 			error = err instanceof ApiError ? err.message : 'Could not change the status.';
 		} finally {
@@ -385,16 +396,18 @@
 	async function ship(e: SubmitEvent) {
 		e.preventDefault();
 		if (!draft) return;
+		const emails = telling?.emails() ?? [];
 		draft.carrier = shipCarrier.trim() || null;
 		draft.tracking = shipTracking.trim() || null;
 		if (dirty && !(await saveNow())) return;
-		await setStatus('shipped');
+		await setStatus('shipped', '', emails);
 		shipping = false;
 	}
 	/** Pieces still to print, for a word before it goes out. */
 	const unprinted = $derived(order ? Math.max(0, order.pieces - order.printed) : 0);
 	async function stepOn(status: OrderStatus) {
 		if (status === 'shipped') return startShipping();
+		const emails = status === 'pickup' ? (telling?.emails() ?? []) : [];
 		// The button follows the delivery method on screen, so a changed one
 		// is saved before the order moves on.
 		if ((status === 'pickup' || status === 'delivery') && dirty && !(await saveNow())) return;
@@ -406,7 +419,7 @@
 			)
 		)
 			return;
-		setStatus(status);
+		setStatus(status, '', emails);
 	}
 
 	// Orders are never deleted: one that's done with is archived, which
@@ -554,7 +567,8 @@
 		{write}
 		oninvoice={openInvoice}
 		onemail={() => openEmail()}
-		onremind={() => openEmail(true)}
+		onremind={() => openEmail('reminder')}
+		ontell={() => openEmail(order?.status === 'pickup' ? 'pickup' : 'shipped')}
 		onduplicate={duplicate}
 		onstep={stepOn}
 		onstatus={(s) => setStatus(s)}
@@ -585,12 +599,27 @@
 				<button type="submit" class="btn-primary" disabled={busy}>Mark Shipped</button>
 				<button type="button" class="btn-outline" onclick={() => (shipping = false)}>Cancel</button>
 			</div>
+			<div class="sm:col-span-3">
+				<TellCustomer
+					bind:this={telling}
+					kind="shipped"
+					orders={[
+						{ ...order, carrier: shipCarrier.trim() || null, tracking: shipTracking.trim() || null }
+					]}
+				/>
+			</div>
 			{#if unprinted > 0}
 				<p class="text-sm text-amber-800 sm:col-span-3 dark:text-amber-300">
 					{unprinted} of {order.pieces} pieces aren't marked printed yet.
 				</p>
 			{/if}
 		</form>
+	{/if}
+
+	{#if write && order && nextAction(order)?.status === 'pickup'}
+		<div class="mb-4">
+			<TellCustomer bind:this={telling} kind="pickup" orders={[order]} />
+		</div>
 	{/if}
 
 	<div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
@@ -991,5 +1020,5 @@
 	/>
 {/if}
 {#if order}
-	<EmailInvoiceDialog bind:open={emailing} {order} reminder={reminding} onsent={took} />
+	<EmailInvoiceDialog bind:open={emailing} {order} {about} onsent={took} />
 {/if}

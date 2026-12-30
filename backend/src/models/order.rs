@@ -898,7 +898,7 @@ pub struct HistoryEntry {
     pub entity_id: Uuid,
     /// The order it was about; null for a change to the customer itself.
     pub order_id: Option<Uuid>,
-    /// `created`, `changed`, `status`, `deleted`, `emailed`, `reminded`, `print_linked`,
+    /// `created`, `changed`, `status`, `deleted`, `emailed`, `reminded`, `told_shipped`, `told_pickup`, `print_linked`,
     /// `print_unlinked`, `printed_by_hand`, `stock_kept`, `stock_used` or
     /// `stock_returned`.
     pub action: String,
@@ -1151,9 +1151,9 @@ pub struct InvoiceSettings {
 }
 
 /// `GET`, `PUT /api/orders/email`: how invoices and quotes are emailed to
-/// customers. In the subject and message, `{number}`, `{customer}`,
-/// `{business}`, `{total}`, `{due}` and `{pay_by}` are filled in when one is
-/// written.
+/// customers. In the subjects and messages, `{number}`, `{order}`,
+/// `{customer}`, `{business}`, `{total}`, `{due}`, `{deposit}`, `{pay_by}`,
+/// `{carrier}` and `{tracking}` are filled in when one is written.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, utoipa::ToSchema, sqlx::FromRow)]
 pub struct InvoiceEmailSettings {
     /// Where customers' replies go, such as your own address.
@@ -1166,6 +1166,14 @@ pub struct InvoiceEmailSettings {
     pub reminder_subject: Option<String>,
     /// The message a payment reminder starts with.
     pub reminder_message: Option<String>,
+    /// The subject of the email that says an order has shipped.
+    pub shipped_subject: Option<String>,
+    /// The message that says an order has shipped.
+    pub shipped_message: Option<String>,
+    /// The subject of the email that says an order is ready to pick up.
+    pub pickup_subject: Option<String>,
+    /// The message that says an order is ready to pick up.
+    pub pickup_message: Option<String>,
     /// The server has a mail server to send with (read only).
     #[serde(default)]
     #[sqlx(default)]
@@ -1176,8 +1184,23 @@ pub struct InvoiceEmailSettings {
     pub sent_from: Option<String>,
 }
 
-/// `POST /api/orders/{id}/email`: an order's invoice or quote, emailed to a
-/// customer, with the invoice as a PDF file the browser made.
+/// What an email to a customer is about, which the order's history says.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum EmailKind {
+    /// Its invoice, or its quote.
+    #[default]
+    Invoice,
+    /// What's left to pay.
+    Reminder,
+    /// It has shipped.
+    Shipped,
+    /// It's ready to pick up.
+    Pickup,
+}
+
+/// `POST /api/orders/{id}/email`: an email about an order to its customer,
+/// such as its invoice or quote, as a PDF file the browser made.
 #[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct EmailInvoice {
     pub to: String,
@@ -1189,9 +1212,12 @@ pub struct EmailInvoice {
     pub pdf: Option<String>,
     /// The PDF's file name, such as `Invoice 12.pdf`.
     pub pdf_name: Option<String>,
-    /// It asks for what's left to pay, which the order's history then says.
+    /// What it's about; the invoice or quote unless given. A reminder is
+    /// for an order with something left to pay, `shipped` for one that has
+    /// shipped and `pickup` for one that's ready for pickup. The last two
+    /// aren't for orders from Etsy, which tells its buyers itself.
     #[serde(default)]
-    pub reminder: bool,
+    pub kind: EmailKind,
 }
 
 /// A copy of an invoice or quote PDF given out, emailed or downloaded.

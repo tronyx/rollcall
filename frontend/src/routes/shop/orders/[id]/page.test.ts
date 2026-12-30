@@ -329,6 +329,71 @@ describe('archiving an order', () => {
 	});
 });
 
+describe('telling a customer their order is ready', () => {
+	afterEach(() => {
+		session.user = null;
+		vi.unstubAllGlobals();
+		localStorage.clear();
+	});
+
+	function openReady(emails: () => unknown) {
+		where.params.id = 'o1';
+		session.user = { id: 'u1', username: 'me', role: 'admin' } as never;
+		const at = (status: string) => ({
+			status: 200,
+			body: {
+				...order(2, status),
+				customer_id: 'c1',
+				customer_name: 'Pat Doe',
+				delivery_method: 'pickup'
+			}
+		});
+		const asked = fakeServer(({ method, path }) => {
+			if (path === '/orders/o1/email') return emails() ?? at('pickup');
+			if (path === '/orders/o1/status') return at('pickup');
+			if (method === 'GET' && path === '/orders/o1') return at('ready');
+			if (path === '/customers/c1')
+				return { id: 'c1', name: 'Pat Doe', email: 'pat@example.com', addresses: [] };
+			if (path === '/orders/email') return { server_ready: true };
+			if (path === '/orders/invoice') return {};
+			if (path.startsWith('/settings')) return { default_currency: 'USD' };
+			return [];
+		});
+		render(Page);
+		return asked;
+	}
+	const sent = (asked: Asked[]) => asked.filter((a) => a.path === '/orders/o1/email' && a.body);
+
+	it('emails them after it moves on, only when ticked', async () => {
+		const asked = openReady(() => null);
+		const user = userEvent.setup();
+		await user.click(await screen.findByRole('checkbox', { name: /Email pat@example.com that/ }));
+		await user.click(screen.getByRole('button', { name: 'Ready for Pickup' }));
+		await waitFor(() => expect(sent(asked).length).toBe(1));
+		expect(sent(asked)[0].body).toMatchObject({ to: 'pat@example.com', kind: 'pickup' });
+		const paths = asked.map((a) => a.path);
+		expect(paths.indexOf('/orders/o1/status')).toBeLessThan(paths.lastIndexOf('/orders/o1/email'));
+	});
+
+	it('sends nothing unticked', async () => {
+		const asked = openReady(() => null);
+		await screen.findByRole('checkbox', { name: /Email pat@example.com that/ });
+		await userEvent.setup().click(screen.getByRole('button', { name: 'Ready for Pickup' }));
+		await waitFor(() => expect(asked.some((a) => a.path === '/orders/o1/status')).toBe(true));
+		await screen.findByRole('button', { name: 'Mark Picked Up' });
+		expect(sent(asked)).toEqual([]);
+	});
+
+	it('says when the email did not go, with the order moved on', async () => {
+		openReady(() => refusal(503, 'unavailable', 'The email didn’t go through.'));
+		const user = userEvent.setup();
+		await user.click(await screen.findByRole('checkbox', { name: /Email pat@example.com that/ }));
+		await user.click(screen.getByRole('button', { name: 'Ready for Pickup' }));
+		expect(await screen.findByText(/The status is changed, but the email/)).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'Mark Picked Up' })).toBeTruthy();
+	});
+});
+
 describe("a confirmed order's customer details", () => {
 	afterEach(() => {
 		session.user = null;

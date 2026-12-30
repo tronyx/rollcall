@@ -40,7 +40,7 @@ it('opens a reminder ready written, and sends it only when asked', async () => {
 		return path === '/payment-methods' ? [] : {};
 	});
 	const onsent = vi.fn();
-	render(EmailInvoiceDialog, { open: true, order, reminder: true, onsent });
+	render(EmailInvoiceDialog, { open: true, order, about: 'reminder', onsent });
 	const subject = (await screen.findByLabelText('Subject *')) as HTMLInputElement;
 	expect(subject.value).toBe('Reminder: invoice 7');
 	const message = screen.getByLabelText('Message') as HTMLTextAreaElement;
@@ -50,5 +50,5 @@ it('opens a reminder ready written, and sends it only when asked', async () => {
 	expect(asked.some((a) => a.method === 'POST')).toBe(false);
 	await userEvent.click(screen.getByRole('button', { name: 'Send' }));
 	await waitFor(() => expect(onsent).toHaveBeenCalled());
-	expect(asked.at(-1)?.body).toMatchObject({ to: 'pat@example.com', reminder: true });
+	expect(asked.at(-1)?.body).toMatchObject({ to: 'pat@example.com', kind: 'reminder' });
 });
