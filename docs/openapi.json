@@ -12205,10 +12205,18 @@
           "enabled": {
             "description": "Off until an admin turns it on, in the server settings.",
             "type": "boolean"
+          },
+          "origin": {
+            "description": "Where the links start: `PUBLIC_URL`'s address, like\n`https://rollcall.example.com`. Null when it isn't set.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
-          "enabled"
+          "enabled",
+          "origin"
         ],
         "type": "object"
       },

@@ -2102,10 +2102,14 @@ async fn check_stripe_link(
 )]
 async fn quote_links_enabled(
     State(s): State<AppState>,
+    axum::Extension(site): axum::Extension<std::sync::Arc<crate::site::Site>>,
     _: InShop,
 ) -> AppResult<Json<QuoteLinksEnabled>> {
     let enabled = orders::quote_links_on(&s.pool).await?;
-    Ok(Json(QuoteLinksEnabled { enabled }))
+    Ok(Json(QuoteLinksEnabled {
+        enabled,
+        origin: site.public_origin(),
+    }))
 }
 
 #[utoipa::path(

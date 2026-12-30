@@ -76,6 +76,49 @@ struct Shown {
     /// The order's own note. Without one the quote carries the shop's usual
     /// note, and changing that doesn't change the quotes sent already.
     own_note: Option<String>,
+    /// The shop's name and details, as on the PDF.
+    business_name: Option<String>,
+    business_details: Option<String>,
+    /// What else the PDF says about the order: [`rest`].
+    #[serde(default)]
+    rest: serde_json::Value,
+}
+
+/// Who and where the quote is for, which is on its PDF but not in what the
+/// link shows. What's paid and how to pay may change while a quote is open.
+fn rest(o: &Order) -> serde_json::Value {
+    let c = &o.customer_details;
+    json!({
+        "company": c.company, "address": c.address, "billing": c.billing,
+        "delivery_method": o.delivery_method, "source": o.source,
+        "external_ref": o.external_ref,
+    })
+}
+
+/// A name someone typed to accept a quote, or why not. It's shown to the
+/// shop and in its notifications, where some channels read markup, so it has
+/// no character that hides, turns text around, or makes a link or a ping.
+fn typed_name(raw: &str) -> AppResult<String> {
+    let bad = |why: &str| Err(AppError::BadRequest(why.into()));
+    let name = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    let Some(name) = super::text(Some(&name), "your name", MAX_NAME)? else {
+        return bad("Type your name to accept the quote.");
+    };
+    // The marks that set or turn the direction text is read in.
+    let turns = |c: char| {
+        matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}'
+            | '\u{2066}'..='\u{2069}')
+    };
+    if name
+        .chars()
+        .any(|c| c.is_control() || turns(c) || "<>[]{}|\\`*_~#@/".contains(c))
+    {
+        return bad("Type just your name, without symbols such as < or @.");
+    }
+    if !name.chars().any(char::is_alphanumeric) {
+        return bad("Type your name to accept the quote.");
+    }
+    Ok(name)
 }
 
 /// What an order's customer sees of it. Costs, notes, prints and who else
@@ -120,7 +163,7 @@ impl Link {
         if o.invoice_note == then.own_note {
             now.note.clone_from(&then.quote.note);
         }
-        Ok(now != then.quote || o.invoice_note != then.own_note)
+        Ok(now != then.quote || o.invoice_note != then.own_note || rest(o) != then.rest)
     }
 
     fn state(&self, o: &Order, at: DateTime<Utc>) -> AppResult<QuoteLinkState> {
@@ -211,12 +254,16 @@ pub async fn make_quote_link(
     }
     let pdf = documents::decode_pdf(&input.pdf)?;
     let mut quote = shown(&o);
+    let brand = super::invoice_settings(pool, by.shop).await?;
     if quote.note.is_none() {
-        quote.note = super::invoice_settings(pool, by.shop).await?.note;
+        quote.note = brand.note;
     }
     let shown = serde_json::to_string(&Shown {
         quote,
         own_note: o.invoice_note.clone(),
+        business_name: brand.business_name,
+        business_details: brand.business_details,
+        rest: rest(&o),
     })
     .map_err(|e| AppError::Internal(e.into()))?;
     let (document, path) = documents::write(uploads, &pdf).await?;
@@ -352,18 +399,15 @@ async fn find(pool: &Db, token: &str) -> AppResult<(Link, Order)> {
 pub async fn customer_quote(pool: &Db, token: &str) -> AppResult<CustomerQuoteView> {
     let (link, order) = find(pool, token).await?;
     let state = link.state(&order, now())?;
-    let brand = super::invoice_settings(pool, link.owner_id).await?;
+    let logo = super::invoice_settings(pool, link.owner_id).await?.logo;
+    let then = link.shown()?;
     let open = matches!(state, QuoteLinkState::Open | QuoteLinkState::Accepted);
     Ok(CustomerQuoteView {
         state,
-        business_name: brand.business_name,
-        business_details: brand.business_details.filter(|_| open),
-        logo: brand.logo.filter(|_| open),
-        quote: if open {
-            Some(link.shown()?.quote)
-        } else {
-            None
-        },
+        business_name: then.business_name,
+        business_details: then.business_details.filter(|_| open),
+        logo: logo.filter(|_| open),
+        quote: open.then_some(then.quote),
         has_pdf: open && link.document_id.is_some(),
         accepted_at: link.accepted_at.filter(|_| open),
         accepted_name: link.accepted_name.filter(|_| open),
@@ -390,10 +434,7 @@ pub async fn customer_quote_pdf(
 /// A customer accepts their quote. Accepting it again changes nothing. Gives
 /// the shop it's from, when it was accepted just now.
 pub async fn accept_quote(pool: &Db, token: &str, name: &str) -> AppResult<Option<Uuid>> {
-    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
-    let name = super::text(Some(&name), "your name", MAX_NAME)?
-        .filter(|n| !n.chars().any(char::is_control))
-        .ok_or_else(|| AppError::BadRequest("Type your name to accept the quote.".into()))?;
+    let name = typed_name(name)?;
     let (link, order) = find(pool, token).await?;
     let at = now();
     match link.state(&order, at)? {

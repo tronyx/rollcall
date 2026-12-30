@@ -175,6 +175,11 @@ impl Site {
         )
     }
 
+    /// `PUBLIC_URL`'s origin, like `https://rollcall.example.com`.
+    pub fn public_origin(&self) -> Option<String> {
+        self.public.as_ref().map(Origin::ascii_serialization)
+    }
+
     /// The `Path` of the session cookie: the base path, so the cookie isn't
     /// sent to whatever else the host serves.
     pub fn cookie_path(&self) -> &str {

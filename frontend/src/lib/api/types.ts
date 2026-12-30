@@ -185,6 +185,7 @@ export type StripeAsks = S['StripeAsks'];
 export type StripeLink = S['StripeLink'];
 export type NewStripeLink = S['NewStripeLink'];
 export type QuoteLink = S['QuoteLink'];
+export type QuoteLinksEnabled = S['QuoteLinksEnabled'];
 export type MadeQuoteLink = S['MadeQuoteLink'];
 export type CustomerQuoteView = S['CustomerQuoteView'];
 export type EmailInvoice = S['EmailInvoice'];
