@@ -1170,6 +1170,10 @@ pub struct SetOrderStatus {
     /// cleared.
     #[serde(default)]
     pub tracking: Option<String>,
+    /// Only with `shipped`: what its label cost you, in the order's
+    /// currency. An order that has a `postage` keeps the one it has.
+    #[serde(default)]
+    pub postage: Option<Decimal>,
 }
 
 /// `PUT /api/orders/{id}/items/{item_id}/printed`.

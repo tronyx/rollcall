@@ -1122,9 +1122,15 @@ export const api = {
 	unarchiveOrder: (id: string) => request<Order>('POST', `/orders/${id}/unarchive`),
 	setOrderStatus: (id: string, status: OrderStatus, note?: string | null) =>
 		request<Order>('POST', `/orders/${id}/status`, { status, note: note || null }),
-	/** Marks an order shipped with its carrier and tracking number. */
-	shipOrder: (id: string, carrier: string, tracking: string) =>
-		request<Order>('POST', `/orders/${id}/status`, { status: 'shipped', carrier, tracking }),
+	/** Marks an order shipped with its carrier and tracking number, and what
+	 * its label cost, which it keeps unless it has a postage already. */
+	shipOrder: (id: string, carrier: string, tracking: string, postage?: number) =>
+		request<Order>('POST', `/orders/${id}/status`, {
+			status: 'shipped',
+			carrier,
+			tracking,
+			postage
+		}),
 	linkOrderPrint: (id: string, itemId: string, printId: string, pieces: number) =>
 		request<Order>('POST', `/orders/${id}/items/${itemId}/prints`, {
 			print_id: printId,

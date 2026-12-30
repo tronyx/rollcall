@@ -693,6 +693,7 @@ async fn set_status(
             body.note.as_deref(),
             body.carrier.as_deref(),
             body.tracking.as_deref(),
+            body.postage,
         )
         .await?,
     ))

@@ -10502,6 +10502,12 @@ export interface components {
             carrier?: string | null;
             /** @description Kept with the change in the order's history. */
             note?: string | null;
+            /**
+             * Format: double
+             * @description Only with `shipped`: what its label cost you, in the order's
+             *     currency. An order that has a `postage` keeps the one it has.
+             */
+            postage?: number | null;
             status: components["schemas"]["OrderStatus"];
             /**
              * @description Only with `shipped`: its tracking number. Left out, kept; blank,

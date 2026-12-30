@@ -13531,6 +13531,14 @@
               "null"
             ]
           },
+          "postage": {
+            "description": "Only with `shipped`: what its label cost you, in the order's\ncurrency. An order that has a `postage` keeps the one it has.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "status": {
             "$ref": "#/components/schemas/OrderStatus"
           },
