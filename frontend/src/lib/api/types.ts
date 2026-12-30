@@ -384,6 +384,11 @@ export type NotificationEvent =
 	| 'drying_finished'
 	| 'maintenance_due'
 	| 'equipment_low'
+	| 'etsy_order'
+	| 'order_due'
+	| 'payment_late'
+	| 'order_paid'
+	| 'order_status'
 	| 'backup_failed'
 	| 'backup_ok'
 	| 'update_available';
