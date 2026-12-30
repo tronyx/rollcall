@@ -23,6 +23,10 @@ struct Fake {
     /// Every receipts request's query.
     asked: Vec<HashMap<String, String>>,
     tokens_given: u32,
+    /// The payments of a receipt, once Etsy has them.
+    payments: HashMap<i64, Value>,
+    /// Asking for payments fails.
+    payments_down: bool,
 }
 
 type Shared = Arc<Mutex<Fake>>;
@@ -113,6 +117,28 @@ async fn receipts(
     )
 }
 
+async fn payments(
+    UrlState(fake): UrlState<Shared>,
+    UrlPath((id, receipt)): UrlPath<(i64, i64)>,
+    headers: HeaderMap,
+) -> (StatusCode, Json<Value>) {
+    if !signed(&headers) || id != 555 {
+        return (StatusCode::UNAUTHORIZED, Json(json!({ "error": "no" })));
+    }
+    let f = fake.lock().unwrap();
+    if f.payments_down {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({ "error": "resting" })),
+        );
+    }
+    let results: Vec<Value> = f.payments.get(&receipt).cloned().into_iter().collect();
+    (
+        StatusCode::OK,
+        Json(json!({ "count": results.len(), "results": results })),
+    )
+}
+
 fn money(cents: i64) -> Value {
     json!({ "amount": cents, "divisor": 100, "currency_code": "USD" })
 }
@@ -174,6 +200,10 @@ async fn fake_etsy() -> (Shared, String) {
         .route("/v3/application/users/me", get(me))
         .route("/v3/application/shops/{id}", get(shop))
         .route("/v3/application/shops/{id}/receipts", get(receipts))
+        .route(
+            "/v3/application/shops/{id}/receipts/{receipt}/payments",
+            get(payments),
+        )
         .with_state(fake.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -561,7 +591,7 @@ async fn etsy_orders_come_in_once_and_move_on() {
     let (_, o) = call(&app, Method::GET, &format!("/orders/{order_id}"), None).await;
     assert_ne!(o["archived_at"], Value::Null);
 
-    let more = items_find_their_products(&app, &fake).await;
+    let more = items_find_their_products(&app, &fake).await + fees_come_along(&app, &fake).await;
 
     // Another app forgets the shop; removing it all keeps the orders.
     let (_, s) = call(
@@ -582,6 +612,99 @@ async fn etsy_orders_come_in_once_and_move_on() {
     let (_, list) = call(&app, Method::GET, "/orders", None).await;
     // The archived one too.
     assert_eq!(list.as_array().unwrap().len(), 7 + more);
+}
+
+/// Part of the test above too: what Etsy kept of an order goes on its
+/// payment. Gives how many orders it added.
+async fn fees_come_along(app: &Router, fake: &Shared) -> usize {
+    let etsy = async |body: Value| call(app, Method::PUT, "/orders/etsy", Some(body)).await;
+    for bad in [json!({ "fee_pct": 101 }), json!({ "fee_item": -1 })] {
+        let mut body = json!({ "keystring": "abc123" });
+        body.as_object_mut()
+            .unwrap()
+            .extend(bad.as_object().unwrap().clone());
+        assert_eq!(etsy(body).await.0, StatusCode::BAD_REQUEST);
+    }
+    etsy(json!({ "keystring": "abc123", "fee_pct": 6.5, "fee_item": 0.2 })).await;
+    // Saving something else keeps them, and the sign-in.
+    let (_, s) = etsy(json!({ "keystring": "abc123", "auto_sync": false })).await;
+    assert_eq!((&s["fee_pct"], &s["fee_item"]), (&json!(6.5), &json!(0.2)));
+    assert_eq!(s["connected"], true);
+
+    let sync = async |receipts: Vec<Value>| {
+        fake.lock().unwrap().receipts = receipts;
+        let (status, r) = call(app, Method::POST, "/orders/etsy/sync", None).await;
+        assert_eq!(status, StatusCode::OK, "{r}");
+        r
+    };
+    let order = async |reference: &str| {
+        let (_, list) = call(app, Method::GET, "/orders", None).await;
+        list.as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["external_ref"] == reference)
+            .unwrap()
+            .clone()
+    };
+    let kept = |cents: i64| json!({ "amount_gross": money(3449), "amount_fees": money(cents) });
+
+    // The items less the discount, and shipping, come to 32: 6.5% of that is
+    // 2.08, three items are 0.60, and the processing fee is what Etsy says.
+    fake.lock().unwrap().payments.insert(9201, kept(128));
+    sync(vec![receipt(9201, 42, false)]).await;
+    let o = order("9201").await;
+    assert_eq!(o["payments"][0]["fee"], 3.96, "{o}");
+    assert_eq!(o["fees"], 3.96);
+    let path = format!("/orders/{}", o["id"].as_str().unwrap());
+    let (_, h) = call(app, Method::GET, &format!("{path}/history"), None).await;
+    assert_eq!(h[0]["via"], "Etsy", "{h}");
+    assert_eq!(h[0]["changes"]["fee"], json!([null, 3.96]));
+
+    // While Etsy names no payment, your rates alone; then all of it, though
+    // the receipt itself didn't change. One corrected by hand stays.
+    sync(vec![receipt(9202, 42, false), receipt(9203, 42, false)]).await;
+    let (late, typed) = (order("9202").await, order("9203").await);
+    assert_eq!(late["fees"], 2.68);
+    let (status, _) = call(
+        app,
+        Method::PUT,
+        &format!(
+            "/orders/{}/payments/{}/fee",
+            typed["id"].as_str().unwrap(),
+            typed["payments"][0]["id"].as_str().unwrap()
+        ),
+        Some(json!({ "fee": 5 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    // Asking in vain leaves the order as it was, for whoever has it open.
+    sync(vec![]).await;
+    assert_eq!(order("9202").await["version"], late["version"]);
+    {
+        let mut f = fake.lock().unwrap();
+        f.payments.insert(9202, kept(128));
+        f.payments.insert(9203, kept(128));
+    }
+    sync(vec![]).await;
+    assert_eq!(order("9202").await["fees"], 3.96);
+    assert_eq!(order("9203").await["fees"], 5.0);
+
+    // Fees that can't be read keep no order out, and are read the next time.
+    {
+        let mut f = fake.lock().unwrap();
+        f.payments.insert(9204, kept(128));
+        f.payments_down = true;
+    }
+    let r = sync(vec![receipt(9204, 42, false)]).await;
+    assert_eq!(r["added"].as_u64(), Some(1));
+    let why = r["status"]["last_error"].as_str().unwrap();
+    assert!(why.contains("resting"), "{why}");
+    assert_eq!(order("9204").await["fees"], 0.0);
+    fake.lock().unwrap().payments_down = false;
+    let r = sync(vec![]).await;
+    assert_eq!(r["status"]["last_error"], Value::Null);
+    assert_eq!(order("9204").await["fees"], 3.96);
+    4
 }
 
 /// Part of the test above, since one fake Etsy serves the whole process:

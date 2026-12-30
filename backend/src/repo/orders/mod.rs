@@ -88,7 +88,7 @@ mod tax;
 mod tax_report;
 mod write;
 
-use costs::cents;
+pub(crate) use costs::cents;
 pub use costs::{set_costs, set_shop_costs, shop_costs};
 pub use credits::add_credit;
 pub use customers::*;

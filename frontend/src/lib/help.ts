@@ -207,6 +207,10 @@ export const HELP = {
 		text: 'What being paid this way costs you, such as a card processor’s fee: a percent of the payment, a fixed amount, or both. New payments start from it, and it comes off the order’s profit. It never shows on an invoice.',
 		doc: 'orders/#payment-methods'
 	},
+	'etsy.fees': {
+		text: 'Etsy says the card processing fee of an order, but not the rest: a percent of the items, gift wrap and shipping before tax, and an amount for each item sold. Look yours up in Etsy’s fee policy. New orders use them; the ones already here keep their fees.',
+		doc: 'orders/#-etsy'
+	},
 	'etsy.keystring': {
 		text: 'The keystring and shared secret of the Etsy app you made for your shop at etsy.com/developers. Add Rollcall’s callback URL to the app first.',
 		doc: 'orders/#-etsy'

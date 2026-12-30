@@ -18,7 +18,7 @@ const MAX_COSTS: usize = 20;
 const MAX_MINUTES: i32 = 200_000;
 
 /// An amount rounded to cents, half away from zero, as money is.
-pub(super) fn cents(v: Decimal) -> Decimal {
+pub(crate) fn cents(v: Decimal) -> Decimal {
     v.round_dp_with_strategy(2, rust_decimal::RoundingStrategy::MidpointAwayFromZero)
 }
 
