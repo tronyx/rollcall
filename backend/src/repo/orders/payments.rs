@@ -285,33 +285,99 @@ pub async fn set_payment_fee(
     }
     let fee = fee.map(|f| fee_of(f, was.amount)).transpose()?;
     if fee != was.fee {
-        tx.run(
-            q("UPDATE order_payments SET fee = $2 WHERE id = $1")
-                .bind(payment)
-                .bind(fee),
-        )
-        .await?;
-        let mut changes = history::change(
-            "fee",
-            json!(was.fee.map(history::num)),
-            json!(fee.map(history::num)),
-        );
-        // Which payment it was.
-        let amount = history::num(was.amount);
-        changes.insert("amount".into(), json!([amount, amount]));
-        history::record(
-            &mut tx,
-            by,
-            "payment",
-            payment,
-            Some(id),
-            "changed",
-            changes,
-        )
-        .await?;
+        write_fee(&mut tx, by, id, payment, was.amount, was.fee, fee).await?;
     }
     tx.commit().await?;
     get(pool, me, id).await
+}
+
+/// Puts what Etsy kept of an order on its payment: the `processing` fee read
+/// from Etsy, or None while Etsy names none, and what your rates come to. A
+/// fee typed by hand stays. Gives whether it changed.
+pub async fn etsy_fee(pool: &Db, by: By, id: Uuid, processing: Option<Decimal>) -> AppResult<bool> {
+    #[derive(sqlx::FromRow)]
+    struct Known {
+        #[sqlx(try_from = "OptDec")]
+        etsy_fee_rest: Option<Decimal>,
+        #[sqlx(try_from = "OptDec")]
+        etsy_fee: Option<Decimal>,
+    }
+    #[derive(sqlx::FromRow)]
+    struct Paid {
+        id: Uuid,
+        #[sqlx(try_from = "Dec")]
+        amount: Decimal,
+        #[sqlx(try_from = "OptDec")]
+        fee: Option<Decimal>,
+    }
+    let known = "SELECT etsy_fee_rest, etsy_fee FROM orders WHERE id = $1 AND owner_id = $2";
+    let k: Option<Known> = pool.opt(q(known).bind(id).bind(by.shop)).await?;
+    // Nothing new, which leaves the order and its version alone.
+    let Some(rest) = k.as_ref().and_then(|k| k.etsy_fee_rest) else {
+        return Ok(false);
+    };
+    if processing.is_none() && k.is_some_and(|k| k.etsy_fee.is_some()) {
+        return Ok(false);
+    }
+    let mut tx = pool.begin().await?;
+    lock_order(&mut tx, by.shop, id).await?;
+    let k: Known = tx.one(q(known).bind(id).bind(by.shop)).await?;
+    let paid: Option<Paid> = tx
+        .opt(
+            q(
+                "SELECT id, amount, fee FROM order_payments WHERE order_id = $1 \
+               AND voided_at IS NULL AND coalesce(kind, 'payment') = 'payment' \
+               ORDER BY created_at, id LIMIT 1",
+            )
+            .bind(id),
+        )
+        .await?;
+    let fee = rest + processing.unwrap_or_default();
+    let mut changed = false;
+    if let Some(p) = &paid {
+        let fee = fee.min(p.amount);
+        let had = p.fee.unwrap_or_default();
+        if had == k.etsy_fee.unwrap_or_default() && fee != had {
+            write_fee(&mut tx, by, id, p.id, p.amount, p.fee, Some(fee)).await?;
+            changed = true;
+        }
+    }
+    tx.run(
+        q("UPDATE orders SET etsy_fee = $2, etsy_fee_rest = $3 WHERE id = $1")
+            .bind(id)
+            .bind(paid.map_or(fee, |p| fee.min(p.amount)))
+            .bind(processing.is_none().then_some(rest)),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(changed)
+}
+
+/// Writes a payment's fee, and that it changed.
+async fn write_fee(
+    tx: &mut Tx,
+    by: By,
+    order: Uuid,
+    payment: Uuid,
+    amount: Decimal,
+    was: Option<Decimal>,
+    fee: Option<Decimal>,
+) -> AppResult<()> {
+    tx.run(
+        q("UPDATE order_payments SET fee = $2 WHERE id = $1")
+            .bind(payment)
+            .bind(fee),
+    )
+    .await?;
+    let mut changes = history::change(
+        "fee",
+        json!(was.map(history::num)),
+        json!(fee.map(history::num)),
+    );
+    // Which payment it was.
+    let amount = history::num(amount);
+    changes.insert("amount".into(), json!([amount, amount]));
+    history::record(tx, by, "payment", payment, Some(order), "changed", changes).await
 }
 
 /// Voids a payment or refund: it stays on the order, but no longer counts.

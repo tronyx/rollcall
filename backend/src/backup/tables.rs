@@ -900,6 +900,8 @@ pub const TABLES: &[Table] = &[
             ("auto_sync", Kind::Bool),
             ("synced_until", Kind::Time),
             ("created_at", Kind::Time),
+            ("fee_pct", Kind::Dec),
+            ("fee_item", Kind::Dec),
         ],
     },
     // The Etsy receipts whose orders were deleted, so they don't come in
@@ -1168,6 +1170,8 @@ pub const TABLES: &[Table] = &[
             ("labor_minutes", Kind::I32),
             ("labor_rate", Kind::Dec),
             ("costs_from_products", Kind::Bool),
+            ("etsy_fee_rest", Kind::Dec),
+            ("etsy_fee", Kind::Dec),
         ],
     },
     Table {

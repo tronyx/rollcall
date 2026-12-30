@@ -3001,6 +3001,16 @@
             "description": "Whether Rollcall is signed in to your shop.",
             "type": "boolean"
           },
+          "fee_item": {
+            "description": "The same for each item sold, in the order's currency.",
+            "format": "double",
+            "type": "number"
+          },
+          "fee_pct": {
+            "description": "What Etsy keeps of each new order besides the card processing fee,\nwhich is read from Etsy: a percent of it before tax.",
+            "format": "double",
+            "type": "number"
+          },
           "has_secret": {
             "description": "Whether the app's shared secret is saved.",
             "type": "boolean"
@@ -3043,6 +3053,8 @@
         "required": [
           "auto_sync",
           "connected",
+          "fee_item",
+          "fee_pct",
           "has_secret",
           "keystring",
           "last_error",
@@ -11914,6 +11926,22 @@
         "properties": {
           "auto_sync": {
             "type": "boolean"
+          },
+          "fee_item": {
+            "description": "What it keeps for each item sold. Leave out to keep the saved one.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "fee_pct": {
+            "description": "The percent of each new order Etsy keeps besides its card processing\nfee. Leave out to keep the saved one.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "keystring": {
             "type": "string"

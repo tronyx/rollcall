@@ -5766,6 +5766,17 @@ export interface components {
             auto_sync: boolean;
             /** @description Whether Rollcall is signed in to your shop. */
             connected: boolean;
+            /**
+             * Format: double
+             * @description The same for each item sold, in the order's currency.
+             */
+            fee_item: number;
+            /**
+             * Format: double
+             * @description What Etsy keeps of each new order besides the card processing fee,
+             *     which is read from Etsy: a percent of it before tax.
+             */
+            fee_pct: number;
             /** @description Whether the app's shared secret is saved. */
             has_secret: boolean;
             /** @description The app's keystring (its API key), once saved. */
@@ -9457,6 +9468,17 @@ export interface components {
          */
         SaveEtsy: {
             auto_sync?: boolean;
+            /**
+             * Format: double
+             * @description What it keeps for each item sold. Leave out to keep the saved one.
+             */
+            fee_item?: number | null;
+            /**
+             * Format: double
+             * @description The percent of each new order Etsy keeps besides its card processing
+             *     fee. Leave out to keep the saved one.
+             */
+            fee_pct?: number | null;
             keystring: string;
             /** @description Leave out to keep the saved one. */
             shared_secret?: string | null;

@@ -1181,6 +1181,11 @@ pub struct EtsyStatus {
     pub synced_at: Option<DateTime<Utc>>,
     /// Why the last read failed, if it did.
     pub last_error: Option<String>,
+    /// What Etsy keeps of each new order besides the card processing fee,
+    /// which is read from Etsy: a percent of it before tax.
+    pub fee_pct: Decimal,
+    /// The same for each item sold, in the order's currency.
+    pub fee_item: Decimal,
 }
 
 /// `PUT /api/orders/etsy`: your Etsy app's keystring and shared secret,
@@ -1192,6 +1197,13 @@ pub struct SaveEtsy {
     pub shared_secret: Option<String>,
     #[serde(default = "yes")]
     pub auto_sync: bool,
+    /// The percent of each new order Etsy keeps besides its card processing
+    /// fee. Leave out to keep the saved one.
+    #[serde(default)]
+    pub fee_pct: Option<Decimal>,
+    /// What it keeps for each item sold. Leave out to keep the saved one.
+    #[serde(default)]
+    pub fee_item: Option<Decimal>,
 }
 
 /// `POST /api/orders/etsy/connect`.

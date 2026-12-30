@@ -7,7 +7,9 @@
 //! request, the receipts changed since the last read become orders: a new
 //! paid receipt is a new order, with its buyer as a customer and their
 //! address, and a receipt shipped or cancelled on Etsy moves its order on.
-//! Nothing is sent to Etsy but these reads.
+//! Nothing is sent to Etsy but these reads. What Etsy kept of a new order
+//! goes on its payment: the card processing fee as Etsy says it, and its
+//! other fees by the rates you typed, since Etsy doesn't say them by order.
 
 use crate::{
     db::{Db, now, q},
@@ -51,6 +53,11 @@ const PAGE: usize = 100;
 const MAX_PAGES: usize = 50;
 /// How long a sign-in that was started may take.
 const PENDING_FOR: Duration = Duration::from_secs(15 * 60);
+/// The most orders one read asks the fee of, each a request of its own.
+/// Etsy allows an app 10,000 a day; the rest are asked the next time.
+const FEES_AT_ONCE: usize = 50;
+/// How long the fee of an order Etsy names none for is asked again.
+const FEE_DAYS: i64 = 7;
 /// What orders from Etsy say they came from.
 pub const SOURCE: &str = "Etsy";
 
@@ -241,13 +248,15 @@ pub async fn finish(pool: &Db, me: Uuid, code: &str, state: &str) -> AppResult<E
 enum Fail {
     /// Etsy no longer takes the sign-in: connect again.
     SignedOut(String),
+    /// There's no such thing on Etsy.
+    Missing(String),
     Other(String),
 }
 
 impl Fail {
     fn message(&self) -> &str {
         match self {
-            Self::SignedOut(m) | Self::Other(m) => m,
+            Self::SignedOut(m) | Self::Missing(m) | Self::Other(m) => m,
         }
     }
 
@@ -391,6 +400,7 @@ impl<'a> Client<'a> {
                         "Etsy asks Rollcall to slow down. It tries again later.".into(),
                     ));
                 }
+                404 => return Err(Fail::Missing(said(res).await)),
                 _ => return Err(Fail::Other(said(res).await)),
             }
         }
@@ -549,16 +559,16 @@ pub async fn sync(pool: &Db, events: &Events, me: Uuid) -> AppResult<(u32, u32)>
     let result = read(&mut client).await;
     let changed = match &result {
         Ok(r) => {
-            let error = r.failed.as_deref();
+            let error = r.failed.as_deref().or(r.fees_failed.as_deref());
             repo::synced(pool, me, r.until, error).await?;
-            r.added + r.updated
+            r.added + r.updated + r.fees
         }
         Err(Fail::SignedOut(m)) => {
             let why = format!("Etsy signed Rollcall out ({m}). Connect again.");
             repo::signed_out(pool, me, Some(&why)).await?;
             0
         }
-        Err(Fail::Other(m)) => {
+        Err(Fail::Missing(m) | Fail::Other(m)) => {
             repo::synced(pool, me, None, Some(m)).await?;
             0
         }
@@ -582,6 +592,9 @@ struct Read {
     /// The newest change seen, when every receipt went in.
     until: Option<DateTime<Utc>>,
     failed: Option<String>,
+    /// How many orders' fees changed, and why the others couldn't be read.
+    fees: u32,
+    fees_failed: Option<String>,
 }
 
 async fn read(client: &mut Client<'_>) -> Result<Read, Fail> {
@@ -599,6 +612,12 @@ async fn read(client: &mut Client<'_>) -> Result<Read, Fail> {
         updated: 0,
         until: None,
         failed: None,
+        fees: 0,
+        fees_failed: None,
+    };
+    let rates = Rates {
+        pct: client.app.fee_pct.unwrap_or_default(),
+        item: client.app.fee_item.unwrap_or_default(),
     };
     let mut newest: Option<DateTime<Utc>> = None;
     for page in 0..MAX_PAGES {
@@ -611,7 +630,7 @@ async fn read(client: &mut Client<'_>) -> Result<Read, Fail> {
         let receipts: Page<Receipt> = client.get(&path).await?;
         let full = receipts.results.len() >= PAGE;
         for r in &receipts.results {
-            match apply(client.pool, me, r).await {
+            match apply(client.pool, me, r, rates).await {
                 Ok(Applied::Added) => out.added += 1,
                 Ok(Applied::Updated) => out.updated += 1,
                 Ok(Applied::Nothing) => {}
@@ -632,7 +651,128 @@ async fn read(client: &mut Client<'_>) -> Result<Read, Fail> {
     if out.failed.is_none() {
         out.until = newest;
     }
+    // The orders are in whether or not their fees can be read.
+    match read_fees(client, &shop).await {
+        Ok(n) => out.fees = n,
+        Err(Fail::SignedOut(m)) => return Err(Fail::SignedOut(m)),
+        Err(f) => {
+            out.fees_failed = Some(format!(
+                "Couldn't read what Etsy kept of your orders, so it's read again later. {}",
+                f.message()
+            ));
+        }
+    }
     Ok(out)
+}
+
+/// What you typed that Etsy keeps of a sale besides its processing fee.
+#[derive(Clone, Copy)]
+struct Rates {
+    pct: Decimal,
+    item: Decimal,
+}
+
+impl Rates {
+    /// What they come to on a receipt: the percent is of what the buyer paid
+    /// for the items, gift wrap and shipping, before tax.
+    fn of(&self, r: &Receipt) -> Decimal {
+        let items: Decimal = r
+            .transactions
+            .iter()
+            .map(|t| t.price.dec() * Decimal::from(t.quantity.max(1)))
+            .sum();
+        let count: i64 = r
+            .transactions
+            .iter()
+            .map(|t| i64::from(t.quantity.max(1)))
+            .sum();
+        let paid =
+            items + dec(&r.gift_wrap_price) + dec(&r.total_shipping_cost) - dec(&r.discount_amt);
+        orders::cents(
+            paid.max(Decimal::ZERO) * self.pct / Decimal::ONE_HUNDRED
+                + self.item * Decimal::from(count),
+        )
+    }
+}
+
+/// A payment Etsy took for a receipt.
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Payment {
+    amount_gross: Option<Money>,
+    /// The card processing fee.
+    amount_fees: Option<Money>,
+    /// The same after a refund.
+    adjusted_fees: Option<Money>,
+}
+
+/// The processing fee of these payments of an order, in its currency. None
+/// when Etsy says none. Your payment account can be in another currency than
+/// the order: then it's the same share of the order as it was of the payment.
+fn processing(payments: &[Payment], currency: &str, total: Decimal) -> Option<Decimal> {
+    let fees: Vec<Decimal> = payments
+        .iter()
+        .filter_map(|p| {
+            let fee = p.adjusted_fees.as_ref().or(p.amount_fees.as_ref())?;
+            if fee.currency_code.eq_ignore_ascii_case(currency) {
+                return Some(fee.dec());
+            }
+            let gross = p.amount_gross.as_ref()?;
+            let same = gross.currency_code == fee.currency_code && gross.amount > 0;
+            same.then(|| orders::cents(total * fee.dec() / gross.dec()))
+        })
+        .collect();
+    (!fees.is_empty()).then(|| fees.iter().sum())
+}
+
+/// Puts what Etsy kept on the payments of the orders it isn't known of yet:
+/// how many changed. An order Etsy names no payment for, such as one paid
+/// another way, gets what your rates come to, and is asked again for a week.
+async fn read_fees(client: &mut Client<'_>, shop: &str) -> Result<u32, Fail> {
+    #[derive(sqlx::FromRow)]
+    struct Waiting {
+        id: Uuid,
+        external_ref: String,
+    }
+    let me = client.app.owner_id;
+    let failed = |e: AppError| Fail::Other(e.to_string());
+    let waiting: Vec<Waiting> = client
+        .pool
+        .all(
+            q(format!(
+                "SELECT id, external_ref FROM orders WHERE owner_id = $1 AND source = $2 \
+                 AND external_ref IS NOT NULL AND etsy_fee_rest IS NOT NULL AND created_at > $3 \
+                 ORDER BY CASE WHEN etsy_fee IS NULL THEN 0 ELSE 1 END, created_at \
+                 LIMIT {FEES_AT_ONCE}"
+            ))
+            .bind(me)
+            .bind(SOURCE)
+            .bind(now() - chrono::Duration::days(FEE_DAYS)),
+        )
+        .await
+        .map_err(|e| Fail::Other(e.to_string()))?;
+    let mut changed = 0;
+    for o in waiting {
+        // Typed by hand, another one isn't an address.
+        let Ok(receipt) = o.external_ref.trim().parse::<i64>() else {
+            continue;
+        };
+        let path = format!("/v3/application/shops/{shop}/receipts/{receipt}/payments");
+        let payments: Vec<Payment> = match client.get::<Page<Payment>>(&path).await {
+            Ok(p) => p.results,
+            Err(Fail::Missing(_)) => vec![],
+            Err(f) => return Err(f),
+        };
+        let order = orders::get(client.pool, me, o.id).await.map_err(failed)?;
+        let fee = processing(&payments, &order.currency, order.total);
+        if orders::etsy_fee(client.pool, By::etsy(me), o.id, fee)
+            .await
+            .map_err(failed)?
+        {
+            changed += 1;
+        }
+    }
+    Ok(changed)
 }
 
 enum Applied {
@@ -641,7 +781,7 @@ enum Applied {
     Nothing,
 }
 
-async fn apply(pool: &Db, me: Uuid, r: &Receipt) -> AppResult<Applied> {
+async fn apply(pool: &Db, me: Uuid, r: &Receipt, rates: Rates) -> AppResult<Applied> {
     let reference = r.receipt_id.to_string();
     #[derive(sqlx::FromRow)]
     struct Existing {
@@ -676,7 +816,7 @@ async fn apply(pool: &Db, me: Uuid, r: &Receipt) -> AppResult<Applied> {
     if deleted.is_some() {
         return Ok(Applied::Nothing);
     }
-    add(pool, me, r).await?;
+    add(pool, me, r, rates).await?;
     Ok(Applied::Added)
 }
 
@@ -964,7 +1104,7 @@ fn source_item(t: &Transaction) -> Option<String> {
     (all.chars().count() <= 500).then_some(all)
 }
 
-async fn add(pool: &Db, me: Uuid, r: &Receipt) -> AppResult<()> {
+async fn add(pool: &Db, me: Uuid, r: &Receipt, rates: Rates) -> AppResult<()> {
     let customer = buyer(pool, me, r).await?;
     let address_id = address(pool, me, customer, r).await?;
     let mut items: Vec<NewOrderLine> = r.transactions.iter().map(item).collect();
@@ -1044,6 +1184,13 @@ async fn add(pool: &Db, me: Uuid, r: &Receipt) -> AppResult<()> {
         )
         .await?;
     }
+    // Its fee is read once every order is in.
+    pool.run(
+        q("UPDATE orders SET etsy_fee_rest = $2 WHERE id = $1")
+            .bind(order.id)
+            .bind(rates.of(r)),
+    )
+    .await?;
     note_state(pool, me, order.id, r.state()).await
 }
 
@@ -1088,6 +1235,30 @@ pub fn spawn(pool: Db, events: &Events) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fee_in_another_currency_is_its_share_of_the_order() {
+        let money = |amount, currency: &str| {
+            Some(Money {
+                amount,
+                divisor: 100,
+                currency_code: currency.into(),
+            })
+        };
+        let total = Decimal::new(3449, 2);
+        let of = |p: Payment| processing(&[p], "USD", total);
+        assert_eq!(processing(&[], "USD", total), None);
+        assert_eq!(of(Payment::default()), None);
+        let euros = |adjusted_fees| Payment {
+            amount_gross: money(3000, "EUR"),
+            amount_fees: money(120, "EUR"),
+            adjusted_fees,
+        };
+        // 4% of 34.49.
+        assert_eq!(of(euros(None)), Some(Decimal::new(138, 2)));
+        // Part of it back after a refund.
+        assert_eq!(of(euros(money(60, "USD"))), Some(Decimal::new(60, 2)));
+    }
 
     #[test]
     fn etsy_collects_the_tax_on_us_sales() {
