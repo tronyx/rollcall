@@ -9,6 +9,7 @@
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Customer } from '#lib/api/types.ts';
 	import CustomerEditDialog from '#lib/components/shop/CustomerEditDialog.svelte';
+	import CustomerImportDialog from '#lib/components/shop/CustomerImportDialog.svelte';
 	import { onLiveChange } from '#lib/state/live.ts';
 	import { canWorkShop } from '#lib/state/prefs.svelte.ts';
 	import { costs, dateOnly } from '#lib/util/format.ts';
@@ -35,6 +36,7 @@
 	let sort = $state<CustomerSort>('name');
 	let tag = $state('');
 	let adding = $state(false);
+	let importing = $state(false);
 	let ready = false;
 
 	async function load() {
@@ -139,6 +141,7 @@
 		<!-- Everyone, archived too, whatever the list shows. -->
 		<a href={api.customersCsvUrl()} download class="btn-outline">Download CSV</a>
 		{#if write}
+			<button type="button" class="btn-outline" onclick={() => (importing = true)}>Import</button>
 			<button type="button" class="btn-primary" onclick={() => (adding = true)}>
 				+ New customer
 			</button>
@@ -157,8 +160,8 @@
 	<div class="card py-10 text-center">
 		<p class="font-semibold">No customers yet</p>
 		<p class="mt-1 text-sm text-slate-600 dark:text-slate-300">
-			Add the people you sell to, or add them as you go from a new order. Etsy buyers come in with
-			their orders.
+			Add the people you sell to, import them from a file, or add them as you go from a new order.
+			Etsy buyers come in with their orders.
 		</p>
 		{#if write}
 			<button type="button" class="btn-primary mt-4" onclick={() => (adding = true)}>
@@ -285,4 +288,5 @@
 
 {#if write}
 	<CustomerEditDialog bind:open={adding} onsaved={added} />
+	<CustomerImportDialog bind:open={importing} onimported={load} />
 {/if}

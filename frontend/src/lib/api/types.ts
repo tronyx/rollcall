@@ -140,6 +140,7 @@ export type Project = S['Project'];
 export type Customer = S['Customer'];
 export type NewCustomer = S['NewCustomer'];
 export type CustomerMatch = S['CustomerMatch'];
+export type CustomersImported = S['CustomersImported'];
 export type Product = S['Product'];
 export type ProductOption = S['ProductOption'];
 export type NewProduct = S['NewProduct'];

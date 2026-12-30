@@ -4,15 +4,15 @@ use crate::{
     auth::CurrentUser,
     error::{AppError, AppResult},
     models::{
-        Customer, CustomerData, CustomerMatch, CustomerMatchQuery, EmailInvoice, EtsyCallback,
-        EtsyConnect, EtsyConnectUrl, EtsyStatus, EtsySync, HistoryEntry, InvoiceEmailSettings,
-        InvoiceSettings, ItemSuggestion, KeepDocument, LinkOrderPrint, MarkPrinted, MergeCustomer,
-        NewAddress, NewCredit, NewCustomer, NewOrder, NewPayment, NewPaymentMethod, NewShopMember,
-        NewTaxRate, NotForOrder, NotSameCustomer, Order, OrderBoard, OrderBoardQuery,
-        OrderDocument, OrderFilter, OrderSettings, OrderTotals, PaymentMethod, PrintSuggestion,
-        SaveEtsy, SetOrderCosts, SetOrderStatus, SetPaymentFee, ShopAccess, ShopCosts,
-        ShopInvitation, ShopInvite, ShopMember, ShopRole, StockPieces, TaxRate, TaxReport,
-        TaxReportQuery, TaxSettings, TotalsQuery, User,
+        Customer, CustomerData, CustomerMatch, CustomerMatchQuery, CustomersImported, EmailInvoice,
+        EtsyCallback, EtsyConnect, EtsyConnectUrl, EtsyStatus, EtsySync, HistoryEntry,
+        ImportCustomers, InvoiceEmailSettings, InvoiceSettings, ItemSuggestion, KeepDocument,
+        LinkOrderPrint, MarkPrinted, MergeCustomer, NewAddress, NewCredit, NewCustomer, NewOrder,
+        NewPayment, NewPaymentMethod, NewShopMember, NewTaxRate, NotForOrder, NotSameCustomer,
+        Order, OrderBoard, OrderBoardQuery, OrderDocument, OrderFilter, OrderSettings, OrderTotals,
+        PaymentMethod, PrintSuggestion, SaveEtsy, SetOrderCosts, SetOrderStatus, SetPaymentFee,
+        ShopAccess, ShopCosts, ShopInvitation, ShopInvite, ShopMember, ShopRole, StockPieces,
+        TaxRate, TaxReport, TaxReportQuery, TaxSettings, TotalsQuery, User,
     },
     repo::orders,
 };
@@ -163,6 +163,7 @@ fn customer_routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::default()
         .routes(routes!(customers, create_customer))
         .routes(routes!(customer_matches))
+        .routes(routes!(import_customers).layer(DefaultBodyLimit::max(10 * 1024 * 1024)))
         .routes(routes!(customer, update_customer, remove_customer))
         .routes(routes!(archive_customer))
         .routes(routes!(merge_customer))
@@ -1098,6 +1099,26 @@ async fn create_customer(
         StatusCode::CREATED,
         Json(orders::create_customer(&s.pool, me, &body).await?),
     ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/customers/import",
+    summary = "Add many customers at once",
+    description = "All or none: one that's wrong adds nobody, and the answer says which. One \
+                   already there is left out and listed: a customer with the same email; for \
+                   one without an email, the same name and phone number; with neither, the \
+                   same name. With `check`, nothing is saved and the answer says what would \
+                   happen. At most 5000 customers and 10 MB.",
+    responses((status = 200, body = CustomersImported)),
+)]
+async fn import_customers(
+    State(s): State<AppState>,
+    shop: InShop,
+    Json(body): Json<ImportCustomers>,
+) -> AppResult<Json<CustomersImported>> {
+    let me = shop.writer()?;
+    Ok(Json(orders::import_customers(&s.pool, me, &body).await?))
 }
 
 #[utoipa::path(

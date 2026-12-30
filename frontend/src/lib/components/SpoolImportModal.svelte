@@ -12,12 +12,12 @@
 		guessMapping,
 		MAPPABLE,
 		missing,
-		readFile,
 		REQUIRED,
 		toCsv,
 		type Column,
 		type Format
 	} from '#lib/util/spoolImport.ts';
+	import { readFile } from '#lib/util/tableFile.ts';
 
 	let {
 		open = $bindable(false),

@@ -3,6 +3,7 @@
 // matched by hand. Each comes out as rows in Rollcall's own CSV columns,
 // which the server checks and adds as usual.
 import { colorFamily } from '#lib/util/spoolList.ts';
+import { guessColumns, unguard } from '#lib/util/tableFile.ts';
 
 /** The columns of Rollcall's spool CSV, in its order. */
 export const COLUMNS = [
@@ -70,74 +71,6 @@ export const FORMAT_NAMES: Record<Format, string> = {
 	other: 'A file from somewhere else'
 };
 
-/** The cells of a CSV file, row by row: quotes, doubled quotes, commas
- * and line breaks inside quotes as usual. */
-export function parseCsv(text: string): string[][] {
-	const rows: string[][] = [];
-	let row: string[] = [];
-	let cell = '';
-	let quoted = false;
-	const s = text.replace(/^\uFEFF/, '');
-	for (let i = 0; i < s.length; i++) {
-		const c = s[i];
-		if (quoted) {
-			if (c === '"' && s[i + 1] === '"') {
-				cell += '"';
-				i++;
-			} else if (c === '"') quoted = false;
-			else cell += c;
-		} else if (c === '"' && cell === '') quoted = true;
-		else if (c === ',') {
-			row.push(cell);
-			cell = '';
-		} else if (c === '\n' || c === '\r') {
-			if (c === '\r' && s[i + 1] === '\n') i++;
-			row.push(cell);
-			rows.push(row);
-			row = [];
-			cell = '';
-		} else cell += c;
-	}
-	if (cell !== '' || row.length) {
-		row.push(cell);
-		rows.push(row);
-	}
-	return rows.filter((r) => r.some((c) => c.trim() !== ''));
-}
-
-/** A nested object as one level, with dotted keys: `filament.vendor.name`. */
-function flatten(o: unknown, prefix = '', out: Record<string, string> = {}) {
-	if (o && typeof o === 'object' && !Array.isArray(o)) {
-		for (const [k, v] of Object.entries(o)) flatten(v, prefix ? `${prefix}.${k}` : k, out);
-	} else if (prefix) {
-		out[prefix] = o == null ? '' : Array.isArray(o) ? o.join(',') : String(o);
-	}
-	return out;
-}
-
-/** A CSV or JSON file as its column names and rows. Throws on a file that
- * is neither. */
-export function readFile(name: string, text: string) {
-	const trimmed = text.replace(/^\uFEFF/, '').trimStart();
-	if (/\.json$/i.test(name) || trimmed.startsWith('[') || trimmed.startsWith('{')) {
-		let data = JSON.parse(trimmed);
-		// One object holding the list, like { "spools": [...] }.
-		if (!Array.isArray(data) && data && typeof data === 'object') {
-			data = Object.values(data).find(Array.isArray) ?? [data];
-		}
-		const rows: Record<string, string>[] = (data as unknown[]).map((r) => flatten(r));
-		const headers: string[] = [];
-		for (const r of rows) for (const k of Object.keys(r)) if (!headers.includes(k)) headers.push(k);
-		return { headers, rows };
-	}
-	const [head = [], ...body] = parseCsv(text);
-	const headers = head.map((h) => h.trim());
-	const rows = body.map((cells) =>
-		Object.fromEntries(headers.map((h, i) => [h, (cells[i] ?? '').trim()]))
-	);
-	return { headers, rows };
-}
-
 /** Which app a file came from, by its columns. */
 export function detect(headers: string[]): Format {
 	const has = (h: string) => headers.includes(h);
@@ -149,11 +82,6 @@ export function detect(headers: string[]): Format {
 }
 
 // --- Cells ---
-
-/** A cell without the `'` an export puts before text that looks like a formula. */
-function unguard(v: string): string {
-	return /^'[=+\-@\t\r]/.test(v) ? v.slice(1) : v;
-}
 
 /** A number as plain digits: `1000.0` is `1000`; empty when it isn't one. */
 function num(v: string | undefined): string {
@@ -284,32 +212,9 @@ const NAMES: [Column, string[]][] = [
 	['notes', ['notes', 'note', 'comment', 'comments']]
 ];
 
-/** A header boiled down: `Net weight (g)` is `net weight`. */
-function plain(h: string): string {
-	return h
-		.toLowerCase()
-		.replace(/[([].*?[)\]]/g, ' ')
-		.replace(/[^a-z0-9]+/g, ' ')
-		.trim();
-}
-
 /** A first guess at which of the file's columns is which. */
 export function guessMapping(headers: string[]): Partial<Record<Column, string>> {
-	const map: Partial<Record<Column, string>> = {};
-	const taken = new Set<string>();
-	const pick = (match: (p: string, name: string) => boolean) => {
-		for (const [column, names] of NAMES) {
-			if (map[column]) continue;
-			const h = headers.find((h) => !taken.has(h) && names.some((n) => match(plain(h), n)));
-			if (h) {
-				map[column] = h;
-				taken.add(h);
-			}
-		}
-	};
-	pick((p, n) => p === n);
-	pick((p, n) => ` ${p} `.includes(` ${n} `));
-	return map;
+	return guessColumns(headers, NAMES);
 }
 
 /** The file's rows in Rollcall's columns. */

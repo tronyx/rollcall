@@ -168,6 +168,7 @@ describe('the customers list', () => {
 		open();
 		await screen.findByText('Dana');
 		expect(screen.queryByRole('button', { name: /New customer/ })).toBeNull();
+		expect(screen.queryByRole('button', { name: 'Import' })).toBeNull();
 		prefs.shop = null;
 	});
 
@@ -182,5 +183,11 @@ describe('the customers list', () => {
 			expect(asked.some((a) => a.method === 'POST' && a.path === '/customers')).toBe(true)
 		);
 		await waitFor(() => expect(goto).toHaveBeenCalledWith('/shop/customers/[id]'));
+	});
+
+	it('opens the import from a file', async () => {
+		open();
+		await userEvent.setup().click(await screen.findByRole('button', { name: 'Import' }));
+		expect(await screen.findByLabelText('CSV or JSON file')).toBeTruthy();
 	});
 });

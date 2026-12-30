@@ -2431,6 +2431,28 @@
         ],
         "type": "string"
       },
+      "CustomersImported": {
+        "description": "What an import of customers did, or with `check` would do.",
+        "properties": {
+          "created": {
+            "description": "How many were added.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "skipped": {
+            "description": "The ones left out because they're there already.",
+            "items": {
+              "$ref": "#/components/schemas/SkippedCustomer"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "created",
+          "skipped"
+        ],
+        "type": "object"
+      },
       "DeliveryMethod": {
         "description": "How an order reaches its customer.",
         "enum": [
@@ -4176,6 +4198,26 @@
           "note",
           "spool_id",
           "temperature_c"
+        ],
+        "type": "object"
+      },
+      "ImportCustomers": {
+        "description": "`POST /api/customers/import`: many customers at once.",
+        "properties": {
+          "check": {
+            "description": "Only say what would happen: nothing is saved.",
+            "type": "boolean"
+          },
+          "customers": {
+            "description": "At most 5000, each as when adding one.",
+            "items": {
+              "$ref": "#/components/schemas/NewCustomer"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "customers"
         ],
         "type": "object"
       },
@@ -13042,6 +13084,38 @@
         ],
         "type": "string"
       },
+      "SkippedCustomer": {
+        "description": "One an import left out.",
+        "properties": {
+          "customer_id": {
+            "description": "The customer they are; null for one earlier in the same list.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "on": {
+            "description": "What is the same: `email`; without an email, `phone` (their name and\nphone); with neither, `name`.",
+            "type": "string"
+          },
+          "row": {
+            "description": "Which one in the list, counting from 1.",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "customer_id",
+          "name",
+          "on",
+          "row"
+        ],
+        "type": "object"
+      },
       "SlicedFilament": {
         "properties": {
           "color_hex": {
@@ -18561,6 +18635,53 @@
           }
         ],
         "summary": "Your customers as CSV",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/customers/import": {
+      "post": {
+        "description": "All or none: one that's wrong adds nobody, and the answer says which. One already there is left out and listed: a customer with the same email; for one without an email, the same name and phone number; with neither, the same name. With `check`, nothing is saved and the answer says what would happen. At most 5000 customers and 10 MB.",
+        "operationId": "orders_import_customers",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportCustomers"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomersImported"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Add many customers at once",
         "tags": [
           "Orders"
         ]
