@@ -328,7 +328,9 @@ The tick shows once an admin has set a mail server. **Ready for Pickup** under a
 1. Pick the **Package** each order goes in, or one for all of them, and check the weight in ounces. The weight fills in when every item is a [product](#-products) with a **Weight per piece**: the pieces and the empty package together. You can also leave it out and type it at Pirate Ship.
 2. **Download the file** saves the packages and weights on the orders, and a CSV file with each order's address, package, weight and items.
 3. Upload it at Pirate Ship and buy the labels there. It asks you once which column is which.
-4. Type or scan the tracking numbers into the boxes on the same page, and mark the orders shipped.
+4. Export the labels you bought from Pirate Ship. Press **Add tracking** on the Orders page and pick the file, or several at once. Check what it filled in, and mark the orders shipped.
+
+**Add tracking** reads Pirate Ship's Excel and CSV files. It finds each label's order by its number, or by name and ZIP code together. When it isn't certain, it asks which order the label is for. The shipping page then opens with each order's carrier and tracking number, and what the label cost becomes the **Postage you paid**. An order that has a postage keeps it, and one in another currency than US dollars gets none. You can still type or scan the tracking numbers yourself, as before.
 
 An order with no address is left out. The file has no customs details, so an order going abroad needs them added at Pirate Ship.
 
