@@ -193,7 +193,7 @@ describe('invoicePdf', () => {
 	});
 
 	it('lists the ways to pay that go on invoices, recommended first', () => {
-		expect(waysToPay(methods).map((m) => m.name)).toEqual(['Venmo', 'Card']);
+		expect(waysToPay(methods, order).map((m) => m.name)).toEqual(['Venmo', 'Card']);
 	});
 
 	const paypal = {
@@ -219,6 +219,26 @@ describe('invoicePdf', () => {
 		expect(
 			(await invoicePdf({ order: paid, brand: {}, methods: [paypal] })).output()
 		).not.toContain('paypal.me');
+	});
+
+	it("leads with the order's own Stripe link while it can be paid", async () => {
+		const url = 'https://buy.stripe.com/abc';
+		const linked = (state: string, url: string | null) =>
+			({
+				...order,
+				stripe_links: [
+					{ id: 'l1', url, amount: 15, currency: 'USD', asks: 'balance', live: true, state }
+				]
+			}) as unknown as Order;
+		const open = linked('open', url);
+		expect(waysToPay([], open)[0]).toMatchObject({
+			name: 'Pay online',
+			details: '$15.00, through Stripe'
+		});
+		expect(emailPayLink(open, [{ ...paypal, recommended: true }])).toBe(url);
+		const raw = (await invoicePdf({ order: open, brand: {}, methods: [] })).output();
+		expect(raw).toContain(`/URI (${url})`);
+		expect(waysToPay([], linked('closing', null))).toEqual([]);
 	});
 
 	it('gives an email the link of the first way to pay that has one', () => {

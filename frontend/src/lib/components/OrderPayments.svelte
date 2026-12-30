@@ -6,6 +6,7 @@
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Order, PaymentKind, PaymentMethod } from '#lib/api/types.ts';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
+	import StripePay from '#lib/components/StripePay.svelte';
 	import { dateOnly, money } from '#lib/util/format.ts';
 	import { localToday, typedNumber, usualFee } from '#lib/util/orders.ts';
 
@@ -305,4 +306,5 @@
 		{/if}
 	{/if}
 	{#if error}<p class="mt-2 text-sm text-red-700 dark:text-red-400" role="alert">{error}</p>{/if}
+	<StripePay {order} {write} {onchanged} />
 </section>

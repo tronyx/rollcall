@@ -86,7 +86,7 @@
 	const kind = $derived(taxed?.title ?? (order ? invoiceKind(order) : 'Invoice'));
 	const due = $derived(order ? invoiceAsks(order) : 0);
 	const deposit = $derived(order ? invoiceDeposit(order) : null);
-	const ways = $derived(waysToPay(methods));
+	const ways = $derived(order ? waysToPay(methods, order) : []);
 </script>
 
 <svelte:head>
