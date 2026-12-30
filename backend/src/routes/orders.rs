@@ -182,6 +182,8 @@ fn money_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(add_credit))
         .routes(routes!(duplicate_order))
         .routes(routes!(tax_report))
+        .routes(routes!(orders_csv))
+        .routes(routes!(payments_csv))
         .routes(routes!(void_payment))
         .routes(routes!(set_payment_fee))
         .routes(routes!(set_costs))
@@ -1041,11 +1043,13 @@ async fn customers_csv(
     shop: InShop,
 ) -> AppResult<impl axum::response::IntoResponse> {
     let csv = orders::customers_csv(&s.pool, shop.id()).await?;
-    let name = format!(
-        "rollcall-customers-{}.csv",
-        chrono::Utc::now().format("%Y-%m-%d")
-    );
-    Ok((
+    let day = chrono::Utc::now().format("%Y-%m-%d");
+    Ok(csv_file(&format!("rollcall-customers-{day}.csv"), csv))
+}
+
+/// A CSV the browser saves under `name`.
+fn csv_file(name: &str, csv: String) -> impl axum::response::IntoResponse + use<> {
+    (
         [
             (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()),
             (
@@ -1054,7 +1058,7 @@ async fn customers_csv(
             ),
         ],
         csv,
-    ))
+    )
 }
 
 #[utoipa::path(
@@ -1309,6 +1313,47 @@ async fn tax_report(
     Ok(Json(
         orders::tax_report(&s.pool, shop.id(), q.from, q.to).await?,
     ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/orders/export.csv",
+    summary = "A period's orders and their items as CSV",
+    description = "The orders placed in the period, oldest first, a row for each item. What \
+        belongs to the whole order (discount, shipping, tax, total, costs, profit) is on its \
+        first row only, so a column adds up. Quotes and cancelled orders are left out. \
+        Nothing is converted: each row says its currency.",
+    params(TaxReportQuery),
+    responses((status = 200, description = "A CSV file, one row per item.", body = String, content_type = "text/csv")),
+)]
+async fn orders_csv(
+    State(s): State<AppState>,
+    shop: InShop,
+    Query(q): Query<TaxReportQuery>,
+) -> AppResult<impl axum::response::IntoResponse> {
+    let csv = orders::orders_csv(&s.pool, shop.id(), q.from, q.to).await?;
+    let name = format!("rollcall-orders-{}-to-{}.csv", q.from, q.to);
+    Ok(csv_file(&name, csv))
+}
+
+#[utoipa::path(
+    get,
+    path = "/orders/payments.csv",
+    summary = "A period's payments and refunds as CSV",
+    description = "The payments and refunds dated in the period, oldest first, with the fee \
+        each cost and what was left after it. A refund's amount is below zero. Voided ones \
+        are left out. Nothing is converted: each row says its currency.",
+    params(TaxReportQuery),
+    responses((status = 200, description = "A CSV file, one row per payment or refund.", body = String, content_type = "text/csv")),
+)]
+async fn payments_csv(
+    State(s): State<AppState>,
+    shop: InShop,
+    Query(q): Query<TaxReportQuery>,
+) -> AppResult<impl axum::response::IntoResponse> {
+    let csv = orders::payments_csv(&s.pool, shop.id(), q.from, q.to).await?;
+    let name = format!("rollcall-payments-{}-to-{}.csv", q.from, q.to);
+    Ok(csv_file(&name, csv))
 }
 
 #[utoipa::path(

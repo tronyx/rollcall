@@ -352,6 +352,144 @@ async fn customers_go_out_as_csv() {
     assert!(!maple_row.ends_with(','), "archived on a day: {maple_row}");
 }
 
+/// A period's orders with their items, and its payments with their fees.
+#[tokio::test]
+async fn orders_and_payments_as_csv() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let (_, sam) = call(
+        &app,
+        Method::POST,
+        "/customers",
+        Some(json!({ "name": "=Sam" })),
+    )
+    .await;
+    let make = |body: Value| {
+        let app = app.clone();
+        async move {
+            let (status, o) = call(&app, Method::POST, "/orders", Some(body)).await;
+            assert_eq!(status, StatusCode::CREATED, "{o}");
+            o
+        }
+    };
+    let one = make(json!({
+        "customer_id": sam["id"], "status": "confirmed", "currency": "USD",
+        "ordered_on": "2026-03-01", "discount": 1, "shipping": 5, "tax": 2,
+        "items": [
+            { "description": "Dragon, red", "sku": "+D1", "quantity": 2, "unit_price": 12.5 },
+            { "description": "Stand", "quantity": 1, "unit_price": 4 }
+        ]
+    }))
+    .await;
+    // Outside the period, a quote and a cancelled order.
+    let item = json!([{ "description": "Other", "quantity": 1, "unit_price": 9 }]);
+    make(json!({ "status": "confirmed", "ordered_on": "2026-04-01", "items": item })).await;
+    make(json!({ "status": "quote", "ordered_on": "2026-03-02", "items": item })).await;
+    let gone =
+        make(json!({ "status": "confirmed", "ordered_on": "2026-03-02", "items": item })).await;
+
+    let pay = |id: String, body: Value| {
+        let app = app.clone();
+        async move {
+            let (status, o) = call(
+                &app,
+                Method::POST,
+                &format!("/orders/{id}/payments"),
+                Some(body),
+            )
+            .await;
+            assert!(status.is_success(), "{o}");
+            o
+        }
+    };
+    let id = |o: &Value| o["id"].as_str().unwrap().to_string();
+    pay(
+        id(&one),
+        json!({ "amount": 30, "paid_on": "2026-03-31", "method": "Card", "fee": 1.17, "note": "-x" }),
+    )
+    .await;
+    pay(
+        id(&one),
+        json!({ "kind": "refund", "amount": 5, "paid_on": "2026-03-31" }),
+    )
+    .await;
+    pay(id(&one), json!({ "amount": 1, "paid_on": "2026-04-01" })).await;
+    let voided = pay(id(&one), json!({ "amount": 7, "paid_on": "2026-03-15" })).await;
+    let bad = voided["payments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["amount"] == 7.0)
+        .unwrap();
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!(
+            "/orders/{}/payments/{}/void",
+            id(&one),
+            bad["id"].as_str().unwrap()
+        ),
+        None,
+    )
+    .await;
+    assert!(status.is_success());
+    pay(id(&gone), json!({ "amount": 9, "paid_on": "2026-03-02" })).await;
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/orders/{}/status", id(&gone)),
+        Some(json!({ "status": "cancelled" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let march = "from=2026-03-01&to=2026-03-31";
+    let (status, csv) = get_text(&app, &format!("/orders/export.csv?{march}")).await;
+    assert_eq!(status, StatusCode::OK, "{csv}");
+    let rows: Vec<&str> = csv.lines().collect();
+    assert_eq!(
+        rows,
+        [
+            "order,invoice,ordered_on,status,customer,sold_on,sold_on_number,currency,item,sku,quantity,unit_price,item_total,discount,shipping,tax,tax_in_prices,total,credited,paid,owed,print_cost,fees,postage,other_costs,time_cost,profit",
+            "1,1,2026-03-01,confirmed,'=Sam,,,USD,\"Dragon, red\",'+D1,2,12.50,25.00,1.00,5.00,2.00,0.00,35.00,0.00,26.00,9.00,,1.17,,0.00,0.00,",
+            "1,1,2026-03-01,confirmed,'=Sam,,,USD,Stand,,1,4.00,4.00,,,,,,,,,,,,,,",
+        ],
+        "the order's own amounts once"
+    );
+
+    let (status, csv) = get_text(&app, &format!("/orders/payments.csv?{march}")).await;
+    assert_eq!(status, StatusCode::OK, "{csv}");
+    let rows: Vec<&str> = csv.lines().collect();
+    assert_eq!(
+        rows[0],
+        "date,kind,order,invoice,customer,sold_on,method,currency,amount,fee,after_fee,note"
+    );
+    // The cancelled order's money moved all the same; the voided one's didn't.
+    assert_eq!(rows.len(), 4, "{csv}");
+    assert!(
+        rows[1].starts_with("2026-03-02,payment,4,") && rows[1].contains(",9.00,,9.00,"),
+        "{csv}"
+    );
+    let march31 = &rows[2..];
+    assert!(
+        march31.contains(&"2026-03-31,payment,1,1,'=Sam,,Card,USD,30.00,1.17,28.83,'-x"),
+        "{csv}"
+    );
+    assert!(
+        march31.contains(&"2026-03-31,refund,1,1,'=Sam,,,USD,-5.00,,-5.00,"),
+        "{csv}"
+    );
+
+    for path in ["export", "payments"] {
+        let (status, _) = get_text(
+            &app,
+            &format!("/orders/{path}.csv?from=2026-03-31&to=2026-03-01"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+}
+
 /// Spools in from a spreadsheet and back out; a bad row adds nothing.
 #[tokio::test]
 async fn spools_csv_import_and_export() {

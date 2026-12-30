@@ -24589,6 +24589,63 @@
         ]
       }
     },
+    "/api/orders/export.csv": {
+      "get": {
+        "description": "The orders placed in the period, oldest first, a row for each item. What belongs to the whole order (discount, shipping, tax, total, costs, profit) is on its first row only, so a column adds up. Quotes and cancelled orders are left out. Nothing is converted: each row says its currency.",
+        "operationId": "orders_orders_csv",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "A CSV file, one row per item."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "A period's orders and their items as CSV",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
     "/api/orders/invites": {
       "get": {
         "description": "Only the shop's owner sees these. One runs out at `expires_at`, two weeks after it was sent.",
@@ -24956,6 +25013,63 @@
         "summary": "Find the filament in a pasted order email",
         "tags": [
           "Filaments"
+        ]
+      }
+    },
+    "/api/orders/payments.csv": {
+      "get": {
+        "description": "The payments and refunds dated in the period, oldest first, with the fee each cost and what was left after it. A refund's amount is below zero. Voided ones are left out. Nothing is converted: each row says its currency.",
+        "operationId": "orders_payments_csv",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "A CSV file, one row per payment or refund."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "A period's payments and refunds as CSV",
+        "tags": [
+          "Orders"
         ]
       }
     },
