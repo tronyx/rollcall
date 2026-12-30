@@ -3,6 +3,7 @@
 	// they sold, over a range of months.
 	import Notice from '#lib/components/Notice.svelte';
 	import PageTitle from '#lib/components/PageTitle.svelte';
+	import SalesDownloads from '#lib/components/shop/SalesDownloads.svelte';
 	import SalesTabs from '#lib/components/shop/SalesTabs.svelte';
 	import { resolve } from '$app/paths';
 	import { api, ApiError } from '#lib/api/client.ts';
@@ -293,3 +294,5 @@
 		{/if}
 	</div>
 {/if}
+
+<SalesDownloads />

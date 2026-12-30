@@ -11,12 +11,8 @@ use crate::models::{
 /// The most days one report covers: a few years.
 const MOST_DAYS: i64 = 366 * 5;
 
-pub async fn tax_report(
-    pool: &Db,
-    me: Uuid,
-    from: NaiveDate,
-    to: NaiveDate,
-) -> AppResult<TaxReport> {
+/// Refuses a period that ends before it starts, or is too long.
+pub(super) fn check_period(from: NaiveDate, to: NaiveDate) -> AppResult<()> {
     if from > to {
         return Err(AppError::BadRequest(
             "The period ends before it starts.".into(),
@@ -27,6 +23,16 @@ pub async fn tax_report(
             "A report covers at most five years.".into(),
         ));
     }
+    Ok(())
+}
+
+pub async fn tax_report(
+    pool: &Db,
+    me: Uuid,
+    from: NaiveDate,
+    to: NaiveDate,
+) -> AppResult<TaxReport> {
+    check_period(from, to)?;
     let orders = list(pool, me, &OrderFilter::default()).await?;
     Ok(build(&orders, from, to))
 }

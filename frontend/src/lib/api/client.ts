@@ -765,6 +765,11 @@ export const api = {
 	/** Where the browser downloads your spools as CSV. */
 	spoolsCsvUrl: () => serverUrl('/api/spools/export.csv'),
 	customersCsvUrl: () => serverUrl('/api/customers/export.csv'),
+	/** Where the browser downloads a period's orders, or its payments, as CSV. */
+	ordersCsvUrl: (from: string, to: string) =>
+		serverUrl(`/api/orders/export.csv?from=${from}&to=${to}`),
+	paymentsCsvUrl: (from: string, to: string) =>
+		serverUrl(`/api/orders/payments.csv?from=${from}&to=${to}`),
 	customerDataUrl: (id: string) => serverUrl(`/api/customers/${id}/export`),
 	hueforgeCsvUrl: () => serverUrl('/api/filaments/hueforge.csv'),
 	updateSpool: (id: string, body: UpdateSpool) => request<Spool>('PUT', `/spools/${id}`, body),

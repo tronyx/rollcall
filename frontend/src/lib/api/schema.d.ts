@@ -2271,6 +2271,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/orders/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A period's orders and their items as CSV
+         * @description The orders placed in the period, oldest first, a row for each item. What belongs to the whole order (discount, shipping, tax, total, costs, profit) is on its first row only, so a column adds up. Quotes and cancelled orders are left out. Nothing is converted: each row says its currency.
+         */
+        get: operations["orders_orders_csv"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/orders/invites": {
         parameters: {
             query?: never;
@@ -2395,6 +2415,26 @@ export interface paths {
         put?: never;
         /** Find the filament in a pasted order email */
         post: operations["filaments_parse_order"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/payments.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A period's payments and refunds as CSV
+         * @description The payments and refunds dated in the period, oldest first, with the fee each cost and what was left after it. A refund's amount is below zero. Voided ones are left out. Nothing is converted: each row says its currency.
+         */
+        get: operations["orders_payments_csv"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -15588,6 +15628,30 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    orders_orders_csv: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A CSV file, one row per item. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     orders_invites: {
         parameters: {
             query?: never;
@@ -15784,6 +15848,30 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OrderItems"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_payments_csv: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A CSV file, one row per payment or refund. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
                 };
             };
             default: components["responses"]["Error"];
