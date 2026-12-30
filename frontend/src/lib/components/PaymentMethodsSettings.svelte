@@ -5,7 +5,7 @@
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { NewPaymentMethod, PaymentMethod } from '#lib/api/types.ts';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
-	import { surchargeText } from '#lib/util/orders.ts';
+	import { feeText, surchargeText } from '#lib/util/orders.ts';
 	import { onMount } from 'svelte';
 	import Help from './Help.svelte';
 	const uid = $props.id();
@@ -26,6 +26,8 @@
 			details: '',
 			surcharge_pct: 0,
 			surcharge_flat: 0,
+			fee_pct: 0,
+			fee_flat: 0,
 			recommended: false,
 			on_invoices: true
 		};
@@ -53,6 +55,8 @@
 					details: m.details ?? '',
 					surcharge_pct: m.surcharge_pct,
 					surcharge_flat: m.surcharge_flat,
+					fee_pct: m.fee_pct,
+					fee_flat: m.fee_flat,
 					recommended: m.recommended,
 					on_invoices: m.on_invoices
 				}
@@ -68,7 +72,9 @@
 			...form,
 			details: form.details?.trim() || null,
 			surcharge_pct: Number(form.surcharge_pct) || 0,
-			surcharge_flat: Number(form.surcharge_flat) || 0
+			surcharge_flat: Number(form.surcharge_flat) || 0,
+			fee_pct: Number(form.fee_pct) || 0,
+			fee_flat: Number(form.fee_flat) || 0
 		};
 		try {
 			if (editing === 'new') {
@@ -150,6 +156,31 @@
 				class="field mt-1 w-full"
 			/>
 		</label>
+		<div class="block">
+			<span class="flex items-center gap-1">
+				<label for="{uid}-payments-fee" class="field-label">Fee you pay (%)</label>
+				<Help id="payments.fee" label="Fee you pay" />
+			</span>
+			<input
+				id="{uid}-payments-fee"
+				type="number"
+				min="0"
+				max="100"
+				step="0.01"
+				bind:value={form.fee_pct}
+				class="field mt-1 w-full"
+			/>
+		</div>
+		<label class="block">
+			<span class="field-label">Plus a fixed fee ({currency})</span>
+			<input
+				type="number"
+				min="0"
+				step="0.01"
+				bind:value={form.fee_flat}
+				class="field mt-1 w-full"
+			/>
+		</label>
 		<div class="flex flex-wrap gap-x-6 gap-y-2 sm:col-span-2">
 			<label class="inline-flex items-center gap-2 text-sm font-medium">
 				<input
@@ -226,9 +257,15 @@
 							{/if}
 						</span>
 					</div>
-					{#if m.details || surchargeText(m, currency)}
+					{#if m.details || surchargeText(m, currency) || feeText(m, currency)}
 						<p class="text-xs text-slate-600 dark:text-slate-300">
-							{[m.details, surchargeText(m, currency)].filter(Boolean).join(' · ')}
+							{[
+								m.details,
+								surchargeText(m, currency),
+								feeText(m, currency) && `${feeText(m, currency)} you pay`
+							]
+								.filter(Boolean)
+								.join(' · ')}
 						</p>
 					{/if}
 				{/if}

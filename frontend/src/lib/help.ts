@@ -203,6 +203,10 @@ export const HELP = {
 		text: 'What paying this way adds: a percent of what’s due, a fixed amount, or both. Invoices and quotes show the total with it for each method.',
 		doc: 'orders/#payment-methods'
 	},
+	'payments.fee': {
+		text: 'What being paid this way costs you, such as a card processor’s fee: a percent of the payment, a fixed amount, or both. New payments start from it, and it comes off the order’s profit. It never shows on an invoice.',
+		doc: 'orders/#payment-methods'
+	},
 	'etsy.keystring': {
 		text: 'The keystring and shared secret of the Etsy app you made for your shop at etsy.com/developers. Add Rollcall’s callback URL to the app first.',
 		doc: 'orders/#-etsy'

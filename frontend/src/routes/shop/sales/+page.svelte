@@ -44,6 +44,18 @@
 	const top = $derived(Math.max(1, ...(s?.months.map((m) => m.amount) ?? [])));
 	const m$ = (n: number) => money(n, s?.currency ?? 'USD');
 
+	const spent = $derived(
+		s
+			? [
+					{ label: 'Filament and power', amount: s.costs.prints },
+					{ label: 'Payment fees', amount: s.costs.fees },
+					{ label: 'Postage', amount: s.costs.postage },
+					{ label: 'Other costs', amount: s.costs.other },
+					{ label: 'Your time', amount: s.costs.time }
+				].filter((c) => c.amount)
+			: []
+	);
+
 	/** "Nov" or "November 2025". */
 	function monthLabel(m: string, long = false): string {
 		const [y, mo] = m.split('-').map(Number);
@@ -143,7 +155,7 @@
 				<div class="mt-0.5 {muted}">
 					{#if s.madeOrders}
 						on {s.madeOrders} of {s.orders}
-						{s.orders === 1 ? 'order' : 'orders'}, after filament and power
+						{s.orders === 1 ? 'order' : 'orders'}, after their costs
 					{:else}
 						Count prints toward orders to see it
 					{/if}
@@ -255,6 +267,28 @@
 				{@render ranking('Best sellers', s.byItem, 'pieces', 'Nothing yet.')}
 				{@render ranking('Top customers', s.byCustomer, 'amount', 'Nothing yet.')}
 				{@render ranking('Where it sold', s.bySource, 'amount', 'Nothing yet.')}
+				{#if spent.length}
+					<section class="card" aria-labelledby="spent">
+						<h2 id="spent" class="mb-1 font-semibold">What they cost you</h2>
+						<p class="mb-3 {muted}">
+							The {s.madeOrders === 1 ? 'order' : `${s.madeOrders} orders`} with prints counted.
+						</p>
+						<dl class="space-y-1 text-sm">
+							{#each spent as c (c.label)}
+								<div class="flex justify-between">
+									<dt>{c.label}</dt>
+									<dd class="tabular-nums">{m$(c.amount)}</dd>
+								</div>
+							{/each}
+							<div
+								class="flex justify-between border-t border-slate-200 pt-1 font-semibold dark:border-line-strong"
+							>
+								<dt>In all</dt>
+								<dd class="tabular-nums">{m$(spent.reduce((t, c) => t + c.amount, 0))}</dd>
+							</div>
+						</dl>
+					</section>
+				{/if}
 			</div>
 		{/if}
 	</div>

@@ -103,6 +103,8 @@ import type {
 	TaxReport,
 	NewPayment,
 	NewPaymentMethod,
+	SetOrderCosts,
+	ShopCosts,
 	NewTaxRate,
 	OrderTotals,
 	TaxRate,
@@ -1174,6 +1176,14 @@ export const api = {
 	duplicateOrder: (id: string) => request<Order>('POST', `/orders/${id}/duplicate`),
 	voidPayment: (id: string, paymentId: string) =>
 		request<Order>('POST', `/orders/${id}/payments/${paymentId}/void`),
+	/** What was kept of a payment; null when it isn't known. */
+	setPaymentFee: (id: string, paymentId: string, fee: number | null) =>
+		request<Order>('PUT', `/orders/${id}/payments/${paymentId}/fee`, { fee }),
+	/** All of what an order cost besides its prints, in place of what was there. */
+	setOrderCosts: (id: string, body: SetOrderCosts) =>
+		request<Order>('PUT', `/orders/${id}/costs`, body),
+	shopCosts: () => request<ShopCosts>('GET', '/orders/costs'),
+	setShopCosts: (body: ShopCosts) => request<ShopCosts>('PUT', '/orders/costs', body),
 	refreshCustomerDetails: (id: string) => request<Order>('POST', `/orders/${id}/customer-details`),
 	orderFilament: (id: string) => request<OrderFilament>('GET', `/orders/${id}/filament`),
 	orderHistory: (id: string) => request<HistoryEntry[]>('GET', `/orders/${id}/history`),

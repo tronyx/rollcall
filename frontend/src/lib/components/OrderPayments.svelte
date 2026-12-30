@@ -7,7 +7,7 @@
 	import type { Order, PaymentKind, PaymentMethod } from '#lib/api/types.ts';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import { dateOnly, money } from '#lib/util/format.ts';
-	import { localToday } from '#lib/util/orders.ts';
+	import { localToday, typedNumber, usualFee } from '#lib/util/orders.ts';
 
 	let {
 		order,
@@ -27,22 +27,28 @@
 	let method = $state('');
 	let paidOn = $state(localToday());
 	let note = $state('');
+	let fee = $state<number | string | null>('');
+	/** The payment whose fee is being changed. */
+	let feeOf = $state<string | null>(null);
+	let newFee = $state<number | string | null>('');
+	const usual = $derived(usualFee(methods, method, Number(amount)));
 	let busy = $state(false);
 	let error = $state<string | null>(null);
 	let voiding = $state<string | null>(null);
 
 	// The payment form as it opened, to tell whether anything's changed.
 	let opened: unknown = null;
-	unsaved(() => !!adding && changed({ amount, method, paidOn, note }, opened), 'the payment');
+	unsaved(() => !!adding && changed({ amount, method, paidOn, note, fee }, opened), 'the payment');
 
 	function start(kind: PaymentKind) {
 		amount = kind === 'payment' && order.balance > 0 ? order.balance : '';
 		method = kind === 'payment' ? (methods.find((m) => m.recommended)?.name ?? '') : '';
 		paidOn = localToday();
 		note = '';
+		fee = '';
 		error = null;
 		adding = kind;
-		opened = { amount, method, paidOn, note };
+		opened = { amount, method, paidOn, note, fee };
 	}
 
 	async function add(e: SubmitEvent) {
@@ -56,12 +62,28 @@
 					amount: Number(amount),
 					method: method.trim() || null,
 					paid_on: paidOn || null,
-					note: note.trim() || null
+					note: note.trim() || null,
+					fee: adding === 'payment' ? typedNumber(fee) : null
 				})
 			);
 			adding = null;
 		} catch (err) {
 			error = err instanceof ApiError ? err.message : 'Could not add the payment.';
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function saveFee(e: SubmitEvent) {
+		e.preventDefault();
+		if (!feeOf) return;
+		busy = true;
+		error = null;
+		try {
+			onchanged(await api.setPaymentFee(order.id, feeOf, typedNumber(newFee)));
+			feeOf = null;
+		} catch (err) {
+			error = err instanceof ApiError ? err.message : 'Could not save the fee.';
 		} finally {
 			busy = false;
 		}
@@ -99,6 +121,11 @@
 						<span class="tabular-nums">{refund ? '−' : ''}{money(p.amount, order.currency)}</span>
 					</div>
 					{#if p.note}<p class={hint}>{p.note}</p>{/if}
+					{#if p.fee != null && feeOf !== p.id}
+						<p class="{hint} {p.voided_at ? 'line-through' : ''}">
+							Fee {money(p.fee, order.currency)}
+						</p>
+					{/if}
 					{#if p.voided_at}
 						<p class={hint}>
 							Voided{p.voided_by ? ` by ${p.voided_by}` : ''} on {dateOnly(p.voided_at)}
@@ -114,14 +141,47 @@
 								onconfirm={() => voidOne(p.id)}
 								oncancel={() => (voiding = null)}
 							/>
+						{:else if feeOf === p.id}
+							<form onsubmit={saveFee} class="mt-1 flex flex-wrap items-end gap-2">
+								<label class="block w-28">
+									<span class="field-label">Fee ({order.currency})</span>
+									<input
+										type="number"
+										min="0"
+										max={p.amount}
+										step="0.01"
+										bind:value={newFee}
+										class="field mt-1 w-full"
+									/>
+								</label>
+								<button type="submit" class="btn-primary" disabled={busy}>Save fee</button>
+								<button type="button" class="btn-outline" onclick={() => (feeOf = null)}>
+									Cancel
+								</button>
+							</form>
 						{:else}
-							<button
-								type="button"
-								class="text-xs font-medium text-red-700 hover:underline dark:text-red-400"
-								onclick={() => (voiding = p.id)}
-							>
-								Void
-							</button>
+							<span class="flex gap-3">
+								{#if !refund}
+									<button
+										type="button"
+										class="link-action text-xs"
+										onclick={() => {
+											feeOf = p.id;
+											newFee = p.fee ?? '';
+											error = null;
+										}}
+									>
+										{p.fee == null ? 'Add fee' : 'Change fee'}
+									</button>
+								{/if}
+								<button
+									type="button"
+									class="text-xs font-medium text-red-700 hover:underline dark:text-red-400"
+									onclick={() => (voiding = p.id)}
+								>
+									Void
+								</button>
+							</span>
 						{/if}
 					{/if}
 				</li>
@@ -177,6 +237,24 @@
 					<span class="field-label">{adding === 'refund' ? 'Refunded on' : 'Paid on'}</span>
 					<input type="date" bind:value={paidOn} class="field mt-1 w-full" />
 				</label>
+				{#if adding === 'payment'}
+					<label class="block">
+						<span class="field-label">Fee you pay on it</span>
+						<input
+							type="number"
+							min="0"
+							step="0.01"
+							bind:value={fee}
+							placeholder={usual === null ? '' : usual.toFixed(2)}
+							class="field mt-1 w-full"
+						/>
+						{#if usual !== null}
+							<span class={hint}>
+								Left empty, it's {money(usual, order.currency)}, from {method.trim()}'s fee.
+							</span>
+						{/if}
+					</label>
+				{/if}
 				<label class="block">
 					<span class="field-label">Note</span>
 					<input bind:value={note} class="field mt-1 w-full" />

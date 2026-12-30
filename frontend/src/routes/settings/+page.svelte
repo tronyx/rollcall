@@ -257,6 +257,11 @@
 							/>{:catch}<LoadFailed inline />{/await}
 					</section>
 					<section class="card mt-4" data-write-all>
+						{#await import('#lib/components/ShopTimeSettings.svelte') then { default: ShopTimeSettings }}<ShopTimeSettings
+								currency={settings?.default_currency}
+							/>{:catch}<LoadFailed inline />{/await}
+					</section>
+					<section class="card mt-4" data-write-all>
 						{#await import('#lib/components/ShopMembersSettings.svelte') then { default: ShopMembersSettings }}<ShopMembersSettings
 							/>{:catch}<LoadFailed inline />{/await}
 					</section>
