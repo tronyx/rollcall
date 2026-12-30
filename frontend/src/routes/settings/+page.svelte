@@ -262,6 +262,10 @@
 							/>{:catch}<LoadFailed inline />{/await}
 					</section>
 					<section class="card mt-4" data-write-all>
+						{#await import('#lib/components/StripeSettings.svelte') then { default: StripeSettings }}<StripeSettings
+							/>{:catch}<LoadFailed inline />{/await}
+					</section>
+					<section class="card mt-4" data-write-all>
 						{#await import('#lib/components/PackagesSettings.svelte') then { default: PackagesSettings }}<PackagesSettings
 							/>{:catch}<LoadFailed inline />{/await}
 					</section>

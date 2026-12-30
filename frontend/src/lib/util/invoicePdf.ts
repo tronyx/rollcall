@@ -104,11 +104,36 @@ export function invoiceClosing(order: Pick<Order, 'invoice_note'>, brand: Invoic
 	return order.invoice_note || brand.note || '';
 }
 
-/** The ways to pay an invoice lists, recommended first. */
-export function waysToPay(methods: PaymentMethod[]): PaymentMethod[] {
-	return methods
-		.filter((m) => m.on_invoices)
-		.sort((a, b) => Number(b.recommended) - Number(a.recommended));
+/** A way to pay, as an invoice lists it. */
+export type WayToPay = Pick<
+	PaymentMethod,
+	'id' | 'name' | 'details' | 'link' | 'surcharge_pct' | 'surcharge_flat' | 'recommended'
+>;
+
+/** The ways to pay an invoice lists: the order's own Stripe link while it
+ * can be paid, then the shop's methods, recommended first. */
+export function waysToPay(
+	methods: PaymentMethod[],
+	order: Pick<Order, 'stripe_links'>
+): WayToPay[] {
+	const stripe = (order.stripe_links ?? [])
+		.filter((l) => l.state === 'open' && l.url)
+		.map((l) => ({
+			id: l.id,
+			name: 'Pay online',
+			// Its own amount: it can be for all of it while a deposit is due.
+			details: `${money(l.amount, l.currency)}${l.asks === 'deposit' ? ' deposit' : ''}, through Stripe${l.live ? '' : ' (test)'}`,
+			link: l.url,
+			surcharge_pct: 0,
+			surcharge_flat: 0,
+			recommended: false
+		}));
+	return [
+		...stripe,
+		...methods
+			.filter((m) => m.on_invoices)
+			.sort((a, b) => Number(b.recommended) - Number(a.recommended))
+	];
 }
 
 /** `amount` as a payment page's address takes it: "25.00", or "2500" in a
@@ -139,10 +164,10 @@ export function payLink(
 }
 
 /** The link an email gives: the first way to pay on the invoice that has
- * one, so a recommended one leads. '' without one. */
+ * one, so the order's own leads, then a recommended one. '' without one. */
 export function emailPayLink(order: Order, methods: PaymentMethod[]): string {
 	if (order.status === 'cancelled') return '';
-	for (const m of waysToPay(methods)) {
+	for (const m of waysToPay(methods, order)) {
 		const link = payLink(m, invoiceAsks(order), order.currency);
 		if (link) return link;
 	}
@@ -478,7 +503,7 @@ export async function invoicePdf({ order, brand, methods, tax }: InvoiceParts): 
 
 	// How to pay.
 	const due = invoiceAsks(order);
-	const ways = waysToPay(methods);
+	const ways = waysToPay(methods, order);
 	if (ways.length && due > 0) {
 		y += 16;
 		room(30);
