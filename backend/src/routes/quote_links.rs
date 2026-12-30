@@ -80,7 +80,8 @@ async fn look(
 )]
 async fn pdf(State(s): State<AppState>, Json(body): Json<QuoteToken>) -> AppResult<Response> {
     let (path, name) = orders::customer_quote_pdf(&s.pool, &s.uploads, &body.token).await?;
-    let bytes = tokio::fs::read(&path)
+    // Sent as it's read, so many at once don't fill the memory.
+    let file = tokio::fs::File::open(&path)
         .await
         .map_err(|_| AppError::NotFound("quote"))?;
     Response::builder()
@@ -91,7 +92,7 @@ async fn pdf(State(s): State<AppState>, Json(body): Json<QuoteToken>) -> AppResu
         )
         .header(header::CACHE_CONTROL, "no-store")
         .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
-        .body(Body::from(bytes))
+        .body(Body::from_stream(tokio_util::io::ReaderStream::new(file)))
         .map_err(|e| AppError::Internal(e.into()))
 }
 

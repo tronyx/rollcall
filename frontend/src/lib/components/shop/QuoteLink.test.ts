@@ -37,10 +37,16 @@ const order = (o: Record<string, unknown> = {}) =>
 
 afterEach(() => vi.unstubAllGlobals());
 
-function show(o: Order, props: Record<string, unknown> = {}, enabled = true, broken = '') {
+function show(
+	o: Order,
+	props: Record<string, unknown> = {},
+	enabled = true,
+	broken = '',
+	origin: string | null = null
+) {
 	const asked = fakeServer(({ path, method }) => {
 		if (path === broken) return refusal(500, 'internal', 'It broke.');
-		if (path === '/orders/quote-links') return { enabled };
+		if (path === '/orders/quote-links') return { enabled, origin };
 		if (path === '/orders/o1/quote-link')
 			return method === 'POST'
 				? { status: 200, body: { token: 'abc123', order: order({ quote_link: link() }) } }
@@ -60,6 +66,7 @@ it('makes a link from the order as it is, shows it once and stops it', async () 
 	await userEvent.click(await screen.findByRole('button', { name: 'Make a link' }));
 	const url = `${location.origin}/quote#abc123`;
 	expect(await screen.findByText(url)).toBeTruthy();
+	expect(screen.getByText(/only works on your own network/)).toBeTruthy();
 	expect(asked.find((a) => a.method === 'POST')?.body).toEqual({ version: 7, pdf: 'UERG' });
 	expect(screen.getByRole('button', { name: 'Copy link' })).toBeTruthy();
 
@@ -67,6 +74,13 @@ it('makes a link from the order as it is, shows it once and stops it', async () 
 	await waitFor(() => expect(onchanged).toHaveBeenCalledTimes(2));
 	expect(await screen.findByRole('button', { name: 'Make a link' })).toBeTruthy();
 	expect(screen.queryByText(url)).toBeNull();
+});
+
+it('starts at the public address when there is one, and says when it can’t be reached', async () => {
+	show(order(), {}, true, '', 'https://rollcall.example.com');
+	await userEvent.click(await screen.findByRole('button', { name: 'Make a link' }));
+	expect(await screen.findByText('https://rollcall.example.com/quote#abc123')).toBeTruthy();
+	expect(screen.queryByText(/only works on your own network/)).toBeNull();
 });
 
 it('doesn’t make one from a PDF that would miss the shop’s details', async () => {

@@ -9961,6 +9961,11 @@ export interface components {
         QuoteLinksEnabled: {
             /** @description Off until an admin turns it on, in the server settings. */
             enabled: boolean;
+            /**
+             * @description Where the links start: `PUBLIC_URL`'s address, like
+             *     `https://rollcall.example.com`. Null when it isn't set.
+             */
+            origin: string | null;
         };
         /** @description What a customer's browser sends: the part of the link after the `#`. */
         QuoteToken: {

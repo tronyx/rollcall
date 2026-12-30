@@ -16,6 +16,7 @@ import type {
 	NewStripeLink,
 	MadeQuoteLink,
 	CustomerQuoteView,
+	QuoteLinksEnabled,
 	AiSettings,
 	AiStatus,
 	LabelPhoto,
@@ -1247,7 +1248,7 @@ export const api = {
 	checkStripeLink: (id: string) =>
 		request<Order>('POST', `/orders/${id}/stripe-link/check`, undefined, SLOW),
 	/** Whether an admin lets shops send customers links to their quotes. */
-	quoteLinks: () => request<{ enabled: boolean }>('GET', '/orders/quote-links'),
+	quoteLinks: () => request<QuoteLinksEnabled>('GET', '/orders/quote-links'),
 	/** Makes the link for a quote's customer. Its token is only in this answer. */
 	makeQuoteLink: (id: string, version: number, pdf: string) =>
 		request<MadeQuoteLink>('POST', `/orders/${id}/quote-link`, { version, pdf }, SLOW),

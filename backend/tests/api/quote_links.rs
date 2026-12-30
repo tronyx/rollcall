@@ -187,7 +187,22 @@ async fn a_customer_sees_the_quote_and_accepts_it() {
     assert_eq!(s.pdf(&token).await, StatusCode::OK);
 
     // Nobody accepts without a name.
-    for name in ["", "   ", &"x".repeat(101), "a\u{7}b"] {
+    // Nor with one that hides, turns text around, or is a link or a ping
+    // where the shop is told of it.
+    for name in [
+        "",
+        "   ",
+        "...",
+        "\u{200b}",
+        "a\u{7}b",
+        "Pat\u{202e}eoD",
+        "\u{2066}Pat",
+        "<!channel>",
+        "<https://evil.example|Open>",
+        "[Open](https://evil.example)",
+        "@everyone",
+        &"x".repeat(101),
+    ] {
         let body = json!({ "token": token, "name": name });
         let (status, v) = call(
             &s.anyone,
@@ -305,6 +320,99 @@ async fn a_link_ends_when_the_quote_does() {
     assert_eq!(v["business_name"], "Alice Prints");
     s.change(json!({ "status": "confirmed" })).await;
     assert_eq!(s.state_of(&new).await, "closed");
+}
+
+#[tokio::test]
+async fn names_from_everywhere_are_taken() {
+    let s = shop().await;
+    for name in [
+        "Zoë O’Brien-Smith, Jr. (Acme)",
+        "山田太郎",
+        "علی\u{200c}رضا",
+        "Pat & Lee",
+    ] {
+        let token = s.link().await;
+        let body = json!({ "token": token, "name": name });
+        let v = ok(
+            &s.anyone,
+            Method::POST,
+            "/customer/quote/accept",
+            Some(body),
+        )
+        .await;
+        assert_eq!(v["accepted_name"], name);
+    }
+}
+
+#[tokio::test]
+async fn where_it_goes_is_part_of_the_quote() {
+    let s = shop().await;
+    let cid = s.get().await["customer_id"].clone();
+    let address = |line: &str| json!({ "label": "Home", "line1": line, "city": "Springfield" });
+    let path = format!("/customers/{}/addresses", cid.as_str().unwrap());
+    let a = ok(&s.alice, Method::POST, &path, Some(address("1 Main St"))).await;
+    // The answer is the customer, or the address itself.
+    let id = match a["addresses"].as_array() {
+        Some(all) => all.last().unwrap()["id"].clone(),
+        None => a["id"].clone(),
+    };
+    let token = s.link().await;
+    s.change(json!({ "address_id": id })).await;
+    assert_eq!(s.state_of(&token).await, "changed");
+
+    // The shop's name and details stay as they were on the PDF.
+    let name = |n: &str| Some(json!({ "business_name": n, "business_details": n }));
+    ok(&s.alice, Method::PUT, "/orders/invoice", name("Before")).await;
+    let token = s.link().await;
+    ok(&s.alice, Method::PUT, "/orders/invoice", name("After")).await;
+    let (_, v) = s.open("/customer/quote", &token).await;
+    assert_eq!(v["business_name"], "Before");
+    assert_eq!(v["business_details"], "Before");
+    // Not told to the customer with the quote: it's on the PDF.
+    assert!(!v.to_string().contains("Main St"), "{v}");
+}
+
+/// One made before links kept the address and the shop's name.
+#[tokio::test]
+async fn an_older_link_asks_for_a_new_one() {
+    let s = shop().await;
+    let token = s.link().await;
+    let shown: String = s
+        .pool
+        .scalar(q("SELECT shown FROM quote_links"))
+        .await
+        .unwrap();
+    let mut shown: Value = serde_json::from_str(&shown).unwrap();
+    for key in ["rest", "business_name", "business_details"] {
+        assert!(shown.as_object_mut().unwrap().remove(key).is_some());
+    }
+    s.pool
+        .run(q("UPDATE quote_links SET shown = $1").bind(shown.to_string()))
+        .await
+        .unwrap();
+    assert_eq!(s.state_of(&token).await, "changed");
+}
+
+#[tokio::test]
+async fn an_erased_customer_leaves_no_link() {
+    let s = shop().await;
+    let token = s.link().await;
+    s.open("/customer/quote/accept", &token).await;
+    let cid = s.get().await["customer_id"].clone();
+    let erase = format!("/customers/{}/erase", cid.as_str().unwrap());
+    ok(&s.alice, Method::POST, &erase, None).await;
+    let (status, _) = s.open("/customer/quote", &token).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let left: i64 = s
+        .pool
+        .scalar(q("SELECT count(*) FROM quote_links"))
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+    let history = format!("{}/history", s.order);
+    let h = ok(&s.alice, Method::GET, &history, None).await;
+    assert!(h.to_string().contains("accepted"), "{h}");
+    assert!(!h.to_string().contains("Pat"), "{h}");
 }
 
 #[tokio::test]

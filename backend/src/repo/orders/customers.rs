@@ -851,6 +851,15 @@ pub async fn erase_customer(
             .bind(id),
         )
         .await?;
+    // Their quotes' links hold their name, and would still open.
+    tx.run(
+        q(format!(
+            "DELETE FROM quote_links WHERE order_id IN ({mine})"
+        ))
+        .bind(me)
+        .bind(id),
+    )
+    .await?;
     tx.run(
         q(format!(
             "DELETE FROM order_documents WHERE order_id IN ({mine})"

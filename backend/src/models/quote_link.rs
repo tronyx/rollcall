@@ -59,6 +59,9 @@ pub struct MadeQuoteLink {
 pub struct QuoteLinksEnabled {
     /// Off until an admin turns it on, in the server settings.
     pub enabled: bool,
+    /// Where the links start: `PUBLIC_URL`'s address, like
+    /// `https://rollcall.example.com`. Null when it isn't set.
+    pub origin: Option<String>,
 }
 
 /// What a customer's browser sends: the part of the link after the `#`.

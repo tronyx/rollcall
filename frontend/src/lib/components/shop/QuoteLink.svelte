@@ -7,6 +7,7 @@
 	import { copyText } from '#lib/util/clipboard.ts';
 	import { dateTime } from '#lib/util/format.ts';
 	import { invoicePdf, pdfBase64 } from '#lib/util/invoicePdf.ts';
+	import { localAddress } from '#lib/util/localAddress.ts';
 	import { onMount } from 'svelte';
 
 	let {
@@ -27,6 +28,8 @@
 	const hint = 'text-xs text-slate-500 dark:text-slate-400';
 	const warn = 'text-sm text-amber-800 dark:text-amber-300';
 	let enabled = $state(false);
+	/** Where customers reach Rollcall, when `PUBLIC_URL` says. */
+	let origin = $state<string | null>(null);
 	let busy = $state(false);
 	let error = $state<string | null>(null);
 	let note = $state<string | null>(null);
@@ -36,7 +39,10 @@
 	onMount(() => {
 		api
 			.quoteLinks()
-			.then((s) => (enabled = s.enabled))
+			.then((s) => {
+				enabled = s.enabled;
+				origin = s.origin ?? null;
+			})
 			// Without it there's no button; a link there already still shows.
 			.catch(() => {});
 	});
@@ -76,7 +82,7 @@
 				made = {
 					order: o.id,
 					at: m.order.quote_link.created_at,
-					url: `${location.origin}${resolve('/quote')}#${m.token}`
+					url: `${origin ?? location.origin}${resolve('/quote')}#${m.token}`
 				};
 			onchanged(m.order);
 		}, 'The link couldn’t be made. Try again.');
@@ -125,6 +131,12 @@
 				<p class="{hint} mt-1">
 					Copy it now and send it to them: it can’t be shown again. Anyone who has it can open it.
 				</p>
+				{#if localAddress(url)}
+					<p class="{warn} mt-1">
+						This address only works on your own network. For a customer elsewhere, open Rollcall at
+						its public address, or set PUBLIC_URL, then make a new link.
+					</p>
+				{/if}
 			{:else}
 				<p class="text-sm">Waiting for them to accept.</p>
 			{/if}
