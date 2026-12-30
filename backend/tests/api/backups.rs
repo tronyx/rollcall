@@ -857,10 +857,11 @@ async fn a_streamed_backup_brings_its_channel_address() {
     std::fs::remove_dir_all(backups).ok();
 }
 
-/// A backup from a develop build that had Stripe payment links, with its key
-/// among the saved secrets, restores without them.
+/// A backup from a develop build that had Stripe payment links and a
+/// WooCommerce store, with their keys among the saved secrets, restores
+/// without them.
 #[tokio::test]
-async fn a_backup_with_stripe_links_restores_without_them() {
+async fn a_backup_with_removed_connections_restores_without_them() {
     let pool = test_db().await;
     let mut st = state(pool.clone());
     let backups = test_upload_dir();
@@ -875,18 +876,32 @@ async fn a_backup_with_stripe_links_restores_without_them() {
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "{c}");
+    let (status, o) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(json!({ "customer_id": c["id"], "items": [{ "description": "Dragon", "quantity": 1, "unit_price": 5 }] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{o}");
     let zip = backup_zip(&app, &backups).await;
     let owner = uuid::Uuid::now_v7();
     let files = edit_data(&zip, |text| {
+        assert!(text.contains(r#""orders":[{"#));
+        let text = text.replacen(
+            r#""orders":[{"#,
+            r#""orders":[{"store_ref":"shop.example.com/1","#,
+            1,
+        );
         let text = text.replacen(
             r#""customers":["#,
             &format!(
-                r#""stripe_accounts":[{{"owner_id":"{owner}","key_ending":"abcd","live":false,"created_at":"2026-12-30T12:00:00Z"}}],"stripe_links":[{{"id":"{owner}","amount":"5.00","state":"open"}}],"customers":["#
+                r#""stripe_accounts":[{{"owner_id":"{owner}","key_ending":"abcd","live":false,"created_at":"2026-12-30T12:00:00Z"}}],"stripe_links":[{{"id":"{owner}","amount":"5.00","state":"open"}}],"woo_accounts":[{{"owner_id":"{owner}","store_url":"https://shop.example.com","consumer_key":"ck_x","auto_sync":true,"created_at":"2026-12-30T12:00:00Z"}}],"customers":["#
             ),
             1,
         );
         let secret = format!(
-            r#"{{"table":"stripe_accounts","column":"secret_key","row":"{owner}","value":"made-up"}}"#
+            r#"{{"table":"stripe_accounts","column":"secret_key","row":"{owner}","value":"made-up"}},{{"table":"woo_accounts","column":"consumer_secret","row":"{owner}","value":"made-up"}}"#
         );
         let mut data: Value = serde_json::from_str(&text).unwrap();
         assert!(data["tables"]["stripe_links"].is_array());
@@ -904,6 +919,9 @@ async fn a_backup_with_stripe_links_restores_without_them() {
     assert_eq!(status, StatusCode::OK, "{body}");
     let (_, customers) = call(&app, Method::GET, "/customers", None).await;
     assert_eq!(customers[0]["name"], "Robin", "{customers}");
+    let path = format!("/orders/{}", o["id"].as_str().unwrap());
+    let (status, back) = call(&app, Method::GET, &path, None).await;
+    assert_eq!((status, &back["total"]), (StatusCode::OK, &o["total"]));
     std::fs::remove_dir_all(backups).ok();
 }
 

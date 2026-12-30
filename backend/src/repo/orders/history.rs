@@ -43,15 +43,6 @@ impl By {
         }
     }
 
-    /// A change WooCommerce brought into the shop.
-    pub fn woo(shop: Uuid) -> Self {
-        Self {
-            shop,
-            actor: None,
-            via: Some(crate::woo::SOURCE),
-        }
-    }
-
     /// What a customer did with the link to their quote.
     pub fn customer(shop: Uuid) -> Self {
         Self {

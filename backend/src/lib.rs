@@ -36,7 +36,6 @@ pub mod spoolman;
 pub mod tax;
 pub mod update;
 pub mod web;
-pub mod woo;
 
 /// The tunnel between Rollcall and a home helper, from the `rollcall-link`
 /// crate, which the helper program shares.

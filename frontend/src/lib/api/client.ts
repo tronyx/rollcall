@@ -8,9 +8,6 @@ import type {
 	EtsyStatus,
 	SaveEtsy,
 	EtsySync,
-	WooStatus,
-	SaveWoo,
-	WooSync,
 	MadeQuoteLink,
 	CustomerQuoteView,
 	QuoteLinksEnabled,
@@ -1234,10 +1231,6 @@ export const api = {
 	etsyCallback: (code: string, state: string) =>
 		request<EtsyStatus>('POST', '/orders/etsy/callback', { code, state }),
 	etsySync: () => request<EtsySync>('POST', '/orders/etsy/sync'),
-	woo: () => request<WooStatus>('GET', '/orders/woocommerce'),
-	saveWoo: (body: SaveWoo) => request<WooStatus>('PUT', '/orders/woocommerce', body, SLOW),
-	removeWoo: () => request<void>('DELETE', '/orders/woocommerce'),
-	wooSync: () => request<WooSync>('POST', '/orders/woocommerce/sync', undefined, SLOW),
 	/** Whether an admin lets shops send customers links to their quotes. */
 	quoteLinks: () => request<QuoteLinksEnabled>('GET', '/orders/quote-links'),
 	/** Makes the link for a quote's customer. Its token is only in this answer. */

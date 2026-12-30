@@ -322,9 +322,9 @@ pub fn message(event: Event, items: Vec<Item>) -> Message {
         ),
         Event::EtsyOrder => (
             if one {
-                "A new online order came in".to_string()
+                "A new Etsy order came in".to_string()
             } else {
-                format!("{n} new online orders came in")
+                format!("{n} new Etsy orders came in")
             },
             "/shop/orders",
         ),

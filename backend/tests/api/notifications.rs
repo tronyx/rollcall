@@ -2336,19 +2336,18 @@ async fn orders_are_told_to_the_shops_people() {
     assert_eq!(told[0]["event"], "order_paid");
     assert_eq!(told[0]["items"][0]["detail"], "35.00 USD");
 
-    // From Etsy or WooCommerce, paid as it comes in: one thing to tell. One
-    // from long ago, read as the shop is connected, isn't news.
+    // From Etsy, paid as it comes in: one thing to tell. One from long ago,
+    // read as the shop is connected, isn't news.
     let mut came = Vec::new();
-    for (from, ordered) in [("Etsy", 0), ("WooCommerce", 0), ("Etsy", -30)] {
+    for ordered in [0, -30] {
         let o = make(json!({
-            "source": from, "external_ref": ordered.to_string(),
+            "source": "Etsy", "external_ref": ordered.to_string(),
             "ordered_on": day(ordered), "paid": true
         }))
         .await;
         pool.run(
-            q("UPDATE shop_history SET via = $2, actor_id = NULL WHERE entity_id = $1")
-                .bind(id(o["id"].as_str().unwrap()))
-                .bind(from),
+            q("UPDATE shop_history SET via = 'Etsy', actor_id = NULL WHERE entity_id = $1")
+                .bind(id(o["id"].as_str().unwrap())),
         )
         .await
         .unwrap();
@@ -2358,15 +2357,9 @@ async fn orders_are_told_to_the_shops_people() {
     let told = take(&got);
     assert_eq!(told.len(), 1, "{told:?}");
     assert_eq!(told[0]["event"], "etsy_order");
-    assert_eq!(told[0]["title"], "2 new online orders came in");
-    let mut items = told[0]["items"].as_array().unwrap().clone();
-    items.sort_by_key(|i| i["detail"].to_string());
-    assert_eq!(items.len(), 2);
-    for (i, from) in ["Etsy", "WooCommerce"].into_iter().enumerate() {
-        assert_eq!(items[i]["id"], came[i].as_str());
-        let detail = items[i]["detail"].as_str().unwrap();
-        assert!(detail.ends_with(&format!("from {from}")), "{detail}");
-    }
+    assert_eq!(told[0]["title"], "A new Etsy order came in");
+    assert_eq!(told[0]["items"].as_array().unwrap().len(), 1);
+    assert_eq!(told[0]["items"][0]["id"], came[0].as_str());
 
     // With the Shop off, its orders are nobody's news.
     make(json!({ "due_date": day(0) })).await;

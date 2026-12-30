@@ -102,7 +102,7 @@
 			'Light or dark, page width, the color theme, and workshop mode for use at the printer.',
 		locations: 'The places you keep spools, and the ones shared with you.',
 		orders:
-			'Turn the Shop on, and set up invoices, invoice emails, Etsy, WooCommerce, payment methods and package sizes.',
+			'Turn the Shop on, and set up invoices, invoice emails, Etsy, payment methods and package sizes.',
 		account: 'Your password, and the API tokens other apps sign in with.',
 		notifications: 'Where alerts are sent, what they tell you about, and sensors over MQTT.',
 		assistants: 'Let an AI assistant such as Claude read your spools and prints over MCP.',
@@ -250,10 +250,6 @@
 					</section>
 					<section class="card mt-4" data-write-all>
 						{#await import('#lib/components/EtsySettings.svelte') then { default: EtsySettings }}<EtsySettings
-							/>{:catch}<LoadFailed inline />{/await}
-					</section>
-					<section class="card mt-4" data-write-all>
-						{#await import('#lib/components/WooSettings.svelte') then { default: WooSettings }}<WooSettings
 							/>{:catch}<LoadFailed inline />{/await}
 					</section>
 					<section class="card mt-4" data-write-all>

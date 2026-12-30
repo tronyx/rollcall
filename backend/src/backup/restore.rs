@@ -440,13 +440,20 @@ fn older_channel_urls(data: &mut Data) {
 }
 
 /// Tables that older versions backed up and this one no longer has (phone
-/// scanning, Stripe payment links). A backup that has them restores without
-/// them.
-pub(super) const RETIRED: &[&str] = &["barcodes", "stripe_accounts", "stripe_links"];
+/// scanning, Stripe payment links, a WooCommerce store). A backup that has
+/// them restores without them.
+pub(super) const RETIRED: &[&str] = &[
+    "barcodes",
+    "stripe_accounts",
+    "stripe_links",
+    "woo_accounts",
+];
 
 /// Columns that older versions backed up and this one keeps elsewhere: a
-/// spool's one NFC tag, now a row of `spool_tags` (see [`older_tags`]).
-pub(super) const RETIRED_COLUMNS: &[(&str, &str)] = &[("spools", "nfc_uid")];
+/// spool's one NFC tag, now a row of `spool_tags` (see [`older_tags`]). Or
+/// has no use for: which WooCommerce order one was.
+pub(super) const RETIRED_COLUMNS: &[(&str, &str)] =
+    &[("spools", "nfc_uid"), ("orders", "store_ref")];
 
 /// The `spool_tags` rows of a backup from before spools could have several
 /// NFC tags, from each spool's `nfc_uid`. As when the database itself was

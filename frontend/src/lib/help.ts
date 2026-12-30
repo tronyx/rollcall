@@ -415,7 +415,7 @@ export const HELP = {
 		doc: 'orders/#-products'
 	},
 	'order.remember': {
-		text: 'New orders of this listing from Etsy or WooCommerce, in the same options, get this product by themselves. Not needed when the listing has the product’s SKU there. The name and price stay the sale’s. Untick it to forget.',
+		text: 'New Etsy orders of this listing, in the same options, get this product by themselves. Not needed when the listing has the product’s SKU on Etsy. The name and price stay Etsy’s. Untick it to forget.',
 		doc: 'orders/#-etsy'
 	},
 	'order.valid_until': {
