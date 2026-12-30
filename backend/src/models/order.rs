@@ -414,6 +414,32 @@ pub struct OrderEvent {
     pub created_at: DateTime<Utc>,
 }
 
+/// The deposit an order asks for before work starts. It's asked for, never
+/// enforced: an unpaid one stops nothing.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct Deposit {
+    /// The percent of the order it is, when it's a percent.
+    pub pct: Option<Decimal>,
+    /// The amount it is, when it's an amount.
+    pub fixed: Option<Decimal>,
+    /// What it comes to, at most what the order does.
+    pub amount: Decimal,
+    /// What's left of it to pay: 0 once the payments cover it, and on a
+    /// cancelled order.
+    pub due: Decimal,
+}
+
+/// A deposit to ask for: one of the two.
+#[derive(Debug, Clone, Default, Deserialize, utoipa::ToSchema)]
+pub struct NewDeposit {
+    /// A percent of what the order comes to, above 0 and at most 100.
+    #[serde(default)]
+    pub pct: Option<Decimal>,
+    /// An amount, above 0.
+    #[serde(default)]
+    pub fixed: Option<Decimal>,
+}
+
 /// An order, with its items and what they came to.
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct Order {
@@ -460,6 +486,8 @@ pub struct Order {
     /// gets its invoice number, when the customer or the shop has a number
     /// of days to pay.
     pub payment_due_on: Option<NaiveDate>,
+    /// The deposit it asks for; null for none.
+    pub deposit: Option<Deposit>,
     pub delivery_method: DeliveryMethod,
     /// When the payments first covered the total; None while something is
     /// owed.
@@ -827,6 +855,11 @@ pub struct NewOrder {
     #[serde(default, deserialize_with = "super::print::present")]
     #[schema(value_type = Option<NaiveDate>)]
     pub payment_due_on: Option<Option<NaiveDate>>,
+    /// The deposit to ask for. Left out, one already saved keeps its own;
+    /// null takes it away.
+    #[serde(default, deserialize_with = "super::print::present")]
+    #[schema(value_type = Option<NewDeposit>)]
+    pub deposit: Option<Option<NewDeposit>>,
     /// Left out, a new order ships and one already saved keeps its own.
     #[serde(default)]
     pub delivery_method: Option<DeliveryMethod>,

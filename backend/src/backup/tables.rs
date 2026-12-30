@@ -1177,6 +1177,8 @@ pub const TABLES: &[Table] = &[
             ("etsy_fee_rest", Kind::Dec),
             ("etsy_fee", Kind::Dec),
             ("payment_due_on", Kind::Date),
+            ("deposit_pct", Kind::Dec),
+            ("deposit_fixed", Kind::Dec),
         ],
     },
     Table {

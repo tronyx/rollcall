@@ -50,6 +50,7 @@
 		toDraft
 	} from '#lib/util/orders.ts';
 	import { onMount } from 'svelte';
+	import DepositField from '#lib/components/shop/DepositField.svelte';
 	import Help from '#lib/components/Help.svelte';
 	const uid = $props.id();
 
@@ -232,6 +233,7 @@
 			ordered_on: d.ordered_on || null,
 			due_date: d.due_date || null,
 			payment_due_on: d.payment_due_on || null,
+			deposit: d.deposit ?? null,
 			items: (d.items ?? []).map((i) => ({
 				...i,
 				quantity: Math.round(Number(i.quantity) || 0),
@@ -851,6 +853,7 @@
 				{#if taxOn}
 					<OrderTaxField bind:draft {order} rates={taxRates} {preview} />
 				{/if}
+				<DepositField bind:deposit={draft.deposit} currency={draft.currency || 'USD'} />
 				<div class="grid gap-3 sm:grid-cols-3">
 					<label class="block">
 						<span class="field-label">Delivery</span>

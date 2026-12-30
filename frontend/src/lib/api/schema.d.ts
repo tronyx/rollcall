@@ -5562,6 +5562,33 @@ export interface components {
          * @enum {string}
          */
         DeliveryMethod: "ship" | "pickup" | "delivery";
+        /**
+         * @description The deposit an order asks for before work starts. It's asked for, never
+         *     enforced: an unpaid one stops nothing.
+         */
+        Deposit: {
+            /**
+             * Format: double
+             * @description What it comes to, at most what the order does.
+             */
+            amount: number;
+            /**
+             * Format: double
+             * @description What's left of it to pay: 0 once the payments cover it, and on a
+             *     cancelled order.
+             */
+            due: number;
+            /**
+             * Format: double
+             * @description The amount it is, when it's an amount.
+             */
+            fixed: number | null;
+            /**
+             * Format: double
+             * @description The percent of the order it is, when it's a percent.
+             */
+            pct: number | null;
+        };
         /** @description What a search for printers found. */
         DiscoveryResult: {
             /**
@@ -7155,6 +7182,19 @@ export interface components {
             tags?: string[] | null;
             tax?: components["schemas"]["CustomerTax"] | null;
         };
+        /** @description A deposit to ask for: one of the two. */
+        NewDeposit: {
+            /**
+             * Format: double
+             * @description An amount, above 0.
+             */
+            fixed?: number | null;
+            /**
+             * Format: double
+             * @description A percent of what the order comes to, above 0 and at most 100.
+             */
+            pct?: number | null;
+        };
         /** @description `POST /api/dryers` and `PUT /api/dryers/{id}`. */
         NewDryer: {
             model?: string | null;
@@ -7301,6 +7341,7 @@ export interface components {
             /** Format: uuid */
             customer_id?: string | null;
             delivery_method?: components["schemas"]["DeliveryMethod"] | null;
+            deposit?: components["schemas"]["NewDeposit"] | null;
             /** Format: double */
             discount?: number;
             /** Format: date */
@@ -7743,6 +7784,7 @@ export interface components {
             customer_id: string | null;
             customer_name: string | null;
             delivery_method: components["schemas"]["DeliveryMethod"];
+            deposit: components["schemas"]["Deposit"] | null;
             /** Format: double */
             discount: number;
             /**

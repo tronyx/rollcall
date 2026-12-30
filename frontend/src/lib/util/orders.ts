@@ -262,6 +262,12 @@ export function paymentLate(
 	);
 }
 
+/** What a deposit comes to on an order of `total`, before it's saved. */
+export function depositOn(d: NewOrder['deposit'], total: number): number {
+	const asked = d?.pct != null ? Math.round(total * d.pct) / 100 : (d?.fixed ?? 0);
+	return Math.max(0, Math.min(asked, total));
+}
+
 /** An empty order to fill in. */
 export function blankOrder(currency: string): NewOrder {
 	return {
@@ -278,6 +284,7 @@ export function blankOrder(currency: string): NewOrder {
 		ordered_on: localToday(),
 		due_date: null,
 		payment_due_on: null,
+		deposit: null,
 		delivery_method: 'ship',
 		carrier: '',
 		tracking: '',
@@ -304,6 +311,11 @@ export function toDraft(o: Order): NewOrder {
 		ordered_on: o.ordered_on,
 		due_date: o.due_date,
 		payment_due_on: o.payment_due_on ?? null,
+		deposit: !o.deposit
+			? null
+			: o.deposit.pct != null
+				? { pct: o.deposit.pct }
+				: { fixed: o.deposit.fixed },
 		delivery_method: o.delivery_method,
 		carrier: o.carrier ?? '',
 		tracking: o.tracking ?? '',

@@ -1458,6 +1458,92 @@ async fn an_order_says_when_to_pay_by() {
     assert_eq!(o["payment_due_on"], in_days(14));
 }
 
+/// A deposit is a percent of the order or an amount, asked for until the
+/// payments cover it.
+#[tokio::test]
+async fn an_order_asks_for_a_deposit() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    let ok = async |method: Method, path: &str, body: Value| {
+        let (status, v) = call(&app, method, path, Some(body)).await;
+        assert!(status.is_success(), "{path}: {status} {v}");
+        v
+    };
+    let item = json!([{ "description": "Vase", "unit_price": 35.01 }]);
+    let o = ok(Method::POST, "/orders", json!({ "items": item })).await;
+    assert_eq!(o["deposit"], Value::Null);
+    let path = format!("/orders/{}", o["id"].as_str().unwrap());
+
+    for bad in [
+        json!({}),
+        json!({ "pct": 0 }),
+        json!({ "pct": 101 }),
+        json!({ "fixed": 0 }),
+        json!({ "fixed": -5 }),
+        json!({ "pct": 50, "fixed": 5 }),
+    ] {
+        let body = json!({ "items": item, "deposit": bad });
+        let (status, _) = call(&app, Method::PUT, &path, Some(body)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
+    }
+
+    let o = ok(
+        Method::PUT,
+        &path,
+        json!({ "items": item, "deposit": { "pct": 50 } }),
+    )
+    .await;
+    assert_eq!(
+        o["deposit"],
+        json!({ "pct": 50.0, "fixed": null, "amount": 17.51, "due": 17.51 })
+    );
+    let (_, h) = call(&app, Method::GET, &format!("{path}/history"), None).await;
+    assert_eq!(h[0]["changes"]["deposit"], json!([null, "50%"]));
+
+    // Left out, it stays, and a copy of the order asks for it too.
+    let o = ok(Method::PUT, &path, json!({ "items": item })).await;
+    assert_eq!(o["deposit"]["pct"], 50.0);
+    let copy = ok(Method::POST, &format!("{path}/duplicate"), json!({})).await;
+    assert_eq!(copy["deposit"]["due"], 17.51);
+
+    // A quote takes payments toward it.
+    let pay = format!("{path}/payments");
+    let o = ok(Method::POST, &pay, json!({ "amount": 10 })).await;
+    assert_eq!(o["deposit"]["due"], 7.51);
+    let o = ok(Method::POST, &pay, json!({ "amount": 10 })).await;
+    assert_eq!(o["deposit"]["amount"], 17.51);
+    assert_eq!(o["deposit"]["due"], 0.0);
+
+    // An amount is at most what the order comes to, but is kept as typed.
+    let o = ok(
+        Method::PUT,
+        &path,
+        json!({ "items": item, "deposit": { "fixed": 50 } }),
+    )
+    .await;
+    assert_eq!(
+        o["deposit"],
+        json!({ "pct": null, "fixed": 50.0, "amount": 35.01, "due": 15.01 })
+    );
+    let o = ok(
+        Method::POST,
+        &format!("{path}/status"),
+        json!({ "status": "cancelled" }),
+    )
+    .await;
+    assert_eq!(
+        o["deposit"]["due"], 0.0,
+        "nothing is asked of a cancelled one"
+    );
+    let o = ok(
+        Method::PUT,
+        &path,
+        json!({ "items": item, "deposit": null }),
+    )
+    .await;
+    assert_eq!(o["deposit"], Value::Null);
+}
+
 /// A member's invoice email goes out through the admin's mail account, so it
 /// goes only to the order's customer, a few an hour, and with Orders on. A
 /// PDF of a few MB (more than the 2 MB other requests take) still goes.

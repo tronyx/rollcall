@@ -87,6 +87,12 @@ pub async fn duplicate(pool: &Db, by: By, id: Uuid) -> AppResult<Order> {
         ordered_on: None,
         due_date: None,
         payment_due_on: None,
+        deposit: from.deposit.as_ref().map(|d| {
+            Some(crate::models::NewDeposit {
+                pct: d.pct,
+                fixed: d.fixed,
+            })
+        }),
         delivery_method: Some(from.delivery_method),
         paid: false,
         paid_on: None,

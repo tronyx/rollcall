@@ -4,6 +4,7 @@ import {
 	invoiceBranded,
 	invoiceClosing,
 	invoiceDated,
+	invoiceDeposit,
 	invoiceFileName,
 	invoiceNumber,
 	invoicePdf,
@@ -138,6 +139,33 @@ describe('invoicePdf', () => {
 		expect(invoiceDated(due)).toBe('Order #12 · Nov 28, 2026 · Pay by Dec 30, 2026');
 		expect(invoiceDated({ ...due, balance: 0 })).toBe('Order #12 · Nov 28, 2026');
 		expect(invoiceDated({ ...due, status: 'quote' })).toBe('Nov 28, 2026');
+	});
+	it('asks for the deposit until it is paid', async () => {
+		const quote = {
+			...order,
+			status: 'quote',
+			payments: [],
+			amount_paid: 0,
+			balance: 35,
+			deposit: { pct: 50, fixed: null, amount: 17.5, due: 17.5 }
+		} as unknown as Order;
+		const raw = (await invoicePdf({ order: quote, brand: {}, methods })).output();
+		expect(raw).toContain('Deposit to start \\(50%\\)');
+		expect(raw).toContain('$17.50');
+		// What paying costs is on the deposit, which is what's asked for now.
+		expect(raw).toContain('for $18.33 in all');
+		const part = { pct: 50, fixed: null, amount: 17.5, due: 7.5 };
+		expect(invoiceDeposit({ deposit: part })).toEqual({
+			label: 'Left of the deposit',
+			amount: 7.5
+		});
+		expect(invoiceDeposit({ deposit: { ...part, due: 0 } })).toBeNull();
+	});
+	it('says what is paid on a quote', async () => {
+		const quote = { ...order, status: 'quote' } as Order;
+		expect((await invoicePdf({ order: quote, brand: {}, methods: [] })).output()).toContain(
+			'Balance due'
+		);
 	});
 	it('names the file after the order', () => {
 		expect(invoiceFileName(order)).toBe('Invoice 12.pdf');

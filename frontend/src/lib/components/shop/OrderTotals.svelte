@@ -2,7 +2,7 @@
 	// What an order comes to, and for a saved one what it cost and made.
 	import type { NewOrder, Order, OrderTotals } from '#lib/api/types.ts';
 	import { grams, money } from '#lib/util/format.ts';
-	import { taxWorkedOut, totals, UNTAXED_REASONS } from '#lib/util/orders.ts';
+	import { depositOn, taxWorkedOut, totals, UNTAXED_REASONS } from '#lib/util/orders.ts';
 
 	let {
 		draft,
@@ -106,6 +106,14 @@
 			<div class="flex justify-between">
 				<dt class={hint}>Includes {taxName}</dt>
 				<dd class="{hint} tabular-nums">{money(included, currency)}</dd>
+			</div>
+		{/if}
+		{#if draft.deposit}
+			<div class="flex justify-between">
+				<dt>Deposit{draft.deposit.pct != null ? ` (${draft.deposit.pct}%)` : ''}</dt>
+				<dd class="tabular-nums">
+					{ready ? money(depositOn(draft.deposit, sums.total), currency) : '…'}
+				</dd>
 			</div>
 		{/if}
 	</dl>

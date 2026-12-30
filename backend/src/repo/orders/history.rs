@@ -131,6 +131,10 @@ pub(super) async fn snapshot(tx: &mut Tx, id: Uuid) -> AppResult<Value> {
         ordered_on: Option<NaiveDate>,
         due_date: Option<NaiveDate>,
         payment_due_on: Option<NaiveDate>,
+        #[sqlx(try_from = "OptDec")]
+        deposit_pct: Option<Decimal>,
+        #[sqlx(try_from = "OptDec")]
+        deposit_fixed: Option<Decimal>,
         delivery_method: DeliveryMethod,
         carrier: Option<String>,
         tracking: Option<String>,
@@ -154,7 +158,7 @@ pub(super) async fn snapshot(tx: &mut Tx, id: Uuid) -> AppResult<Value> {
         .opt(
             q(
                 "SELECT customer_id, address_id, billing_address_id, status, source, external_ref, currency, discount, \
-               shipping, tax, tax_included, tax_mode, ordered_on, due_date, payment_due_on, delivery_method, carrier, tracking, notes, \
+               shipping, tax, tax_included, tax_mode, ordered_on, due_date, payment_due_on, deposit_pct, deposit_fixed, delivery_method, carrier, tracking, notes, \
                invoice_note FROM orders WHERE id = $1",
             )
             .bind(id),
@@ -189,6 +193,11 @@ pub(super) async fn snapshot(tx: &mut Tx, id: Uuid) -> AppResult<Value> {
         "ordered_on": o.ordered_on,
         "due_date": o.due_date,
         "payment_due_on": o.payment_due_on,
+        // "50%", or an amount.
+        "deposit": o
+            .deposit_pct
+            .map(|p| json!(format!("{}%", p.normalize())))
+            .or(o.deposit_fixed.map(num)),
         "delivery_method": o.delivery_method,
         "carrier": o.carrier,
         "tracking": o.tracking,

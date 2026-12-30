@@ -429,6 +429,13 @@
 										Unpaid
 									</span>
 								{/if}
+								{#if o.deposit && o.deposit.due > 0}
+									<span
+										class="rounded-full px-2 py-0.5 text-xs font-semibold text-amber-800 ring-1 ring-amber-300 dark:text-amber-300 dark:ring-amber-800"
+									>
+										Deposit to pay
+									</span>
+								{/if}
 							</span>
 							<span class="mt-1.5 block truncate text-base font-semibold">
 								{o.customer_name ?? 'No customer'}{#if o.source}<span
