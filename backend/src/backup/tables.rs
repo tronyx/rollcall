@@ -249,6 +249,9 @@ pub const TABLES: &[Table] = &[
             ("invoice_reply_to", Kind::Text),
             ("invoice_email_subject", Kind::Text),
             ("invoice_email_message", Kind::Text),
+            ("invoice_payment_days", Kind::I32),
+            ("invoice_reminder_subject", Kind::Text),
+            ("invoice_reminder_message", Kind::Text),
             ("labor_per_hour", Kind::Dec),
             ("share_filaments", Kind::Bool),
             ("stocktake_flag_months", Kind::I32),
@@ -1002,6 +1005,7 @@ pub const TABLES: &[Table] = &[
             ("exempt_certificate", Kind::Text),
             ("exempt_until", Kind::Date),
             ("tax_id", Kind::Text),
+            ("payment_days", Kind::I32),
         ],
     },
     Table {
@@ -1172,6 +1176,7 @@ pub const TABLES: &[Table] = &[
             ("costs_from_products", Kind::Bool),
             ("etsy_fee_rest", Kind::Dec),
             ("etsy_fee", Kind::Dec),
+            ("payment_due_on", Kind::Date),
         ],
     },
     Table {

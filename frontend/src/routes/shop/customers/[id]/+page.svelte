@@ -194,6 +194,13 @@
 				{#if c.tax && taxText(c.tax)}
 					<p class="mt-1 text-sm text-slate-600 dark:text-slate-300">{taxText(c.tax)}</p>
 				{/if}
+				{#if c.payment_days != null}
+					<p class="mt-1 text-sm text-slate-600 dark:text-slate-300">
+						{c.payment_days === 0
+							? 'Pays the day an order is confirmed'
+							: `Has ${c.payment_days} ${c.payment_days === 1 ? 'day' : 'days'} to pay`}
+					</p>
+				{/if}
 				{#if c.tags?.length}
 					<p class="mt-2 flex flex-wrap gap-1" aria-label="Tags">
 						{#each c.tags as t (t)}

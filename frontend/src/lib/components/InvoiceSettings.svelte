@@ -4,6 +4,7 @@
 	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { InvoiceSettings } from '#lib/api/types.ts';
+	import { typedNumber } from '#lib/util/orders.ts';
 	import { onMount } from 'svelte';
 
 	let form = $state<InvoiceSettings>({});
@@ -65,7 +66,10 @@
 		error = null;
 		saved = false;
 		try {
-			form = await api.setInvoiceSettings(form);
+			form = await api.setInvoiceSettings({
+				...form,
+				payment_days: typedNumber(form.payment_days ?? null)
+			});
 			opened = $state.snapshot(form);
 			saved = true;
 		} catch (err) {
@@ -129,6 +133,22 @@
 				maxlength="2000"
 				placeholder="We appreciate your business!"
 				class="field mt-1 w-full"></textarea>
+		</label>
+		<label class="block sm:col-span-2">
+			<span class="field-label">Days to pay</span>
+			<input
+				type="number"
+				min="0"
+				max="365"
+				step="1"
+				bind:value={form.payment_days}
+				placeholder="14"
+				class="field mt-1 block w-28"
+			/>
+			<span class="mt-1 block text-xs text-slate-500 dark:text-slate-400">
+				Each invoice then says when to pay by, counted from the day the order is confirmed. A
+				customer can have days of their own. Leave it empty for no date.
+			</span>
 		</label>
 		<div class="flex items-center gap-3 sm:col-span-2">
 			<button type="submit" class="btn-primary" disabled={busy}>Save</button>

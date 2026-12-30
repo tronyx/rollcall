@@ -248,6 +248,20 @@ export function overdue(o: Pick<Order, 'due_date' | 'status'>, today = new Date(
 	return o.due_date < localToday(today);
 }
 
+/** Whether something is still to pay on it after the date to pay it by. */
+export function paymentLate(
+	o: Pick<Order, 'payment_due_on' | 'balance' | 'status'>,
+	today = new Date()
+): boolean {
+	return (
+		!!o.payment_due_on &&
+		o.balance > 0 &&
+		o.status !== 'quote' &&
+		o.status !== 'cancelled' &&
+		o.payment_due_on < localToday(today)
+	);
+}
+
 /** An empty order to fill in. */
 export function blankOrder(currency: string): NewOrder {
 	return {
@@ -263,6 +277,7 @@ export function blankOrder(currency: string): NewOrder {
 		tax: 0,
 		ordered_on: localToday(),
 		due_date: null,
+		payment_due_on: null,
 		delivery_method: 'ship',
 		carrier: '',
 		tracking: '',
@@ -288,6 +303,7 @@ export function toDraft(o: Order): NewOrder {
 		tax_details: taxChoiceOf(o),
 		ordered_on: o.ordered_on,
 		due_date: o.due_date,
+		payment_due_on: o.payment_due_on ?? null,
 		delivery_method: o.delivery_method,
 		carrier: o.carrier ?? '',
 		tracking: o.tracking ?? '',

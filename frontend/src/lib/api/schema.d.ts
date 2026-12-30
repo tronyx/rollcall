@@ -5470,6 +5470,11 @@ export interface components {
             paid: {
                 [key: string]: number;
             };
+            /**
+             * Format: int32
+             * @description How many days they have to pay an invoice; null for your usual.
+             */
+            payment_days: number | null;
             phone: string | null;
             /**
              * @description What their orders came to, by currency, leaving out quotes and
@@ -5673,6 +5678,8 @@ export interface components {
             pdf?: string | null;
             /** @description The PDF's file name, such as `Invoice 12.pdf`. */
             pdf_name?: string | null;
+            /** @description It asks for what's left to pay, which the order's history then says. */
+            reminder?: boolean;
             subject: string;
             /** @description The email's message. */
             text: string;
@@ -6142,7 +6149,7 @@ export interface components {
          */
         HistoryEntry: {
             /**
-             * @description `created`, `changed`, `status`, `deleted`, `emailed`, `print_linked`,
+             * @description `created`, `changed`, `status`, `deleted`, `emailed`, `reminded`, `print_linked`,
              *     `print_unlinked`, `printed_by_hand`, `stock_kept`, `stock_used` or
              *     `stock_returned`.
              */
@@ -6329,11 +6336,16 @@ export interface components {
         /**
          * @description `GET`, `PUT /api/orders/email`: how invoices and quotes are emailed to
          *     customers. In the subject and message, `{number}`, `{customer}`,
-         *     `{business}`, `{total}` and `{balance}` are filled in when one is written.
+         *     `{business}`, `{total}`, `{due}` and `{pay_by}` are filled in when one is
+         *     written.
          */
         InvoiceEmailSettings: {
             /** @description The message above the invoice. */
             message?: string | null;
+            /** @description The message a payment reminder starts with. */
+            reminder_message?: string | null;
+            /** @description The subject a payment reminder starts with. */
+            reminder_subject?: string | null;
             /** @description Where customers' replies go, such as your own address. */
             reply_to?: string | null;
             /** @description The address emails are sent from, set by an admin (read only). */
@@ -6359,6 +6371,12 @@ export interface components {
              *     note of its own.
              */
             note?: string | null;
+            /**
+             * Format: int32
+             * @description How many days a customer has to pay, 0 to 365, unless they have
+             *     their own. Null leaves the date off your invoices.
+             */
+            payment_days?: number | null;
         };
         /** @description An item sold before, to suggest for a new one. */
         ItemSuggestion: {
@@ -7123,6 +7141,12 @@ export interface components {
              */
             name: string;
             notes?: string | null;
+            /**
+             * Format: int32
+             * @description How many days they have to pay an invoice, 0 to 365. Left out, a
+             *     change keeps it; null is your usual.
+             */
+            payment_days?: number | null;
             phone?: string | null;
             /**
              * @description Their tags, at most 20 of up to 40 characters, each once whatever
@@ -7304,6 +7328,13 @@ export interface components {
              *     in UTC unless given.
              */
             paid_on?: string | null;
+            /**
+             * Format: date
+             * @description When it's to be paid by. Left out, one already saved keeps its own;
+             *     null takes it away. An order getting its invoice number without one
+             *     gets it from the days its customer, or else your shop, gives to pay.
+             */
+            payment_due_on?: string | null;
             /** Format: double */
             shipping?: number;
             source?: string | null;
@@ -7714,7 +7745,10 @@ export interface components {
             delivery_method: components["schemas"]["DeliveryMethod"];
             /** Format: double */
             discount: number;
-            /** Format: date */
+            /**
+             * Format: date
+             * @description When the work is due.
+             */
             due_date: string | null;
             /** @description Its status changes, oldest first. Only on `GET /api/orders/{id}`. */
             events: components["schemas"]["OrderEvent"][];
@@ -7776,6 +7810,13 @@ export interface components {
              *     owed.
              */
             paid_at: string | null;
+            /**
+             * Format: date
+             * @description When it's to be paid by, which its invoice says. Set as the order
+             *     gets its invoice number, when the customer or the shop has a number
+             *     of days to pay.
+             */
+            payment_due_on: string | null;
             /**
              * @description What the customer paid toward it and was refunded, oldest first,
              *     voided ones included.

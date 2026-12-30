@@ -2,11 +2,14 @@
 // details filled in.
 import type { Customer, InvoiceSettings, Order } from '#lib/api/types.ts';
 import { money } from '#lib/util/format.ts';
-import { invoiceDue, invoiceKind, invoiceNumber } from '#lib/util/invoicePdf.ts';
+import { invoiceDue, invoiceKind, invoiceNumber, invoicePayBy } from '#lib/util/invoicePdf.ts';
 
 export const DEFAULT_SUBJECT = '{Kind} {number} from {business}';
 export const DEFAULT_MESSAGE =
-	'Hi {customer},\n\nYour {kind} {number} is attached. The amount due is {due}.\n\nThank you!\n{business}';
+	'Hi {customer},\n\nYour {kind} {number} is attached. The amount due is {due}.\nPlease pay by {pay_by}.\n\nThank you!\n{business}';
+export const DEFAULT_REMINDER_SUBJECT = 'Reminder: {kind} {number} from {business}';
+export const DEFAULT_REMINDER =
+	'Hi {customer},\n\nThis is a reminder that {due} is still to pay on {kind} {number}, which is attached.\nThe date to pay by: {pay_by}.\n\nIf you have just paid, thank you, and please ignore this.\n{business}';
 
 /** What the placeholders stand for, as listed in Settings. */
 export const PLACEHOLDERS = [
@@ -15,7 +18,8 @@ export const PLACEHOLDERS = [
 	['{customer}', "the customer's name"],
 	['{business}', 'your business name'],
 	['{total}', "the order's total"],
-	['{due}', 'what is left to pay']
+	['{due}', 'what is left to pay'],
+	['{pay_by}', 'the date to pay by; a line with it is left out when there is none']
 ] as const;
 
 /** Who an email greets: a person by their first name, the person at a
@@ -43,8 +47,13 @@ export function fillTemplate(
 		total: money(order.total, order.currency),
 		due: money(Math.max(0, invoiceDue(order)), order.currency)
 	};
+	const payBy = invoicePayBy(order);
+	values.pay_by = payBy;
+	const lines = template.split('\n');
 	return (
-		template
+		lines
+			.filter((l) => payBy || lines.length === 1 || !l.includes('{pay_by}'))
+			.join('\n')
 			.replace(/\{(\w+)\}/g, (all, key: string) => values[key] ?? all)
 			// A placeholder left empty leaves no stray words behind it.
 			.replace(/ from $/gm, '')

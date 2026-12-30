@@ -22,6 +22,7 @@ const FIELDS: Record<string, string> = {
 	tax_rate: 'Tax rate',
 	ordered_on: 'Ordered',
 	due_date: 'Due',
+	payment_due_on: 'Pay by',
 	delivery_method: 'Delivery',
 	carrier: 'Carrier',
 	tracking: 'Tracking number',
@@ -50,7 +51,7 @@ const DETAILS: Record<string, string> = {
 };
 const MONEY = new Set(['discount', 'shipping', 'tax', 'tax_included', 'postage', 'labor_rate']);
 const TAX_MODES: Record<string, string> = { manual: 'Typed', rate: 'Rate', untaxed: 'No tax' };
-const DATES = new Set(['ordered_on', 'due_date']);
+const DATES = new Set(['ordered_on', 'due_date', 'payment_due_on']);
 /** Ids that say nothing on their own: only that they changed. */
 const IDS = new Set(['customer_id', 'address_id', 'billing_address_id']);
 
@@ -169,6 +170,8 @@ export function describeEntry(
 			];
 			const note = after(e, 'note');
 			if (note) lines.push(String(note));
+			const payBy = after(e, 'payment_due_on');
+			if (payBy) lines.push(`Pay by: ${shown('payment_due_on', payBy, currency)}`);
 			return { title: 'Status', lines };
 		}
 		case 'deleted':
@@ -184,6 +187,8 @@ export function describeEntry(
 			};
 		case 'emailed':
 			return { title: 'Emailed', lines: [`To ${after(e, 'to')}`] };
+		case 'reminded':
+			return { title: 'Reminded to pay', lines: [`To ${after(e, 'to')}`] };
 		case 'print_linked':
 			return { title: 'Print counted', lines: [`${item}: ${pieces(after(e, 'pieces'))}`] };
 		case 'print_unlinked':

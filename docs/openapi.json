@@ -2175,6 +2175,14 @@
             },
             "type": "object"
           },
+          "payment_days": {
+            "description": "How many days they have to pay an invoice; null for your usual.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "phone": {
             "type": [
               "string",
@@ -2219,6 +2227,7 @@
           "order_count",
           "owed",
           "paid",
+          "payment_days",
           "phone",
           "spent",
           "tags",
@@ -2738,6 +2747,10 @@
               "string",
               "null"
             ]
+          },
+          "reminder": {
+            "description": "It asks for what's left to pay, which the order's history then says.",
+            "type": "boolean"
           },
           "subject": {
             "type": "string"
@@ -3915,7 +3928,7 @@
         "description": "One change in the Shop's history: who made it (an account, or `via`\nwhat, such as Etsy), when, and each field changed as `[before, after]`.",
         "properties": {
           "action": {
-            "description": "`created`, `changed`, `status`, `deleted`, `emailed`, `print_linked`,\n`print_unlinked`, `printed_by_hand`, `stock_kept`, `stock_used` or\n`stock_returned`.",
+            "description": "`created`, `changed`, `status`, `deleted`, `emailed`, `reminded`, `print_linked`,\n`print_unlinked`, `printed_by_hand`, `stock_kept`, `stock_used` or\n`stock_returned`.",
             "type": "string"
           },
           "actor_id": {
@@ -4336,10 +4349,24 @@
         "type": "object"
       },
       "InvoiceEmailSettings": {
-        "description": "`GET`, `PUT /api/orders/email`: how invoices and quotes are emailed to\ncustomers. In the subject and message, `{number}`, `{customer}`,\n`{business}`, `{total}` and `{balance}` are filled in when one is written.",
+        "description": "`GET`, `PUT /api/orders/email`: how invoices and quotes are emailed to\ncustomers. In the subject and message, `{number}`, `{customer}`,\n`{business}`, `{total}`, `{due}` and `{pay_by}` are filled in when one is\nwritten.",
         "properties": {
           "message": {
             "description": "The message above the invoice.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reminder_message": {
+            "description": "The message a payment reminder starts with.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reminder_subject": {
+            "description": "The subject a payment reminder starts with.",
             "type": [
               "string",
               "null"
@@ -4401,6 +4428,14 @@
             "description": "At the bottom of every invoice and quote, unless the order has a\nnote of its own.",
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "payment_days": {
+            "description": "How many days a customer has to pay, 0 to 365, unless they have\ntheir own. Null leaves the date off your invoices.",
+            "format": "int32",
+            "type": [
+              "integer",
               "null"
             ]
           }
@@ -6338,6 +6373,14 @@
               "null"
             ]
           },
+          "payment_days": {
+            "description": "How many days they have to pay an invoice, 0 to 365. Left out, a\nchange keeps it; null is your usual.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "phone": {
             "type": [
               "string",
@@ -6845,6 +6888,14 @@
           },
           "paid_on": {
             "description": "The date of the payment `paid` records, in your own time zone. Today\nin UTC unless given.",
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payment_due_on": {
+            "description": "When it's to be paid by. Left out, one already saved keeps its own;\nnull takes it away. An order getting its invoice number without one\ngets it from the days its customer, or else your shop, gives to pay.",
             "format": "date",
             "type": [
               "string",
@@ -7803,6 +7854,7 @@
             "type": "number"
           },
           "due_date": {
+            "description": "When the work is due.",
             "format": "date",
             "type": [
               "string",
@@ -7901,6 +7953,14 @@
           "paid_at": {
             "description": "When the payments first covered the total; None while something is\nowed.",
             "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payment_due_on": {
+            "description": "When it's to be paid by, which its invoice says. Set as the order\ngets its invoice number, when the customer or the shop has a number\nof days to pay.",
+            "format": "date",
             "type": [
               "string",
               "null"
@@ -8051,6 +8111,7 @@
           "number",
           "ordered_on",
           "paid_at",
+          "payment_due_on",
           "payments",
           "pieces",
           "postage",

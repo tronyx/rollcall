@@ -58,6 +58,8 @@
 
 	let order = $state<Order | null>(null);
 	let emailing = $state(false);
+	/** The email reminds them of what's left to pay. */
+	let reminding = $state(false);
 	let draft = $state<NewOrder | null>(null);
 	let customers = $state<Customer[]>([]);
 	let filaments = $state<Filament[]>([]);
@@ -229,6 +231,7 @@
 			tax: Number(d.tax) || 0,
 			ordered_on: d.ordered_on || null,
 			due_date: d.due_date || null,
+			payment_due_on: d.payment_due_on || null,
 			items: (d.items ?? []).map((i) => ({
 				...i,
 				quantity: Math.round(Number(i.quantity) || 0),
@@ -298,8 +301,9 @@
 	}
 
 	// Email and the invoice show the saved order, so changes are saved first.
-	async function openEmail() {
+	async function openEmail(remind = false) {
 		if (dirty && !(await saveNow())) return;
+		reminding = remind;
 		emailing = true;
 	}
 	/** The invoice or packing slip link was followed: changes are saved first. */
@@ -547,7 +551,8 @@
 		{busy}
 		{write}
 		oninvoice={openInvoice}
-		onemail={openEmail}
+		onemail={() => openEmail()}
+		onremind={() => openEmail(true)}
 		onduplicate={duplicate}
 		onstep={stepOn}
 		onstatus={(s) => setStatus(s)}
@@ -727,16 +732,28 @@
 							</label>
 						{/if}
 					</div>
-					<div class="grid gap-3 sm:col-span-2 sm:grid-cols-2 lg:grid-cols-4">
-						<label class="block">
+					<div class="grid gap-3 sm:col-span-2 sm:grid-cols-2 lg:grid-cols-6">
+						<label class="block lg:col-span-2">
 							<span class="field-label">Ordered</span>
 							<input type="date" bind:value={draft.ordered_on} required class="field mt-1 w-full" />
 						</label>
-						<label class="block">
+						<label class="block lg:col-span-2">
 							<span class="field-label">Due</span>
 							<input type="date" bind:value={draft.due_date} class="field mt-1 w-full" />
 						</label>
-						<label class="block">
+						<div class="lg:col-span-2">
+							<span class="flex items-center gap-1">
+								<label for="order-pay-by" class="field-label">Pay by</label>
+								<Help id="order.pay_by" label="Pay by" />
+							</span>
+							<input
+								id="order-pay-by"
+								type="date"
+								bind:value={draft.payment_due_on}
+								class="field mt-1 w-full"
+							/>
+						</div>
+						<label class="block lg:col-span-3">
 							<span class="field-label">Sold on</span>
 							<input
 								bind:value={draft.source}
@@ -750,7 +767,7 @@
 								{/each}
 							</datalist>
 						</label>
-						<label class="block">
+						<label class="block lg:col-span-3">
 							<span class="field-label">Its order number there</span>
 							<input bind:value={draft.external_ref} class="field mt-1 w-full" />
 						</label>
@@ -971,5 +988,5 @@
 	/>
 {/if}
 {#if order}
-	<EmailInvoiceDialog bind:open={emailing} {order} onsent={took} />
+	<EmailInvoiceDialog bind:open={emailing} {order} reminder={reminding} onsent={took} />
 {/if}

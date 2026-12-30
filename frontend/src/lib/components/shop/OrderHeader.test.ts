@@ -32,6 +32,7 @@ function show(o: Order, write = true) {
 	const on = {
 		oninvoice: vi.fn(),
 		onemail: vi.fn(),
+		onremind: vi.fn(),
 		onduplicate: vi.fn(),
 		onstep: vi.fn(),
 		onstatus: vi.fn()
@@ -55,6 +56,23 @@ describe("the top of an order's page", () => {
 		expect(screen.getByRole('link', { name: 'Sam Rivera' })).toBeTruthy();
 		expect(screen.getByText(/^Due /)).toBeTruthy();
 		expect(screen.getByText('$18.00 to pay')).toBeTruthy();
+	});
+
+	it('says when a payment is late, and offers to remind them', async () => {
+		const user = userEvent.setup();
+		const on = show(order({ payment_due_on: '2020-01-05' }));
+		expect(screen.getByText(/Payment late:/)).toBeTruthy();
+		await user.click(screen.getByRole('button', { name: 'Remind' }));
+		await user.click(screen.getByRole('button', { name: 'More actions' }));
+		await user.click(screen.getByRole('button', { name: 'Remind them to pay' }));
+		expect(on.onremind).toHaveBeenCalledTimes(2);
+	});
+
+	it('says no payment date once it is paid', async () => {
+		show(order({ payment_due_on: '2020-01-05', balance: 0 }));
+		expect(screen.queryByText(/Pay by/)).toBeNull();
+		await userEvent.click(screen.getByRole('button', { name: 'More actions' }));
+		expect(screen.queryByRole('button', { name: 'Remind them to pay' })).toBeNull();
 	});
 
 	it('shows the steps, with the one it is at', () => {

@@ -13,7 +13,7 @@
 		TaxSettings
 	} from '#lib/api/types.ts';
 	import { invoiceTax } from '#lib/util/invoiceTax.ts';
-	import { dateOnly, dayOf, money } from '#lib/util/format.ts';
+	import { dateOnly, money } from '#lib/util/format.ts';
 	import {
 		addressLines,
 		orderName,
@@ -24,6 +24,7 @@
 	import {
 		invoiceBranded,
 		invoiceClosing,
+		invoiceDated,
 		invoiceDue,
 		invoiceFileName,
 		invoiceKind,
@@ -157,9 +158,7 @@
 			<div class={branded ? 'text-right' : ''}>
 				<h1 class="text-2xl font-bold">{kind} {invoiceNumber(order)}</h1>
 				<p class="mt-1 text-sm text-slate-600">
-					{#if order.status !== 'quote' && order.invoice_number}Order {orderName(order)}
-						{' · '}{/if}{dayOf(order.created_at)}{#if order.due_date}
-						{' · '}Due {dateOnly(order.due_date)}{/if}
+					{invoiceDated(order)}
 				</p>
 				{#if order.source || order.external_ref}
 					<p class="text-sm text-slate-600">

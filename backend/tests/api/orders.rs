@@ -1002,7 +1002,8 @@ async fn invoices_carry_the_business() {
     let (_, s) = call(&app, Method::GET, "/orders/invoice", None).await;
     assert_eq!(
         s,
-        json!({ "business_name": null, "business_details": null, "logo": null, "note": null })
+        json!({ "business_name": null, "business_details": null, "logo": null, "note": null,
+                "payment_days": null })
     );
     let logo = "data:image/png;base64,iVBORw0KGgo=";
     let (status, s) = call(
@@ -1254,6 +1255,37 @@ async fn invoices_are_emailed_as_a_pdf() {
     assert_eq!(docs[0]["sent_to"], "pat@example.com");
     assert_eq!(docs[0]["actor_name"], "alice");
 
+    // A reminder says so, and only while something is owed.
+    let remind = json!({ "to": "pat@example.com", "subject": "Reminder", "text": "Please pay",
+                         "reminder": true });
+    let path = format!("/orders/{id}/email");
+    let (status, _) = call(&app, Method::POST, &path, Some(remind.clone())).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "a quote owes nothing");
+    call(
+        &app,
+        Method::POST,
+        &format!("/orders/{id}/status"),
+        Some(json!({ "status": "confirmed" })),
+    )
+    .await;
+    let (status, o) = call(&app, Method::POST, &path, Some(remind.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{o}");
+    assert_eq!(
+        o["events"].as_array().unwrap().last().unwrap()["note"],
+        "Payment reminder emailed to pat@example.com"
+    );
+    let (_, h) = call(&app, Method::GET, &format!("/orders/{id}/history"), None).await;
+    assert_eq!(h[0]["action"], "reminded", "{h}");
+    call(
+        &app,
+        Method::POST,
+        &format!("/orders/{id}/payments"),
+        Some(json!({ "amount": 12 })),
+    )
+    .await;
+    let (status, _) = call(&app, Method::POST, &path, Some(remind)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "it's paid");
+
     // What goes wrong is said in plain words.
     let (refusing, _) = mail_catcher(true).await;
     for (port, says) in [
@@ -1309,6 +1341,121 @@ async fn invoices_are_emailed_as_a_pdf() {
     )
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+/// When an order is to be paid by: from the customer's days, or else the
+/// shop's, as it gets its invoice number.
+#[tokio::test]
+async fn an_order_says_when_to_pay_by() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    let ok = async |method: Method, path: &str, body: Value| {
+        let (status, v) = call(&app, method, path, Some(body)).await;
+        assert!(status.is_success(), "{path}: {status} {v}");
+        v
+    };
+    let item = json!([{ "description": "Vase", "unit_price": 12 }]);
+    let in_days = |n: i64| {
+        let day = chrono::Utc::now().date_naive() + chrono::Duration::days(n);
+        json!(day.to_string())
+    };
+
+    // With no usual days there's no date.
+    let o = ok(
+        Method::POST,
+        "/orders",
+        json!({ "status": "confirmed", "items": item }),
+    )
+    .await;
+    assert_eq!(o["payment_due_on"], Value::Null);
+
+    for bad in [-1, 366] {
+        let body = json!({ "payment_days": bad });
+        let (status, _) = call(&app, Method::PUT, "/orders/invoice", Some(body)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+    let s = ok(
+        Method::PUT,
+        "/orders/invoice",
+        json!({ "payment_days": 14 }),
+    )
+    .await;
+    assert_eq!(s["payment_days"], 14);
+
+    // A quote gets it once it's confirmed, which its history says.
+    let o = ok(Method::POST, "/orders", json!({ "items": item })).await;
+    assert_eq!(o["payment_due_on"], Value::Null);
+    let path = format!("/orders/{}", o["id"].as_str().unwrap());
+    let o = ok(
+        Method::POST,
+        &format!("{path}/status"),
+        json!({ "status": "confirmed" }),
+    )
+    .await;
+    assert_eq!(o["payment_due_on"], in_days(14));
+    let (_, h) = call(&app, Method::GET, &format!("{path}/history"), None).await;
+    assert_eq!(
+        h[0]["changes"]["payment_due_on"],
+        json!([null, in_days(14)])
+    );
+
+    // Changed, kept when left out, and taken away.
+    let o = ok(
+        Method::PUT,
+        &path,
+        json!({ "items": item, "payment_due_on": "2027-03-01" }),
+    )
+    .await;
+    assert_eq!(o["payment_due_on"], "2027-03-01");
+    let o = ok(Method::PUT, &path, json!({ "items": item })).await;
+    assert_eq!(o["payment_due_on"], "2027-03-01");
+    let o = ok(
+        Method::PUT,
+        &path,
+        json!({ "items": item, "payment_due_on": null }),
+    )
+    .await;
+    assert_eq!(o["payment_due_on"], Value::Null);
+
+    // One with a date of its own keeps it, and one paid already needs none.
+    let o = ok(
+        Method::POST,
+        "/orders",
+        json!({ "status": "confirmed", "items": item, "payment_due_on": "2027-02-01" }),
+    )
+    .await;
+    assert_eq!(o["payment_due_on"], "2027-02-01");
+    let o = ok(
+        Method::POST,
+        "/orders",
+        json!({ "status": "confirmed", "items": item, "paid": true }),
+    )
+    .await;
+    assert_eq!(o["payment_due_on"], Value::Null);
+
+    // A customer's own days come first, 0 of them too.
+    let c = ok(
+        Method::POST,
+        "/customers",
+        json!({ "name": "Pat", "payment_days": 0 }),
+    )
+    .await;
+    assert_eq!(c["payment_days"], 0);
+    let who = format!("/customers/{}", c["id"].as_str().unwrap());
+    let c = ok(Method::PUT, &who, json!({ "name": "Pat Doe" })).await;
+    assert_eq!(c["payment_days"], 0, "left out, it stays");
+    let theirs = json!({ "status": "confirmed", "items": item, "customer_id": c["id"] });
+    let o = ok(Method::POST, "/orders", theirs.clone()).await;
+    assert_eq!(o["payment_due_on"], in_days(0));
+    let c = ok(
+        Method::PUT,
+        &who,
+        json!({ "name": "Pat Doe", "payment_days": null }),
+    )
+    .await;
+    assert_eq!(c["payment_days"], Value::Null);
+    let o = ok(Method::POST, "/orders", theirs).await;
+    assert_eq!(o["payment_due_on"], in_days(14));
 }
 
 /// A member's invoice email goes out through the admin's mail account, so it

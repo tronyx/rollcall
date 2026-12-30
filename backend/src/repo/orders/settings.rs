@@ -30,7 +30,8 @@ pub async fn invoice_settings(pool: &Db, me: Uuid) -> AppResult<InvoiceSettings>
         .opt(
             q("SELECT invoice_business_name AS business_name, \
                         invoice_business_details AS business_details, \
-                        invoice_logo AS logo, invoice_note AS note \
+                        invoice_logo AS logo, invoice_note AS note, \
+                        invoice_payment_days AS payment_days \
                  FROM user_settings WHERE user_id = $1")
             .bind(me),
         )
@@ -78,17 +79,20 @@ pub async fn set_invoice_settings(
     )?;
     let note = text(input.note.as_deref(), "the invoice note", 2000)?;
     let logo = logo(input.logo.as_deref())?;
+    let days = invoice_numbers::payment_days(input.payment_days)?;
     pool.run(
         q(
             "UPDATE user_settings SET invoice_business_name = $2, invoice_business_details = $3, \
-             invoice_logo = $4, invoice_note = $5, updated_at = $6 WHERE user_id = $1",
+             invoice_logo = $4, invoice_note = $5, updated_at = $6, \
+             invoice_payment_days = $7 WHERE user_id = $1",
         )
         .bind(me)
         .bind(name)
         .bind(details)
         .bind(logo)
         .bind(note)
-        .bind(now()),
+        .bind(now())
+        .bind(days),
     )
     .await?;
     invoice_settings(pool, me).await
@@ -115,7 +119,9 @@ pub async fn email_settings(pool: &Db, me: Uuid) -> AppResult<InvoiceEmailSettin
         .opt(
             q(
                 "SELECT invoice_reply_to AS reply_to, invoice_email_subject AS subject, \
-                        invoice_email_message AS message \
+                        invoice_email_message AS message, \
+                        invoice_reminder_subject AS reminder_subject, \
+                        invoice_reminder_message AS reminder_message \
                  FROM user_settings WHERE user_id = $1",
             )
             .bind(me),
@@ -139,16 +145,29 @@ pub async fn set_email_settings(
     }
     let subject = text(input.subject.as_deref(), "the subject", 300)?;
     let message = text(input.message.as_deref(), "the message", 5000)?;
+    let reminder_subject = text(
+        input.reminder_subject.as_deref(),
+        "the reminder's subject",
+        300,
+    )?;
+    let reminder_message = text(
+        input.reminder_message.as_deref(),
+        "the reminder's message",
+        5000,
+    )?;
     pool.run(
         q(
             "UPDATE user_settings SET invoice_reply_to = $2, invoice_email_subject = $3, \
-             invoice_email_message = $4, updated_at = $5 WHERE user_id = $1",
+             invoice_email_message = $4, updated_at = $5, invoice_reminder_subject = $6, \
+             invoice_reminder_message = $7 WHERE user_id = $1",
         )
         .bind(me)
         .bind(reply_to)
         .bind(subject)
         .bind(message)
-        .bind(now()),
+        .bind(now())
+        .bind(reminder_subject)
+        .bind(reminder_message),
     )
     .await?;
     email_settings(pool, me).await
@@ -172,6 +191,12 @@ pub async fn email(
         return Err(AppError::NotFound("order"));
     }
     let order = get(pool, me, id).await?;
+    let live = !matches!(order.status, OrderStatus::Quote | OrderStatus::Cancelled);
+    if input.reminder && !(live && order.balance > Decimal::ZERO) {
+        return Err(AppError::BadRequest(
+            "There's nothing left to pay on this order.".into(),
+        ));
+    }
     let to = crate::mail::address(&input.to, "To").map_err(AppError::BadRequest)?;
     if !admin {
         let saved: Option<String> = match order.customer_id {
@@ -274,13 +299,22 @@ pub async fn email(
         &mut tx,
         id,
         order.status,
-        Some(format!("{what} emailed to {}", to.email)),
+        Some(if input.reminder {
+            format!("Payment reminder emailed to {}", to.email)
+        } else {
+            format!("{what} emailed to {}", to.email)
+        }),
         now(),
     )
     .await?;
     let changes =
         super::history::change("to", serde_json::Value::Null, to.email.to_string().into());
-    super::history::record(&mut tx, by, "order", id, Some(id), "emailed", changes).await?;
+    let action = if input.reminder {
+        "reminded"
+    } else {
+        "emailed"
+    };
+    super::history::record(&mut tx, by, "order", id, Some(id), action, changes).await?;
     tx.commit().await?;
     // A copy of what was sent is kept on the order.
     if let Some((_, pdf, _)) = files.first() {

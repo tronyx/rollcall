@@ -944,6 +944,7 @@ async fn buyer(pool: &Db, me: Uuid, r: &Receipt) -> AppResult<Uuid> {
             company: None,
             tags: None,
             tax: None,
+            payment_days: None,
         },
     )
     .await?;
@@ -1158,6 +1159,7 @@ async fn add(pool: &Db, me: Uuid, r: &Receipt, rates: Rates) -> AppResult<()> {
             // The day it was bought, not the day it came in.
             ordered_on: at(r.created_timestamp).map(|d| d.date_naive()),
             due_date,
+            payment_due_on: None,
             delivery_method: Some(DeliveryMethod::Ship),
             // Etsy took the payment.
             paid: true,
