@@ -89,6 +89,7 @@ fn shown(o: &Order) -> CustomerQuote {
             .iter()
             .map(|i| CustomerQuoteItem {
                 description: i.description.clone(),
+                filament: i.filament_name.clone(),
                 quantity: i.quantity,
                 unit_price: i.unit_price,
             })

@@ -1,7 +1,7 @@
 // How an order's history reads: each change as a title and a few short
 // lines saying what it was.
 import type { HistoryEntry, OrderStatus } from '#lib/api/types.ts';
-import { dateOnly, money } from '#lib/util/format.ts';
+import { dateOnly, dateTime, money } from '#lib/util/format.ts';
 import { DELIVERY_METHODS, statusOf } from '#lib/util/orders.ts';
 
 type Pair = [unknown, unknown];
@@ -132,6 +132,15 @@ export function describeEntry(
 		const reason = after(e, 'reason');
 		if (reason) lines.push(String(reason));
 		return { title: `Credit note ${after(e, 'number') ?? ''}`.trim(), lines };
+	}
+	if (e.entity === 'quote_link') {
+		if (e.action === 'accepted')
+			return { title: 'Quote accepted', lines: [`By ${after(e, 'name') ?? 'the customer'}`] };
+		if (e.action === 'cancelled') return { title: 'Customer’s link stopped', lines: [] };
+		return {
+			title: 'Link made for the customer',
+			lines: [`Works until ${dateTime(String(after(e, 'expires_at') ?? ''))}`]
+		};
 	}
 	if (e.entity === 'payment') {
 		const kind = after(e, 'kind') ?? before(e, 'kind');

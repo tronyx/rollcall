@@ -14,6 +14,8 @@ import type {
 	StripeStatus,
 	SaveStripe,
 	NewStripeLink,
+	MadeQuoteLink,
+	CustomerQuoteView,
 	AiSettings,
 	AiStatus,
 	LabelPhoto,
@@ -1244,6 +1246,26 @@ export const api = {
 		request<Order>('DELETE', `/orders/${id}/stripe-link`, undefined, SLOW),
 	checkStripeLink: (id: string) =>
 		request<Order>('POST', `/orders/${id}/stripe-link/check`, undefined, SLOW),
+	/** Whether an admin lets shops send customers links to their quotes. */
+	quoteLinks: () => request<{ enabled: boolean }>('GET', '/orders/quote-links'),
+	/** Makes the link for a quote's customer. Its token is only in this answer. */
+	makeQuoteLink: (id: string, version: number, pdf: string) =>
+		request<MadeQuoteLink>('POST', `/orders/${id}/quote-link`, { version, pdf }, SLOW),
+	cancelQuoteLink: (id: string) => request<Order>('DELETE', `/orders/${id}/quote-link`),
+	/** What a customer's link opens: the token is all the sign-in there is. */
+	customerQuote: (token: string) =>
+		request<CustomerQuoteView>('POST', '/customer/quote', { token }),
+	acceptQuote: (token: string, name: string) =>
+		request<CustomerQuoteView>('POST', '/customer/quote/accept', { token, name }),
+	customerQuotePdf: async (token: string): Promise<Blob> => {
+		const res = await fetch(serverUrl('/api/customer/quote/pdf'), {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ token })
+		});
+		if (!res.ok) throw new ApiError(res.status, 'pdf', 'The PDF couldn’t be downloaded.');
+		return res.blob();
+	},
 	emailInvoice: (id: string, body: EmailInvoice) =>
 		request<Order>('POST', `/orders/${id}/email`, body, SLOW),
 	packages: () => request<Package[]>('GET', '/packages'),

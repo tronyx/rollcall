@@ -46,9 +46,13 @@
 						{`${d.kind === 'quote' ? 'Quote' : 'Invoice'} ${d.number}`}
 					</a>
 					<span class={hint}>
-						{d.sent_to ? `Emailed to ${d.sent_to}` : 'Downloaded'}{d.actor_name
-							? ` by ${d.actor_name}`
-							: ''} · {dateTime(d.created_at)}
+						{d.sent_to
+							? `Emailed to ${d.sent_to}`
+							: d.for_link
+								? 'Shown by a link'
+								: 'Downloaded'}{d.actor_name ? ` by ${d.actor_name}` : ''} · {dateTime(
+							d.created_at
+						)}
 					</span>
 				</li>
 			{/each}

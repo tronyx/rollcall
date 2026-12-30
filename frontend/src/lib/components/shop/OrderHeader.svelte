@@ -12,6 +12,7 @@
 		otherAction,
 		overdue,
 		paymentLate,
+		quoteAccepted,
 		quoteExpired,
 		statusOf
 	} from '#lib/util/orders.ts';
@@ -89,6 +90,13 @@
 				{#if order}
 					{@const s = statusOf(order.status)}
 					<span class="rounded-full px-2.5 py-0.5 text-sm font-semibold {s.badge}">{s.label}</span>
+					{#if quoteAccepted(order)}
+						<span
+							class="rounded-full px-2.5 py-0.5 text-sm font-semibold text-emerald-800 ring-1 ring-emerald-300 dark:text-emerald-300 dark:ring-emerald-800"
+						>
+							Accepted
+						</span>
+					{/if}
 					{#if order.paid_at}
 						<span
 							class="rounded-full px-2.5 py-0.5 text-sm font-semibold text-emerald-800 ring-1 ring-emerald-300 dark:text-emerald-300 dark:ring-emerald-800"

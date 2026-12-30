@@ -18,6 +18,19 @@ function entry(over: Partial<HistoryEntry>): HistoryEntry {
 }
 
 describe('describeEntry', () => {
+	it('says what happened to the customer’s link', () => {
+		const e = (action: string, changes = {}) =>
+			describeEntry(entry({ entity: 'quote_link', action, changes }), 'USD');
+		expect(e('accepted', { name: [null, 'Pat Doe'] })).toEqual({
+			title: 'Quote accepted',
+			lines: ['By Pat Doe']
+		});
+		expect(e('cancelled').title).toBe('Customer’s link stopped');
+		const made = e('created', { expires_at: [null, '2027-01-29T10:00:00Z'] });
+		expect(made.title).toBe('Link made for the customer');
+		expect(made.lines[0]).toMatch(/^Works until Jan 29, 2027/);
+	});
+
 	it("says how an order's tax changed", () => {
 		const d = describeEntry(
 			entry({
