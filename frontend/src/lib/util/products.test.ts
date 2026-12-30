@@ -41,6 +41,7 @@ const product = (over: Record<string, unknown> = {}) =>
 		currency: 'USD',
 		packaging: 0.75,
 		labor_minutes: 2.5,
+		weight_oz: 6.25,
 		notes: null,
 		archived_at: null,
 		created_at: '2026-12-01T10:00:00Z',
@@ -81,6 +82,7 @@ describe('products', () => {
 			currency: 'USD',
 			packaging: 0.75,
 			labor_minutes: 2.5,
+			weight_oz: 6.25,
 			notes: null,
 			version: 3,
 			options: [
@@ -233,6 +235,7 @@ describe('products', () => {
 			pieces_per_plate: 6,
 			currency: 'USD',
 			labor_minutes: 3.33,
+			weight_oz: null,
 			options: [{ filament_id: 'f1', price: 4.5 }]
 		});
 		expect(productFromSearch('', 'USD')).toEqual(blankProduct('USD'));

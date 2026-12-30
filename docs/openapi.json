@@ -7350,6 +7350,83 @@
         ],
         "type": "object"
       },
+      "NewPackage": {
+        "description": "`POST /api/packages`, `PUT /api/packages/{id}`.",
+        "properties": {
+          "height_in": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "length_in": {
+            "format": "double",
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "weight_oz": {
+            "format": "double",
+            "type": "number"
+          },
+          "width_in": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "length_in",
+          "width_in"
+        ],
+        "type": "object"
+      },
+      "NewParcel": {
+        "description": "What one order is sent in. Each left out is cleared.",
+        "properties": {
+          "order_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "package_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "weight_oz": {
+            "description": "With everything in it, in ounces.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "order_id"
+        ],
+        "type": "object"
+      },
+      "NewParcels": {
+        "description": "`PUT /api/orders/parcels`.",
+        "properties": {
+          "parcels": {
+            "description": "At most 500.",
+            "items": {
+              "$ref": "#/components/schemas/NewParcel"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "parcels"
+        ],
+        "type": "object"
+      },
       "NewPayment": {
         "description": "`POST /api/orders/{id}/payments`.",
         "properties": {
@@ -7587,6 +7664,14 @@
             "format": "int32",
             "type": [
               "integer",
+              "null"
+            ]
+          },
+          "weight_oz": {
+            "description": "What one piece weighs, in ounces.",
+            "format": "double",
+            "type": [
+              "number",
               "null"
             ]
           }
@@ -8268,6 +8353,14 @@
             "format": "date",
             "type": "string"
           },
+          "package_id": {
+            "description": "The package size it's sent in, and what it weighs packed, in ounces.\nSet with `PUT /api/orders/parcels`.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "paid_at": {
             "description": "When the payments first covered the total; None while something is\nowed.",
             "format": "date-time",
@@ -8388,6 +8481,13 @@
             "description": "Moves on with every change: send it back with a `PUT` to have the\nsave refused if the order changed since.",
             "format": "int32",
             "type": "integer"
+          },
+          "weight_oz": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
           }
         },
         "required": [
@@ -8429,6 +8529,7 @@
           "notes",
           "number",
           "ordered_on",
+          "package_id",
           "paid_at",
           "payment_due_on",
           "payments",
@@ -8449,7 +8550,8 @@
           "total",
           "tracking",
           "updated_at",
-          "version"
+          "version",
+          "weight_oz"
         ],
         "type": "object"
       },
@@ -9318,6 +9420,48 @@
           "created",
           "new_customers",
           "skipped"
+        ],
+        "type": "object"
+      },
+      "Package": {
+        "description": "A box or mailer orders are sent in: inches and ounces.",
+        "properties": {
+          "height_in": {
+            "description": "Null for a flat one, such as a mailer.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "length_in": {
+            "format": "double",
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "weight_oz": {
+            "description": "What it weighs empty.",
+            "format": "double",
+            "type": "number"
+          },
+          "width_in": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "height_in",
+          "id",
+          "length_in",
+          "name",
+          "weight_oz",
+          "width_in"
         ],
         "type": "object"
       },
@@ -11214,6 +11358,14 @@
             "description": "One more with each change.",
             "format": "int32",
             "type": "integer"
+          },
+          "weight_oz": {
+            "description": "What one piece weighs, in ounces.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
           }
         },
         "required": [
@@ -11232,7 +11384,8 @@
           "pieces_per_plate",
           "plates",
           "updated_at",
-          "version"
+          "version",
+          "weight_oz"
         ],
         "type": "object"
       },
@@ -25350,6 +25503,46 @@
         ]
       }
     },
+    "/api/orders/parcels": {
+      "put": {
+        "description": "All or none. The orders keep their `version`.",
+        "operationId": "orders_set_parcels",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewParcels"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Done; nothing to send back."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Set what orders are sent in and weigh",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
     "/api/orders/parse": {
       "post": {
         "operationId": "filaments_parse_order",
@@ -25448,6 +25641,54 @@
           }
         ],
         "summary": "A period's payments and refunds as CSV",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/pirate-ship.csv": {
+      "get": {
+        "description": "Each order's address, package and weight, to upload at Pirate Ship and buy the labels there. Every order needs an address.",
+        "operationId": "orders_pirate_ship_csv",
+        "parameters": [
+          {
+            "description": "The orders' ids, with commas between; at most 500.",
+            "in": "query",
+            "name": "ids",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "A CSV file, one row per order."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Orders as a file Pirate Ship reads",
         "tags": [
           "Orders"
         ]
@@ -27678,6 +27919,184 @@
           }
         ],
         "summary": "Bring an archived order back to the lists",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/packages": {
+      "get": {
+        "operationId": "orders_packages",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Package"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "The boxes and mailers you send orders in",
+        "tags": [
+          "Orders"
+        ]
+      },
+      "post": {
+        "operationId": "orders_add_package",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPackage"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Package"
+                }
+              }
+            },
+            "description": "Created."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Add a package size",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/packages/{id}": {
+      "delete": {
+        "operationId": "orders_remove_package",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done; nothing to send back."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Delete a package size; orders sent in it keep their weight",
+        "tags": [
+          "Orders"
+        ]
+      },
+      "put": {
+        "operationId": "orders_update_package",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPackage"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Package"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Change a package size",
         "tags": [
           "Orders"
         ]

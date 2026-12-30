@@ -24,6 +24,8 @@ export interface ProductDraft {
 	/** What packing one piece costs, and the minutes it takes. */
 	packaging: Typed;
 	labor_minutes: Typed;
+	/** What one piece weighs, in ounces. */
+	weight_oz: Typed;
 	notes: string;
 	version: number | null;
 	options: OptionDraft[];
@@ -42,6 +44,7 @@ export function blankProduct(currency: string): ProductDraft {
 		currency,
 		packaging: null,
 		labor_minutes: null,
+		weight_oz: null,
 		notes: '',
 		version: null,
 		options: [blankOption()]
@@ -130,6 +133,7 @@ export function toProductDraft(p: Product): ProductDraft {
 		currency: p.currency,
 		packaging: p.packaging ?? null,
 		labor_minutes: p.labor_minutes ?? null,
+		weight_oz: p.weight_oz ?? null,
 		notes: p.notes ?? '',
 		version: p.version,
 		options: p.options.map((o) => ({
@@ -153,6 +157,7 @@ export function productBody(d: ProductDraft): NewProduct {
 		currency: d.currency.trim() || null,
 		packaging: d.packaging ?? null,
 		labor_minutes: d.labor_minutes ?? null,
+		weight_oz: d.weight_oz ?? null,
 		notes: d.notes.trim() || null,
 		version: d.version,
 		options: d.options.map((o) => ({

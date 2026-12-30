@@ -20,6 +20,8 @@ pub struct Product {
     pub packaging: Option<Decimal>,
     /// The minutes of your time one piece takes.
     pub labor_minutes: Option<Decimal>,
+    /// What one piece weighs, in ounces.
+    pub weight_oz: Option<Decimal>,
     pub notes: Option<String>,
     /// Left out of the lists and pickers.
     pub archived_at: Option<DateTime<Utc>>,
@@ -90,6 +92,9 @@ pub struct NewProduct {
     /// starts from them.
     #[serde(default)]
     pub labor_minutes: Option<Decimal>,
+    /// What one piece weighs, in ounces.
+    #[serde(default)]
+    pub weight_oz: Option<Decimal>,
     #[serde(default)]
     pub notes: Option<String>,
     /// The version these changes were made from: refused with 409 if the

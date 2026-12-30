@@ -117,6 +117,8 @@ export function toCustomers(rows: Record<string, string>[], map: CustomerMap) {
 			const h = map[column];
 			return h ? unguard((r[h] ?? '').trim()).trim() : '';
 		};
+		// Shopify, for one, writes a ZIP as '02139 so a spreadsheet keeps its 0.
+		const text = (column: CustomerColumn) => c(column).replace(/^'/, '');
 		const company = c('company');
 		const email = c('email');
 		const name =
@@ -129,7 +131,7 @@ export function toCustomers(rows: Record<string, string>[], map: CustomerMap) {
 			line2: c('line2') || undefined,
 			city: c('city') || undefined,
 			region: c('region') || undefined,
-			postal_code: c('postal_code') || undefined
+			postal_code: text('postal_code') || undefined
 		};
 		const line1 = c('line1');
 		if (!line1 && Object.values(place).some(Boolean)) streetless++;
@@ -142,7 +144,7 @@ export function toCustomers(rows: Record<string, string>[], map: CustomerMap) {
 			kind: company ? 'business' : 'person',
 			company: company || undefined,
 			email: email || undefined,
-			phone: c('phone') || undefined,
+			phone: text('phone') || undefined,
 			notes: c('notes') || undefined,
 			tags,
 			addresses: line1

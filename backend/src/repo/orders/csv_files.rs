@@ -36,6 +36,76 @@ fn customer(o: &Order) -> String {
     text(d.company.as_deref().or(d.name.as_deref()))
 }
 
+/// Orders for Pirate Ship, whose upload has you say which column is which
+/// once. Weights in ounces, sizes in inches.
+pub(super) fn pirate_ship(
+    orders: &[Order],
+    sizes: &HashMap<Uuid, crate::models::Package>,
+) -> AppResult<String> {
+    let plain = |v: Option<Decimal>| v.map(|v| v.normalize().to_string()).unwrap_or_default();
+    let mut rows = Vec::new();
+    for o in orders {
+        let who = &o.customer_details;
+        let Some(a) = &who.address else {
+            return Err(AppError::BadRequest(format!(
+                "order #{} has no address",
+                o.number
+            )));
+        };
+        let package = o.package_id.and_then(|id| sizes.get(&id));
+        let items: Vec<String> = o
+            .items
+            .iter()
+            .map(|i| {
+                let many = if i.quantity > 1 {
+                    format!("{} x ", i.quantity)
+                } else {
+                    String::new()
+                };
+                let sku = i.sku.as_ref().map(|s| format!(" ({s})"));
+                format!("{many}{}{}", i.description, sku.unwrap_or_default())
+            })
+            .collect();
+        rows.push(vec![
+            o.number.to_string(),
+            text(a.recipient.as_deref().or(who.name.as_deref())),
+            text(who.company.as_deref()),
+            guard(&a.line1),
+            text(a.line2.as_deref()),
+            text(a.city.as_deref()),
+            text(a.region.as_deref()),
+            text(a.postal_code.as_deref()),
+            text(a.country_code.as_deref().or(a.country.as_deref())),
+            text(who.email.as_deref()),
+            plain(o.weight_oz),
+            plain(package.map(|p| p.length_in)),
+            plain(package.map(|p| p.width_in)),
+            plain(package.and_then(|p| p.height_in)),
+            guard(&items.join("; ")),
+        ]);
+    }
+    write(
+        &[
+            "Order ID",
+            "Name",
+            "Company",
+            "Address",
+            "Address Line 2",
+            "City",
+            "State",
+            "ZIP",
+            "Country",
+            "Email",
+            "Weight (oz)",
+            "Length (in)",
+            "Width (in)",
+            "Height (in)",
+            "Items",
+        ],
+        rows,
+    )
+}
+
 /// The orders placed from `from` to `to`, a row for each item. What belongs
 /// to the whole order is on its first row only, so a column adds up. Quotes
 /// and cancelled orders are left out, as in the Sales report.

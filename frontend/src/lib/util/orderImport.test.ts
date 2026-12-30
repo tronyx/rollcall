@@ -57,7 +57,14 @@ describe('orders from a file', () => {
 			email: 'dana@example.com',
 			phone: '555-0100',
 			addresses: [
-				{ line1: '1 Elm St', line2: 'Apt 5', city: 'Austin', region: 'TX', recipient: 'Lee Reed' }
+				{
+					line1: '1 Elm St',
+					line2: 'Apt 5',
+					city: 'Austin',
+					region: 'TX',
+					postal_code: '78704',
+					recipient: 'Lee Reed'
+				}
 			]
 		});
 		expect(orderTotal(orders[1])).toBe(27.5);

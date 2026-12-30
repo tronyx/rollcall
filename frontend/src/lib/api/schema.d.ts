@@ -2444,6 +2444,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/orders/parcels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set what orders are sent in and weigh
+         * @description All or none. The orders keep their `version`.
+         */
+        put: operations["orders_set_parcels"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/orders/parse": {
         parameters: {
             query?: never;
@@ -2473,6 +2493,26 @@ export interface paths {
          * @description The payments and refunds dated in the period, oldest first, with the fee each cost and what was left after it. A refund's amount is below zero. Voided ones are left out. Nothing is converted: each row says its currency.
          */
         get: operations["orders_payments_csv"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/pirate-ship.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Orders as a file Pirate Ship reads
+         * @description Each order's address, package and weight, to upload at Pirate Ship and buy the labels there. Every order needs an address.
+         */
+        get: operations["orders_pirate_ship_csv"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3141,6 +3181,42 @@ export interface paths {
         /** Bring an archived order back to the lists */
         post: operations["orders_unarchive"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/packages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The boxes and mailers you send orders in */
+        get: operations["orders_packages"];
+        put?: never;
+        /** Add a package size */
+        post: operations["orders_add_package"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/packages/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change a package size */
+        put: operations["orders_update_package"];
+        post?: never;
+        /** Delete a package size; orders sent in it keep their weight */
+        delete: operations["orders_remove_package"];
         options?: never;
         head?: never;
         patch?: never;
@@ -7616,6 +7692,35 @@ export interface components {
             /** Format: double */
             unit_price?: number;
         };
+        /** @description `POST /api/packages`, `PUT /api/packages/{id}`. */
+        NewPackage: {
+            /** Format: double */
+            height_in?: number | null;
+            /** Format: double */
+            length_in: number;
+            name: string;
+            /** Format: double */
+            weight_oz?: number;
+            /** Format: double */
+            width_in: number;
+        };
+        /** @description What one order is sent in. Each left out is cleared. */
+        NewParcel: {
+            /** Format: uuid */
+            order_id: string;
+            /** Format: uuid */
+            package_id?: string | null;
+            /**
+             * Format: double
+             * @description With everything in it, in ounces.
+             */
+            weight_oz?: number | null;
+        };
+        /** @description `PUT /api/orders/parcels`. */
+        NewParcels: {
+            /** @description At most 500. */
+            parcels: components["schemas"]["NewParcel"][];
+        };
         /** @description `POST /api/orders/{id}/payments`. */
         NewPayment: {
             /** Format: double */
@@ -7727,6 +7832,11 @@ export interface components {
              *     product changed since. Left out, it's saved whatever happened.
              */
             version?: number | null;
+            /**
+             * Format: double
+             * @description What one piece weighs, in ounces.
+             */
+            weight_oz?: number | null;
         };
         NewProductOption: {
             /** Format: uuid */
@@ -8022,6 +8132,12 @@ export interface components {
              */
             ordered_on: string;
             /**
+             * Format: uuid
+             * @description The package size it's sent in, and what it weighs packed, in ounces.
+             *     Set with `PUT /api/orders/parcels`.
+             */
+            package_id: string | null;
+            /**
              * Format: date-time
              * @description When the payments first covered the total; None while something is
              *     owed.
@@ -8098,6 +8214,8 @@ export interface components {
              *     save refused if the order changed since.
              */
             version: number;
+            /** Format: double */
+            weight_oz: number | null;
         };
         /** @description What the Orders page's tabs and tiles count, over every order. */
         OrderBoard: {
@@ -8459,6 +8577,26 @@ export interface components {
             new_customers: number;
             /** @description The orders left out because they're there already. */
             skipped: components["schemas"]["SkippedOrder"][];
+        };
+        /** @description A box or mailer orders are sent in: inches and ounces. */
+        Package: {
+            /**
+             * Format: double
+             * @description Null for a flat one, such as a mailer.
+             */
+            height_in: number | null;
+            /** Format: uuid */
+            id: string;
+            /** Format: double */
+            length_in: number;
+            name: string;
+            /**
+             * Format: double
+             * @description What it weighs empty.
+             */
+            weight_oz: number;
+            /** Format: double */
+            width_in: number;
         };
         /** @description What a helper sends to trade its pairing code for its key. */
         PairHelper: {
@@ -9268,6 +9406,11 @@ export interface components {
              * @description One more with each change.
              */
             version: number;
+            /**
+             * Format: double
+             * @description What one piece weighs, in ounces.
+             */
+            weight_oz: number | null;
         };
         /** @description One way a product is sold, such as a color. */
         ProductOption: {
@@ -16032,6 +16175,29 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    orders_set_parcels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewParcels"];
+            };
+        };
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     filaments_parse_order: {
         parameters: {
             query?: never;
@@ -16070,6 +16236,30 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description A CSV file, one row per payment or refund. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_pirate_ship_csv: {
+        parameters: {
+            query: {
+                /** @description The orders' ids, with commas between; at most 500. */
+                ids: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A CSV file, one row per order. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -17169,6 +17359,100 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Order"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_packages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Package"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_add_package: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewPackage"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Package"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_update_package: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewPackage"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Package"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_remove_package: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };

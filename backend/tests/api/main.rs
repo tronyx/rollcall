@@ -43,6 +43,7 @@ mod order_lists;
 mod order_skus;
 mod orders;
 mod paging;
+mod parcels;
 mod photos;
 mod print_suggestions;
 mod printers;
