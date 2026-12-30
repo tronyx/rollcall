@@ -717,6 +717,9 @@ pub struct Order {
     pub profit: Option<Decimal>,
     /// Its status changes, oldest first. Only on `GET /api/orders/{id}`.
     pub events: Vec<OrderEvent>,
+    /// The Stripe payment links made for it, oldest first. Only on
+    /// `GET /api/orders/{id}`.
+    pub stripe_links: Vec<StripeLink>,
     /// What the customer paid toward it and was refunded, oldest first,
     /// voided ones included.
     pub payments: Vec<Payment>,
@@ -1548,6 +1551,96 @@ pub struct WooSync {
     /// Orders that moved on (paid, completed or cancelled at the store).
     pub updated: u32,
     pub status: WooStatus,
+}
+
+/// `GET /api/orders/stripe`: the Stripe key payment links are made with. The
+/// key itself is never sent.
+#[derive(Debug, Clone, Default, Serialize, utoipa::ToSchema)]
+pub struct StripeStatus {
+    /// Whether a key is saved.
+    pub connected: bool,
+    /// Whether it takes real money. False for a test key.
+    pub live: bool,
+    /// The end of the key, to tell which one it is.
+    pub key_ending: Option<String>,
+    /// How many links can still be paid, or have a payment on its way.
+    pub open_links: i64,
+    /// When Stripe was last asked about them.
+    pub checked_at: Option<DateTime<Utc>>,
+    /// Why that failed, if it did.
+    pub last_error: Option<String>,
+}
+
+/// `PUT /api/orders/stripe`.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct SaveStripe {
+    /// A restricted key, which starts with `rk_live_` or `rk_test_`.
+    pub secret_key: String,
+}
+
+/// What a payment link asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum StripeAsks {
+    /// All that's left to pay.
+    Balance,
+    /// What's left of the deposit.
+    Deposit,
+}
+
+crate::text_enum!(StripeAsks { Balance => "balance", Deposit => "deposit" });
+
+/// Where a payment link is up to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum StripeLinkState {
+    /// It can be paid.
+    Open,
+    /// What it asks for is no longer what's due, so it's being closed.
+    Closing,
+    /// Paid by a way that takes days, such as a bank debit: the money isn't
+    /// in yet.
+    Processing,
+    Paid,
+    Closed,
+}
+
+crate::text_enum!(StripeLinkState {
+    Open => "open", Closing => "closing", Processing => "processing", Paid => "paid",
+    Closed => "closed"
+});
+
+/// A Stripe payment link made for an order.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct StripeLink {
+    pub id: Uuid,
+    /// Where the customer pays; null once it can't be paid.
+    pub url: Option<String>,
+    pub amount: Decimal,
+    pub currency: String,
+    pub asks: StripeAsks,
+    /// False for one made with a test key, which takes no real money.
+    pub live: bool,
+    pub state: StripeLinkState,
+    /// The payment it made on the order.
+    pub payment_id: Option<Uuid>,
+    /// What was given back of it at Stripe. That isn't recorded on the order
+    /// by itself.
+    pub refunded: Option<Decimal>,
+    /// Whether the customer disputes the payment.
+    pub disputed: bool,
+    /// What you need to look into, if anything.
+    pub problem: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub paid_at: Option<DateTime<Utc>>,
+}
+
+/// `POST /api/orders/{id}/stripe-link`.
+#[derive(Debug, Clone, Default, Deserialize, utoipa::ToSchema)]
+pub struct NewStripeLink {
+    /// Left out, a quote's deposit while one is due, else the balance.
+    #[serde(default)]
+    pub asks: Option<StripeAsks>,
 }
 
 /// Why an order's item isn't in the filament the order needs.

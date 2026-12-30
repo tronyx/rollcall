@@ -46,6 +46,7 @@ pub mod spoolman;
 pub mod spools;
 pub mod stats;
 pub mod storage;
+pub mod stripe;
 pub mod tuned;
 pub mod wear;
 pub mod woo;

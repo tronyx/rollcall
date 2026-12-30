@@ -61,6 +61,7 @@ pub const COLUMNS: &[(&str, Option<&str>, &str)] = &[
     ("etsy_accounts", Some("owner_id"), "access_token"),
     ("etsy_accounts", Some("owner_id"), "refresh_token"),
     ("woo_accounts", Some("owner_id"), "consumer_secret"),
+    ("stripe_accounts", Some("owner_id"), "secret_key"),
 ];
 
 /// A key that encrypts and decrypts saved secrets.

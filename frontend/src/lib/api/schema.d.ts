@@ -2680,6 +2680,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/orders/stripe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The Stripe key your payment links are made with */
+        get: operations["orders_stripe_status"];
+        /**
+         * Save a Stripe key to make payment links with
+         * @description A restricted key, made in Stripe's Dashboard, that can write Payment Links and Checkout Sessions, and read Payment Intents, Charges and Balance Transactions. It's tried at Stripe before it's saved.
+         */
+        put: operations["orders_save_stripe"];
+        post?: never;
+        /**
+         * Close your open Stripe links and forget the key
+         * @description The payments recorded from them stay.
+         */
+        delete: operations["orders_remove_stripe"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/orders/tax": {
         parameters: {
             query?: never;
@@ -3208,6 +3233,47 @@ export interface paths {
         put?: never;
         /** Move an order to another status, with a note */
         post: operations["orders_set_status"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/stripe-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a Stripe payment link for what an order asks for
+         * @description One link is open at a time: the one there is comes back while it still asks for the right amount, and is closed otherwise. A payment on it is recorded with Stripe's fee within a few minutes.
+         */
+        post: operations["orders_add_stripe_link"];
+        /** Close an order's open Stripe payment link */
+        delete: operations["orders_close_stripe_link"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/stripe-link/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask Stripe now whether an order's payment links were paid
+         * @description It also happens by itself every few minutes.
+         */
+        post: operations["orders_check_stripe_link"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7948,6 +8014,10 @@ export interface components {
         NewSpoolmanToken: components["schemas"]["SpoolmanToken"] & {
             secret: string;
         };
+        /** @description `POST /api/orders/{id}/stripe-link`. */
+        NewStripeLink: {
+            asks?: components["schemas"]["StripeAsks"] | null;
+        };
         /** @description `POST /api/orders/tax-rates`, `PUT /api/orders/tax-rates/{id}`. */
         NewTaxRate: {
             /**
@@ -8232,6 +8302,11 @@ export interface components {
             /** @description Where it came from, such as Etsy, and its number there. */
             source: string | null;
             status: components["schemas"]["OrderStatus"];
+            /**
+             * @description The Stripe payment links made for it, oldest first. Only on
+             *     `GET /api/orders/{id}`.
+             */
+            stripe_links: components["schemas"]["StripeLink"][];
             /**
              * Format: double
              * @description The items' prices added up.
@@ -10003,6 +10078,11 @@ export interface components {
             spool?: string | null;
             topic: string;
         };
+        /** @description `PUT /api/orders/stripe`. */
+        SaveStripe: {
+            /** @description A restricted key, which starts with `rk_live_` or `rk_test_`. */
+            secret_key: string;
+        };
         /**
          * @description `PUT /api/filaments/{id}/tuned`: creates or replaces the settings for
          *     `printer_id` (or for any printer, when it's null) and
@@ -10754,6 +10834,73 @@ export interface components {
             quota_bytes: number | null;
             /** Format: int64 */
             used_bytes: number;
+        };
+        /**
+         * @description What a payment link asks for.
+         * @enum {string}
+         */
+        StripeAsks: "balance" | "deposit";
+        /** @description A Stripe payment link made for an order. */
+        StripeLink: {
+            /** Format: double */
+            amount: number;
+            asks: components["schemas"]["StripeAsks"];
+            /** Format: date-time */
+            created_at: string;
+            currency: string;
+            /** @description Whether the customer disputes the payment. */
+            disputed: boolean;
+            /** Format: uuid */
+            id: string;
+            /** @description False for one made with a test key, which takes no real money. */
+            live: boolean;
+            /** Format: date-time */
+            paid_at: string | null;
+            /**
+             * Format: uuid
+             * @description The payment it made on the order.
+             */
+            payment_id: string | null;
+            /** @description What you need to look into, if anything. */
+            problem: string | null;
+            /**
+             * Format: double
+             * @description What was given back of it at Stripe. That isn't recorded on the order
+             *     by itself.
+             */
+            refunded: number | null;
+            state: components["schemas"]["StripeLinkState"];
+            /** @description Where the customer pays; null once it can't be paid. */
+            url: string | null;
+        };
+        /**
+         * @description Where a payment link is up to.
+         * @enum {string}
+         */
+        StripeLinkState: "open" | "closing" | "processing" | "paid" | "closed";
+        /**
+         * @description `GET /api/orders/stripe`: the Stripe key payment links are made with. The
+         *     key itself is never sent.
+         */
+        StripeStatus: {
+            /**
+             * Format: date-time
+             * @description When Stripe was last asked about them.
+             */
+            checked_at: string | null;
+            /** @description Whether a key is saved. */
+            connected: boolean;
+            /** @description The end of the key, to tell which one it is. */
+            key_ending: string | null;
+            /** @description Why that failed, if it did. */
+            last_error: string | null;
+            /** @description Whether it takes real money. False for a test key. */
+            live: boolean;
+            /**
+             * Format: int64
+             * @description How many links can still be paid, or have a payment on its way.
+             */
+            open_links: number;
         };
         /** @description What a spool's filament says about drying it. */
         Suggested: {
@@ -16592,6 +16739,77 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    orders_stripe_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StripeStatus"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_save_stripe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveStripe"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StripeStatus"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_remove_stripe: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Forget the key even when its open links can't be closed. They can
+                 *     still be paid then, and those payments never show here.
+                 */
+                anyway?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     orders_get_tax_settings: {
         parameters: {
             query?: never;
@@ -17514,6 +17732,79 @@ export interface operations {
                 "application/json": components["schemas"]["SetOrderStatus"];
             };
         };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_add_stripe_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewStripeLink"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_close_stripe_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_check_stripe_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description OK. */
             200: {

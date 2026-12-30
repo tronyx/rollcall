@@ -9,12 +9,12 @@ use crate::{
         ImportCustomers, ImportOrders, InvoiceEmailSettings, InvoiceSettings, ItemSuggestion,
         KeepDocument, LinkOrderPrint, MarkPrinted, MergeCustomer, NewAddress, NewCredit,
         NewCustomer, NewOrder, NewPackage, NewParcels, NewPayment, NewPaymentMethod, NewShopMember,
-        NewTaxRate, NotForOrder, NotSameCustomer, Order, OrderBoard, OrderBoardQuery,
-        OrderDocument, OrderFilter, OrderSettings, OrderTotals, OrdersImported, Package,
-        PaymentMethod, PrintSuggestion, SaveEtsy, SaveWoo, SetOrderCosts, SetOrderStatus,
-        SetPaymentFee, ShopAccess, ShopCosts, ShopInvitation, ShopInvite, ShopMember, ShopRole,
-        StockPieces, TaxRate, TaxReport, TaxReportQuery, TaxSettings, TotalsQuery, User, WooStatus,
-        WooSync,
+        NewStripeLink, NewTaxRate, NotForOrder, NotSameCustomer, Order, OrderBoard,
+        OrderBoardQuery, OrderDocument, OrderFilter, OrderSettings, OrderTotals, OrdersImported,
+        Package, PaymentMethod, PrintSuggestion, SaveEtsy, SaveStripe, SaveWoo, SetOrderCosts,
+        SetOrderStatus, SetPaymentFee, ShopAccess, ShopCosts, ShopInvitation, ShopInvite,
+        ShopMember, ShopRole, StockPieces, StripeStatus, TaxRate, TaxReport, TaxReportQuery,
+        TaxSettings, TotalsQuery, User, WooStatus, WooSync,
     },
     repo::orders,
 };
@@ -203,6 +203,9 @@ fn money_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(etsy_sync))
         .routes(routes!(woo_status, save_woo, remove_woo))
         .routes(routes!(woo_sync))
+        .routes(routes!(stripe_status, save_stripe, remove_stripe))
+        .routes(routes!(add_stripe_link, close_stripe_link))
+        .routes(routes!(check_stripe_link))
 }
 
 #[utoipa::path(
@@ -1975,4 +1978,113 @@ async fn woo_sync(State(s): State<AppState>, shop: InShop) -> AppResult<Json<Woo
         updated,
         status: crate::repo::woo::status(&s.pool, me).await?,
     }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/orders/stripe",
+    summary = "The Stripe key your payment links are made with",
+    responses((status = 200, body = StripeStatus)),
+)]
+async fn stripe_status(State(s): State<AppState>, shop: InShop) -> AppResult<Json<StripeStatus>> {
+    Ok(Json(crate::repo::stripe::status(&s.pool, shop.id()).await?))
+}
+
+#[utoipa::path(
+    put,
+    path = "/orders/stripe",
+    summary = "Save a Stripe key to make payment links with",
+    description = "A restricted key, made in Stripe's Dashboard, that can write Payment Links \
+                   and Checkout Sessions, and read Payment Intents, Charges and Balance \
+                   Transactions. It's tried at Stripe before it's saved.",
+    request_body = SaveStripe,
+    responses((status = 200, body = StripeStatus)),
+)]
+async fn save_stripe(
+    State(s): State<AppState>,
+    shop: InShop,
+    Json(body): Json<SaveStripe>,
+) -> AppResult<Json<StripeStatus>> {
+    let me = shop.owner()?;
+    Ok(Json(
+        crate::stripe::save(&s.pool, me, &body.secret_key).await?,
+    ))
+}
+
+/// `DELETE /orders/stripe`
+#[derive(Debug, serde::Deserialize, utoipa::IntoParams)]
+struct RemoveStripe {
+    /// Forget the key even when its open links can't be closed. They can
+    /// still be paid then, and those payments never show here.
+    #[serde(default)]
+    anyway: bool,
+}
+
+#[utoipa::path(
+    delete,
+    path = "/orders/stripe",
+    summary = "Close your open Stripe links and forget the key",
+    description = "The payments recorded from them stay.",
+    params(RemoveStripe),
+    responses((status = 204)),
+)]
+async fn remove_stripe(
+    State(s): State<AppState>,
+    shop: InShop,
+    Query(how): Query<RemoveStripe>,
+) -> AppResult<StatusCode> {
+    let me = shop.owner()?;
+    crate::stripe::remove(&s.pool, me, how.anyway).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    post,
+    path = "/orders/{id}/stripe-link",
+    summary = "Make a Stripe payment link for what an order asks for",
+    description = "One link is open at a time: the one there is comes back while it still asks \
+                   for the right amount, and is closed otherwise. A payment on it is recorded \
+                   with Stripe's fee within a few minutes.",
+    request_body = NewStripeLink,
+    responses((status = 200, body = Order)),
+)]
+async fn add_stripe_link(
+    State(s): State<AppState>,
+    shop: InShop,
+    Path(id): Path<Uuid>,
+    Json(body): Json<NewStripeLink>,
+) -> AppResult<Json<Order>> {
+    let me = shop.writer()?;
+    Ok(Json(crate::stripe::make(&s.pool, me, id, body.asks).await?))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/orders/{id}/stripe-link",
+    summary = "Close an order's open Stripe payment link",
+    responses((status = 200, body = Order)),
+)]
+async fn close_stripe_link(
+    State(s): State<AppState>,
+    shop: InShop,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Order>> {
+    let me = shop.writer()?;
+    Ok(Json(crate::stripe::close(&s.pool, me, id).await?))
+}
+
+#[utoipa::path(
+    post,
+    path = "/orders/{id}/stripe-link/check",
+    summary = "Ask Stripe now whether an order's payment links were paid",
+    description = "It also happens by itself every few minutes.",
+    responses((status = 200, body = Order)),
+)]
+async fn check_stripe_link(
+    State(s): State<AppState>,
+    shop: InShop,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Order>> {
+    let me = shop.writer()?;
+    Ok(Json(crate::stripe::check_order(&s.pool, me, id).await?))
 }
