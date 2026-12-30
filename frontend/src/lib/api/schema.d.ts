@@ -2311,6 +2311,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/orders/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add many orders at once
+         * @description All or none: one that's wrong adds nothing, and the answer says which. An order whose number is there already from the same `source` is left out and listed. Customers are added unless they're there already (see `POST /api/customers/import`), and so are addresses. Orders are numbered from the oldest. With `check`, nothing is saved and the answer says what would happen. At most 1000 orders and 10 MB.
+         */
+        post: operations["orders_import_orders"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/orders/invites": {
         parameters: {
             query?: never;
@@ -6340,6 +6360,69 @@ export interface components {
             /** @description At most 5000, each as when adding one. */
             customers: components["schemas"]["NewCustomer"][];
         };
+        /** @description One item of an order to import. */
+        ImportItem: {
+            description: string;
+            /** Format: int32 */
+            quantity?: number;
+            /**
+             * @description One of your products' SKUs also gives the item that product's model,
+             *     filament and plates.
+             */
+            sku?: string | null;
+            /**
+             * Format: double
+             * @description The price of one.
+             */
+            unit_price?: number;
+        };
+        /** @description One order to import. */
+        ImportOrder: {
+            carrier?: string | null;
+            /** @description Your default currency unless given. */
+            currency?: string | null;
+            customer?: components["schemas"]["NewCustomer"] | null;
+            /** Format: double */
+            discount?: number;
+            /** @description At least one. */
+            items: components["schemas"]["ImportItem"][];
+            notes?: string | null;
+            /** @description Its number where it came from. */
+            number?: string | null;
+            /**
+             * Format: date
+             * @description The day it was placed; today in UTC unless given.
+             */
+            ordered_on?: string | null;
+            /** @description True records a payment of all of it. */
+            paid?: boolean;
+            /**
+             * Format: date
+             * @description The day it was paid; the day it was placed unless given.
+             */
+            paid_on?: string | null;
+            /** Format: double */
+            shipping?: number;
+            status?: components["schemas"]["OrderStatus"] | null;
+            /**
+             * Format: double
+             * @description Added on top of the prices.
+             */
+            tax?: number;
+            tracking?: string | null;
+        };
+        /** @description `POST /api/orders/import`: many orders at once, from one place. */
+        ImportOrders: {
+            /** @description Only say what would happen: nothing is saved. */
+            check?: boolean;
+            /** @description At most 1000. */
+            orders: components["schemas"]["ImportOrder"][];
+            /**
+             * @description Where they came from, such as Shopify. An order with the same number
+             *     from the same place is never added twice.
+             */
+            source: string;
+        };
         /**
          * @description `GET /api/admin/integrations`: the mail server and MQTT broker, without
          *     their passwords.
@@ -8368,6 +8451,15 @@ export interface components {
             /** Format: int64 */
             unpaid: number;
         };
+        /** @description What an import of orders did, or with `check` would do. */
+        OrdersImported: {
+            /** @description How many orders were added. */
+            created: number;
+            /** @description How many customers were added with them. */
+            new_customers: number;
+            /** @description The orders left out because they're there already. */
+            skipped: components["schemas"]["SkippedOrder"][];
+        };
         /** @description What a helper sends to trade its pairing code for its key. */
         PairHelper: {
             /**
@@ -10026,6 +10118,18 @@ export interface components {
              *     phone); with neither, `name`.
              */
             on: string;
+            /** @description Which one in the list, counting from 1. */
+            row: number;
+        };
+        /** @description One an import left out. */
+        SkippedOrder: {
+            /** @description Its number where it came from. */
+            number: string;
+            /**
+             * Format: uuid
+             * @description The order it is here; null for one earlier in the same list.
+             */
+            order_id: string | null;
             /** @description Which one in the list, counting from 1. */
             row: number;
         };
@@ -15722,6 +15826,31 @@ export interface operations {
                 };
                 content: {
                     "text/csv": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_import_orders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportOrders"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrdersImported"];
                 };
             };
             default: components["responses"]["Error"];

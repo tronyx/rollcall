@@ -38,6 +38,7 @@ mod maintenance;
 mod misc;
 mod notifications;
 mod openapi;
+mod order_import;
 mod order_lists;
 mod order_skus;
 mod orders;

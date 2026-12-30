@@ -4221,6 +4221,162 @@
         ],
         "type": "object"
       },
+      "ImportItem": {
+        "description": "One item of an order to import.",
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "quantity": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "sku": {
+            "description": "One of your products' SKUs also gives the item that product's model,\nfilament and plates.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unit_price": {
+            "description": "The price of one.",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "description"
+        ],
+        "type": "object"
+      },
+      "ImportOrder": {
+        "description": "One order to import.",
+        "properties": {
+          "carrier": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "currency": {
+            "description": "Your default currency unless given.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "customer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NewCustomer",
+                "description": "Who it's for, added unless they're there already, as for\n`POST /api/customers/import`. Their first address is where it ships."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "discount": {
+            "format": "double",
+            "type": "number"
+          },
+          "items": {
+            "description": "At least one.",
+            "items": {
+              "$ref": "#/components/schemas/ImportItem"
+            },
+            "type": "array"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "number": {
+            "description": "Its number where it came from.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ordered_on": {
+            "description": "The day it was placed; today in UTC unless given.",
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "paid": {
+            "description": "True records a payment of all of it.",
+            "type": "boolean"
+          },
+          "paid_on": {
+            "description": "The day it was paid; the day it was placed unless given.",
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "shipping": {
+            "format": "double",
+            "type": "number"
+          },
+          "status": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OrderStatus",
+                "description": "Confirmed unless given."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tax": {
+            "description": "Added on top of the prices.",
+            "format": "double",
+            "type": "number"
+          },
+          "tracking": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "ImportOrders": {
+        "description": "`POST /api/orders/import`: many orders at once, from one place.",
+        "properties": {
+          "check": {
+            "description": "Only say what would happen: nothing is saved.",
+            "type": "boolean"
+          },
+          "orders": {
+            "description": "At most 1000.",
+            "items": {
+              "$ref": "#/components/schemas/ImportOrder"
+            },
+            "type": "array"
+          },
+          "source": {
+            "description": "Where they came from, such as Shopify. An order with the same number\nfrom the same place is never added twice.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "orders"
+        ],
+        "type": "object"
+      },
       "Integrations": {
         "description": "`GET /api/admin/integrations`: the mail server and MQTT broker, without\ntheir passwords.",
         "properties": {
@@ -9137,6 +9293,34 @@
         ],
         "type": "object"
       },
+      "OrdersImported": {
+        "description": "What an import of orders did, or with `check` would do.",
+        "properties": {
+          "created": {
+            "description": "How many orders were added.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "new_customers": {
+            "description": "How many customers were added with them.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "skipped": {
+            "description": "The orders left out because they're there already.",
+            "items": {
+              "$ref": "#/components/schemas/SkippedOrder"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "created",
+          "new_customers",
+          "skipped"
+        ],
+        "type": "object"
+      },
       "PairHelper": {
         "description": "What a helper sends to trade its pairing code for its key.",
         "properties": {
@@ -13112,6 +13296,34 @@
           "customer_id",
           "name",
           "on",
+          "row"
+        ],
+        "type": "object"
+      },
+      "SkippedOrder": {
+        "description": "One an import left out.",
+        "properties": {
+          "number": {
+            "description": "Its number where it came from.",
+            "type": "string"
+          },
+          "order_id": {
+            "description": "The order it is here; null for one earlier in the same list.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "row": {
+            "description": "Which one in the list, counting from 1.",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "number",
+          "order_id",
           "row"
         ],
         "type": "object"
@@ -24762,6 +24974,53 @@
           }
         ],
         "summary": "A period's orders and their items as CSV",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/import": {
+      "post": {
+        "description": "All or none: one that's wrong adds nothing, and the answer says which. An order whose number is there already from the same `source` is left out and listed. Customers are added unless they're there already (see `POST /api/customers/import`), and so are addresses. Orders are numbered from the oldest. With `check`, nothing is saved and the answer says what would happen. At most 1000 orders and 10 MB.",
+        "operationId": "orders_import_orders",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportOrders"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrdersImported"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Add many orders at once",
         "tags": [
           "Orders"
         ]

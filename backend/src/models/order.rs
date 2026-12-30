@@ -230,6 +230,98 @@ pub struct NewCustomer {
     pub payment_days: Option<Option<i32>>,
 }
 
+/// `POST /api/orders/import`: many orders at once, from one place.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct ImportOrders {
+    /// Where they came from, such as Shopify. An order with the same number
+    /// from the same place is never added twice.
+    pub source: String,
+    /// At most 1000.
+    pub orders: Vec<ImportOrder>,
+    /// Only say what would happen: nothing is saved.
+    #[serde(default)]
+    pub check: bool,
+}
+
+/// One order to import.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct ImportOrder {
+    /// Its number where it came from.
+    #[serde(default)]
+    pub number: Option<String>,
+    /// Who it's for, added unless they're there already, as for
+    /// `POST /api/customers/import`. Their first address is where it ships.
+    #[serde(default)]
+    pub customer: Option<NewCustomer>,
+    /// Confirmed unless given.
+    #[serde(default)]
+    pub status: Option<OrderStatus>,
+    /// The day it was placed; today in UTC unless given.
+    #[serde(default)]
+    pub ordered_on: Option<NaiveDate>,
+    /// True records a payment of all of it.
+    #[serde(default)]
+    pub paid: bool,
+    /// The day it was paid; the day it was placed unless given.
+    #[serde(default)]
+    pub paid_on: Option<NaiveDate>,
+    /// Your default currency unless given.
+    #[serde(default)]
+    pub currency: Option<String>,
+    #[serde(default)]
+    pub discount: Decimal,
+    #[serde(default)]
+    pub shipping: Decimal,
+    /// Added on top of the prices.
+    #[serde(default)]
+    pub tax: Decimal,
+    #[serde(default)]
+    pub carrier: Option<String>,
+    #[serde(default)]
+    pub tracking: Option<String>,
+    #[serde(default)]
+    pub notes: Option<String>,
+    /// At least one.
+    pub items: Vec<ImportItem>,
+}
+
+/// One item of an order to import.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct ImportItem {
+    pub description: String,
+    #[serde(default = "one")]
+    pub quantity: i32,
+    /// The price of one.
+    #[serde(default)]
+    pub unit_price: Decimal,
+    /// One of your products' SKUs also gives the item that product's model,
+    /// filament and plates.
+    #[serde(default)]
+    pub sku: Option<String>,
+}
+
+/// What an import of orders did, or with `check` would do.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct OrdersImported {
+    /// How many orders were added.
+    pub created: usize,
+    /// How many customers were added with them.
+    pub new_customers: usize,
+    /// The orders left out because they're there already.
+    pub skipped: Vec<SkippedOrder>,
+}
+
+/// One an import left out.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct SkippedOrder {
+    /// Which one in the list, counting from 1.
+    pub row: usize,
+    /// Its number where it came from.
+    pub number: String,
+    /// The order it is here; null for one earlier in the same list.
+    pub order_id: Option<Uuid>,
+}
+
 /// `POST /api/customers/import`: many customers at once.
 #[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct ImportCustomers {
