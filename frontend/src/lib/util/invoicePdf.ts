@@ -50,6 +50,28 @@ export function invoiceDue(order: Order): number {
 	return order.status === 'quote' ? order.total : order.balance;
 }
 
+/** When it's to be paid by, while something is: "Dec 20, 2026", or ''. A
+ * quote says no date. */
+export function invoicePayBy(
+	order: Pick<Order, 'status' | 'balance'> & { payment_due_on?: string | null }
+): string {
+	const asks = order.status !== 'quote' && order.status !== 'cancelled' && order.balance > 0;
+	return asks ? dateOnly(order.payment_due_on ?? null) : '';
+}
+
+/** The line under the title: an invoice's order, its day and when to pay
+ * by. When the work is due is the shop's own, so it isn't said. */
+export function invoiceDated(order: Order): string {
+	const by = invoicePayBy(order);
+	return [
+		order.status !== 'quote' && order.invoice_number ? `Order ${orderName(order)}` : '',
+		dateOnly(order.ordered_on),
+		by ? `Pay by ${by}` : ''
+	]
+		.filter(Boolean)
+		.join(' · ');
+}
+
 /** Whether the invoice has a business header: a logo, name or details. */
 export function invoiceBranded(brand: InvoiceSettings): boolean {
 	return !!(brand.logo || brand.business_name || brand.business_details);
@@ -236,15 +258,7 @@ export async function invoicePdf({ order, brand, methods, tax }: InvoiceParts): 
 	// The top: the business on the left and the title on the right, or the
 	// title on the left and who it's for on the right.
 	const title = `${taxed.title ?? kind} ${invoiceNumber(order)}`;
-	// Its own number, the order's beside it.
-	const own = kind === 'Invoice' && !!order.invoice_number;
-	const dated = [
-		own ? `Order ${orderName(order)}` : '',
-		dateOnly(order.ordered_on),
-		order.due_date ? `Due ${dateOnly(order.due_date)}` : ''
-	]
-		.filter(Boolean)
-		.join(' · ');
+	const dated = invoiceDated(order);
 	const source = [order.source ?? '', order.external_ref ? `#${order.external_ref}` : '']
 		.filter(Boolean)
 		.join(' ');

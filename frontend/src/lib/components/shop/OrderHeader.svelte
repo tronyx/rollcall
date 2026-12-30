@@ -11,6 +11,7 @@
 		orderSteps,
 		otherAction,
 		overdue,
+		paymentLate,
 		statusOf
 	} from '#lib/util/orders.ts';
 
@@ -20,6 +21,7 @@
 		write,
 		oninvoice,
 		onemail,
+		onremind,
 		onduplicate,
 		onstep,
 		onstatus
@@ -31,6 +33,8 @@
 		/** The invoice or packing slip link was followed: changes are saved first. */
 		oninvoice: (e: MouseEvent) => void;
 		onemail: () => void;
+		/** Write to the customer about what's left to pay. */
+		onremind: () => void;
 		/** Copy it into a new quote. */
 		onduplicate: () => void;
 		/** The next step was pressed, which may ask for more first. */
@@ -117,6 +121,21 @@
 						<span class="font-medium tabular-nums">
 							{money(order.balance, order.currency)} to pay
 						</span>
+						{#if order.payment_due_on}
+							<span
+								class={paymentLate(order)
+									? 'font-semibold text-red-700 dark:text-red-300'
+									: 'text-slate-600 dark:text-slate-300'}
+							>
+								{#if paymentLate(order)}<span aria-hidden="true">⚠</span> Payment late:{/if}
+								Pay by {dateOnly(order.payment_due_on)}
+							</span>
+							{#if paymentLate(order) && write}
+								<button type="button" class="link-action" disabled={busy} onclick={onremind}>
+									Remind
+								</button>
+							{/if}
+						{/if}
 					{/if}
 				</p>
 			{/if}
@@ -189,6 +208,22 @@
 									>
 										Packing slip
 									</a>
+								</li>
+							{/if}
+							{#if live && write && order.balance > 0}
+								<li>
+									<button
+										type="button"
+										class={entry}
+										disabled={busy}
+										onclick={() => {
+											trigger?.focus();
+											open = false;
+											onremind();
+										}}
+									>
+										Remind them to pay
+									</button>
 								</li>
 							{/if}
 							{#if write}

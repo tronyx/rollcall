@@ -4,7 +4,13 @@
 	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { InvoiceEmailSettings } from '#lib/api/types.ts';
-	import { DEFAULT_MESSAGE, DEFAULT_SUBJECT, PLACEHOLDERS } from '#lib/util/invoiceEmail.ts';
+	import {
+		DEFAULT_MESSAGE,
+		DEFAULT_REMINDER,
+		DEFAULT_REMINDER_SUBJECT,
+		DEFAULT_SUBJECT,
+		PLACEHOLDERS
+	} from '#lib/util/invoiceEmail.ts';
 	import { session } from '#lib/state/session.svelte.ts';
 	import { onMount } from 'svelte';
 
@@ -47,8 +53,10 @@
 
 <h2 class="mb-1 font-semibold">Invoice emails</h2>
 <p class="mb-3 text-xs text-slate-500 dark:text-slate-400">
-	<strong>Email</strong> on an order sends its invoice or quote to the customer as a PDF, with this message.
-	Empty boxes use the text shown in them.
+	<strong>Email</strong> on an order sends its invoice or quote to the customer as a PDF, with this
+	message.
+	<strong>Remind</strong> asks for what's left to pay. Nothing is sent until you press Send. Empty boxes
+	use the text shown in them.
 </p>
 {#if loaded}
 	{#if !form.server_ready}
@@ -97,6 +105,24 @@
 				rows="6"
 				maxlength="5000"
 				placeholder={DEFAULT_MESSAGE}
+				class="field mt-1 w-full"></textarea>
+		</label>
+		<label class="block sm:col-span-2">
+			<span class="field-label">Reminder's subject</span>
+			<input
+				bind:value={form.reminder_subject}
+				maxlength="300"
+				placeholder={DEFAULT_REMINDER_SUBJECT}
+				class="field mt-1 w-full"
+			/>
+		</label>
+		<label class="block sm:col-span-2">
+			<span class="field-label">Reminder's message</span>
+			<textarea
+				bind:value={form.reminder_message}
+				rows="8"
+				maxlength="5000"
+				placeholder={DEFAULT_REMINDER}
 				class="field mt-1 w-full"></textarea>
 		</label>
 		<details class="text-xs text-slate-600 sm:col-span-2 dark:text-slate-300">

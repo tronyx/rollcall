@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { Order } from '#lib/api/types.ts';
-import { DEFAULT_MESSAGE, DEFAULT_SUBJECT, fillTemplate } from './invoiceEmail.ts';
+import {
+	DEFAULT_MESSAGE,
+	DEFAULT_REMINDER,
+	DEFAULT_SUBJECT,
+	fillTemplate
+} from './invoiceEmail.ts';
 
 const order = {
 	number: 12,
@@ -19,6 +24,21 @@ describe('fillTemplate', () => {
 		expect(fillTemplate(DEFAULT_MESSAGE, order, { name: 'Pat Doe' }, brand)).toBe(
 			"Hi Pat,\n\nYour invoice #12 is attached. The amount due is $15.00.\n\nThank you!\nSam's Prints"
 		);
+	});
+
+	it('says the date to pay by, and leaves its line out without one', () => {
+		const due = { ...order, payment_due_on: '2026-12-20' } as Order;
+		expect(fillTemplate(DEFAULT_MESSAGE, due, null, {})).toContain(
+			'The amount due is $15.00.\nPlease pay by Dec 20, 2026.\n\nThank you!'
+		);
+		expect(fillTemplate(DEFAULT_REMINDER, due, null, {})).toContain(
+			'$15.00 is still to pay on invoice #12, which is attached.\nThe date to pay by: Dec 20, 2026.'
+		);
+		expect(fillTemplate(DEFAULT_REMINDER, order, null, {})).not.toMatch(/pay by|pay_by/);
+		// One already paid asks for nothing.
+		expect(fillTemplate(DEFAULT_MESSAGE, { ...due, balance: 0 }, null, {})).not.toMatch(/pay by/);
+		// A subject is one line, so only the date goes.
+		expect(fillTemplate('Pay {number} {pay_by}', order, null, {})).toBe('Pay #12');
 	});
 
 	it('greets the person at a business, or the business when there is no one', () => {

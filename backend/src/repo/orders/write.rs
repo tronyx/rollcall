@@ -369,7 +369,8 @@ pub(super) async fn write(
         // A new order has the column's default, Ship, unless one is sent.
         q("UPDATE orders SET address_id = $2, invoice_note = $3, \
            delivery_method = coalesce($4, delivery_method), \
-           ordered_on = coalesce($5, ordered_on), billing_address_id = $6 WHERE id = $1")
+           ordered_on = coalesce($5, ordered_on), billing_address_id = $6, \
+           payment_due_on = CASE WHEN $7 THEN $8 ELSE payment_due_on END WHERE id = $1")
         .bind(id)
         .bind(input.address_id)
         .bind(invoice_note)
@@ -380,7 +381,9 @@ pub(super) async fn write(
             input
                 .billing_address_id
                 .filter(|b| Some(*b) != input.address_id),
-        ),
+        )
+        .bind(input.payment_due_on.is_some())
+        .bind(input.payment_due_on.flatten()),
     )
     .await?;
 
@@ -750,8 +753,11 @@ pub async fn ship(
         .await?;
         record_status(&mut tx, id, status, note.clone(), at).await?;
         details::keep(&mut tx, id, &was).await?;
-        invoice_numbers::give(&mut tx, me, id).await?;
+        let pay_by = invoice_numbers::give(&mut tx, me, id).await?;
         let mut changes = history::change("status", json!(before), json!(status));
+        if let Some(on) = pay_by {
+            changes.insert("payment_due_on".into(), json!([null, on]));
+        }
         if let Some(n) = &note {
             changes.insert("note".into(), json!([null, n]));
         }

@@ -169,6 +169,8 @@ pub struct Customer {
     pub tags: Vec<String>,
     /// Whether they pay tax, and their tax ID.
     pub tax: crate::models::CustomerTax,
+    /// How many days they have to pay an invoice; null for your usual.
+    pub payment_days: Option<i32>,
     /// Where to ship to: Home, Work and so on, oldest first.
     pub addresses: Vec<Address>,
     pub created_at: DateTime<Utc>,
@@ -221,6 +223,11 @@ pub struct NewCustomer {
     /// them; a taxable customer keeps no exemption.
     #[serde(default)]
     pub tax: Option<crate::models::CustomerTax>,
+    /// How many days they have to pay an invoice, 0 to 365. Left out, a
+    /// change keeps it; null is your usual.
+    #[serde(default, deserialize_with = "super::print::present")]
+    #[schema(value_type = Option<i32>)]
+    pub payment_days: Option<Option<i32>>,
 }
 
 /// `GET /api/customers/{id}/export`: everything kept about a customer, to
@@ -447,7 +454,12 @@ pub struct Order {
     /// The day it was placed, which sales and its invoice go by: an Etsy
     /// order's receipt day, otherwise the day it was made unless changed.
     pub ordered_on: NaiveDate,
+    /// When the work is due.
     pub due_date: Option<NaiveDate>,
+    /// When it's to be paid by, which its invoice says. Set as the order
+    /// gets its invoice number, when the customer or the shop has a number
+    /// of days to pay.
+    pub payment_due_on: Option<NaiveDate>,
     pub delivery_method: DeliveryMethod,
     /// When the payments first covered the total; None while something is
     /// owed.
@@ -809,6 +821,12 @@ pub struct NewOrder {
     #[serde(default)]
     pub ordered_on: Option<NaiveDate>,
     pub due_date: Option<NaiveDate>,
+    /// When it's to be paid by. Left out, one already saved keeps its own;
+    /// null takes it away. An order getting its invoice number without one
+    /// gets it from the days its customer, or else your shop, gives to pay.
+    #[serde(default, deserialize_with = "super::print::present")]
+    #[schema(value_type = Option<NaiveDate>)]
+    pub payment_due_on: Option<Option<NaiveDate>>,
     /// Left out, a new order ships and one already saved keeps its own.
     #[serde(default)]
     pub delivery_method: Option<DeliveryMethod>,
@@ -847,7 +865,7 @@ pub struct HistoryEntry {
     pub entity_id: Uuid,
     /// The order it was about; null for a change to the customer itself.
     pub order_id: Option<Uuid>,
-    /// `created`, `changed`, `status`, `deleted`, `emailed`, `print_linked`,
+    /// `created`, `changed`, `status`, `deleted`, `emailed`, `reminded`, `print_linked`,
     /// `print_unlinked`, `printed_by_hand`, `stock_kept`, `stock_used` or
     /// `stock_returned`.
     pub action: String,
@@ -1094,11 +1112,15 @@ pub struct InvoiceSettings {
     /// At the bottom of every invoice and quote, unless the order has a
     /// note of its own.
     pub note: Option<String>,
+    /// How many days a customer has to pay, 0 to 365, unless they have
+    /// their own. Null leaves the date off your invoices.
+    pub payment_days: Option<i32>,
 }
 
 /// `GET`, `PUT /api/orders/email`: how invoices and quotes are emailed to
 /// customers. In the subject and message, `{number}`, `{customer}`,
-/// `{business}`, `{total}` and `{balance}` are filled in when one is written.
+/// `{business}`, `{total}`, `{due}` and `{pay_by}` are filled in when one is
+/// written.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, utoipa::ToSchema, sqlx::FromRow)]
 pub struct InvoiceEmailSettings {
     /// Where customers' replies go, such as your own address.
@@ -1107,6 +1129,10 @@ pub struct InvoiceEmailSettings {
     pub subject: Option<String>,
     /// The message above the invoice.
     pub message: Option<String>,
+    /// The subject a payment reminder starts with.
+    pub reminder_subject: Option<String>,
+    /// The message a payment reminder starts with.
+    pub reminder_message: Option<String>,
     /// The server has a mail server to send with (read only).
     #[serde(default)]
     #[sqlx(default)]
@@ -1130,6 +1156,9 @@ pub struct EmailInvoice {
     pub pdf: Option<String>,
     /// The PDF's file name, such as `Invoice 12.pdf`.
     pub pdf_name: Option<String>,
+    /// It asks for what's left to pay, which the order's history then says.
+    #[serde(default)]
+    pub reminder: bool,
 }
 
 /// A copy of an invoice or quote PDF given out, emailed or downloaded.

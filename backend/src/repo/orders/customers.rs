@@ -21,10 +21,12 @@ struct CustomerRow {
     exempt_certificate: Option<String>,
     exempt_until: Option<NaiveDate>,
     tax_id: Option<String>,
+    payment_days: Option<i32>,
 }
 
 const CUSTOMER_COLUMNS: &str = "id, name, email, phone, notes, created_at, archived_at, kind, \
-     company, tax_status, exempt_reason, exempt_region, exempt_certificate, exempt_until, tax_id";
+     company, tax_status, exempt_reason, exempt_region, exempt_certificate, exempt_until, tax_id, \
+     payment_days";
 
 /// Yours, by name, with how many orders each has and what they came to.
 pub async fn customers(pool: &Db, me: Uuid) -> AppResult<Vec<Customer>> {
@@ -190,11 +192,15 @@ pub async fn merge_customers(pool: &Db, by: By, id: Uuid, from: Uuid) -> AppResu
         (a, b) => a.or(b).map(str::to_string),
     };
     tx.run(
-        q("UPDATE customers SET email = $2, phone = $3, notes = $4 WHERE id = $1")
-            .bind(id)
-            .bind(filled(&keep.email, &gone.email))
-            .bind(filled(&keep.phone, &gone.phone))
-            .bind(notes),
+        q(
+            "UPDATE customers SET email = $2, phone = $3, notes = $4, payment_days = $5 \
+           WHERE id = $1",
+        )
+        .bind(id)
+        .bind(filled(&keep.email, &gone.email))
+        .bind(filled(&keep.phone, &gone.phone))
+        .bind(notes)
+        .bind(keep.payment_days.or(gone.payment_days)),
     )
     .await?;
     tx.run(
@@ -375,6 +381,7 @@ async fn with_orders(
                 exempt_until: r.exempt_until,
                 tax_id: r.tax_id,
             },
+            payment_days: r.payment_days,
             notes: r.notes,
             created_at: r.created_at,
             archived_at: r.archived_at,
@@ -394,6 +401,8 @@ struct CleanCustomer {
     tags: Option<Vec<String>>,
     /// None keeps the tax a customer has.
     tax: Option<CustomerTax>,
+    /// None keeps the days a customer has to pay.
+    payment_days: Option<Option<i32>>,
 }
 
 /// A customer's tax as it's kept: an exemption only for an exempt
@@ -524,6 +533,10 @@ fn clean_customer(input: &NewCustomer) -> AppResult<CleanCustomer> {
         notes: text(input.notes.as_deref(), "notes", 5000)?,
         tags: clean_tags(input.tags.as_ref())?,
         tax: clean_tax(input.tax.as_ref())?,
+        payment_days: input
+            .payment_days
+            .map(invoice_numbers::payment_days)
+            .transpose()?,
     })
 }
 
@@ -540,8 +553,8 @@ pub async fn create_customer(pool: &Db, me: Uuid, input: &NewCustomer) -> AppRes
     tx.run(
         q(r#"
         INSERT INTO customers (id, owner_id, name, email, phone, notes, created_at, updated_at,
-                               kind, company)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, $9)
+                               kind, company, payment_days)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, $9, $10)
         "#)
         .bind(id)
         .bind(me)
@@ -551,7 +564,8 @@ pub async fn create_customer(pool: &Db, me: Uuid, input: &NewCustomer) -> AppRes
         .bind(c.notes)
         .bind(at)
         .bind(c.kind.unwrap_or_default())
-        .bind(c.company),
+        .bind(c.company)
+        .bind(c.payment_days.flatten()),
     )
     .await?;
     for a in addresses {
@@ -579,7 +593,8 @@ pub async fn update_customer(
         q(r#"
         UPDATE customers SET name = $3, email = $4, phone = $5, notes = $6, updated_at = $7,
                              kind = coalesce($8, kind),
-                             company = CASE WHEN $8 IS NULL THEN company ELSE $9 END
+                             company = CASE WHEN $8 IS NULL THEN company ELSE $9 END,
+                             payment_days = CASE WHEN $10 THEN $11 ELSE payment_days END
         WHERE id = $1 AND owner_id = $2
         "#)
         .bind(id)
@@ -590,7 +605,9 @@ pub async fn update_customer(
         .bind(c.notes)
         .bind(now())
         .bind(c.kind)
-        .bind(c.company),
+        .bind(c.company)
+        .bind(c.payment_days.is_some())
+        .bind(c.payment_days.flatten()),
     )
     .await?;
     if let Some(tags) = &c.tags {
@@ -846,7 +863,7 @@ pub async fn erase_customer(
             "UPDATE customers SET name = $2, kind = 'person', company = NULL, email = NULL, \
              phone = NULL, notes = NULL, etsy_buyer_id = NULL, tax_status = 'taxable', \
              exempt_reason = NULL, exempt_region = NULL, exempt_certificate = NULL, \
-             exempt_until = NULL, tax_id = NULL, \
+             exempt_until = NULL, tax_id = NULL, payment_days = NULL, \
              archived_at = coalesce(archived_at, $3), updated_at = $3 WHERE id = $1",
         )
         .bind(id)

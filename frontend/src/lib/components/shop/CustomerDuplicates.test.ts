@@ -15,6 +15,7 @@ function person(id: string, name: string, over: Record<string, unknown> = {}) {
 		name,
 		kind: 'person' as const,
 		company: null,
+		payment_days: null,
 		tags: [] as string[],
 		tax: {
 			status: 'taxable' as const,

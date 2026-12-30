@@ -86,6 +86,7 @@ pub async fn duplicate(pool: &Db, by: By, id: Uuid) -> AppResult<Order> {
         tax_details,
         ordered_on: None,
         due_date: None,
+        payment_due_on: None,
         delivery_method: Some(from.delivery_method),
         paid: false,
         paid_on: None,

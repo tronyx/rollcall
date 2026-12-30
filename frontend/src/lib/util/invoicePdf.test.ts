@@ -3,6 +3,7 @@ import type { Order, PaymentMethod } from '#lib/api/types.ts';
 import {
 	invoiceBranded,
 	invoiceClosing,
+	invoiceDated,
 	invoiceFileName,
 	invoiceNumber,
 	invoicePdf,
@@ -131,6 +132,12 @@ describe('invoicePdf', () => {
 		expect(raw).toContain('Sales tax \\(8.25%\\)');
 		expect(raw).toContain("Seller's permit: TX-1234567");
 		expect(raw).not.toContain('(Tax)');
+	});
+	it('says when to pay by, not when the work is due', () => {
+		const due = { ...order, invoice_number: 7, payment_due_on: '2026-12-30' };
+		expect(invoiceDated(due)).toBe('Order #12 · Nov 28, 2026 · Pay by Dec 30, 2026');
+		expect(invoiceDated({ ...due, balance: 0 })).toBe('Order #12 · Nov 28, 2026');
+		expect(invoiceDated({ ...due, status: 'quote' })).toBe('Nov 28, 2026');
 	});
 	it('names the file after the order', () => {
 		expect(invoiceFileName(order)).toBe('Invoice 12.pdf');

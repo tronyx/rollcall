@@ -19,7 +19,7 @@
 	import AddressFields from '#lib/components/shop/AddressFields.svelte';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import Modal from '#lib/components/Modal.svelte';
-	import { addressLines, blankAddress } from '#lib/util/orders.ts';
+	import { addressLines, blankAddress, typedNumber } from '#lib/util/orders.ts';
 	import { tick, untrack } from 'svelte';
 
 	let {
@@ -117,7 +117,8 @@
 						email: c.email ?? '',
 						phone: c.phone ?? '',
 						notes: c.notes ?? '',
-						tax: { ...c.tax }
+						tax: { ...c.tax },
+						payment_days: c.payment_days ?? null
 					}
 				: {
 						name,
@@ -126,7 +127,8 @@
 						email: '',
 						phone: '',
 						notes: '',
-						tax: blankTax()
+						tax: blankTax(),
+						payment_days: null
 					};
 			tagText = (c?.tags ?? []).join(', ');
 			address = null;
@@ -169,7 +171,8 @@
 					await api.updateCustomer(current.id, {
 						...form,
 						tags: splitTags(tagText),
-						tax: form.tax && cleanTax(form.tax)
+						tax: form.tax && cleanTax(form.tax),
+						payment_days: typedNumber(form.payment_days ?? null)
 					})
 				);
 			} else {
@@ -178,6 +181,7 @@
 						...form,
 						tags: splitTags(tagText),
 						tax: form.tax && cleanTax(form.tax),
+						payment_days: typedNumber(form.payment_days ?? null),
 						addresses: address ? [address] : []
 					}),
 					true
@@ -312,6 +316,18 @@
 		{#if form.tax && (taxOn || form.tax.status !== 'taxable' || form.tax.tax_id)}
 			<CustomerTaxFields bind:tax={form.tax} />
 		{/if}
+		<label class="block">
+			<span class="field-label">Days to pay an invoice</span>
+			<input
+				type="number"
+				min="0"
+				max="365"
+				step="1"
+				bind:value={form.payment_days}
+				placeholder="Your usual"
+				class="field mt-1 w-full"
+			/>
+		</label>
 		<label class="block sm:col-span-2">
 			<span class="field-label">Notes</span>
 			<textarea bind:value={form.notes} rows="3" class="field mt-1 w-full"></textarea>

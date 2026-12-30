@@ -389,7 +389,8 @@ async fn a_customers_own_copy_leaves_costs_out() {
     assert_eq!(o["payments"][0]["fee"], Value::Null);
     let history = copy["history"].to_string();
     assert!(history.contains("payment"), "{history}");
-    for word in ["fee", "costs", "postage", "labor"] {
+    // As field names: a random id can have "fee" in it.
+    for word in ["\"fee", "\"costs", "\"postage", "\"labor"] {
         assert!(!history.contains(word), "{word}: {history}");
     }
 }

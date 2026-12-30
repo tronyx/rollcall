@@ -23,6 +23,7 @@ const robin = {
 	name: 'Robin',
 	kind: 'person' as const,
 	company: null,
+	payment_days: null,
 	tags: [] as string[],
 	tax: {
 		status: 'taxable' as const,

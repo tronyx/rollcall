@@ -1,6 +1,6 @@
 <script lang="ts">
 	// Emails an order's invoice or quote to its customer, as a PDF with a
-	// message, in a pop-up.
+	// message, in a pop-up: to give it, or to remind them to pay.
 	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import Modal from '#lib/components/Modal.svelte';
 	import Notice from '#lib/components/Notice.svelte';
@@ -13,7 +13,13 @@
 		PaymentMethod,
 		TaxSettings
 	} from '#lib/api/types.ts';
-	import { DEFAULT_MESSAGE, DEFAULT_SUBJECT, fillTemplate } from '#lib/util/invoiceEmail.ts';
+	import {
+		DEFAULT_MESSAGE,
+		DEFAULT_REMINDER,
+		DEFAULT_REMINDER_SUBJECT,
+		DEFAULT_SUBJECT,
+		fillTemplate
+	} from '#lib/util/invoiceEmail.ts';
 	import { invoiceFileName, invoiceKind, invoicePdf, pdfBase64 } from '#lib/util/invoicePdf.ts';
 	import { session } from '#lib/state/session.svelte.ts';
 	import { resolve } from '$app/paths';
@@ -21,10 +27,13 @@
 	let {
 		open = $bindable(false),
 		order,
+		reminder = false,
 		onsent
 	}: {
 		open: boolean;
 		order: Order;
+		/** It reminds them of what's left to pay. */
+		reminder?: boolean;
 		/** With the order as it is now, its history noting the email. */
 		onsent?: (order: Order) => void;
 	} = $props();
@@ -54,14 +63,14 @@
 		mail = null;
 		opened = null;
 		attach = true;
-		load(order);
+		load(order, reminder);
 	});
 
 	// The email as it was filled in, to tell whether it's been changed.
 	let opened: unknown = null;
 	unsaved(() => open && changed({ to, subject, message }, opened), 'the email');
 
-	async function load(o: Order) {
+	async function load(o: Order, reminds: boolean) {
 		try {
 			const [c, b, m, s, t] = await Promise.all([
 				o.customer_id ? api.customer(o.customer_id).catch(() => null) : null,
@@ -75,8 +84,11 @@
 			brand = b;
 			methods = m;
 			to = c?.email ?? '';
-			subject = fillTemplate(s.subject || DEFAULT_SUBJECT, o, c, b);
-			message = fillTemplate(s.message || DEFAULT_MESSAGE, o, c, b);
+			const [first, text] = reminds
+				? [s.reminder_subject || DEFAULT_REMINDER_SUBJECT, s.reminder_message || DEFAULT_REMINDER]
+				: [s.subject || DEFAULT_SUBJECT, s.message || DEFAULT_MESSAGE];
+			subject = fillTemplate(first, o, c, b);
+			message = fillTemplate(text, o, c, b);
 			mail = s;
 			opened = { to, subject, message };
 		} catch (e) {
@@ -108,7 +120,8 @@
 				subject: subject.trim(),
 				text: message,
 				pdf: file,
-				pdf_name: attach ? invoiceFileName(order) : null
+				pdf_name: attach ? invoiceFileName(order) : null,
+				reminder
 			});
 			open = false;
 			onsent?.(sent);
@@ -120,7 +133,11 @@
 	}
 </script>
 
-<Modal bind:open title="Email the {kind.toLowerCase()}" width="xl">
+<Modal
+	bind:open
+	title={reminder ? 'Remind them to pay' : `Email the ${kind.toLowerCase()}`}
+	width="xl"
+>
 	{#if error}<div class="mb-3"><Notice kind="error">{error}</Notice></div>{/if}
 	{#if !mail}
 		{#if !error}<p class="py-6 text-center text-sm text-slate-500 dark:text-slate-400">
