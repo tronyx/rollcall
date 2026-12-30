@@ -13,7 +13,7 @@ If you sell what you print, Rollcall can keep your orders and customers next to 
 - **To print**: confirmed orders. The page opens on this tab.
 - **Printing**: orders you're printing or assembling.
 - **To send**: ready orders, and ones waiting for pickup or for you to drop them off.
-- **Unpaid**: every order still owed money, whatever its status, until it's paid. A shipped or completed one is marked **Unpaid**, or **Part paid** once some has been paid.
+- **Unpaid**: every order still owed money, whatever its status, until it's paid. A shipped or completed one is marked **Unpaid**, or **Part paid** once some has been paid, and one past its [date to pay by](#when-to-pay-by) says **Payment late**.
 - **Shipped and done**: finished orders that are paid. One still owed money stays under **Unpaid**.
 - **Quotes**, **Cancelled** and **All**.
 - **Archived**: the only tab that shows archived orders.
@@ -29,9 +29,9 @@ Under each order is what you can do without opening it:
 
 Tick orders to work on them together. Orders at the same step move on with one button, such as **Mark Ready (3)**, and **Packing slips (3)** opens their [packing slips](#-packing-slips).
 
-When every order you ticked is ready and ships, **Ship (3)** lists them with their addresses. Type the carrier once for all of them and a tracking number for each. **Enter** goes to the next box, so a barcode scanner can fill them in one after another. **Copy address** copies an order's address for its label. **Mark 3 shipped** ships them all.
+When every order you ticked is ready and ships, **Ship (3)** lists them with their addresses. Type the carrier once for all of them and a tracking number for each. **Enter** goes to the next box, so a barcode scanner can fill them in one after another. **Copy address** copies an order's address for its label. **Mark 3 shipped** ships them all, and can [email the customers](#telling-the-customer) as it does.
 
-![Shipping three ticked orders: one carrier for all, and each order's address with Copy address and a box for its tracking number](images/orders-ship.png)
+![Shipping three ticked orders: one carrier for all, each order's address with Copy address and a box for its tracking number, and the tick that emails the customers](images/orders-ship.png)
 
 ## 📝 An order
 
@@ -41,21 +41,33 @@ When every order you ticked is ready and ships, **Ship (3)** lists them with the
 - **Ship to**: one of the customer's [addresses](#-customers), the one orders ship to by default to start with. It says **Deliver to** for an order you drop off, and **Address** for one that's picked up. **+ New address** adds one in a pop-up.
 - **Bill to**: the address the invoice is made out to. **Same as where it ships** to start with, or the customer's billing address if they have one; pick another of their addresses for an order that's paid by one place and sent to another.
 - **Ordered**: the day it was placed, today for a new order. The sales report and the invoice go by it.
-- **Due**: the day it should go out, or for one you drop off, the day you drop it off. An open order past it shows its date in red.
+- **Due**: the day it should go out, or for one you drop off, the day you drop it off. An open order past it shows its date in red. Invoices don't show it.
+- **Pay by**: the day the customer should have paid by, which the invoice shows. It [fills in by itself](#when-to-pay-by) if you've set your days to pay.
 - **Sold on** and **Its order number there**: where the order came from, such as Etsy or a craft fair, and its number on that site.
 - **Items**: what you're making. Each has a description, how many and the price of each, and, if you like, the filament and the [model](models.md) it uses. While you type the description, items from your earlier orders are suggested, with their last price; picking one fills in that price if the item has none yet. Once you have [products](#-products), **Product** fills the item in for you. **SKU** is your own code for it, such as `DRG-BLUE`: the search finds it, and packing slips show it.
 - **Discount**, **Shipping charged** and **Tax**, in the order's **Currency** (yours from [Settings](settings.md) to start with). The discount can be as much as the whole order, shipping and tax included, which makes the order free. With [tax](#-tax) turned on, **Tax** is picked from your saved rates instead of typed.
+- **Deposit**: what you ask for before you start, as a percent of the order or an amount (see [deposits](#deposits)).
 - **Delivery**: how it reaches the customer. **Ship** sends it with a carrier, **Pickup** is for a customer who collects it, and **Delivery** is for one you drop off. New orders ship unless you pick another. Orders from before there was a choice ship, except ones waiting for pickup or with Pickup as their carrier, which are picked up.
 - **Carrier** and **Tracking number**, for an order that ships. They're hidden for one that's picked up or dropped off, and kept if you switch back. The invoice gives the tracking number only for an order that ships.
 - **Notes** (just for you), and a **Note on the invoice** in place of your usual one.
 
-![An order's page: who it's for, when it's due and what's left to pay, the next step first among the buttons, its progress, the form, a finished print offered under Items, each item with its product, SKU, prints and how many are printed, and the filament it still needs](images/order-page.png)
+![An order's page: who it's for, when it's due, what's left to pay and by when, the next step first among the buttons, its progress, the form, a finished print offered under Items, each item with its product, SKU, prints and how many are printed, its costs and what it made, and the filament it still needs](images/order-page.png)
 
-The top of a saved order's page says who it's for, when it's due and what's left to pay, with its steps below and the one it's at marked. The first button is the next step. **Invoice** (or **Quote**) and **Email** are beside it, and **…** has **Packing slip** and **Duplicate**.
+The top of a saved order's page says who it's for, when it's due and what's left to pay, with its steps below and the one it's at marked. The first button is the next step. **Invoice** (or **Quote**) and **Email** are beside it, and **…** has **Packing slip**, **Duplicate**, and **Remind them to pay** while something is owed.
 
-**Duplicate** makes a new quote from an order, for a repeat order or a remake. The quote has the same customer, addresses, items, discount, shipping, delivery, notes and tax choice. Payments, prints, credit notes, dates, tracking and numbers stay with the original.
+**Duplicate** makes a new quote from an order, for a repeat order or a remake. The quote has the same customer, addresses, items, discount, shipping, delivery, deposit, notes and tax choice. Payments, prints, costs, credit notes, dates, tracking and numbers stay with the original.
 
-The card on the right adds it up: the items, less the discount, plus shipping and tax, is the **Total**. Tax inside the prices isn't added again: the card shows it under the total, such as **Includes VAT (20%)**. Below it, **Printed** counts the pieces made so far, **Filament and power** is what the prints linked to the order cost, and **Made** is the items, less the discount and that cost. Shipping and tax pass through, so they don't count toward what you made.
+The card on the right adds it up: the items, less the discount, plus shipping and tax, is the **Total**. Tax inside the prices isn't added again: the card shows it under the total, such as **Includes VAT (20%)**. Below it, **Printed** counts the pieces made so far, **Filament and power** is what the prints linked to the order cost, followed by its payment fees and [other costs](#what-an-order-costs-you). **Made** is the items, less the discount and all of those. It shows once a print is linked. Tax passes through, so it doesn't count toward what you made. Shipping doesn't either, until you fill in the postage you paid.
+
+### What an order costs you
+
+The **Costs** card on a saved order holds what it cost you besides its prints. Only people in your shop see it: it's never on an invoice, a quote or an email. **+ Add costs** (then **Change costs**) takes:
+
+- **Postage you paid**. Once it's filled in, **Made** counts the shipping you charged and takes the postage off. Put 0 if sending it was free.
+- **+ Add cost**, for anything else, such as a box or ribbon: a name and an amount, up to 20 of them.
+- **Your time (minutes)**, and what it counts for **Per hour**. Left empty, that's your usual rate, from **Your time** under **Settings › Shop**. An order keeps the rate it was filled in with.
+
+The fee on each payment is on the [Payments](#-payments) card. A [product](#-products) can hold its own packaging and minutes, which start an order's costs for you. They follow the order's items until you change the costs on the order.
 
 ### The filament an order needs
 
@@ -96,11 +108,21 @@ Each of the buttons that complete an order asks first if some pieces aren't mark
 
 The **Payments** card on an order lists what the customer has paid and been refunded, with the **Paid** total (less refunds) and the **Balance due**. **+ Add payment** records another: the amount (what's still owed, to start with), how it was paid, the day and a note. **+ Add refund** records money given back, up to what was paid: the order owes it again, so lower the total too when the customer keeps less. Once an order is invoiced, a [credit note](#credit-notes) is the better way: it takes the items back and refunds them in one step, and the invoice stays as it was. **Void** takes a payment or refund off the balance. It stays on the card, struck through, with who voided it and when, and the invoice leaves it out. A payment that a refund came out of can't be voided until the refund is. A customer can pay for part of an order now and the rest later, such as two items up front and a third they asked for a week after. Adding an item leaves the balance owing until it's paid.
 
-An order shows **Paid** once its payments cover the total, and **Part paid** before that, on the order and in the list. The **Sales report** counts what is still owed as not paid yet. Orders ticked **Paid** before payments came along became one payment of their total, on the day they were ticked.
+An order shows **Paid** once its payments cover the total, and **Part paid** before that, on the order and in the list. The **Sales report** counts what is still owed as not paid yet. Each payment can have a **Fee**: what was kept from it, such as by a card processor. It's filled in from the payment method if that has one, and **Add fee** or **Change fee** corrects it. Fees come off what you made, not off what the customer owes. Orders ticked **Paid** before payments came along became one payment of their total, on the day they were ticked.
+
+### Deposits
+
+**Deposit** on a quote or an order asks for part of the money first: a percent of the order, or an amount. The quote, its PDF and its email ask for it, and the ways to pay on a quote are worked out for the deposit. The order is marked **Deposit to pay** with what's left of it, on its page and in the list, until the payments cover it. Record it as a payment like any other. The mark is only there to remind you: you can start printing without it.
+
+### When to pay by
+
+**Days to pay** under **Settings › Shop**, **Invoices and quotes**, sets how long customers have, such as 14 days. Each order then gets its **Pay by** date as it's confirmed, counted from that day, and its invoice shows the date while something is owed. A customer can have **Days to pay an invoice** of their own, and you can change the date on any order. Leave **Days to pay** empty for no date. Orders you had already confirmed, and ones already paid, get none by themselves.
+
+An unpaid order past its date says **Payment late**, on its page and in the list, with **Remind** beside it on the page. **Remind them to pay** is under **…** on any order that's still owed money. Both open an email with what's left to pay and the invoice attached, for you to look over and send. Rollcall sends no reminders by itself.
 
 ### Payment methods
 
-Under **Settings › Shop**, **Payment methods** lists how customers can pay you, such as Venmo, cash or card. Each has a name, details the customer needs (a username, an email, who to make checks out to), and a surcharge if paying that way costs extra: a percent, a fixed amount, or both. Mark the ones you'd rather be paid with **Recommended**, and untick **Show on invoices and quotes** to keep one off them. The names are offered when you add a payment. Deleting a method keeps the payments made with it.
+Under **Settings › Shop**, **Payment methods** lists how customers can pay you, such as Venmo, cash or card. Each has a name, details the customer needs (a username, an email, who to make checks out to), and a surcharge if paying that way costs the customer extra: a percent, a fixed amount, or both. **Fee you pay** is what it costs you, which new payments made that way start from. Customers never see it. Mark the ones you'd rather be paid with **Recommended**, and untick **Show on invoices and quotes** to keep one off them. The names are offered when you add a payment. Deleting a method keeps the payments made with it.
 
 ## 🧾 Tax
 
@@ -193,7 +215,7 @@ An item printed on several plates has no leftovers to keep, since each of its pr
 
 ## 🧾 Quotes and invoices
 
-**Quote** (for an order still at Quote) or **Invoice** opens a page made for printing: your customer's name and address, the items and the totals. On an invoice with payments, the total is followed by each payment and refund and then the **Balance due**, even when that's nothing. While something is owed (and on every quote), **Ways to pay** lists your payment methods shown on invoices, recommended ones first, with what each one's surcharge adds to the balance. **Download PDF** saves it as a PDF file, and **Print** opens your browser's print window. Each PDF you download or email is kept on the order: **Invoices sent** lists them, newest first, with who each was emailed to (or that it was downloaded), who gave it out and when. Click one to download the copy, exactly as the customer got it, whatever has changed on the order since. Backups keep them. The address under **Bill to** is the order's billing address, or where it ships when that's the same; when the two differ, a **Ship to** block shows where it goes. The order's notes stay off it.
+**Quote** (for an order still at Quote) or **Invoice** opens a page made for printing: your customer's name and address, the items and the totals. On an invoice with payments, the total is followed by each payment and refund and then the **Balance due**, even when that's nothing. While something is owed, an invoice says when to **Pay by**, if the order has a date for it, and a deposit still to pay is asked for. **Ways to pay** then lists (as it does on every quote) your payment methods shown on invoices, recommended ones first, with what each one's surcharge adds to the balance. **Download PDF** saves it as a PDF file, and **Print** opens your browser's print window. Each PDF you download or email is kept on the order: **Invoices sent** lists them, newest first, with who each was emailed to (or that it was downloaded), who gave it out and when. Click one to download the copy, exactly as the customer got it, whatever has changed on the order since. Backups keep them. The address under **Bill to** is the order's billing address, or where it ships when that's the same; when the two differ, a **Ship to** block shows where it goes. The order's notes stay off it.
 
 An invoice has a number of its own, given when the order is first confirmed and kept even if the order is cancelled later, so your invoices have no gaps and no number is used twice. It says "Invoice 7", with "Order #12" beside it, and so do its PDF and file name. Quotes take none.
 
@@ -201,9 +223,9 @@ With tax worked out, an invoice words it as the order does: tax on top by name a
 
 Your business goes at the top: its logo, name and the details under it, with the customer under **Bill to**. A business customer is shown by its name, with the person to deal with there under it. Your note, such as "We appreciate your business!", goes at the bottom, or the order's own **Note on the invoice** when it has one. Set them under **Settings › Shop**, **Invoices and quotes**: **Choose a logo** takes a picture (PNG keeps a see-through background) and makes it small enough to keep.
 
-![An invoice ready to print: a logo and business name, the customer, the items, the total, a payment, the balance due, the ways to pay and a thank-you note](images/order-invoice.png)
+![An invoice ready to print: a logo and business name, when to pay by, the customer, the items, the total, a payment, the balance due, the ways to pay and a thank-you note](images/order-invoice.png)
 
-![Settings › Shop: tracking turned on, the invoices' logo, business name, details and note, the invoice emails and the payment methods](images/invoice-settings.png)
+![Settings › Shop: tracking turned on, the invoices' logo, business name, details, note and days to pay, the tax switch, the invoice emails, Etsy, the payment methods with the fee on each, your hourly rate and who shares the shop](images/invoice-settings.png)
 
 ### Emailing an invoice
 
@@ -211,7 +233,21 @@ Changes to an order's details, items and charges are kept when you press **Save 
 
 **Email** on an order sends its invoice (or quote) to the customer, as a PDF file attached to a message. The pop-up fills in the customer's email address, a subject and a message, which you can change before pressing **Send**. **Download the PDF to check it** saves the same PDF the email carries, and you can leave the PDF off. The email is noted in the order's history, such as `Invoice emailed to pat@example.com`.
 
-It goes through the mail server an admin sets under **Settings › Email**, from its **Send from** address but showing your business name. Under **Settings › Shop**, **Invoice emails** sets where customers' replies go (your own address) and the subject and message each email starts with. In them, `{Kind}` (or `{kind}`), `{number}`, `{customer}` (their first name; for a business, the first name of the person to deal with there, or the business's name when no one is named), `{business}`, `{total}` and `{due}` are filled in. Empty, they say "Invoice #12 from Sam's Prints" and a short note with the amount due.
+It goes through the mail server an admin sets under **Settings › Email**, from its **Send from** address but showing your business name. Under **Settings › Shop**, **Invoice emails** sets where customers' replies go (your own address) and the subject and message each email starts with. **Payment reminder**, **Shipped** and **Ready for pickup** below have a subject and message of their own. Empty, each uses the text shown in its box. These are filled in:
+
+| In your text | Becomes |
+| --- | --- |
+| `{Kind}` or `{kind}` | Invoice or Quote |
+| `{number}` | The invoice's number, such as 7, or a quote's order number, such as #12 |
+| `{order}` | The order's number, such as #12 |
+| `{customer}` | Their first name. For a business, the first name of the person to deal with there, or the business's name when no one is named |
+| `{business}` | Your business name |
+| `{total}`, `{due}` | The order's total, and what's left to pay |
+| `{deposit}` | What's left of the deposit |
+| `{pay_by}` | The date to pay by |
+| `{carrier}`, `{tracking}` | Who it ships with, and its tracking number |
+
+A line with `{deposit}`, `{pay_by}`, `{carrier}` or `{tracking}` is left out when the order has none.
 
 Since the email goes out through the admin's mail account, a member (any account that isn't an admin) sends it only to the customer's saved email address, at most 20 emails an hour, and only with the Shop turned on. To send it somewhere else, change the address on the customer. If the email can't be sent, a member is told it didn't go through, and an admin can see why with **Send a test email** under **Settings › Email**. Admins can send to any address. The PDF can be up to 5 MB.
 
@@ -220,6 +256,14 @@ Since the email goes out through the admin's mail account, a member (any account
 ![The invoice PDF: the logo and business, the customer, the items, the payments, the balance due and the ways to pay](images/invoice-pdf.png)
 
 The PDF uses the fonts every PDF reader has, which cover Western European letters. Other letters, such as Chinese or Cyrillic, show as `?`; print the invoice page to a PDF for those.
+
+### Telling the customer
+
+As you ship an order, tick **Email … that it has shipped** beside **Mark Shipped** and the customer gets an email with the carrier and tracking number. Beside **Ready for Pickup**, the tick tells them it's ready to collect. **See the email** shows it first. Pressing the button sends it, and leaves the tick as you had it for next time.
+
+It works for several orders too, on the **Ship (3)** page and with **Ready for Pickup** on orders you've ticked. The Orders page says who can't be emailed and why, such as a customer with no email address. Etsy buyers aren't emailed, since Etsy tells them itself. If an email can't be sent, the order still moves on, and Rollcall says which one didn't go. To send one later, use **Email that it shipped** or **Email that it's ready** under **…** on the order.
+
+The tick shows once an admin has set a mail server. **Ready for Pickup** under a single order in the list, and the **Status** card, move the order without an email.
 
 ## 📦 Packing slips
 
@@ -236,11 +280,12 @@ A packing slip goes in the box. It says where the order goes, or that it's for p
 - **Name**, and the [model](models.md) it's printed from.
 - **Plates per piece**, for one printed on several plates, or **Pieces per plate**, for several made at once.
 - **Currency** its prices are in, and **Notes** only you see.
+- **Packaging per piece** and **Your minutes per piece**: what packing one costs you and the time it takes, which start the [costs](#what-an-order-costs-you) of an order with it. Customers never see them.
 - **Options**: the ways you sell it, such as its colors or sizes. Each has a name, a SKU, a filament and a price. A product sold one way has one option, and its name can stay empty. A SKU is used once in your shop.
 - **+ Quantity price** on an option: a lower price for each piece when someone buys more of that option, such as $3 each from 10 pieces. **Use for every option** gives the other options the same ones.
 - **In stock**, on a saved product: how many of the option are made and not in an order. [Leftover pieces](#leftover-pieces) go here. You can type the right count too, and it saves by itself; pieces you add this way have no cost. An option can't be removed while it has stock.
 
-![A product: a snowflake ornament in three colors, each with its SKU, filament, price, lower prices from 10 pieces, and how many are in stock](images/product.png)
+![A product: a snowflake ornament with its packaging and minutes per piece, in three colors, each with its SKU, filament, price, lower prices from 10 pieces, and how many are in stock](images/product.png)
 
 On an order's item, pick a **Product** to fill in its price, SKU, filament, model and plates, and its name if you haven't typed one. The price follows the quantity prices as you change **How many**, until you type a price of your own. Each item goes by its own quantity: 5 blue and 5 red don't add up to 10. A product in another currency than the order's fills in no price.
 
@@ -254,7 +299,7 @@ A product that's in an order can't be deleted. **Archive** takes it off the list
 
 Click a customer to open their page: what they owe, what they ordered and paid, how many orders are open and when they last ordered, then their orders, addresses, notes and **History**: what happened to their orders and payments, newest first, the latest ten with **Show all** for the rest. **New order**, **Edit**, and **Archive** for one with orders or **Delete** for one with none are at the top. **All** opens every one of their orders on the Orders page. An archived customer keeps their orders and is left out of the list and the order page's **Customer** picker; the **Archived** tab lists them, and **Unarchive** brings one back.
 
-![A customer's pop-up: email, orders, and their Home and Work addresses](images/customers.png)
+![A customer's page: what they owe and ordered, their orders, and the addresses their orders ship to and are billed to](images/customers.png)
 
 A customer is a **Person** or a **Business**. A business needs its name, and **Contact** is the person to deal with there; lists, invoices and the picker show the business first. **Tags** are words of your own to find customers by, such as "wholesale" or "school", with commas between. The list shows each customer's tags, and a row of tag buttons shows only the customers with one; a tag on a customer's page opens that list.
 
@@ -264,7 +309,7 @@ While adding or changing a customer, **Already a customer?** says when someone a
 
 A quote shows its customer as they are now. Once an order is confirmed it keeps the customer's name, email, phone and addresses as they were, so editing the customer later doesn't change its invoice. The order page says so under **Customer**. **Use their current details** puts the customer's details as they are now on it, and its **History** notes the change.
 
-![Editing a customer, with their addresses](images/customer-edit.png)
+![Editing a customer: a business with its contact, tags, tax, days to pay and addresses](images/customer-edit.png)
 
 **Their data**, at the bottom of a customer's page, is for a customer who asks what you keep about them, or asks to be forgotten. **Download their data** saves one file with everything about them, their orders in full and all their history. **Erase** takes away their name, email, phone, notes, tags and addresses, the details their orders copied, the invoices and quotes kept for those orders, and who they were in the history. Their orders stay, as "Erased customer", so your sales totals don't change; a customer with no orders is deleted. It says first that backups made before still hold them, and that it can't be undone.
 
@@ -282,6 +327,7 @@ Your Etsy orders can come into Rollcall by themselves. Every 15 minutes, Rollcal
 
 - A new **paid** order becomes a **Confirmed** order here, already paid, with **Sold on** Etsy and its Etsy order number. Its buyer becomes a [customer](#-customers) (their next order finds them again) with their address as **Ship to**. A buyer whose email is that of a customer you added yourself becomes that customer, and a customer merged from two Etsy buyers is found by either. Each item keeps its title, its options (such as `Color: Blue`), how many, the price and the SKU. Etsy's discount, shipping and tax, any gift wrap, the buyer's message (in **Notes**), the day it was bought (as **Ordered**) and the day it should ship by (as **Due**) come too.
 - An order sold to the US says Etsy collected its sales tax, as Etsy does there, and its invoice says "Sales tax, collected by Etsy". For orders sold elsewhere, who collected it isn't known.
+- A new order comes in with what Etsy kept of it, as the fee on its payment (see [Etsy's fees](#etsys-fees)).
 - New orders from Etsy ship. An order **shipped** on Etsy is marked shipped here, with its carrier and tracking number. One **cancelled** or fully refunded on Etsy is cancelled here.
 
 When an item's SKU is the SKU of one of your [products](#-products), the item is sold from that product by itself, which fills in its filament, model and plates. Etsy's title and price stay. For a listing with no matching SKU, pick the **Product** on the order's item and tick **Use it for this Etsy listing's next orders**: later orders of that listing, in the same options, get it by themselves. Orders already here don't change.
@@ -301,20 +347,39 @@ To set it up, Etsy asks each shop to use its own app, which Etsy calls a **selle
 
 The shared secret and the sign-in are kept like Rollcall's other [saved passwords and tokens](configuration.md#-saved-passwords-and-tokens): encrypted with your `SECRET_KEY`, or with the key Rollcall makes when there is none.
 
+### Etsy's fees
+
+Etsy tells Rollcall the card processing fee of an order, but not the rest of what it keeps. Once your shop is connected, **Etsy's fees** under **Settings › Shop › Etsy** takes the rest, from Etsy's fee policy:
+
+- **Percent of the order**: of the items, less the discount, plus gift wrap and shipping, before tax.
+- **For each item sold**: an amount.
+
+Leave both empty to count only the card processing fee. New orders use what you typed, and the ones already here keep their fees. **Change fee** on an order's payment corrects it.
+
 ## 📈 Sales
 
 **Sales report** in the Shop's menu shows what your orders came to over the last 3, 6, 12 or 24 months, or all of them. An order counts once it's confirmed, in the month it was ordered; quotes and cancelled orders are left out.
 
 - **Sold**: what the orders came to, with shipping, less what credit notes took back, and how much of it isn't paid yet. With **Without tax** ticked, tax is left out: tax on top, VAT inside the prices, and tax a marketplace collected. It's ticked to start with once you work tax out.
-- **Profit**: the items, less the discount and what the counted prints cost, over the orders that have prints counted. It says how many of the orders that is, such as "on 1 of 11 orders, after filament and power".
+- **Profit**: what you **Made** on the orders that have prints counted, after all their costs. It says how many of the orders that is, such as "on 1 of 11 orders, after their costs".
 - **Pieces sold**, **Average order**, the orders **Open now**, and the **Quotes waiting** with what they're worth.
 - **Sold by month**, as a chart or a table.
 - **Best sellers**: the items sold most, by pieces, with what they brought in. Items with the same model count together; others go by their name, whatever its capitals or a plural "s", so "Dice towers" and "dice tower" are one.
 - **Top customers** and **Where it sold**, such as Etsy or a craft fair.
+- **What they cost you**: filament and power, payment fees, postage, other costs and your time, added up over the orders that have prints counted.
 
 Amounts are in the currency most of your orders use. Orders in another currency are counted but not added in, and the page says so.
 
-![The Sales page: sold, made, pieces, average order, sold by month, best sellers, top customers and where it sold](images/sales.png)
+![The Sales report: sold, profit, pieces, average order, sold by month, best sellers, top customers, where it sold, what the orders cost you, and the two CSV files to download](images/sales.png)
+
+### Orders and payments for a spreadsheet
+
+**Download for a spreadsheet**, at the bottom of the page, saves two CSV files for the dates you pick:
+
+- **Orders CSV**: the orders placed in those dates, with a row for each item. What belongs to the whole order, such as its shipping, tax, total, costs and profit, is only on its first row, so a column adds up. Quotes and cancelled orders are left out.
+- **Payments CSV**: the payments and refunds made in those dates, with the fee on each and what's left after it. Refunds are below zero, and voided ones are left out. The payments of an order you cancelled later stay in.
+
+Nothing is converted, so add up each currency on its own.
 
 ### Tax report
 
