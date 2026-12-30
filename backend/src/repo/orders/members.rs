@@ -47,6 +47,17 @@ pub async fn shop_of(pool: &Db, user: Uuid) -> AppResult<ShopAccess> {
     })
 }
 
+/// Everyone who works in the shop this login works in: its owner and its
+/// members, this login too.
+pub async fn shop_people(pool: &Db, user: Uuid) -> AppResult<Vec<Uuid>> {
+    let owner = shop_of(pool, user).await?.owner_id;
+    let mut people: Vec<Uuid> = pool
+        .column(q("SELECT user_id FROM shop_members WHERE owner_id = $1").bind(owner))
+        .await?;
+    people.push(owner);
+    Ok(people)
+}
+
 /// Who your shop is shared with, in the order they were added.
 pub async fn members(pool: &Db, me: Uuid) -> AppResult<Vec<ShopMember>> {
     Ok(pool

@@ -53,6 +53,10 @@ struct Row {
     notes: Option<String>,
     tracking: Option<String>,
     due_date: Option<NaiveDate>,
+    payment_due_on: Option<NaiveDate>,
+    paid_at: Option<DateTime<Utc>>,
+    currency: String,
+    ordered_on: Option<NaiveDate>,
     created_at: DateTime<Utc>,
     archived_at: Option<DateTime<Utc>>,
     #[sqlx(try_from = "OptDec")]
@@ -69,13 +73,12 @@ struct Row {
     credited: Option<Decimal>,
 }
 
-async fn rows(pool: &Db, me: Uuid, customer: Option<Uuid>) -> AppResult<Vec<Row>> {
-    Ok(pool
-        .all(
-            q(r#"
+/// A shop's (`$1`) orders, to add conditions to.
+const ROWS: &str = r#"
         SELECT o.id, o.number, o.status, c.name AS customer_name, c.kind AS customer_kind,
                c.company AS customer_company, o.customer_details, o.source, o.external_ref,
-               o.notes, o.tracking, o.due_date, o.created_at, o.archived_at,
+               o.notes, o.tracking, o.due_date, o.payment_due_on, o.paid_at, o.currency,
+               o.ordered_on, o.created_at, o.archived_at,
                (SELECT sum(i.quantity * i.unit_price) FROM order_items i
                 WHERE i.order_id = o.id) AS items,
                o.discount, o.shipping, o.tax,
@@ -85,9 +88,14 @@ async fn rows(pool: &Db, me: Uuid, customer: Option<Uuid>) -> AppResult<Vec<Row>
                (SELECT sum(k.money) FROM order_credits k WHERE k.order_id = o.id) AS credited
         FROM orders o
         LEFT JOIN customers c ON c.id = o.customer_id
-        WHERE o.owner_id = $1 AND ($2 IS NULL OR o.customer_id = $2)
-        ORDER BY o.number DESC
-        "#)
+        WHERE o.owner_id = $1"#;
+
+async fn rows(pool: &Db, me: Uuid, customer: Option<Uuid>) -> AppResult<Vec<Row>> {
+    Ok(pool
+        .all(
+            q(format!(
+                "{ROWS} AND ($2 IS NULL OR o.customer_id = $2) ORDER BY o.number DESC"
+            ))
             .bind(me)
             .bind(customer),
         )
@@ -95,13 +103,21 @@ async fn rows(pool: &Db, me: Uuid, customer: Option<Uuid>) -> AppResult<Vec<Row>
 }
 
 impl Row {
+    fn total(&self) -> Decimal {
+        (self.items.unwrap_or_default() - self.discount + self.shipping + self.tax
+            - self.credited.unwrap_or_default())
+        .round_dp(2)
+    }
+
+    /// What's left to pay, as the order's own balance.
+    fn balance(&self) -> Decimal {
+        (self.total() - self.paid.unwrap_or_default()).round_dp(2)
+    }
+
     /// Whether it's owed money: never a quote or a cancelled order.
     fn unpaid(&self) -> bool {
-        // As the order's own balance.
-        let total = self.items.unwrap_or_default() - self.discount + self.shipping + self.tax
-            - self.credited.unwrap_or_default();
         !matches!(self.status, OrderStatus::Quote | OrderStatus::Cancelled)
-            && (total - self.paid.unwrap_or_default()).round_dp(2) > Decimal::ZERO
+            && self.balance() > Decimal::ZERO
     }
 
     fn in_view(&self, view: OrderView) -> bool {
@@ -127,16 +143,20 @@ impl Row {
         }
     }
 
-    /// Due before `today` and still to be made, sent or dropped off. One
-    /// waiting for its customer to pick it up isn't late.
-    fn late(&self, today: NaiveDate) -> bool {
+    /// Still to be made, sent or dropped off. One waiting for its customer
+    /// to pick it up isn't.
+    fn to_do(&self) -> bool {
         use OrderStatus as S;
         self.archived_at.is_none()
-            && self.due_date.is_some_and(|d| d < today)
             && matches!(
                 self.status,
                 S::Confirmed | S::Printing | S::Assembling | S::Ready | S::Delivery
             )
+    }
+
+    /// Due before `today` and still to do.
+    fn late(&self, today: NaiveDate) -> bool {
+        self.to_do() && self.due_date.is_some_and(|d| d < today)
     }
 
     /// Who it's for, as the order calls them: a business by its name, and
@@ -401,6 +421,205 @@ pub async fn item_suggestions(pool: &Db, me: Uuid) -> AppResult<Vec<ItemSuggesti
             unit_price: i.unit_price,
         })
         .collect())
+}
+
+/// Something about an order that its shop's people can be told.
+#[derive(Debug, Clone)]
+pub struct OrderNews {
+    pub what: OrderNewsKind,
+    pub order: Uuid,
+    /// "#12 · Pat Doe".
+    pub name: String,
+    pub detail: String,
+    /// Tells it apart from the same thing on the same order another time.
+    pub mark: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OrderNewsKind {
+    /// Etsy brought it in.
+    FromEtsy,
+    /// Its day has come and it's still to do.
+    Due,
+    /// Its day has passed.
+    Late,
+    PaymentLate,
+    Paid,
+    Status,
+}
+
+/// How old an order Etsy brings in can be to be news: connecting a shop
+/// reads months of them.
+const ETSY_NEWS_DAYS: i64 = 7;
+
+fn status_label(s: OrderStatus) -> &'static str {
+    use OrderStatus as S;
+    match s {
+        S::Quote => "Quote",
+        S::Confirmed => "Confirmed",
+        S::Printing => "Printing",
+        S::Assembling => "Assembling",
+        S::Ready => "Ready",
+        S::Pickup => "Pending pickup",
+        S::Delivery => "Pending delivery",
+        S::Shipped => "Shipped",
+        S::Completed => "Completed",
+        S::Cancelled => "Cancelled",
+    }
+}
+
+/// What there is to tell about a shop's orders at `at`: the ones due, late
+/// or late to be paid now, and what happened since `since`.
+pub async fn news(
+    pool: &Db,
+    shop: Uuid,
+    since: DateTime<Utc>,
+    at: DateTime<Utc>,
+) -> AppResult<Vec<OrderNews>> {
+    if !settings(pool, shop).await?.enabled {
+        return Ok(Vec::new());
+    }
+    let today = at.date_naive();
+    // No account says its time zone, so a day has passed once it has
+    // everywhere: nobody is told "late" on the evening before.
+    let passed = (at - chrono::Duration::hours(12)).date_naive();
+
+    #[derive(sqlx::FromRow)]
+    struct Kept {
+        order_id: Uuid,
+        via: Option<String>,
+        at: DateTime<Utc>,
+        action: String,
+        changes: String,
+        actor: Option<String>,
+    }
+    let kept: Vec<Kept> = pool
+        .all(
+            q(
+                "SELECT h.order_id, h.via, h.at, h.action, h.changes, u.username AS actor \
+               FROM shop_history h LEFT JOIN users u ON u.id = h.actor_id \
+               WHERE h.owner_id = $1 AND h.entity = 'order' AND h.order_id IS NOT NULL \
+                 AND h.at >= $2 AND h.action IN ('created', 'changed', 'status') \
+               ORDER BY h.at, h.id",
+            )
+            .bind(shop)
+            .bind(since),
+        )
+        .await?;
+    let rows: HashMap<Uuid, Row> = pool
+        .all::<Row>(
+            q(format!(
+                "{ROWS} AND (\
+                   (o.archived_at IS NULL AND o.due_date <= $2 \
+                    AND o.status IN ('confirmed', 'printing', 'assembling', 'ready', 'delivery')) \
+                   OR (o.archived_at IS NULL AND o.payment_due_on < $3 AND o.paid_at IS NULL \
+                       AND o.status NOT IN ('quote', 'cancelled')) \
+                   OR o.paid_at >= $4 \
+                   OR o.id IN (SELECT h.order_id FROM shop_history h WHERE h.owner_id = $5 \
+                               AND h.entity = 'order' AND h.order_id IS NOT NULL AND h.at >= $6))"
+            ))
+            .bind(shop)
+            .bind(today)
+            .bind(passed)
+            .bind(since)
+            .bind(shop)
+            .bind(since),
+        )
+        .await?
+        .into_iter()
+        .map(|r| (r.id, r))
+        .collect();
+
+    let mut out: Vec<OrderNews> = Vec::new();
+    let mut tell = |r: &Row, what: OrderNewsKind, detail: String, mark: String| {
+        out.push(OrderNews {
+            what,
+            order: r.id,
+            name: match r.name() {
+                Some(n) => format!("#{} · {n}", r.number),
+                None => format!("#{}", r.number),
+            },
+            detail,
+            mark,
+        });
+    };
+    for r in rows.values() {
+        if let Some(due) = r.due_date {
+            if r.late(passed) {
+                tell(
+                    r,
+                    OrderNewsKind::Late,
+                    format!("was due {due}"),
+                    due.to_string(),
+                );
+            } else if r.to_do() && due <= today {
+                tell(r, OrderNewsKind::Due, format!("due {due}"), due.to_string());
+            }
+        }
+        if let Some(by) = r.payment_due_on
+            && by < passed
+            && r.archived_at.is_none()
+            && r.unpaid()
+        {
+            let owed = r.balance();
+            let detail = format!("{owed:.2} {} was to be paid by {by}", r.currency);
+            tell(r, OrderNewsKind::PaymentLate, detail, by.to_string());
+        }
+        // Etsy's come in paid already.
+        let etsy = r
+            .source
+            .as_deref()
+            .is_some_and(|s| s.trim().eq_ignore_ascii_case(crate::etsy::SOURCE));
+        if let Some(paid) = r.paid_at.filter(|p| *p >= since)
+            && !etsy
+            && r.status != OrderStatus::Cancelled
+        {
+            let detail = format!("{:.2} {}", r.total(), r.currency);
+            tell(r, OrderNewsKind::Paid, detail, paid.timestamp().to_string());
+        }
+    }
+    // The last move of each order: moved on twice in a row, it's one thing
+    // to tell, and a later move is news again.
+    let mut moves: HashMap<Uuid, (i64, String)> = HashMap::new();
+    for k in &kept {
+        let Some(r) = rows.get(&k.order_id) else {
+            continue;
+        };
+        if k.action == "created" {
+            let fresh = r.created_at.date_naive() - chrono::Duration::days(ETSY_NEWS_DAYS);
+            if k.via.as_deref() == Some(crate::etsy::SOURCE)
+                && r.ordered_on.is_none_or(|on| on >= fresh)
+            {
+                let mut detail = format!("{:.2} {}", r.total(), r.currency);
+                if let Some(due) = r.due_date {
+                    detail.push_str(&format!(", due {due}"));
+                }
+                tell(r, OrderNewsKind::FromEtsy, detail, String::new());
+            }
+            continue;
+        }
+        let changes: serde_json::Value = serde_json::from_str(&k.changes).unwrap_or_default();
+        let side = |i: usize| -> Option<OrderStatus> {
+            serde_json::from_value(changes["status"][i].clone()).ok()
+        };
+        let (Some(from), Some(to)) = (side(0), side(1)) else {
+            continue;
+        };
+        if from == to {
+            continue;
+        }
+        let mut detail = format!("{} → {}", status_label(from), status_label(to));
+        if let Some(by) = k.actor.as_ref().or(k.via.as_ref()) {
+            detail.push_str(&format!(", by {by}"));
+        }
+        moves.insert(k.order_id, (k.at.timestamp_micros(), detail));
+    }
+    for (id, (when, detail)) in moves {
+        if let Some(r) = rows.get(&id) {
+            tell(r, OrderNewsKind::Status, detail, when.to_string());
+        }
+    }
+    Ok(out)
 }
 
 #[cfg(test)]

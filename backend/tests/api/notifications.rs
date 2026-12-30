@@ -446,6 +446,9 @@ async fn more_events_are_told_to_the_channels_that_want_them() {
             "printer_error",
             "humidity_high",
             "maintenance_due",
+            "etsy_order",
+            "order_due",
+            "payment_late",
             "backup_failed"
         ])
     );
@@ -2135,4 +2138,260 @@ async fn the_running_notifier_tells_what_it_finds_and_what_changes() {
     until("the sweep tells the spool that was low", told(first)).await;
     let second = low("Blue").await;
     until("the change is told", told(second)).await;
+}
+
+/// The Shop's orders: due and late, paid, moved on, from Etsy, and a payment
+/// that's late, each told once, to everyone in the shop who asked.
+#[tokio::test]
+async fn orders_are_told_to_the_shops_people() {
+    use rollcall::db::q;
+    let pool = test_db().await;
+    let st = state(pool.clone());
+    let (alice, alice_id) = as_user_in(st.clone(), "alice").await;
+    let (sam, sam_id) = as_user_in(st.clone(), "sam").await;
+    let (bob, bob_id) = as_user_in(st.clone(), "bob").await;
+    // Only an admin's channel may reach this machine, where the test listens.
+    pool.run(q("UPDATE users SET role = 'admin', is_admin = $1").bind(true))
+        .await
+        .unwrap();
+    let id = |s: &str| s.parse::<uuid::Uuid>().unwrap();
+    let day = |n: i64| {
+        (chrono::Utc::now() + chrono::Duration::days(n))
+            .date_naive()
+            .to_string()
+    };
+    let shop_on = |on: bool| {
+        call(
+            &alice,
+            Method::PUT,
+            "/orders/settings",
+            Some(json!({ "enabled": on })),
+        )
+    };
+    shop_on(true).await;
+    let (status, e) = call(
+        &alice,
+        Method::POST,
+        "/orders/invites",
+        Some(json!({ "username": "sam", "role": "viewer" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{e}");
+    let (status, e) = call(
+        &sam,
+        Method::POST,
+        &format!("/orders/shop/invites/{alice_id}/accept"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{e}");
+
+    let (url, got) = webhook_receiver().await;
+    let (sam_url, sam_got) = webhook_receiver().await;
+    let (bob_url, bob_got) = webhook_receiver().await;
+    for (who, url) in [(&alice, &url), (&sam, &sam_url), (&bob, &bob_url)] {
+        let (status, c) = call(
+            who,
+            Method::POST,
+            "/notifications/channels",
+            Some(json!({
+                "kind": "webhook", "name": "Hook", "url": url,
+                "on_low_stock": false, "on_print_pending": false, "on_drying_due": false,
+                "events": ["order_status", "order_paid", "payment_late", "order_due", "etsy_order"]
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{c}");
+    }
+    // What came since the last look, as (event, title, items, url).
+    type Got = Arc<std::sync::Mutex<Vec<(HeaderMap, Value)>>>;
+    let take = |got: &Got| -> Vec<Value> {
+        std::mem::take(&mut *got.lock().unwrap())
+            .into_iter()
+            .map(|g| g.1)
+            .collect()
+    };
+    let make = |body: Value| {
+        let alice = alice.clone();
+        async move {
+            let mut b = json!({
+                "status": "confirmed", "currency": "USD",
+                "items": [{ "description": "Dragon", "quantity": 1, "unit_price": 35 }]
+            });
+            for (k, v) in body.as_object().unwrap() {
+                b[k] = v.clone();
+            }
+            let (status, o) = call(&alice, Method::POST, "/orders", Some(b)).await;
+            assert_eq!(status, StatusCode::CREATED, "{o}");
+            o
+        }
+    };
+
+    // Nothing due, late or paid: nothing to tell.
+    let plain = make(json!({ "due_date": day(5), "payment_due_on": day(5) })).await;
+    st.notify.scan(id(&alice_id)).await.unwrap();
+    assert_eq!(take(&got), Vec::<Value>::new());
+
+    // Due today, then late: told each time, once.
+    let due = make(json!({ "due_date": day(0) })).await;
+    let due_id = due["id"].as_str().unwrap().to_string();
+    // A quote that's past its date isn't work.
+    make(json!({ "status": "quote", "due_date": day(-9), "payment_due_on": day(-9) })).await;
+    st.notify.scan(id(&alice_id)).await.unwrap();
+    st.notify.scan(id(&alice_id)).await.unwrap();
+    let told = take(&got);
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[0]["event"], "order_due");
+    assert_eq!(told[0]["title"], "An order is due");
+    assert_eq!(told[0]["items"][0]["kind"], "order");
+    assert_eq!(told[0]["items"][0]["id"], due_id.as_str());
+    assert_eq!(
+        told[0]["items"][0]["detail"],
+        format!("due {}", day(0)).as_str()
+    );
+    assert_eq!(
+        told[0]["url"],
+        format!("http://rollcall.test/shop/orders/{due_id}")
+    );
+    // Everyone in the shop is told, and nobody else.
+    st.notify.scan(id(&sam_id)).await.unwrap();
+    st.notify.scan(id(&bob_id)).await.unwrap();
+    assert_eq!(take(&sam_got).len(), 1, "a viewer hears too");
+    assert_eq!(take(&bob_got), Vec::<Value>::new());
+    pool.run(
+        q("UPDATE orders SET due_date = $1 WHERE id = $2")
+            .bind((chrono::Utc::now() - chrono::Duration::days(3)).date_naive())
+            .bind(id(&due_id)),
+    )
+    .await
+    .unwrap();
+    st.notify.scan(id(&alice_id)).await.unwrap();
+    let told = take(&got);
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(
+        told[0]["items"][0]["detail"],
+        format!("was due {}", day(-3)).as_str()
+    );
+
+    // Moved on twice before a look: one thing to tell, the last move.
+    let plain_id = plain["id"].as_str().unwrap().to_string();
+    let path = format!("/orders/{plain_id}/status");
+    for to in ["printing", "ready"] {
+        let (status, o) = call(&alice, Method::POST, &path, Some(json!({ "status": to }))).await;
+        assert_eq!(status, StatusCode::OK, "{o}");
+    }
+    st.notify.scan(id(&alice_id)).await.unwrap();
+    st.notify.scan(id(&alice_id)).await.unwrap();
+    let told = take(&got);
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[0]["event"], "order_status");
+    assert_eq!(told[0]["items"][0]["detail"], "Printing → Ready, by alice");
+    // And moved again: news again.
+    call(
+        &alice,
+        Method::POST,
+        &path,
+        Some(json!({ "status": "pickup" })),
+    )
+    .await;
+    st.notify.scan(id(&alice_id)).await.unwrap();
+    assert_eq!(
+        take(&got)[0]["items"][0]["detail"],
+        "Ready → Pending pickup, by alice"
+    );
+
+    // A payment that's late, then paid.
+    let owes = make(json!({ "payment_due_on": day(-3) })).await;
+    let owes_id = owes["id"].as_str().unwrap().to_string();
+    st.notify.scan(id(&alice_id)).await.unwrap();
+    let told = take(&got);
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[0]["event"], "payment_late");
+    assert_eq!(
+        told[0]["items"][0]["detail"],
+        format!("35.00 USD was to be paid by {}", day(-3)).as_str()
+    );
+    let pay = |amount: i32| {
+        let (alice, owes_id) = (alice.clone(), owes_id.clone());
+        async move {
+            let (status, o) = call(
+                &alice,
+                Method::POST,
+                &format!("/orders/{owes_id}/payments"),
+                Some(json!({ "amount": amount })),
+            )
+            .await;
+            assert!(status.is_success(), "{o}");
+        }
+    };
+    pay(10).await;
+    st.notify.scan(id(&alice_id)).await.unwrap();
+    assert_eq!(take(&got), Vec::<Value>::new(), "part of it isn't paid");
+    pay(25).await;
+    st.notify.scan(id(&alice_id)).await.unwrap();
+    st.notify.scan(id(&alice_id)).await.unwrap();
+    let told = take(&got);
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[0]["event"], "order_paid");
+    assert_eq!(told[0]["items"][0]["detail"], "35.00 USD");
+
+    // From Etsy, which is paid as it comes in: one thing to tell. One from
+    // long ago, read as the shop is connected, isn't news.
+    let mut etsy = Vec::new();
+    for ordered in [0, -30] {
+        let o = make(json!({
+            "source": "Etsy", "external_ref": ordered.to_string(),
+            "ordered_on": day(ordered), "paid": true
+        }))
+        .await;
+        pool.run(
+            q("UPDATE shop_history SET via = 'Etsy', actor_id = NULL WHERE entity_id = $1")
+                .bind(id(o["id"].as_str().unwrap())),
+        )
+        .await
+        .unwrap();
+        etsy.push(o["id"].as_str().unwrap().to_string());
+    }
+    st.notify.scan(id(&alice_id)).await.unwrap();
+    let told = take(&got);
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[0]["event"], "etsy_order");
+    assert_eq!(told[0]["title"], "A new Etsy order came in");
+    assert_eq!(told[0]["items"][0]["id"], etsy[0].as_str());
+
+    // With the Shop off, its orders are nobody's news.
+    make(json!({ "due_date": day(0) })).await;
+    shop_on(false).await;
+    st.notify.scan(id(&alice_id)).await.unwrap();
+    assert_eq!(take(&got), Vec::<Value>::new());
+
+    // A change one of them makes reaches the others at once, not at the
+    // next sweep.
+    shop_on(true).await;
+    st.notify.start(&st.events);
+    let heard = |event: &'static str, detail: &'static str| {
+        let got = sam_got.clone();
+        move || {
+            let got = got.clone();
+            async move {
+                got.lock().unwrap().iter().any(|g| {
+                    g.1["event"] == event
+                        && g.1["items"].as_array().is_some_and(|items| {
+                            items
+                                .iter()
+                                .any(|i| i["detail"].as_str().is_some_and(|d| d.contains(detail)))
+                        })
+                })
+            }
+        }
+    };
+    until("the sweep", heard("order_status", "Pending pickup")).await;
+    call(
+        &alice,
+        Method::POST,
+        &path,
+        Some(json!({ "status": "completed" })),
+    )
+    .await;
+    until("sam hears of it", heard("order_status", "→ Completed")).await;
 }

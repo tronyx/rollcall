@@ -6,8 +6,8 @@ use crate::{
     error::AppResult,
     models::{LinkState, PrintFilter, PrintOutcome, SpoolFilter, SpoolStatus, SpoolView},
     repo::{
-        connections, drying, equipment, humidity, maintenance, notifications, prints, reorder,
-        spools, wear,
+        connections, drying, equipment, humidity, maintenance, notifications, orders, prints,
+        reorder, spools, wear,
     },
 };
 use chrono::{DateTime, Utc};
@@ -231,6 +231,24 @@ impl Notifier {
                 PrintOutcome::Failed => (format!("fail:{}", p.id), Event::PrintFailed),
             };
             now.put(key, event, item("print", p.id, p.name, detail));
+        }
+        // The shop this account works in, its own or a shared one.
+        let shop = orders::shop_of(&self.pool, owner).await?.owner_id;
+        for o in orders::news(&self.pool, shop, since, crate::db::now()).await? {
+            use orders::OrderNewsKind as K;
+            let (key, event) = match o.what {
+                K::FromEtsy => ("onew", Event::EtsyOrder),
+                K::Due => ("odue", Event::OrderDue),
+                K::Late => ("olate", Event::OrderDue),
+                K::PaymentLate => ("opay", Event::PaymentLate),
+                K::Paid => ("opaid", Event::OrderPaid),
+                K::Status => ("ostatus", Event::OrderStatus),
+            };
+            now.put(
+                format!("{key}:{}:{}", o.order, o.mark),
+                event,
+                item("order", o.order, o.name, Some(o.detail)),
+            );
         }
         self.printers(owner, told, &mut now).await?;
         if notifications::is_admin(&self.pool, owner).await? {

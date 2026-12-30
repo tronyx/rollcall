@@ -13,6 +13,8 @@ export interface EventChoice {
 	byDefault: boolean;
 	/** About the server, so only admins are ever told. */
 	admin?: boolean;
+	/** About orders, so only offered with the Shop turned on. */
+	shop?: boolean;
 	hint?: string;
 }
 
@@ -62,6 +64,45 @@ export const EVENT_CHOICES: EventChoice[] = [
 		hint: 'When an item has fewer than its Keep at least. Told again only after it’s been restocked.'
 	},
 	{
+		key: 'etsy_order',
+		label: 'New Etsy order',
+		short: 'new Etsy orders',
+		byDefault: true,
+		shop: true
+	},
+	{
+		key: 'order_due',
+		label: 'Order due, or late',
+		short: 'orders due',
+		byDefault: true,
+		shop: true,
+		hint: 'On its due date, and again once that has passed, while it’s still to be made or sent.'
+	},
+	{
+		key: 'payment_late',
+		label: 'Payment late',
+		short: 'late payments',
+		byDefault: true,
+		shop: true,
+		hint: 'When something is still to pay after an order’s Pay by date.'
+	},
+	{
+		key: 'order_paid',
+		label: 'Order paid',
+		short: 'orders paid',
+		byDefault: false,
+		shop: true,
+		hint: 'When its payments cover the total. Not for Etsy orders, which come in paid.'
+	},
+	{
+		key: 'order_status',
+		label: 'Order’s status changed',
+		short: 'order status changes',
+		byDefault: false,
+		shop: true,
+		hint: 'By anyone in the shop, you too, or by Etsy.'
+	},
+	{
 		key: 'backup_failed',
 		label: 'Automatic backup failed',
 		short: 'failed backups',
@@ -78,14 +119,15 @@ export const EVENT_CHOICES: EventChoice[] = [
 	}
 ];
 
-/** The choices an account is offered: the server's own only for admins. */
-export function eventChoices(isAdmin: boolean): EventChoice[] {
-	return EVENT_CHOICES.filter((e) => isAdmin || !e.admin);
+/** The choices an account is offered: the server's own only for admins,
+ * and the orders' only with the Shop on. */
+export function eventChoices(isAdmin: boolean, shop: boolean): EventChoice[] {
+	return EVENT_CHOICES.filter((e) => (isAdmin || !e.admin) && (shop || !e.shop));
 }
 
 /** What a new channel starts with ticked. */
-export function defaultEvents(isAdmin: boolean): NotificationEvent[] {
-	return eventChoices(isAdmin)
+export function defaultEvents(isAdmin: boolean, shop: boolean): NotificationEvent[] {
+	return eventChoices(isAdmin, shop)
 		.filter((e) => e.byDefault)
 		.map((e) => e.key);
 }
@@ -105,13 +147,14 @@ export function toggleEvent(
 /** A channel's events in a few words, for its line in the list. */
 export function eventSummary(
 	c: Pick<NotificationChannel, 'on_low_stock' | 'on_print_pending' | 'on_drying_due' | 'events'>,
-	isAdmin: boolean
+	isAdmin: boolean,
+	shop: boolean
 ): string {
 	const on = [
 		c.on_low_stock && 'low stock',
 		c.on_print_pending && 'prints that wait',
 		c.on_drying_due && 'drying due',
-		...eventChoices(isAdmin)
+		...eventChoices(isAdmin, shop)
 			.filter((e) => c.events.includes(e.key))
 			.map((e) => e.short)
 	].filter(Boolean);
