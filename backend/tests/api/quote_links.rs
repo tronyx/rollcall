@@ -310,10 +310,18 @@ async fn a_link_ends_when_the_quote_does() {
 #[tokio::test]
 async fn a_link_lasts_as_long_as_the_quote() {
     let s = shop().await;
+    let now = rollcall::db::now();
+    let day = |n| (now + chrono::Duration::days(n)).date_naive().to_string();
+    s.change(json!({ "valid_until": day(60) })).await;
+    s.link().await;
+    let at = s.get().await["quote_link"]["expires_at"].clone();
+    let noon = format!("{}T12:00", day(61));
+    assert!(at.as_str().unwrap().starts_with(&noon), "{at}");
+    // A year at most.
     s.change(json!({ "valid_until": "2099-05-01" })).await;
     s.link().await;
     let at = s.get().await["quote_link"]["expires_at"].clone();
-    assert!(at.as_str().unwrap().starts_with("2099-05-02T12:00"), "{at}");
+    assert!(at.as_str().unwrap().starts_with(&day(365)), "{at}");
     s.change(json!({ "valid_until": "2020-05-01" })).await;
     let (status, v) = s.ask(&s.alice).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);

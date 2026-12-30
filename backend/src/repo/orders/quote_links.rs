@@ -29,6 +29,9 @@ use uuid::Uuid;
 /// long an accepted one still shows what was accepted.
 const DAYS: i64 = 30;
 
+/// The longest a link works, however late the quote's last day.
+const MAX_DAYS: i64 = 365;
+
 /// The most a customer's name can be.
 const MAX_NAME: usize = 100;
 
@@ -199,7 +202,8 @@ pub async fn make_quote_link(
         // Until that day is over everywhere.
         Some(day) => (day + Duration::days(1))
             .and_time(NaiveTime::from_hms_opt(12, 0, 0).expect("noon"))
-            .and_utc(),
+            .and_utc()
+            .min(at + Duration::days(MAX_DAYS)),
         None => at + Duration::days(DAYS),
     };
     if expires_at <= at {
