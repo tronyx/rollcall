@@ -66,6 +66,7 @@ pub(super) fn orders_query(sql: &str, me: Uuid, only: &[Uuid]) -> Query {
         })
 }
 
+mod costs;
 mod credits;
 mod customers;
 mod details;
@@ -87,6 +88,8 @@ mod tax;
 mod tax_report;
 mod write;
 
+use costs::cents;
+pub use costs::{set_costs, set_shop_costs, shop_costs};
 pub use credits::add_credit;
 pub use customers::*;
 pub use details::refresh_details;

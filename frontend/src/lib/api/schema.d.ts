@@ -2150,6 +2150,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/orders/costs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What an hour of your time counts for on the shop's orders */
+        get: operations["orders_get_shop_costs"];
+        /**
+         * Change what an hour of your time counts for
+         * @description For the orders whose time is filled in from now on. Each keeps the rate it had.
+         */
+        put: operations["orders_put_shop_costs"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/orders/email": {
         parameters: {
             query?: never;
@@ -2702,6 +2723,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/orders/{id}/costs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set what an order cost besides its prints: packaging, postage, your time */
+        put: operations["orders_set_costs"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/orders/{id}/credits": {
         parameters: {
             query?: never;
@@ -2954,6 +2992,23 @@ export interface paths {
         put?: never;
         /** Record money paid toward an order */
         post: operations["orders_add_payment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/payments/{payment_id}/fee": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set what was kept of a payment, such as by a card processor */
+        put: operations["orders_set_payment_fee"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5438,7 +5493,10 @@ export interface components {
             exported_at: string;
             /** @description What happened to them and their orders, newest first. */
             history: components["schemas"]["HistoryEntry"][];
-            /** @description Their orders in full: items, payments and prints, oldest first. */
+            /**
+             * @description Their orders in full: items, payments and prints, oldest first. What
+             *     they cost you, and made you, is left out.
+             */
             orders: components["schemas"]["Order"][];
         };
         /**
@@ -7304,6 +7362,12 @@ export interface components {
         NewPayment: {
             /** Format: double */
             amount: number;
+            /**
+             * Format: double
+             * @description What was kept of it. Left out, it's worked out from the payment
+             *     method of that name. A refund has none.
+             */
+            fee?: number | null;
             /** @description A payment unless it says `refund`. */
             kind?: components["schemas"]["PaymentKind"];
             method?: string | null;
@@ -7318,6 +7382,13 @@ export interface components {
         /** @description `POST /api/payment-methods`, `PUT /api/payment-methods/{id}`. */
         NewPaymentMethod: {
             details?: string | null;
+            /** Format: double */
+            fee_flat?: number | null;
+            /**
+             * Format: double
+             * @description Left out, a saved method keeps its own.
+             */
+            fee_pct?: number | null;
             name: string;
             on_invoices?: boolean;
             recommended?: boolean;
@@ -7593,6 +7664,8 @@ export interface components {
              *     order's currency; None until a print is linked.
              */
             cost: number | null;
+            /** @description What else it cost, such as packaging or postage. */
+            costs: components["schemas"]["OrderCost"][];
             /** Format: date-time */
             created_at: string;
             /**
@@ -7621,6 +7694,12 @@ export interface components {
             external_ref: string | null;
             /**
              * Format: double
+             * @description What its payments cost to take: their fees added up, without the
+             *     voided ones.
+             */
+            fees: number;
+            /**
+             * Format: double
              * @description The filament (in grams) the linked prints took.
              */
             grams: number;
@@ -7635,6 +7714,18 @@ export interface components {
              */
             invoice_number: number | null;
             items: components["schemas"]["OrderLine"][];
+            /**
+             * Format: double
+             * @description What that time comes to; 0 without a rate.
+             */
+            labor_cost: number;
+            /**
+             * Format: int32
+             * @description The minutes it took you, and what an hour of it counts for.
+             */
+            labor_minutes: number | null;
+            /** Format: double */
+            labor_rate: number | null;
             /**
              * Format: double
              * @description What the order comes to now: total - credited.
@@ -7672,8 +7763,8 @@ export interface components {
             printed: number;
             /**
              * Format: double
-             * @description subtotal - discount - cost: what the order makes before shipping
-             *     and tax, which pass through. None without a cost.
+             * @description subtotal - discount - cost - fees - costs - labor_cost: what the
+             *     order makes before the shipping charged and tax. None without a cost.
              */
             profit: number | null;
             /** Format: date-time */
@@ -7734,6 +7825,12 @@ export interface components {
              */
             to_print_pieces: number;
             views: components["schemas"]["OrderViewCounts"];
+        };
+        /** @description Something an order cost besides its prints: packaging, or postage. */
+        OrderCost: {
+            /** Format: double */
+            amount: number;
+            label: string;
         };
         /** @description A copy of an invoice or quote PDF given out, emailed or downloaded. */
         OrderDocument: {
@@ -8171,6 +8268,12 @@ export interface components {
         Payment: {
             /** Format: double */
             amount: number;
+            /**
+             * Format: double
+             * @description What was kept of it, such as by a card processor. None when nothing
+             *     says.
+             */
+            fee: number | null;
             /** Format: uuid */
             id: string;
             kind: components["schemas"]["PaymentKind"];
@@ -8196,6 +8299,14 @@ export interface components {
         PaymentMethod: {
             /** @description What the customer needs to pay this way, such as a username. */
             details: string | null;
+            /** Format: double */
+            fee_flat: number;
+            /**
+             * Format: double
+             * @description What being paid this way costs you: a percent of the payment, plus a
+             *     fixed amount in the order's currency. Never on an invoice.
+             */
+            fee_pct: number;
             /** Format: uuid */
             id: string;
             /** @description Such as Cash, Venmo or Card. */
@@ -9496,6 +9607,23 @@ export interface components {
              */
             now: string;
         };
+        /** @description `PUT /api/orders/{id}/costs`: all of them, in place of what was there. */
+        SetOrderCosts: {
+            /** @description At most 20. */
+            costs?: components["schemas"]["OrderCost"][];
+            /**
+             * Format: int32
+             * @description The minutes it took you; null when it isn't counted.
+             */
+            labor_minutes?: number | null;
+            /**
+             * Format: double
+             * @description What an hour counts for, in the order's currency. Left out, the
+             *     order keeps its own, or takes your usual one when it has none and is
+             *     in your currency.
+             */
+            labor_rate?: number | null;
+        };
         /** @description `POST /api/orders/{id}/status`. */
         SetOrderStatus: {
             /**
@@ -9514,6 +9642,14 @@ export interface components {
         };
         SetPassword: {
             password: string;
+        };
+        /** @description `PUT /api/orders/{id}/payments/{payment_id}/fee`. */
+        SetPaymentFee: {
+            /**
+             * Format: double
+             * @description At most the payment; null when it isn't known.
+             */
+            fee?: number | null;
         };
         SetPrintModel: {
             /** Format: uuid */
@@ -9586,6 +9722,15 @@ export interface components {
             owner_id: string;
             owner_name: string;
             role: components["schemas"]["ShopRole"];
+        };
+        /** @description `GET`, `PUT /api/orders/costs`: what the shop's orders cost to begin with. */
+        ShopCosts: {
+            /**
+             * Format: double
+             * @description What an hour of your time counts for, in your currency. None leaves
+             *     your time out.
+             */
+            labor_per_hour?: number | null;
         };
         /** @description An invite into someone's shop, for the login it was sent to. */
         ShopInvitation: {
@@ -15051,6 +15196,52 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    orders_get_shop_costs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopCosts"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_put_shop_costs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShopCosts"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopCosts"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     orders_get_email_settings: {
         parameters: {
             query?: never;
@@ -15971,6 +16162,33 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    orders_set_costs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetOrderCosts"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     orders_add_credit: {
         parameters: {
             query?: never;
@@ -16387,6 +16605,34 @@ export interface operations {
         responses: {
             /** @description Created. */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_set_payment_fee: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                payment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetPaymentFee"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

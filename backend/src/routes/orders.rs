@@ -10,8 +10,9 @@ use crate::{
         NewAddress, NewCredit, NewCustomer, NewOrder, NewPayment, NewPaymentMethod, NewShopMember,
         NewTaxRate, NotForOrder, NotSameCustomer, Order, OrderBoard, OrderBoardQuery,
         OrderDocument, OrderFilter, OrderSettings, OrderTotals, PaymentMethod, PrintSuggestion,
-        SaveEtsy, SetOrderStatus, ShopAccess, ShopInvitation, ShopInvite, ShopMember, ShopRole,
-        StockPieces, TaxRate, TaxReport, TaxReportQuery, TaxSettings, TotalsQuery, User,
+        SaveEtsy, SetOrderCosts, SetOrderStatus, SetPaymentFee, ShopAccess, ShopCosts,
+        ShopInvitation, ShopInvite, ShopMember, ShopRole, StockPieces, TaxRate, TaxReport,
+        TaxReportQuery, TaxSettings, TotalsQuery, User,
     },
     repo::orders,
 };
@@ -115,6 +116,7 @@ fn settings_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(invites, invite))
         .routes(routes!(cancel_invite))
         .routes(routes!(get_invoice_settings, put_invoice_settings))
+        .routes(routes!(get_shop_costs, put_shop_costs))
         .routes(routes!(get_tax_settings, put_tax_settings))
         .routes(routes!(order_totals))
         .routes(routes!(tax_rates, add_tax_rate))
@@ -181,6 +183,8 @@ fn money_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(duplicate_order))
         .routes(routes!(tax_report))
         .routes(routes!(void_payment))
+        .routes(routes!(set_payment_fee))
+        .routes(routes!(set_costs))
         .routes(routes!(payment_methods, add_payment_method))
         .routes(routes!(update_payment_method, remove_payment_method))
         .routes(routes!(etsy_status, save_etsy, remove_etsy))
@@ -217,6 +221,32 @@ async fn put_invoice_settings(
     Ok(Json(
         orders::set_invoice_settings(&s.pool, me, &body).await?,
     ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/orders/costs",
+    summary = "What an hour of your time counts for on the shop's orders",
+    responses((status = 200, body = ShopCosts)),
+)]
+async fn get_shop_costs(State(s): State<AppState>, shop: InShop) -> AppResult<Json<ShopCosts>> {
+    Ok(Json(orders::shop_costs(&s.pool, shop.id()).await?))
+}
+
+#[utoipa::path(
+    put,
+    path = "/orders/costs",
+    summary = "Change what an hour of your time counts for",
+    description = "For the orders whose time is filled in from now on. Each keeps the rate it had.",
+    responses((status = 200, body = ShopCosts)),
+)]
+async fn put_shop_costs(
+    State(s): State<AppState>,
+    shop: InShop,
+    Json(body): Json<ShopCosts>,
+) -> AppResult<Json<ShopCosts>> {
+    let me = shop.owner()?;
+    Ok(Json(orders::set_shop_costs(&s.pool, me, &body).await?))
 }
 
 #[utoipa::path(
@@ -1342,6 +1372,40 @@ async fn add_payment(
     Ok((
         StatusCode::CREATED,
         Json(orders::add_payment(&s.pool, shop.by()?, id, &body).await?),
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/orders/{id}/payments/{payment_id}/fee",
+    summary = "Set what was kept of a payment, such as by a card processor",
+    responses((status = 200, body = Order)),
+)]
+async fn set_payment_fee(
+    State(s): State<AppState>,
+    shop: InShop,
+    Path((id, payment_id)): Path<(Uuid, Uuid)>,
+    Json(body): Json<SetPaymentFee>,
+) -> AppResult<Json<Order>> {
+    Ok(Json(
+        orders::set_payment_fee(&s.pool, shop.by()?, id, payment_id, body.fee).await?,
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/orders/{id}/costs",
+    summary = "Set what an order cost besides its prints: packaging, postage, your time",
+    responses((status = 200, body = Order)),
+)]
+async fn set_costs(
+    State(s): State<AppState>,
+    shop: InShop,
+    Path(id): Path<Uuid>,
+    Json(body): Json<SetOrderCosts>,
+) -> AppResult<Json<Order>> {
+    Ok(Json(
+        orders::set_costs(&s.pool, shop.by()?, id, &body).await?,
     ))
 }
 

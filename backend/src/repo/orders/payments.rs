@@ -81,17 +81,22 @@ pub(super) async fn insert_payment(
     method: Option<String>,
     paid_on: NaiveDate,
     note: Option<String>,
+    fee: Option<Decimal>,
 ) -> AppResult<Uuid> {
     let id = new_id();
-    let changes = history::diff(
+    let mut changes = history::diff(
         &json!({}),
         &history::payment_fields(kind, amount, method.as_deref(), paid_on, note.as_deref()),
     );
+    if let Some(fee) = fee {
+        changes.extend(history::change("fee", json!(null), history::num(fee)));
+    }
     history::record(tx, by, "payment", id, Some(order), "created", changes).await?;
     tx.run(
         q(
             "INSERT INTO order_payments (id, order_id, amount, method, paid_on, note, created_at, \
-                                         kind) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+                                         kind, fee) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
         )
         .bind(id)
         .bind(order)
@@ -100,7 +105,8 @@ pub(super) async fn insert_payment(
         .bind(paid_on)
         .bind(note)
         .bind(now())
-        .bind(kind),
+        .bind(kind)
+        .bind(fee),
     )
     .await?;
     Ok(id)
@@ -139,6 +145,55 @@ pub(super) async fn lock_account(tx: &mut Tx, me: Uuid) -> AppResult<()> {
     Ok(())
 }
 
+/// A payment's fee: 0 to all of it.
+fn fee_of(fee: Decimal, amount: Decimal) -> AppResult<Decimal> {
+    let fee = money(fee, "a fee")?;
+    if fee > amount {
+        return Err(AppError::BadRequest(
+            "a fee is at most the payment it's kept from".into(),
+        ));
+    }
+    Ok(fee)
+}
+
+/// What paying `amount` by the shop's method of this name costs, or None
+/// when there's no such method, or it has no fee.
+async fn usual_fee(
+    tx: &mut Tx,
+    me: Uuid,
+    method: Option<&str>,
+    amount: Decimal,
+) -> AppResult<Option<Decimal>> {
+    let Some(name) = method else { return Ok(None) };
+    #[derive(sqlx::FromRow)]
+    struct Fee {
+        name: String,
+        #[sqlx(try_from = "OptDec")]
+        fee_pct: Option<Decimal>,
+        #[sqlx(try_from = "OptDec")]
+        fee_flat: Option<Decimal>,
+    }
+    let all: Vec<Fee> = tx
+        .all(
+            q(
+                "SELECT name, fee_pct, fee_flat FROM payment_methods WHERE owner_id = $1 \
+               ORDER BY sort_order, created_at, id",
+            )
+            .bind(me),
+        )
+        .await?;
+    let name = name.to_lowercase();
+    let fee = all
+        .into_iter()
+        .find(|m| m.name.to_lowercase() == name)
+        .map(|m| {
+            amount * m.fee_pct.unwrap_or_default() / Decimal::ONE_HUNDRED
+                + m.fee_flat.unwrap_or_default()
+        })
+        .map(|fee| cents(fee).min(amount));
+    Ok(fee.filter(|f| !f.is_zero()))
+}
+
 /// Records money paid toward the order, or a refund of some of what was
 /// paid (at most all of it).
 pub async fn add_payment(pool: &Db, by: By, id: Uuid, input: &NewPayment) -> AppResult<Order> {
@@ -149,6 +204,15 @@ pub async fn add_payment(pool: &Db, by: By, id: Uuid, input: &NewPayment) -> App
     }
     let method = text(input.method.as_deref(), "the payment method", 100)?;
     let note = text(input.note.as_deref(), "a note", 500)?;
+    let given = match (input.fee, input.kind) {
+        (Some(_), PaymentKind::Refund) => {
+            return Err(AppError::BadRequest(
+                "A refund has no fee. Change the fee of the payment it came out of.".into(),
+            ));
+        }
+        (Some(fee), _) => Some(fee_of(fee, amount)?),
+        (None, _) => None,
+    };
     let mut tx = pool.begin().await?;
     lock_order(&mut tx, me, id).await?;
     let count: i64 = tx
@@ -169,8 +233,83 @@ pub async fn add_payment(pool: &Db, by: By, id: Uuid, input: &NewPayment) -> App
     }
     let at = now();
     let paid_on = input.paid_on.unwrap_or_else(|| at.date_naive());
-    insert_payment(&mut tx, by, id, input.kind, amount, method, paid_on, note).await?;
+    let fee = match (given, input.kind) {
+        (None, PaymentKind::Payment) => usual_fee(&mut tx, me, method.as_deref(), amount).await?,
+        (given, _) => given,
+    };
+    insert_payment(
+        &mut tx, by, id, input.kind, amount, method, paid_on, note, fee,
+    )
+    .await?;
     settle(&mut tx, id, at).await?;
+    tx.commit().await?;
+    get(pool, me, id).await
+}
+
+/// Sets what was kept of a payment, or that it isn't known.
+pub async fn set_payment_fee(
+    pool: &Db,
+    by: By,
+    id: Uuid,
+    payment: Uuid,
+    fee: Option<Decimal>,
+) -> AppResult<Order> {
+    let me = by.shop;
+    let mut tx = pool.begin().await?;
+    lock_order(&mut tx, me, id).await?;
+    #[derive(sqlx::FromRow)]
+    struct Was {
+        kind: PaymentKind,
+        #[sqlx(try_from = "Dec")]
+        amount: Decimal,
+        voided_at: Option<DateTime<Utc>>,
+        #[sqlx(try_from = "OptDec")]
+        fee: Option<Decimal>,
+    }
+    let was: Was = tx
+        .opt(
+            q(
+                "SELECT coalesce(kind, 'payment') AS kind, amount, voided_at, fee \
+               FROM order_payments WHERE id = $1 AND order_id = $2",
+            )
+            .bind(payment)
+            .bind(id),
+        )
+        .await?
+        .ok_or(AppError::NotFound("payment"))?;
+    if was.kind == PaymentKind::Refund {
+        return Err(AppError::BadRequest("A refund has no fee.".into()));
+    }
+    if was.voided_at.is_some() {
+        return Err(AppError::BadRequest("That payment is voided.".into()));
+    }
+    let fee = fee.map(|f| fee_of(f, was.amount)).transpose()?;
+    if fee != was.fee {
+        tx.run(
+            q("UPDATE order_payments SET fee = $2 WHERE id = $1")
+                .bind(payment)
+                .bind(fee),
+        )
+        .await?;
+        let mut changes = history::change(
+            "fee",
+            json!(was.fee.map(history::num)),
+            json!(fee.map(history::num)),
+        );
+        // Which payment it was.
+        let amount = history::num(was.amount);
+        changes.insert("amount".into(), json!([amount, amount]));
+        history::record(
+            &mut tx,
+            by,
+            "payment",
+            payment,
+            Some(id),
+            "changed",
+            changes,
+        )
+        .await?;
+    }
     tx.commit().await?;
     get(pool, me, id).await
 }
@@ -241,8 +380,8 @@ pub async fn void_payment(pool: &Db, by: By, id: Uuid, payment: Uuid) -> AppResu
 /// The most payment methods an account keeps.
 const MAX_METHODS: i64 = 50;
 
-const METHOD_COLUMNS: &str =
-    "id, name, details, surcharge_pct, surcharge_flat, recommended, on_invoices";
+const METHOD_COLUMNS: &str = "id, name, details, surcharge_pct, surcharge_flat, coalesce(fee_pct, 0) AS fee_pct, \
+     coalesce(fee_flat, 0) AS fee_flat, recommended, on_invoices";
 
 pub async fn payment_methods(pool: &Db, me: Uuid) -> AppResult<Vec<PaymentMethod>> {
     Ok(pool
@@ -261,6 +400,8 @@ struct CleanMethod {
     details: Option<String>,
     surcharge_pct: Decimal,
     surcharge_flat: Decimal,
+    fee_pct: Option<Decimal>,
+    fee_flat: Option<Decimal>,
 }
 
 fn clean_method(input: &NewPaymentMethod) -> AppResult<CleanMethod> {
@@ -270,7 +411,13 @@ fn clean_method(input: &NewPaymentMethod) -> AppResult<CleanMethod> {
     if pct < Decimal::ZERO || pct > Decimal::ONE_HUNDRED {
         return Err(AppError::BadRequest("a surcharge is 0 to 100%".into()));
     }
+    let fee_pct = input.fee_pct.map(|p| p.round_dp(2));
+    if fee_pct.is_some_and(|p| p < Decimal::ZERO || p > Decimal::ONE_HUNDRED) {
+        return Err(AppError::BadRequest("a fee is 0 to 100%".into()));
+    }
     Ok(CleanMethod {
+        fee_pct,
+        fee_flat: input.fee_flat.map(|f| money(f, "a fee")).transpose()?,
         name,
         details: text(input.details.as_deref(), "a payment method's details", 500)?,
         surcharge_pct: pct,
@@ -316,8 +463,9 @@ pub async fn add_payment_method(
     tx.run(
         q(r#"
         INSERT INTO payment_methods (id, owner_id, name, details, surcharge_pct, surcharge_flat,
-                                     recommended, on_invoices, sort_order, created_at)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                                     recommended, on_invoices, sort_order, created_at,
+                                     fee_pct, fee_flat)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
         "#)
         .bind(id)
         .bind(me)
@@ -328,7 +476,9 @@ pub async fn add_payment_method(
         .bind(input.recommended)
         .bind(input.on_invoices)
         .bind(last + 1)
-        .bind(now()),
+        .bind(now())
+        .bind(m.fee_pct)
+        .bind(m.fee_flat),
     )
     .await?;
     tx.commit().await?;
@@ -346,7 +496,9 @@ pub async fn update_payment_method(
         .run(
             q(r#"
             UPDATE payment_methods SET name = $3, details = $4, surcharge_pct = $5,
-                                       surcharge_flat = $6, recommended = $7, on_invoices = $8
+                                       surcharge_flat = $6, recommended = $7, on_invoices = $8,
+                                       fee_pct = coalesce($9, fee_pct),
+                                       fee_flat = coalesce($10, fee_flat)
             WHERE id = $1 AND owner_id = $2
             "#)
             .bind(id)
@@ -356,7 +508,9 @@ pub async fn update_payment_method(
             .bind(m.surcharge_pct)
             .bind(m.surcharge_flat)
             .bind(input.recommended)
-            .bind(input.on_invoices),
+            .bind(input.on_invoices)
+            .bind(m.fee_pct)
+            .bind(m.fee_flat),
         )
         .await?;
     if changed == 0 {

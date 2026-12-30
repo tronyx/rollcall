@@ -150,6 +150,7 @@ async fn a_shop_is_shared_with_staff_and_viewers() {
         ),
         (Method::PUT, "/orders/email", json!({ "subject": "Hi" })),
         (Method::POST, "/payment-methods", json!({ "name": "Venmo" })),
+        (Method::PUT, "/orders/costs", json!({ "labor_per_hour": 1 })),
         (Method::DELETE, "/orders/etsy", json!(null)),
     ] {
         let (status, e) = call(&sam, method, path, Some(body)).await;
@@ -185,6 +186,19 @@ async fn a_shop_is_shared_with_staff_and_viewers() {
             json!({ "name": "Kim" }),
         ),
         (Method::POST, format!("/orders/{id}/archive"), json!(null)),
+        (
+            Method::PUT,
+            format!("/orders/{id}/costs"),
+            json!({ "labor_minutes": 5 }),
+        ),
+        (
+            Method::PUT,
+            format!(
+                "/orders/{id}/payments/{}/fee",
+                paid["payments"][0]["id"].as_str().unwrap()
+            ),
+            json!({ "fee": 1 }),
+        ),
     ] {
         let (status, e) = call(&val, method, &path, Some(body)).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{path}: {e}");

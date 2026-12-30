@@ -37,6 +37,42 @@ describe('describeEntry', () => {
 			'Tax rate: Austin, TX 8.25% → Austin, TX 8.5%'
 		]);
 	});
+	it('says what an order cost', () => {
+		const d = describeEntry(
+			entry({
+				changes: {
+					costs: [
+						[],
+						[
+							{ label: 'Box', amount: 1 },
+							{ label: 'Postage', amount: 6 }
+						]
+					],
+					labor_minutes: [null, 25],
+					labor_rate: [null, 20]
+				}
+			}),
+			'USD'
+		);
+		expect(d.lines).toEqual([
+			'Costs: none → Box $1.00, Postage $6.00',
+			'Minutes of your time: 25',
+			'Your time, per hour: $20.00'
+		]);
+	});
+	it("says a payment's fee, and a corrected one", () => {
+		const payment = { entity: 'payment', entity_id: 'p1' };
+		const made = { kind: [null, 'payment'], amount: [null, 25], fee: [null, 1.03] };
+		expect(describeEntry(entry({ ...payment, action: 'created', changes: made }), 'USD')).toEqual({
+			title: 'Payment',
+			lines: ['$25.00', 'Fee: $1.03']
+		});
+		const fixed = { fee: [1.03, null], amount: [25, 25] };
+		expect(describeEntry(entry({ ...payment, changes: fixed }), 'USD')).toEqual({
+			title: 'Payment fee changed',
+			lines: ['$1.03 → not known, on $25.00']
+		});
+	});
 	it('says what changed on an order, field by field', () => {
 		const d = describeEntry(
 			entry({

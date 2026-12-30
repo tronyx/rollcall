@@ -2244,7 +2244,7 @@
             "type": "array"
           },
           "orders": {
-            "description": "Their orders in full: items, payments and prints, oldest first.",
+            "description": "Their orders in full: items, payments and prints, oldest first. What\nthey cost you, and made you, is left out.",
             "items": {
               "$ref": "#/components/schemas/Order"
             },
@@ -6987,6 +6987,14 @@
             "format": "double",
             "type": "number"
           },
+          "fee": {
+            "description": "What was kept of it. Left out, it's worked out from the payment\nmethod of that name. A refund has none.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "kind": {
             "$ref": "#/components/schemas/PaymentKind",
             "description": "A payment unless it says `refund`."
@@ -7023,6 +7031,21 @@
           "details": {
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "fee_flat": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "fee_pct": {
+            "description": "Left out, a saved method keeps its own.",
+            "format": "double",
+            "type": [
+              "number",
               "null"
             ]
           },
@@ -7697,6 +7720,13 @@
               "null"
             ]
           },
+          "costs": {
+            "description": "What else it cost, such as packaging or postage.",
+            "items": {
+              "$ref": "#/components/schemas/OrderCost"
+            },
+            "type": "array"
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
@@ -7760,6 +7790,11 @@
               "null"
             ]
           },
+          "fees": {
+            "description": "What its payments cost to take: their fees added up, without the\nvoided ones.",
+            "format": "double",
+            "type": "number"
+          },
           "grams": {
             "description": "The filament (in grams) the linked prints took.",
             "format": "double",
@@ -7789,6 +7824,26 @@
               "$ref": "#/components/schemas/OrderLine"
             },
             "type": "array"
+          },
+          "labor_cost": {
+            "description": "What that time comes to; 0 without a rate.",
+            "format": "double",
+            "type": "number"
+          },
+          "labor_minutes": {
+            "description": "The minutes it took you, and what an hour of it counts for.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "labor_rate": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "net_total": {
             "description": "What the order comes to now: total - credited.",
@@ -7836,7 +7891,7 @@
             "type": "integer"
           },
           "profit": {
-            "description": "subtotal - discount - cost: what the order makes before shipping\nand tax, which pass through. None without a cost.",
+            "description": "subtotal - discount - cost - fees - costs - labor_cost: what the\norder makes before the shipping charged and tax. None without a cost.",
             "format": "double",
             "type": [
               "number",
@@ -7928,6 +7983,7 @@
           "billing_address_id",
           "carrier",
           "cost",
+          "costs",
           "created_at",
           "credited",
           "credits",
@@ -7940,11 +7996,15 @@
           "due_date",
           "events",
           "external_ref",
+          "fees",
           "grams",
           "id",
           "invoice_note",
           "invoice_number",
           "items",
+          "labor_cost",
+          "labor_minutes",
+          "labor_rate",
           "net_total",
           "notes",
           "number",
@@ -7998,6 +8058,23 @@
           "orders",
           "to_print_pieces",
           "views"
+        ],
+        "type": "object"
+      },
+      "OrderCost": {
+        "description": "Something an order cost besides its prints: packaging, or postage.",
+        "properties": {
+          "amount": {
+            "format": "double",
+            "type": "number"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "amount"
         ],
         "type": "object"
       },
@@ -9117,6 +9194,14 @@
             "format": "double",
             "type": "number"
           },
+          "fee": {
+            "description": "What was kept of it, such as by a card processor. None when nothing\nsays.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "id": {
             "format": "uuid",
             "type": "string"
@@ -9159,6 +9244,7 @@
         },
         "required": [
           "amount",
+          "fee",
           "id",
           "kind",
           "method",
@@ -9186,6 +9272,15 @@
               "string",
               "null"
             ]
+          },
+          "fee_flat": {
+            "format": "double",
+            "type": "number"
+          },
+          "fee_pct": {
+            "description": "What being paid this way costs you: a percent of the payment, plus a\nfixed amount in the order's currency. Never on an invoice.",
+            "format": "double",
+            "type": "number"
           },
           "id": {
             "format": "uuid",
@@ -9215,6 +9310,8 @@
         },
         "required": [
           "details",
+          "fee_flat",
+          "fee_pct",
           "id",
           "name",
           "on_invoices",
@@ -12279,6 +12376,35 @@
         ],
         "type": "object"
       },
+      "SetOrderCosts": {
+        "description": "`PUT /api/orders/{id}/costs`: all of them, in place of what was there.",
+        "properties": {
+          "costs": {
+            "description": "At most 20.",
+            "items": {
+              "$ref": "#/components/schemas/OrderCost"
+            },
+            "type": "array"
+          },
+          "labor_minutes": {
+            "description": "The minutes it took you; null when it isn't counted.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "labor_rate": {
+            "description": "What an hour counts for, in the order's currency. Left out, the\norder keeps its own, or takes your usual one when it has none and is\nin your currency.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "SetOrderStatus": {
         "description": "`POST /api/orders/{id}/status`.",
         "properties": {
@@ -12321,6 +12447,20 @@
         "required": [
           "password"
         ],
+        "type": "object"
+      },
+      "SetPaymentFee": {
+        "description": "`PUT /api/orders/{id}/payments/{payment_id}/fee`.",
+        "properties": {
+          "fee": {
+            "description": "At most the payment; null when it isn't known.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
         "type": "object"
       },
       "SetPrintModel": {
@@ -12521,6 +12661,20 @@
           "owner_name",
           "role"
         ],
+        "type": "object"
+      },
+      "ShopCosts": {
+        "description": "`GET`, `PUT /api/orders/costs`: what the shop's orders cost to begin with.",
+        "properties": {
+          "labor_per_hour": {
+            "description": "What an hour of your time counts for, in your currency. None leaves\nyour time out.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
         "type": "object"
       },
       "ShopInvitation": {
@@ -23769,6 +23923,87 @@
         ]
       }
     },
+    "/api/orders/costs": {
+      "get": {
+        "operationId": "orders_get_shop_costs",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShopCosts"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "What an hour of your time counts for on the shop's orders",
+        "tags": [
+          "Orders"
+        ]
+      },
+      "put": {
+        "description": "For the orders whose time is filled in from now on. Each keeps the rate it had.",
+        "operationId": "orders_put_shop_costs",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShopCosts"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShopCosts"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Change what an hour of your time counts for",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
     "/api/orders/email": {
       "get": {
         "operationId": "orders_get_email_settings",
@@ -25489,6 +25724,63 @@
         ]
       }
     },
+    "/api/orders/{id}/costs": {
+      "put": {
+        "operationId": "orders_set_costs",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetOrderCosts"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Set what an order cost besides its prints: packaging, postage, your time",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
     "/api/orders/{id}/credits": {
       "post": {
         "description": "Items (how many of each) and the shipping, an amount, or tax alone, with its tax worked out from the order's copied rate (estimated when the order's tax was typed). The credit's money is paid back as a refund in the same step unless `refund` is false. The order's total stays as invoiced: `net_total` is what it comes to now.",
@@ -26400,6 +26692,72 @@
           }
         ],
         "summary": "Record money paid toward an order",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/{id}/payments/{payment_id}/fee": {
+      "put": {
+        "operationId": "orders_set_payment_fee",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "payment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetPaymentFee"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Set what was kept of a payment, such as by a card processor",
         "tags": [
           "Orders"
         ]

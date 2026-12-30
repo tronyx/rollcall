@@ -16,6 +16,7 @@ mod auth;
 mod backups;
 mod bambu_pinning;
 mod care;
+mod costs;
 mod credits;
 mod dialing;
 mod discovery;

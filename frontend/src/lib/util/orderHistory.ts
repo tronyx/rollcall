@@ -27,7 +27,10 @@ const FIELDS: Record<string, string> = {
 	tracking: 'Tracking number',
 	notes: 'Notes',
 	invoice_note: 'Invoice note',
-	items: 'Items'
+	items: 'Items',
+	costs: 'Costs',
+	labor_minutes: 'Minutes of your time',
+	labor_rate: 'Your time, per hour'
 };
 /** The customer's details an order keeps, as its history names them. */
 const DETAILS: Record<string, string> = {
@@ -44,7 +47,7 @@ const DETAILS: Record<string, string> = {
 	country: 'Country',
 	billing: 'Billing address'
 };
-const MONEY = new Set(['discount', 'shipping', 'tax', 'tax_included']);
+const MONEY = new Set(['discount', 'shipping', 'tax', 'tax_included', 'labor_rate']);
 const TAX_MODES: Record<string, string> = { manual: 'Typed', rate: 'Rate', untaxed: 'No tax' };
 const DATES = new Set(['ordered_on', 'due_date']);
 /** Ids that say nothing on their own: only that they changed. */
@@ -73,6 +76,12 @@ function before(e: HistoryEntry, field: string): unknown {
 	return ((e.changes ?? {}) as Record<string, Pair>)[field]?.[0] ?? null;
 }
 
+/** An order's costs as "Box $1.00, Postage $6.00". */
+function costList(v: unknown, currency: string): string {
+	const all = (Array.isArray(v) ? v : []) as { label: string; amount: number }[];
+	return all.map((c) => `${c.label} ${money(c.amount, currency)}`).join(', ') || 'none';
+}
+
 /** One changed order field, as "Shipping: $5.00 → $7.50". */
 function fieldLine(field: string, [b, a]: Pair, currency: string): string | null {
 	const label = FIELDS[field];
@@ -81,6 +90,7 @@ function fieldLine(field: string, [b, a]: Pair, currency: string): string | null
 		const n = (v: unknown) => (Array.isArray(v) ? v.length : 0);
 		return n(b) === n(a) ? 'Items changed' : `Items: ${n(b)} → ${n(a)}`;
 	}
+	if (field === 'costs') return `${label}: ${costList(b, currency)} → ${costList(a, currency)}`;
 	if (IDS.has(field)) return `${label} changed`;
 	if (b === null) return `${label}: ${shown(field, a, currency)}`;
 	return `${label}: ${shown(field, b, currency)} → ${shown(field, a, currency)}`;
@@ -129,11 +139,20 @@ export function describeEntry(
 					paymentLine(before(e, 'amount'), before(e, 'method'), before(e, 'paid_on'), currency)
 				]
 			};
+		const fee = (v: unknown) => (v === null ? 'not known' : money(Number(v), currency));
+		if (e.action === 'changed')
+			return {
+				title: 'Payment fee changed',
+				lines: [
+					`${fee(before(e, 'fee'))} → ${fee(after(e, 'fee'))}, on ${money(Number(after(e, 'amount')), currency)}`
+				]
+			};
 		const lines = [
 			paymentLine(after(e, 'amount'), after(e, 'method'), after(e, 'paid_on'), currency)
 		];
 		const note = after(e, 'note');
 		if (note) lines.push(String(note));
+		if (after(e, 'fee') !== null) lines.push(`Fee: ${fee(after(e, 'fee'))}`);
 		return { title: what, lines };
 	}
 	const item = String(after(e, 'item') ?? '');

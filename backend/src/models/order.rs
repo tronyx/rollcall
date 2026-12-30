@@ -229,7 +229,8 @@ pub struct NewCustomer {
 pub struct CustomerData {
     pub exported_at: DateTime<Utc>,
     pub customer: Customer,
-    /// Their orders in full: items, payments and prints, oldest first.
+    /// Their orders in full: items, payments and prints, oldest first. What
+    /// they cost you, and made you, is left out.
     pub orders: Vec<Order>,
     /// What happened to them and their orders, newest first.
     pub history: Vec<HistoryEntry>,
@@ -479,8 +480,18 @@ pub struct Order {
     /// What the linked prints cost in filament and electricity, in the
     /// order's currency; None until a print is linked.
     pub cost: Option<Decimal>,
-    /// subtotal - discount - cost: what the order makes before shipping
-    /// and tax, which pass through. None without a cost.
+    /// What its payments cost to take: their fees added up, without the
+    /// voided ones.
+    pub fees: Decimal,
+    /// What else it cost, such as packaging or postage.
+    pub costs: Vec<OrderCost>,
+    /// The minutes it took you, and what an hour of it counts for.
+    pub labor_minutes: Option<i32>,
+    pub labor_rate: Option<Decimal>,
+    /// What that time comes to; 0 without a rate.
+    pub labor_cost: Decimal,
+    /// subtotal - discount - cost - fees - costs - labor_cost: what the
+    /// order makes before the shipping charged and tax. None without a cost.
     pub profit: Option<Decimal>,
     /// Its status changes, oldest first. Only on `GET /api/orders/{id}`.
     pub events: Vec<OrderEvent>,
@@ -513,6 +524,46 @@ pub struct Payment {
     pub voided_at: Option<DateTime<Utc>>,
     /// Who voided it.
     pub voided_by: Option<String>,
+    /// What was kept of it, such as by a card processor. None when nothing
+    /// says.
+    pub fee: Option<Decimal>,
+}
+
+/// Something an order cost besides its prints: packaging, or postage.
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema, sqlx::FromRow)]
+pub struct OrderCost {
+    pub label: String,
+    #[sqlx(try_from = "crate::db::Dec")]
+    pub amount: Decimal,
+}
+
+/// `PUT /api/orders/{id}/costs`: all of them, in place of what was there.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct SetOrderCosts {
+    /// At most 20.
+    #[serde(default)]
+    pub costs: Vec<OrderCost>,
+    /// The minutes it took you; null when it isn't counted.
+    pub labor_minutes: Option<i32>,
+    /// What an hour counts for, in the order's currency. Left out, the
+    /// order keeps its own, or takes your usual one when it has none and is
+    /// in your currency.
+    pub labor_rate: Option<Decimal>,
+}
+
+/// `PUT /api/orders/{id}/payments/{payment_id}/fee`.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct SetPaymentFee {
+    /// At most the payment; null when it isn't known.
+    pub fee: Option<Decimal>,
+}
+
+/// `GET`, `PUT /api/orders/costs`: what the shop's orders cost to begin with.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct ShopCosts {
+    /// What an hour of your time counts for, in your currency. None leaves
+    /// your time out.
+    pub labor_per_hour: Option<Decimal>,
 }
 
 /// A credit note: some of an order taken back, with its tax. Amounts are
@@ -617,6 +668,9 @@ pub struct NewPayment {
     /// already tomorrow in the evening in America.
     pub paid_on: Option<NaiveDate>,
     pub note: Option<String>,
+    /// What was kept of it. Left out, it's worked out from the payment
+    /// method of that name. A refund has none.
+    pub fee: Option<Decimal>,
 }
 
 /// A way you take payment, listed on your invoices.
@@ -633,6 +687,12 @@ pub struct PaymentMethod {
     pub surcharge_pct: Decimal,
     #[sqlx(try_from = "crate::db::Dec")]
     pub surcharge_flat: Decimal,
+    /// What being paid this way costs you: a percent of the payment, plus a
+    /// fixed amount in the order's currency. Never on an invoice.
+    #[sqlx(try_from = "crate::db::Dec")]
+    pub fee_pct: Decimal,
+    #[sqlx(try_from = "crate::db::Dec")]
+    pub fee_flat: Decimal,
     /// Marked as the way you'd rather be paid.
     pub recommended: bool,
     /// Listed on invoices and quotes.
@@ -648,6 +708,9 @@ pub struct NewPaymentMethod {
     pub surcharge_pct: Decimal,
     #[serde(default)]
     pub surcharge_flat: Decimal,
+    /// Left out, a saved method keeps its own.
+    pub fee_pct: Option<Decimal>,
+    pub fee_flat: Option<Decimal>,
     #[serde(default)]
     pub recommended: bool,
     #[serde(default = "yes")]
