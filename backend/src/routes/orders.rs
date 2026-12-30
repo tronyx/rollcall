@@ -2112,7 +2112,7 @@ async fn quote_links_enabled(
     post,
     path = "/orders/{id}/quote-link",
     summary = "Make a link for a quote's customer to look at it and accept it",
-    description = "In place of the link it had. It works until the quote's last day, or for 30 \
+    description = "In place of the link it had. It works until the quote's last day (a year at most), or for 30 \
                    days, and only while the quote says what it says now. The token is shown only \
                    here. 409 when the order isn't at `version` any more.",
     request_body = NewQuoteLink,
