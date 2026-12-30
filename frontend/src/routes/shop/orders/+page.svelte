@@ -3,6 +3,7 @@
 	import LoadMore from '#lib/components/LoadMore.svelte';
 	import TellCustomer from '#lib/components/shop/TellCustomer.svelte';
 	import { sendAll } from '#lib/util/statusEmail.ts';
+	import AddTracking from '#lib/components/shop/AddTracking.svelte';
 	import OrderImportDialog from '#lib/components/shop/OrderImportDialog.svelte';
 	import ShipSeveral from '#lib/components/shop/ShipSeveral.svelte';
 	import PageTitle from '#lib/components/PageTitle.svelte';
@@ -13,6 +14,7 @@
 	import { canWorkShop, prefs } from '#lib/state/prefs.svelte.ts';
 	import { customerName } from '#lib/util/customers.ts';
 	import { dateOnly, money } from '#lib/util/format.ts';
+	import type { Shipment } from '#lib/util/labels.ts';
 	import {
 		FIRST_VIEW,
 		nextStep,
@@ -194,6 +196,10 @@
 	);
 	let shippingNow = $state(false);
 	let importing = $state(false);
+	let addingTracking = $state(false);
+	/** The orders whose labels were read from Pirate Ship's files, on
+	 * whichever tab they are. */
+	let labelled = $state.raw<{ orders: Order[]; labels: Record<string, Shipment> } | null>(null);
 	let telling = $state<TellCustomer>();
 
 	function itemsLine(o: Order): string {
@@ -214,6 +220,9 @@
 		{#if canWorkShop()}
 			<button type="button" class="btn-outline" data-write onclick={() => (importing = true)}>
 				Import
+			</button>
+			<button type="button" class="btn-outline" data-write onclick={() => (addingTracking = true)}>
+				Add tracking
 			</button>
 			<a href={resolve('/shop/orders/[id]', { id: 'new' })} class="btn-primary" data-write>
 				+ New order
@@ -328,6 +337,26 @@
 		{/if}
 	</div>
 
+	{#if actionError}
+		<div class="mb-3"><Notice kind="error">{actionError}</Notice></div>
+	{/if}
+	{#if labelled}
+		{#key labelled}
+			<ShipSeveral
+				orders={labelled.orders}
+				labels={labelled.labels}
+				ondone={(problem) => {
+					actionError = problem;
+					refresh();
+				}}
+				onclose={() => {
+					labelled = null;
+					selected = [];
+				}}
+			/>
+		{/key}
+	{/if}
+
 	{#if !board.orders}
 		<div class="card py-10 text-center">
 			<p class="font-semibold">No orders yet</p>
@@ -340,9 +369,6 @@
 	{:else if !shown.length}
 		<p class="py-8 text-center text-slate-500 dark:text-slate-400">No orders here.</p>
 	{:else}
-		{#if actionError}
-			<div class="mb-3"><Notice kind="error">{actionError}</Notice></div>
-		{/if}
 		{#if picked.length && canWorkShop()}
 			<div
 				class="sticky top-2 z-10 mb-3 flex flex-wrap items-center gap-3 rounded-lg bg-accent-50 px-3 py-2 text-sm ring-1 ring-accent-200 dark:bg-accent-950/60 dark:ring-accent-800"
@@ -388,7 +414,7 @@
 				{/if}
 			</div>
 		{/if}
-		{#if shippingNow && shippable}
+		{#if shippingNow && shippable && !labelled}
 			<ShipSeveral
 				orders={picked}
 				ondone={(problem) => {
@@ -588,4 +614,8 @@
 
 {#if canWorkShop()}
 	<OrderImportDialog bind:open={importing} onimported={refresh} />
+	<AddTracking
+		bind:open={addingTracking}
+		onready={(orders, labels) => (labelled = { orders, labels })}
+	/>
 {/if}

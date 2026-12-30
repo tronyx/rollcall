@@ -59,8 +59,8 @@ describe('shipping several orders', () => {
 		expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Mark 2 shipped' }));
 		expect(api.shipOrder).not.toHaveBeenCalled();
 		await user.click(screen.getByRole('button', { name: 'Mark 2 shipped' }));
-		expect(api.shipOrder).toHaveBeenCalledWith('o7', 'USPS', '9400111');
-		expect(api.shipOrder).toHaveBeenCalledWith('o8', 'USPS', '9400222');
+		expect(api.shipOrder).toHaveBeenCalledWith('o7', 'USPS', '9400111', undefined);
+		expect(api.shipOrder).toHaveBeenCalledWith('o8', 'USPS', '9400222', undefined);
 		expect(ondone).toHaveBeenCalled();
 		expect(onclose).toHaveBeenCalled();
 	});
@@ -102,6 +102,38 @@ describe('shipping several orders', () => {
 			expect.objectContaining({ to: 'c7@example.com', kind: 'shipped' })
 		);
 		expect(ondone).toHaveBeenCalledWith(expect.stringMatching(/the email for #7 didn’t go/));
+	});
+
+	it('gives each order its own label’s carrier, number and cost', async () => {
+		api.shipOrder.mockClear();
+		const at = (n: number, over: object = {}) =>
+			({ ...order(n), currency: 'USD', postage: null, ...over }) as Order;
+		const onclose = vi.fn();
+		render(Ship, {
+			orders: [at(7), at(8, { postage: 4 })],
+			labels: {
+				o7: { carrier: 'UPS', tracking: '1Z7', postage: 6.26 },
+				o8: { carrier: 'USPS', tracking: '9408', postage: 5 }
+			},
+			ondone: () => {},
+			onclose
+		});
+		const user = userEvent.setup();
+		expect(screen.queryByLabelText('Carrier, for all')).toBeNull();
+		expect(screen.queryByText(/Buy labels/)).toBeNull();
+		expect(screen.getByText(/Postage you paid: \$6\.26/)).toBeTruthy();
+		expect(screen.getByText(/Keeps its postage of \$4\.00/)).toBeTruthy();
+		await user.type(screen.getByLabelText('Carrier for #8'), ' Ground');
+		// The second one fails: only it is left, and tried again.
+		api.shipOrder.mockResolvedValueOnce({}).mockRejectedValueOnce(new Error('no'));
+		await user.click(screen.getByRole('button', { name: 'Mark 2 shipped' }));
+		expect(api.shipOrder).toHaveBeenNthCalledWith(1, 'o7', 'UPS', '1Z7', 6.26);
+		expect(screen.getByRole('alert').textContent).toMatch(/1 shipped, then #8 wasn’t/);
+		expect(onclose).not.toHaveBeenCalled();
+		await user.click(screen.getByRole('button', { name: 'Mark 1 shipped' }));
+		expect(api.shipOrder).toHaveBeenCalledTimes(3);
+		expect(api.shipOrder).toHaveBeenLastCalledWith('o8', 'USPS Ground', '9408', 5);
+		expect(onclose).toHaveBeenCalled();
 	});
 
 	it('copies an address for the label', async () => {

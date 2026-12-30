@@ -760,12 +760,13 @@ pub async fn set_status(
     status: OrderStatus,
     note: Option<&str>,
 ) -> AppResult<Order> {
-    ship(pool, by, id, status, note, None, None).await
+    ship(pool, by, id, status, note, None, None, None).await
 }
 
 /// Moves the order on, and when it's shipped, with the carrier and
 /// tracking number it went with: each left out is kept, and a blank one
-/// cleared.
+/// cleared. What its label cost is its postage, unless it has one.
+#[allow(clippy::too_many_arguments)]
 pub async fn ship(
     pool: &Db,
     by: By,
@@ -774,14 +775,18 @@ pub async fn ship(
     note: Option<&str>,
     carrier: Option<&str>,
     tracking: Option<&str>,
+    postage: Option<Decimal>,
 ) -> AppResult<Order> {
     let me = by.shop;
     let note = text(note, "a note", 2000)?;
-    if (carrier.is_some() || tracking.is_some()) && status != OrderStatus::Shipped {
+    if (carrier.is_some() || tracking.is_some() || postage.is_some())
+        && status != OrderStatus::Shipped
+    {
         return Err(AppError::BadRequest(
-            "a carrier and tracking number go with shipped".into(),
+            "a carrier, tracking number and postage go with shipped".into(),
         ));
     }
+    let postage = postage.map(|p| money(p, "postage")).transpose()?;
     let carrier = carrier
         .map(|c| text(Some(c), "the carrier", 100))
         .transpose()?;
@@ -818,6 +823,9 @@ pub async fn ship(
         if !changes.is_empty() {
             history::record(&mut tx, by, "order", id, Some(id), "changed", changes).await?;
         }
+    }
+    if let Some(postage) = postage {
+        super::costs::postage_paid(&mut tx, by, id, postage).await?;
     }
     if before != status || note.is_some() {
         let was = history::snapshot(&mut tx, id).await?;

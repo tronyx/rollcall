@@ -184,6 +184,25 @@ pub async fn set_costs(pool: &Db, by: By, id: Uuid, input: &SetOrderCosts) -> Ap
     get(pool, me, id).await
 }
 
+/// Keeps what an order's label cost as its postage, unless it has one.
+/// The order is locked already.
+pub(super) async fn postage_paid(tx: &mut Tx, by: By, id: Uuid, postage: Decimal) -> AppResult<()> {
+    let has: Option<Dec> = tx
+        .scalar(q("SELECT postage FROM orders WHERE id = $1").bind(id))
+        .await?;
+    if has.is_some() {
+        return Ok(());
+    }
+    tx.run(
+        q("UPDATE orders SET postage = $2 WHERE id = $1")
+            .bind(id)
+            .bind(postage),
+    )
+    .await?;
+    let changes = history::change("postage", Value::Null, history::num(postage));
+    history::record(tx, by, "order", id, Some(id), "changed", changes).await
+}
+
 /// What an hour counts for on an order whose time is so many minutes: the
 /// rate it has, else your usual one, which later changes to it don't follow.
 /// In another currency than yours, that one means nothing.
