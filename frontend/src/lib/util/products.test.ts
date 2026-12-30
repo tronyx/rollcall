@@ -39,6 +39,8 @@ const product = (over: Record<string, unknown> = {}) =>
 		plates: 1,
 		pieces_per_plate: 6,
 		currency: 'USD',
+		packaging: 0.75,
+		labor_minutes: 2.5,
 		notes: null,
 		archived_at: null,
 		created_at: '2026-12-01T10:00:00Z',
@@ -77,6 +79,8 @@ describe('products', () => {
 			plates: 1,
 			pieces_per_plate: 6,
 			currency: 'USD',
+			packaging: 0.75,
+			labor_minutes: 2.5,
 			notes: null,
 			version: 3,
 			options: [
@@ -219,7 +223,8 @@ describe('products', () => {
 			filament_id: 'f1',
 			plates: 1,
 			pieces_per_plate: 6,
-			price: 4.5
+			price: 4.5,
+			minutes: 3.33
 		});
 		expect(productFromSearch(search, 'USD')).toMatchObject({
 			name: 'Dragon & egg',
@@ -227,11 +232,14 @@ describe('products', () => {
 			plates: 1,
 			pieces_per_plate: 6,
 			currency: 'USD',
+			labor_minutes: 3.33,
 			options: [{ filament_id: 'f1', price: 4.5 }]
 		});
 		expect(productFromSearch('', 'USD')).toEqual(blankProduct('USD'));
 		// Nonsense in the address is left out.
-		expect(productFromSearch('?plates=-3&pieces=x&price=no', 'USD')).toEqual(blankProduct('USD'));
+		expect(productFromSearch('?plates=-3&pieces=x&price=no&minutes=no', 'USD')).toEqual(
+			blankProduct('USD')
+		);
 	});
 
 	it('says what is still needed before it is saved', () => {

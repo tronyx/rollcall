@@ -743,6 +743,7 @@ fn leave_out_costs(o: &mut Order) {
     o.fees = Decimal::ZERO;
     o.costs.clear();
     o.postage = None;
+    o.costs_from_products = false;
     o.labor_minutes = None;
     o.labor_rate = None;
     o.labor_cost = Decimal::ZERO;

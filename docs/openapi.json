@@ -7164,6 +7164,14 @@
               "null"
             ]
           },
+          "labor_minutes": {
+            "description": "The minutes of your time one piece takes, such as 2.5. A new order\nstarts from them.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "model_id": {
             "format": "uuid",
             "type": [
@@ -7186,6 +7194,14 @@
               "$ref": "#/components/schemas/NewProductOption"
             },
             "type": "array"
+          },
+          "packaging": {
+            "description": "What packing one piece costs you. A new order starts from it.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "pieces_per_plate": {
             "description": "More than 1 only when a piece is printed on one plate.",
@@ -7727,6 +7743,10 @@
             },
             "type": "array"
           },
+          "costs_from_products": {
+            "description": "Whether `costs` and the time still follow the products of its items:\nworked out again when those change, until you set them yourself.",
+            "type": "boolean"
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
@@ -7992,6 +8012,7 @@
           "carrier",
           "cost",
           "costs",
+          "costs_from_products",
           "created_at",
           "credited",
           "credits",
@@ -10705,6 +10726,14 @@
             "format": "uuid",
             "type": "string"
           },
+          "labor_minutes": {
+            "description": "The minutes of your time one piece takes.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "model_id": {
             "format": "uuid",
             "type": [
@@ -10739,6 +10768,14 @@
             "format": "int64",
             "type": "integer"
           },
+          "packaging": {
+            "description": "What packing one piece costs you, in its currency.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "pieces_per_plate": {
             "description": "How many pieces one plate makes.",
             "format": "int32",
@@ -10764,12 +10801,14 @@
           "created_at",
           "currency",
           "id",
+          "labor_minutes",
           "model_id",
           "model_name",
           "name",
           "notes",
           "options",
           "order_count",
+          "packaging",
           "pieces_per_plate",
           "plates",
           "updated_at",

@@ -172,6 +172,12 @@
 						</div>
 					{/if}
 				</dl>
+				{#if order.costs_from_products && (costs.length || order.labor_minutes != null)}
+					<p class="mt-2 {hint}">
+						Packaging and time come from the products, and follow the items until you change them
+						here.
+					</p>
+				{/if}
 			{/if}
 			{#if write}
 				<button type="button" class="btn-add {any ? 'mt-3' : ''}" onclick={start}>

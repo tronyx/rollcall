@@ -181,6 +181,11 @@ pub(super) async fn write(
     } else {
         history::snapshot(tx, id).await?
     };
+    let sold = if created {
+        None
+    } else {
+        Some(costs::sold(tx, id).await?)
+    };
     let held = if created {
         None
     } else {
@@ -486,7 +491,8 @@ pub(super) async fn write(
     details::keep(tx, id, &before).await?;
     invoice_numbers::give(tx, by.shop, id).await?;
     credits::still_held(tx, id, held).await?;
-    let changes = history::diff(&before, &history::snapshot(tx, id).await?);
+    let mut changes = history::diff(&before, &history::snapshot(tx, id).await?);
+    changes.extend(costs::from_products(tx, me, id, sold).await?);
     if created || !changes.is_empty() {
         let action = if created { "created" } else { "changed" };
         history::record(tx, by, "order", id, Some(id), action, changes).await?;

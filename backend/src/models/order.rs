@@ -491,6 +491,9 @@ pub struct Order {
     /// The minutes it took you, and what an hour of it counts for.
     pub labor_minutes: Option<i32>,
     pub labor_rate: Option<Decimal>,
+    /// Whether `costs` and the time still follow the products of its items:
+    /// worked out again when those change, until you set them yourself.
+    pub costs_from_products: bool,
     /// What that time comes to; 0 without a rate.
     pub labor_cost: Decimal,
     /// subtotal - discount - cost - fees - costs - labor_cost: what the

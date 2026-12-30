@@ -52,6 +52,7 @@ struct OrderRow {
     labor_minutes: Option<i32>,
     #[sqlx(try_from = "OptDec")]
     labor_rate: Option<Decimal>,
+    costs_from_products: Option<bool>,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
     version: i32,
@@ -217,7 +218,7 @@ pub(super) async fn load(pool: &Db, me: Uuid, only: &[Uuid]) -> AppResult<Vec<Or
                o.external_ref, o.currency, o.discount, o.shipping, o.tax, o.tax_included,
                o.tax_mode, o.tax_collected_by, o.ordered_on,
                o.due_date, o.delivery_method, o.paid_at, o.shipped_at, o.archived_at, o.carrier, o.tracking, o.notes,
-               o.invoice_note, o.postage, o.labor_minutes, o.labor_rate, o.created_at, o.updated_at, o.version
+               o.invoice_note, o.postage, o.labor_minutes, o.labor_rate, o.costs_from_products, o.created_at, o.updated_at, o.version
         FROM orders o
         LEFT JOIN customers c ON c.id = o.customer_id
         WHERE o.owner_id = $1 AND {ORDERS}
@@ -586,6 +587,7 @@ pub(super) async fn load(pool: &Db, me: Uuid, only: &[Uuid]) -> AppResult<Vec<Or
             labor_minutes: r.labor_minutes,
             labor_rate: r.labor_rate,
             labor_cost,
+            costs_from_products: r.costs_from_products.unwrap_or(false),
             id: r.id,
             number: r.number,
             invoice_number: r.invoice_number,
