@@ -3,7 +3,13 @@
 	// customers are emailed as the orders move on, with the emails to look
 	// at first. Not there without a mail server.
 	import { api } from '#lib/api/client.ts';
-	import type { Customer, InvoiceEmailSettings, InvoiceSettings, Order } from '#lib/api/types.ts';
+	import type {
+		Customer,
+		InvoiceEmailSettings,
+		InvoiceSettings,
+		Order,
+		PaymentMethod
+	} from '#lib/api/types.ts';
 	import { orderName } from '#lib/util/orders.ts';
 	import { cantTell, statusEmail, type Ready, type StatusEmail } from '#lib/util/statusEmail.ts';
 
@@ -23,6 +29,7 @@
 	let look = $state(false);
 	let mail = $state<InvoiceEmailSettings | null>(null);
 	let brand = $state<InvoiceSettings>({});
+	let methods = $state<PaymentMethod[]>([]);
 	let customers = $state<Record<string, Customer>>({});
 	/** The customers asked for already, so each is asked for once. */
 	const asked = new Set<string>();
@@ -46,10 +53,12 @@
 	$effect(() => {
 		Promise.all([
 			api.invoiceEmailSettings(),
-			api.invoiceSettings().catch(() => ({}) as InvoiceSettings)
+			api.invoiceSettings().catch(() => ({}) as InvoiceSettings),
+			api.paymentMethods().catch(() => [])
 		])
-			.then(([m, b]) => {
+			.then(([m, b, w]) => {
 				brand = b;
+				methods = w;
 				mail = m;
 			})
 			.catch(() => {});
@@ -73,7 +82,9 @@
 		if (!m?.server_ready) return [];
 		return orders.flatMap((o) => {
 			const c = of(o);
-			return c && !cantTell(o, c) ? [{ order: o, email: statusEmail(kind, o, c, m, brand) }] : [];
+			return c && !cantTell(o, c)
+				? [{ order: o, email: statusEmail(kind, o, c, m, brand, methods) }]
+				: [];
 		});
 	});
 	const left = $derived(

@@ -777,6 +777,30 @@ async fn payments_leave_a_balance() {
     .await;
     assert_eq!(status, StatusCode::OK, "{changed}");
     assert_eq!(changed["on_invoices"], false);
+    // Where to pay online: an https address, kept until it's emptied.
+    let path = format!("/payment-methods/{}", venmo["id"].as_str().unwrap());
+    let link = "https://paypal.me/maker/{amount}{currency}";
+    let named = |link: Value| json!({ "name": "PayPal", "link": link });
+    let (status, linked) = call(&app, Method::PUT, &path, Some(named(json!(link)))).await;
+    assert_eq!(status, StatusCode::OK, "{linked}");
+    assert_eq!(linked["link"], link);
+    for bad in [
+        "http://paypal.me/maker",
+        "javascript:alert(1)",
+        "paypal.me/maker",
+        "https:a",
+        "https://paypal.me/maker/{name}",
+        "https://{currency}.example.com/pay",
+        "https://user:pw@example.com/pay",
+        "https://paypal.me/the maker",
+    ] {
+        let (status, _) = call(&app, Method::PUT, &path, Some(named(json!(bad)))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
+    }
+    let (_, kept) = call(&app, Method::PUT, &path, Some(json!({ "name": "PayPal" }))).await;
+    assert_eq!(kept["link"], link);
+    let (_, emptied) = call(&app, Method::PUT, &path, Some(named(json!("")))).await;
+    assert_eq!(emptied["link"], Value::Null);
     let (_, theirs) = call(&bob, Method::GET, "/payment-methods", None).await;
     assert_eq!(theirs, json!([]));
     let (status, _) = call(

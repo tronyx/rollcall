@@ -11,6 +11,7 @@ import {
 	surchargeOn,
 	surchargeText
 } from '#lib/util/orders.ts';
+import { qrPath } from '#lib/util/label.ts';
 import type { jsPDF } from 'jspdf';
 
 export type InvoiceParts = {
@@ -108,6 +109,49 @@ export function waysToPay(methods: PaymentMethod[]): PaymentMethod[] {
 	return methods
 		.filter((m) => m.on_invoices)
 		.sort((a, b) => Number(b.recommended) - Number(a.recommended));
+}
+
+/** `amount` as a payment page's address takes it: "25.00", or "2500" in a
+ * currency without cents. */
+function plainAmount(amount: number, currency: string): string {
+	let digits = 2;
+	try {
+		digits =
+			new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions()
+				.maximumFractionDigits ?? 2;
+	} catch {
+		// Not a currency it knows: two decimals.
+	}
+	return amount.toFixed(digits);
+}
+
+/** Where to pay `due` this way online, with any surcharge in the amount;
+ * null without a link. */
+export function payLink(
+	m: Pick<PaymentMethod, 'link' | 'surcharge_pct' | 'surcharge_flat'>,
+	due: number,
+	currency: string
+): string | null {
+	if (!m.link?.startsWith('https://') || !(due > 0)) return null;
+	return m.link
+		.replaceAll('{amount}', plainAmount(due + surchargeOn(m, due), currency))
+		.replaceAll('{currency}', currency);
+}
+
+/** The link an email gives: the first way to pay on the invoice that has
+ * one, so a recommended one leads. '' without one. */
+export function emailPayLink(order: Order, methods: PaymentMethod[]): string {
+	if (order.status === 'cancelled') return '';
+	for (const m of waysToPay(methods)) {
+		const link = payLink(m, invoiceAsks(order), order.currency);
+		if (link) return link;
+	}
+	return '';
+}
+
+/** A link as it's read, without the https://. */
+export function shownLink(link: string): string {
+	return link.replace(/^https:\/\//, '');
 }
 
 // The PDF's built-in fonts only have the Windows-1252 characters.
@@ -444,7 +488,26 @@ export async function invoicePdf({ order, brand, methods, tax }: InvoiceParts): 
 		y += 16;
 		for (const w of ways) {
 			const extra = surchargeOn(w, due);
-			room(extra > 0 ? 28 : 16);
+			const link = payLink(w, due, cur);
+			// Its QR code goes on the right, big enough for a phone to read.
+			const QR = 72;
+			room(link ? QR : extra > 0 ? 28 : 16);
+			const top = y - 9;
+			const edge = link ? right - QR - 16 : right;
+			if (link) {
+				const qr = qrPath(link, 0);
+				const unit = QR / qr.size;
+				doc.setFillColor(0, 0, 0);
+				for (const [, qx, qy, run] of qr.d.matchAll(/M(\d+) (\d+)h(\d+)/g))
+					doc.rect(
+						right - QR + Number(qx) * unit,
+						top + Number(qy) * unit,
+						Number(run) * unit,
+						unit,
+						'F'
+					);
+				doc.link(right - QR, top, QR, QR, { url: link });
+			}
 			font(10, 'bold');
 			ink('dark');
 			const name = pdfText(w.name + (w.recommended ? ' (recommended)' : ''));
@@ -453,7 +516,7 @@ export async function invoicePdf({ order, brand, methods, tax }: InvoiceParts): 
 				const nx = M + doc.getTextWidth(name);
 				font(10);
 				ink('mid');
-				y += write(` · ${w.details}`, nx, y, right - nx, 13) - 13;
+				y += write(` · ${w.details}`, nx, y, edge - nx, 13) - 13;
 			}
 			y += 13;
 			if (extra > 0) {
@@ -467,6 +530,13 @@ export async function invoicePdf({ order, brand, methods, tax }: InvoiceParts): 
 					y
 				);
 				y += 12;
+			}
+			if (link) {
+				font(9);
+				doc.setTextColor(29, 78, 216);
+				const h = write(shownLink(link), M, y, edge - M, 12);
+				doc.link(M, y - 9, edge - M, h, { url: link });
+				y = Math.max(y + h, top + QR + 24);
 			}
 			y += 3;
 		}

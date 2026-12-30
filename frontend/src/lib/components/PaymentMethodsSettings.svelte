@@ -5,7 +5,9 @@
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { NewPaymentMethod, PaymentMethod } from '#lib/api/types.ts';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
+	import { payLink } from '#lib/util/invoicePdf.ts';
 	import { feeText, surchargeText } from '#lib/util/orders.ts';
+	import { money } from '#lib/util/format.ts';
 	import { onMount } from 'svelte';
 	import Help from './Help.svelte';
 	const uid = $props.id();
@@ -20,10 +22,26 @@
 	let error = $state<string | null>(null);
 	let deleting = $state<string | null>(null);
 
+	/** The link as an invoice for 25 has it, while it has an amount in it. */
+	const example = $derived(
+		/\{(amount|currency)\}/.test(form.link ?? '')
+			? payLink(
+					{
+						link: form.link?.trim() ?? null,
+						surcharge_pct: Number(form.surcharge_pct) || 0,
+						surcharge_flat: Number(form.surcharge_flat) || 0
+					},
+					25,
+					currency
+				)
+			: null
+	);
+
 	function blank(): NewPaymentMethod {
 		return {
 			name: '',
 			details: '',
+			link: '',
 			surcharge_pct: 0,
 			surcharge_flat: 0,
 			fee_pct: 0,
@@ -53,6 +71,7 @@
 			? {
 					name: m.name,
 					details: m.details ?? '',
+					link: m.link ?? '',
 					surcharge_pct: m.surcharge_pct,
 					surcharge_flat: m.surcharge_flat,
 					fee_pct: m.fee_pct,
@@ -71,6 +90,8 @@
 		const body: NewPaymentMethod = {
 			...form,
 			details: form.details?.trim() || null,
+			// Empty takes a saved link off.
+			link: form.link?.trim() ?? '',
 			surcharge_pct: Number(form.surcharge_pct) || 0,
 			surcharge_flat: Number(form.surcharge_flat) || 0,
 			fee_pct: Number(form.fee_pct) || 0,
@@ -131,6 +152,32 @@
 				class="field mt-1 w-full"
 			/>
 		</label>
+		<div class="block sm:col-span-2">
+			<span class="flex items-center gap-1">
+				<label for="{uid}-payments-link" class="field-label">Payment link</label>
+				<Help id="payments.link" label="Payment link" />
+			</span>
+			<input
+				id="{uid}-payments-link"
+				type="text"
+				inputmode="url"
+				autocomplete="off"
+				spellcheck="false"
+				maxlength="500"
+				bind:value={form.link}
+				placeholder={'https://paypal.me/yourname/{amount}{currency}'}
+				aria-describedby={example ? `${uid}-payments-example` : undefined}
+				class="field mt-1 w-full"
+			/>
+			{#if example}
+				<p
+					id="{uid}-payments-example"
+					class="mt-1 text-xs break-all text-slate-600 dark:text-slate-300"
+				>
+					For {money(25, currency)}: {example}
+				</p>
+			{/if}
+		</div>
 		<div class="block">
 			<span class="flex items-center gap-1">
 				<label for="{uid}-payments-surcharge" class="field-label">Surcharge (%)</label>
@@ -257,6 +304,9 @@
 							{/if}
 						</span>
 					</div>
+					{#if m.link}
+						<p class="text-xs break-all text-slate-600 dark:text-slate-300">{m.link}</p>
+					{/if}
 					{#if m.details || surchargeText(m, currency) || feeText(m, currency)}
 						<p class="text-xs text-slate-600 dark:text-slate-300">
 							{[

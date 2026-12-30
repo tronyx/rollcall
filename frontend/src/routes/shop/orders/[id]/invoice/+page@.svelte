@@ -31,9 +31,12 @@
 		invoiceKind,
 		invoiceNumber,
 		invoicePdf,
+		payLink,
 		pdfBase64,
+		shownLink,
 		waysToPay
 	} from '#lib/util/invoicePdf.ts';
+	import { qrPath } from '#lib/util/label.ts';
 	import { onMount } from 'svelte';
 
 	let order = $state<Order | null>(null);
@@ -300,20 +303,47 @@
 				<ul class="mt-2 space-y-1">
 					{#each ways as m (m.id)}
 						{@const extra = surchargeOn(m, due)}
-						<li>
-							<span class="font-medium">{m.name}</span>{#if m.recommended}<span
-									class="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800"
+						{@const link = payLink(m, due, order.currency)}
+						<li
+							class={link ? 'flex break-inside-avoid items-start justify-between gap-4 py-2' : ''}
+						>
+							<div class="min-w-0">
+								<span class="font-medium">{m.name}</span>{#if m.recommended}<span
+										class="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800"
+									>
+										Recommended
+									</span>{/if}
+								{#if m.details}<span class="text-slate-600"> · {m.details}</span>{/if}
+								{#if extra > 0}
+									<span class="block text-xs text-slate-500">
+										{surchargeText(m, order.currency)}: adds {money(extra, order.currency)}, for {money(
+											due + extra,
+											order.currency
+										)} in all
+									</span>
+								{/if}
+								{#if link}
+									<a
+										href={link}
+										target="_blank"
+										rel="external noopener noreferrer"
+										class="block break-all text-blue-700 underline"
+									>
+										{shownLink(link)}
+									</a>
+								{/if}
+							</div>
+							{#if link}
+								{@const qr = qrPath(link, 0)}
+								<svg
+									viewBox="0 0 {qr.size} {qr.size}"
+									class="size-24 shrink-0"
+									shape-rendering="crispEdges"
+									role="img"
+									aria-label="QR code to pay with {m.name}"
 								>
-									Recommended
-								</span>{/if}
-							{#if m.details}<span class="text-slate-600"> · {m.details}</span>{/if}
-							{#if extra > 0}
-								<span class="block text-xs text-slate-500">
-									{surchargeText(m, order.currency)}: adds {money(extra, order.currency)}, for {money(
-										due + extra,
-										order.currency
-									)} in all
-								</span>
+									<path d={qr.d} fill="#000" />
+								</svg>
 							{/if}
 						</li>
 					{/each}

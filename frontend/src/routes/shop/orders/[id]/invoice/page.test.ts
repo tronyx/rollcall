@@ -121,6 +121,28 @@ describe('the invoice page', () => {
 		expect(within(bill).queryByText('4 High St')).toBeNull();
 	});
 
+	it('shows a payment link with its QR code', async () => {
+		fakeServer(({ path }) => {
+			if (path === '/orders/o1') return { status: 200, body: { ...order, total: 15, balance: 15 } };
+			if (path === '/payment-methods')
+				return [
+					{
+						id: 'm1',
+						name: 'PayPal',
+						on_invoices: true,
+						surcharge_pct: 0,
+						surcharge_flat: 0,
+						link: 'https://paypal.me/sams/{amount}{currency}'
+					}
+				];
+			return {};
+		});
+		render(Page);
+		const link = await screen.findByRole('link', { name: 'paypal.me/sams/15.00USD' });
+		expect(link.getAttribute('href')).toBe('https://paypal.me/sams/15.00USD');
+		expect(screen.getByRole('img', { name: 'QR code to pay with PayPal' })).toBeTruthy();
+	});
+
 	it('keeps a copy of the PDF it downloads', async () => {
 		const asked = fakeServer(({ method, path }) => {
 			if (method === 'POST' && path === '/orders/o1/documents') return { status: 201, body: {} };

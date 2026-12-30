@@ -906,6 +906,9 @@ pub struct PaymentMethod {
     pub name: String,
     /// What the customer needs to pay this way, such as a username.
     pub details: Option<String>,
+    /// Where to pay this way online, an https address. `{amount}` in it
+    /// stands for what's asked for and `{currency}` for the order's currency.
+    pub link: Option<String>,
     /// Added when paying this way: a percent of the amount, plus a fixed
     /// amount in the order's currency.
     #[sqlx(try_from = "crate::db::Dec")]
@@ -929,6 +932,8 @@ pub struct PaymentMethod {
 pub struct NewPaymentMethod {
     pub name: String,
     pub details: Option<String>,
+    /// Left out, a saved method keeps its own; empty takes it off.
+    pub link: Option<String>,
     #[serde(default)]
     pub surcharge_pct: Decimal,
     #[serde(default)]

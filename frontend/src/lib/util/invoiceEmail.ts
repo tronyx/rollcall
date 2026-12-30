@@ -5,11 +5,13 @@ import type {
 	EmailKind,
 	InvoiceEmailSettings,
 	InvoiceSettings,
-	Order
+	Order,
+	PaymentMethod
 } from '#lib/api/types.ts';
 import { money } from '#lib/util/format.ts';
 import { orderName } from '#lib/util/orders.ts';
 import {
+	emailPayLink,
 	invoiceDeposit,
 	invoiceDue,
 	invoiceKind,
@@ -19,10 +21,10 @@ import {
 
 export const DEFAULT_SUBJECT = '{Kind} {number} from {business}';
 export const DEFAULT_MESSAGE =
-	'Hi {customer},\n\nYour {kind} {number} is attached. The amount due is {due}.\nTo start, please pay a deposit of {deposit}.\nPlease pay by {pay_by}.\n\nThank you!\n{business}';
+	'Hi {customer},\n\nYour {kind} {number} is attached. The amount due is {due}.\nTo start, please pay a deposit of {deposit}.\nPlease pay by {pay_by}.\nPay online: {pay_link}\n\nThank you!\n{business}';
 export const DEFAULT_REMINDER_SUBJECT = 'Reminder: {kind} {number} from {business}';
 export const DEFAULT_REMINDER =
-	'Hi {customer},\n\nThis is a reminder that {due} is still to pay on {kind} {number}, which is attached.\nThe date to pay by: {pay_by}.\n\nIf you have just paid, thank you, and please ignore this.\n{business}';
+	'Hi {customer},\n\nThis is a reminder that {due} is still to pay on {kind} {number}, which is attached.\nThe date to pay by: {pay_by}.\nPay online: {pay_link}\n\nIf you have just paid, thank you, and please ignore this.\n{business}';
 export const DEFAULT_SHIPPED_SUBJECT = 'Your order {order} has shipped';
 export const DEFAULT_SHIPPED =
 	'Hi {customer},\n\nYour order {order} is on its way.\nCarrier: {carrier}\nTracking number: {tracking}\n\nThank you!\n{business}';
@@ -67,6 +69,10 @@ export const PLACEHOLDERS = [
 	['{due}', 'what is left to pay'],
 	['{deposit}', 'what is left of the deposit; a line with it is left out when there is none'],
 	['{pay_by}', 'the date to pay by; a line with it is left out when there is none'],
+	[
+		'{pay_link}',
+		'the link to pay with, from your payment methods; a line with it is left out when there is none'
+	],
 	['{carrier}', 'who it ships with; a line with it is left out when there is none'],
 	['{tracking}', 'its tracking number; a line with it is left out when there is none']
 ] as const;
@@ -84,7 +90,8 @@ export function fillTemplate(
 	template: string,
 	order: Order,
 	customer: (Pick<Customer, 'name'> & Partial<Pick<Customer, 'kind' | 'company'>>) | null,
-	brand: Pick<InvoiceSettings, 'business_name'>
+	brand: Pick<InvoiceSettings, 'business_name'>,
+	methods: PaymentMethod[] = []
 ): string {
 	const kind = invoiceKind(order);
 	const values: Record<string, string> = {
@@ -100,10 +107,13 @@ export function fillTemplate(
 	const deposit = invoiceDeposit(order);
 	values.pay_by = invoicePayBy(order);
 	values.deposit = deposit ? money(deposit.amount, order.currency) : '';
+	values.pay_link = emailPayLink(order, methods);
 	const ships = order.delivery_method === 'ship';
 	values.carrier = (ships && order.carrier) || '';
 	values.tracking = (ships && order.tracking) || '';
-	const missing = ['pay_by', 'deposit', 'carrier', 'tracking'].filter((k) => !values[k]);
+	const missing = ['pay_by', 'deposit', 'pay_link', 'carrier', 'tracking'].filter(
+		(k) => !values[k]
+	);
 	const lines = template.split('\n');
 	return (
 		lines

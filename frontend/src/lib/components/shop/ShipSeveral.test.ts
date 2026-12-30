@@ -8,6 +8,7 @@ const api = vi.hoisted(() => ({
 	shipOrder: vi.fn(async () => ({})),
 	emailInvoice: vi.fn(async () => ({})),
 	invoiceSettings: vi.fn(async () => ({})),
+	paymentMethods: vi.fn(async () => []),
 	invoiceEmailSettings: vi.fn(async () => ({ server_ready: true })),
 	customer: vi.fn(async (id: string) => ({
 		id,
