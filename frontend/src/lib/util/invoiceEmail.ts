@@ -16,12 +16,13 @@ import {
 	invoiceDue,
 	invoiceKind,
 	invoiceNumber,
-	invoicePayBy
+	invoicePayBy,
+	quoteValidUntil
 } from '#lib/util/invoicePdf.ts';
 
 export const DEFAULT_SUBJECT = '{Kind} {number} from {business}';
 export const DEFAULT_MESSAGE =
-	'Hi {customer},\n\nYour {kind} {number} is attached. The amount due is {due}.\nTo start, please pay a deposit of {deposit}.\nPlease pay by {pay_by}.\nPay online: {pay_link}\n\nThank you!\n{business}';
+	'Hi {customer},\n\nYour {kind} {number} is attached. The amount due is {due}.\nThis quote is valid until {valid_until}.\nTo start, please pay a deposit of {deposit}.\nPlease pay by {pay_by}.\nPay online: {pay_link}\n\nThank you!\n{business}';
 export const DEFAULT_REMINDER_SUBJECT = 'Reminder: {kind} {number} from {business}';
 export const DEFAULT_REMINDER =
 	'Hi {customer},\n\nThis is a reminder that {due} is still to pay on {kind} {number}, which is attached.\nThe date to pay by: {pay_by}.\nPay online: {pay_link}\n\nIf you have just paid, thank you, and please ignore this.\n{business}';
@@ -68,6 +69,7 @@ export const PLACEHOLDERS = [
 	['{total}', "the order's total"],
 	['{due}', 'what is left to pay'],
 	['{deposit}', 'what is left of the deposit; a line with it is left out when there is none'],
+	['{valid_until}', 'the last day a quote holds; a line with it is left out when there is none'],
 	['{pay_by}', 'the date to pay by; a line with it is left out when there is none'],
 	[
 		'{pay_link}',
@@ -106,12 +108,13 @@ export function fillTemplate(
 	};
 	const deposit = invoiceDeposit(order);
 	values.pay_by = invoicePayBy(order);
+	values.valid_until = quoteValidUntil(order);
 	values.deposit = deposit ? money(deposit.amount, order.currency) : '';
 	values.pay_link = emailPayLink(order, methods);
 	const ships = order.delivery_method === 'ship';
 	values.carrier = (ships && order.carrier) || '';
 	values.tracking = (ships && order.tracking) || '';
-	const missing = ['pay_by', 'deposit', 'pay_link', 'carrier', 'tracking'].filter(
+	const missing = ['pay_by', 'valid_until', 'deposit', 'pay_link', 'carrier', 'tracking'].filter(
 		(k) => !values[k]
 	);
 	const lines = template.split('\n');

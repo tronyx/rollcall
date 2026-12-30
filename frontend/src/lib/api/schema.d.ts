@@ -7751,6 +7751,12 @@ export interface components {
             tax_details?: components["schemas"]["TaxChoice"] | null;
             tracking?: string | null;
             /**
+             * Format: date
+             * @description The last day its prices hold as a quote. Left out, one already saved
+             *     keeps its own; null takes it away.
+             */
+            valid_until?: string | null;
+            /**
              * Format: int32
              * @description The order's `version` this was made from. A `PUT` is refused with
              *     409 when the order has changed since; left out, it isn't checked.
@@ -8330,6 +8336,12 @@ export interface components {
             tracking: string | null;
             /** Format: date-time */
             updated_at: string;
+            /**
+             * Format: date
+             * @description The last day its prices hold while it's a quote, which the quote
+             *     says. One past it can still be confirmed.
+             */
+            valid_until: string | null;
             /**
              * Format: int32
              * @description Moves on with every change: send it back with a `PUT` to have the

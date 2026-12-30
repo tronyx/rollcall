@@ -20,6 +20,7 @@
 		orderName,
 		overdue,
 		paymentLate,
+		quoteExpired,
 		SORTS,
 		statusOf,
 		VIEWS
@@ -467,7 +468,7 @@
 							<span class="block truncate text-sm text-slate-600 dark:text-slate-300">
 								{itemsLine(o) || 'No items'}
 							</span>
-							{#if showPieces || o.due_date || paymentLate(o)}
+							{#if showPieces || o.due_date || paymentLate(o) || quoteExpired(o)}
 								<span class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
 									{#if showPieces}
 										<span class="flex min-w-0 flex-1 basis-40 items-center gap-2">
@@ -497,6 +498,15 @@
 										>
 											{#if overdue(o)}<span aria-hidden="true">⚠</span> Late:{/if}
 											Due {dateOnly(o.due_date)}
+										</span>
+									{/if}
+									{#if quoteExpired(o)}
+										<span
+											class="rounded-full px-2.5 py-0.5 font-semibold text-amber-800 ring-1 ring-amber-300 dark:text-amber-300 dark:ring-amber-800"
+										>
+											<span aria-hidden="true">⚠</span> Quote expired {dateOnly(
+												o.valid_until ?? null
+											)}
 										</span>
 									{/if}
 									{#if paymentLate(o)}

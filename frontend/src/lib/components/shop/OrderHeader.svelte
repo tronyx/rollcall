@@ -12,6 +12,7 @@
 		otherAction,
 		overdue,
 		paymentLate,
+		quoteExpired,
 		statusOf
 	} from '#lib/util/orders.ts';
 
@@ -132,6 +133,16 @@
 						>
 							{#if overdue(order)}<span aria-hidden="true">⚠</span> Late:{/if}
 							Due {dateOnly(order.due_date)}
+						</span>
+					{/if}
+					{#if order.status === 'quote' && order.valid_until}
+						<span
+							class={quoteExpired(order)
+								? 'font-semibold text-amber-800 dark:text-amber-300'
+								: 'text-slate-600 dark:text-slate-300'}
+						>
+							{#if quoteExpired(order)}<span aria-hidden="true">⚠</span> Quote expired:{/if}
+							Valid until {dateOnly(order.valid_until)}
 						</span>
 					{/if}
 					{#if live && order.balance > 0}

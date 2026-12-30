@@ -418,6 +418,9 @@ export const HELP = {
 		text: 'New orders of this listing from Etsy or WooCommerce, in the same options, get this product by themselves. Not needed when the listing has the product’s SKU there. The name and price stay the sale’s. Untick it to forget.',
 		doc: 'orders/#-etsy'
 	},
+	'order.valid_until': {
+		text: "The last day this quote's prices hold. The quote says it, and your orders list points out a quote past it. You can still confirm one."
+	},
 	'order.pay_by': {
 		text: 'When the customer is to pay by, which the invoice says while something is owed. An order gets it as it’s confirmed, from the customer’s own days to pay or else your usual ones in Settings › Shop. Due is when your work is due, and only you see it.',
 		doc: 'orders/#-an-order'

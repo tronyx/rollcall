@@ -7255,6 +7255,14 @@
               "null"
             ]
           },
+          "valid_until": {
+            "description": "The last day its prices hold as a quote. Left out, one already saved\nkeeps its own; null takes it away.",
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "version": {
             "description": "The order's `version` this was made from. A `PUT` is refused with\n409 when the order has changed since; left out, it isn't checked.",
             "format": "int32",
@@ -8508,6 +8516,14 @@
             "format": "date-time",
             "type": "string"
           },
+          "valid_until": {
+            "description": "The last day its prices hold while it's a quote, which the quote\nsays. One past it can still be confirmed.",
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "version": {
             "description": "Moves on with every change: send it back with a `PUT` to have the\nsave refused if the order changed since.",
             "format": "int32",
@@ -8582,6 +8598,7 @@
           "total",
           "tracking",
           "updated_at",
+          "valid_until",
           "version",
           "weight_oz"
         ],

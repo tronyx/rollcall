@@ -141,6 +141,7 @@ fn as_new(source: &str, o: &ImportOrder) -> NewOrder {
         ordered_on: o.ordered_on,
         due_date: None,
         payment_due_on: None,
+        valid_until: None,
         deposit: None,
         delivery_method: None,
         paid: o.paid,

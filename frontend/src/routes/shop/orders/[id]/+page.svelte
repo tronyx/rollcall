@@ -165,6 +165,9 @@
 		await load();
 	}
 
+	/** A quote has a day it's valid until. */
+	const quoting = $derived((order?.status ?? draft?.status ?? 'quote') === 'quote');
+
 	const overDiscount = $derived(draft ? discountTooBig(draft) : false);
 
 	/** Tax is worked out: it's on, or this order's tax already was. */
@@ -239,6 +242,7 @@
 			ordered_on: d.ordered_on || null,
 			due_date: d.due_date || null,
 			payment_due_on: d.payment_due_on || null,
+			valid_until: d.valid_until || null,
 			deposit: d.deposit ?? null,
 			items: (d.items ?? []).map((i) => ({
 				...i,
@@ -764,15 +768,29 @@
 						{/if}
 					</div>
 					<div class="grid gap-3 sm:col-span-2 sm:grid-cols-2 lg:grid-cols-6">
-						<label class="block lg:col-span-2">
+						<label class={quoting ? 'block lg:col-span-3' : 'block lg:col-span-2'}>
 							<span class="field-label">Ordered</span>
 							<input type="date" bind:value={draft.ordered_on} required class="field mt-1 w-full" />
 						</label>
-						<label class="block lg:col-span-2">
+						{#if quoting}
+							<div class="lg:col-span-3">
+								<span class="flex items-center gap-1">
+									<label for="order-valid-until" class="field-label">Valid until</label>
+									<Help id="order.valid_until" label="Valid until" />
+								</span>
+								<input
+									id="order-valid-until"
+									type="date"
+									bind:value={draft.valid_until}
+									class="field mt-1 w-full"
+								/>
+							</div>
+						{/if}
+						<label class={quoting ? 'block lg:col-span-3' : 'block lg:col-span-2'}>
 							<span class="field-label">Due</span>
 							<input type="date" bind:value={draft.due_date} class="field mt-1 w-full" />
 						</label>
-						<div class="lg:col-span-2">
+						<div class={quoting ? 'lg:col-span-3' : 'lg:col-span-2'}>
 							<span class="flex items-center gap-1">
 								<label for="order-pay-by" class="field-label">Pay by</label>
 								<Help id="order.pay_by" label="Pay by" />

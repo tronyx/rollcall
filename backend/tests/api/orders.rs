@@ -3661,3 +3661,63 @@ async fn an_invoice_given_out_is_kept() {
     assert_eq!(h[0]["action"], "downloaded");
     assert_eq!(h[0]["entity"], "document");
 }
+
+#[tokio::test]
+async fn a_quote_says_how_long_it_holds() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    let item = json!([{ "description": "Gear", "quantity": 1, "unit_price": 5 }]);
+    let ok = |method: Method, path: String, body: Value| {
+        let app = app.clone();
+        async move {
+            let (status, o) = call(&app, method, &path, Some(body)).await;
+            assert!(status.is_success(), "{o}");
+            o
+        }
+    };
+    let o = ok(
+        Method::POST,
+        "/orders".into(),
+        json!({ "items": item, "valid_until": "2027-01-31" }),
+    )
+    .await;
+    assert_eq!(o["status"], "quote");
+    assert_eq!(o["valid_until"], "2027-01-31");
+    let at = format!("/orders/{}", o["id"].as_str().unwrap());
+
+    // Left out by an app that doesn't know it, it stays.
+    let o = ok(Method::PUT, at.clone(), json!({ "items": item })).await;
+    assert_eq!(o["valid_until"], "2027-01-31");
+    let o = ok(
+        Method::PUT,
+        at.clone(),
+        json!({ "items": item, "valid_until": "2020-01-05" }),
+    )
+    .await;
+    assert_eq!(o["valid_until"], "2020-01-05");
+    let (_, h) = call(&app, Method::GET, &format!("{at}/history"), None).await;
+    assert_eq!(
+        h[0]["changes"]["valid_until"],
+        json!(["2027-01-31", "2020-01-05"])
+    );
+
+    // A copy is a new quote, with no date yet.
+    let copy = ok(Method::POST, format!("{at}/duplicate"), json!({})).await;
+    assert_eq!(copy["valid_until"], Value::Null);
+
+    // Past its day, it can still be confirmed.
+    let o = ok(
+        Method::POST,
+        format!("{at}/status"),
+        json!({ "status": "confirmed" }),
+    )
+    .await;
+    assert_eq!(o["status"], "confirmed");
+    let o = ok(
+        Method::PUT,
+        at,
+        json!({ "items": item, "valid_until": null }),
+    )
+    .await;
+    assert_eq!(o["valid_until"], Value::Null);
+}

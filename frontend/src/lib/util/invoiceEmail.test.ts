@@ -41,6 +41,15 @@ describe('fillTemplate', () => {
 		expect(fillTemplate('Pay {number} {pay_by}', order, null, {})).toBe('Pay #12');
 	});
 
+	it('says how long a quote holds, and nothing of it on an invoice', () => {
+		const quote = { ...order, status: 'quote', valid_until: '2026-12-31' } as Order;
+		expect(fillTemplate(DEFAULT_MESSAGE, quote, null, {})).toContain(
+			'\nThis quote is valid until Dec 31, 2026.\n'
+		);
+		const confirmed = { ...quote, status: 'confirmed' } as Order;
+		expect(fillTemplate(DEFAULT_MESSAGE, confirmed, null, {})).not.toMatch(/valid/);
+	});
+
 	it('greets the person at a business, or the business when there is no one', () => {
 		const brand = {};
 		const maple = { name: 'Jo Park', kind: 'business' as const, company: 'Maple & Co.' };

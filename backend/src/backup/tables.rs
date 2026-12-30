@@ -1228,6 +1228,7 @@ pub const TABLES: &[Table] = &[
             ("etsy_fee", Kind::Dec),
             ("store_ref", Kind::Text),
             ("payment_due_on", Kind::Date),
+            ("valid_until", Kind::Date),
             ("deposit_pct", Kind::Dec),
             ("deposit_fixed", Kind::Dec),
             ("package_id", Kind::Uuid),

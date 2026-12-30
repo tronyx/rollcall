@@ -657,6 +657,9 @@ pub struct Order {
     /// gets its invoice number, when the customer or the shop has a number
     /// of days to pay.
     pub payment_due_on: Option<NaiveDate>,
+    /// The last day its prices hold while it's a quote, which the quote
+    /// says. One past it can still be confirmed.
+    pub valid_until: Option<NaiveDate>,
     /// The deposit it asks for; null for none.
     pub deposit: Option<Deposit>,
     pub delivery_method: DeliveryMethod,
@@ -1038,6 +1041,11 @@ pub struct NewOrder {
     #[serde(default, deserialize_with = "super::print::present")]
     #[schema(value_type = Option<NaiveDate>)]
     pub payment_due_on: Option<Option<NaiveDate>>,
+    /// The last day its prices hold as a quote. Left out, one already saved
+    /// keeps its own; null takes it away.
+    #[serde(default, deserialize_with = "super::print::present")]
+    #[schema(value_type = Option<NaiveDate>)]
+    pub valid_until: Option<Option<NaiveDate>>,
     /// The deposit to ask for. Left out, one already saved keeps its own;
     /// null takes it away.
     #[serde(default, deserialize_with = "super::print::present")]

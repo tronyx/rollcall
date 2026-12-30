@@ -23,6 +23,7 @@ const FIELDS: Record<string, string> = {
 	ordered_on: 'Ordered',
 	due_date: 'Due',
 	payment_due_on: 'Pay by',
+	valid_until: 'Valid until',
 	deposit: 'Deposit',
 	delivery_method: 'Delivery',
 	carrier: 'Carrier',
@@ -52,7 +53,7 @@ const DETAILS: Record<string, string> = {
 };
 const MONEY = new Set(['discount', 'shipping', 'tax', 'tax_included', 'postage', 'labor_rate']);
 const TAX_MODES: Record<string, string> = { manual: 'Typed', rate: 'Rate', untaxed: 'No tax' };
-const DATES = new Set(['ordered_on', 'due_date', 'payment_due_on']);
+const DATES = new Set(['ordered_on', 'due_date', 'payment_due_on', 'valid_until']);
 /** Ids that say nothing on their own: only that they changed. */
 const IDS = new Set(['customer_id', 'address_id', 'billing_address_id']);
 

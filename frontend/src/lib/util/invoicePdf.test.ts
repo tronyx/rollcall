@@ -141,6 +141,9 @@ describe('invoicePdf', () => {
 		expect(invoiceDated(due)).toBe('Order #12 · Nov 28, 2026 · Pay by Dec 30, 2026');
 		expect(invoiceDated({ ...due, balance: 0 })).toBe('Order #12 · Nov 28, 2026');
 		expect(invoiceDated({ ...due, status: 'quote' })).toBe('Nov 28, 2026');
+		const quote = { ...order, status: 'quote' as const, valid_until: '2026-12-31' };
+		expect(invoiceDated(quote)).toBe('Nov 28, 2026 · Valid until Dec 31, 2026');
+		expect(invoiceDated({ ...quote, status: 'confirmed' })).not.toContain('Valid');
 	});
 	it('asks for the deposit until it is paid', async () => {
 		const quote = {
