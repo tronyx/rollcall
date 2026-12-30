@@ -292,6 +292,34 @@
 					/>
 				</label>
 			</div>
+			<div class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
+				<label class="block">
+					<span class="field-label">Packaging per piece</span>
+					<input
+						type="number"
+						min="0"
+						step="0.01"
+						bind:value={draft.packaging}
+						placeholder="0.00"
+						class="field mt-1 w-full"
+					/>
+				</label>
+				<label class="block">
+					<span class="field-label">Your minutes per piece</span>
+					<input
+						type="number"
+						min="0"
+						max="15000"
+						step="0.01"
+						bind:value={draft.labor_minutes}
+						placeholder="0"
+						class="field mt-1 w-full"
+					/>
+				</label>
+			</div>
+			<p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
+				What packing one costs you, and your time for it. New orders start their costs from these.
+			</p>
 			<label class="mt-3 block">
 				<span class="field-label">Notes (only you see them)</span>
 				<textarea

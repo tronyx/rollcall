@@ -7436,6 +7436,12 @@ export interface components {
              *     own.
              */
             currency?: string | null;
+            /**
+             * Format: double
+             * @description The minutes of your time one piece takes, such as 2.5. A new order
+             *     starts from them.
+             */
+            labor_minutes?: number | null;
             /** Format: uuid */
             model_id?: string | null;
             name: string;
@@ -7445,6 +7451,11 @@ export interface components {
              *     left out is deleted.
              */
             options: components["schemas"]["NewProductOption"][];
+            /**
+             * Format: double
+             * @description What packing one piece costs you. A new order starts from it.
+             */
+            packaging?: number | null;
             /**
              * Format: int32
              * @description More than 1 only when a piece is printed on one plate.
@@ -7666,6 +7677,11 @@ export interface components {
             cost: number | null;
             /** @description What else it cost, such as packaging. */
             costs: components["schemas"]["OrderCost"][];
+            /**
+             * @description Whether `costs` and the time still follow the products of its items:
+             *     worked out again when those change, until you set them yourself.
+             */
+            costs_from_products: boolean;
             /** Format: date-time */
             created_at: string;
             /**
@@ -8934,6 +8950,11 @@ export interface components {
             currency: string;
             /** Format: uuid */
             id: string;
+            /**
+             * Format: double
+             * @description The minutes of your time one piece takes.
+             */
+            labor_minutes: number | null;
             /** Format: uuid */
             model_id: string | null;
             model_name: string | null;
@@ -8947,6 +8968,11 @@ export interface components {
              *     With any, it's archived rather than deleted.
              */
             order_count: number;
+            /**
+             * Format: double
+             * @description What packing one piece costs you, in its currency.
+             */
+            packaging: number | null;
             /**
              * Format: int32
              * @description How many pieces one plate makes.

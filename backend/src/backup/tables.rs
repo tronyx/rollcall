@@ -1063,6 +1063,8 @@ pub const TABLES: &[Table] = &[
             ("archived_at", Kind::Time),
             ("created_at", Kind::Time),
             ("updated_at", Kind::Time),
+            ("packaging", Kind::Dec),
+            ("labor_minutes", Kind::Dec),
         ],
     },
     Table {
@@ -1165,6 +1167,7 @@ pub const TABLES: &[Table] = &[
             ("postage", Kind::Dec),
             ("labor_minutes", Kind::I32),
             ("labor_rate", Kind::Dec),
+            ("costs_from_products", Kind::Bool),
         ],
     },
     Table {

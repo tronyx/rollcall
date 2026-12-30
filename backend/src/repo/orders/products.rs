@@ -11,6 +11,8 @@ const MAX_OPTIONS: usize = 100;
 const MAX_BREAKS: usize = 20;
 /// The most pieces from a plate.
 const MAX_PIECES: i32 = 1000;
+/// The most minutes one piece takes: a week and a half of days and nights.
+const MAX_MINUTES: i32 = 15_000;
 
 #[derive(sqlx::FromRow)]
 struct ProductRow {
@@ -21,6 +23,10 @@ struct ProductRow {
     plates: i32,
     pieces_per_plate: i32,
     currency: String,
+    #[sqlx(try_from = "OptDec")]
+    packaging: Option<Decimal>,
+    #[sqlx(try_from = "OptDec")]
+    labor_minutes: Option<Decimal>,
     notes: Option<String>,
     version: i32,
     archived_at: Option<DateTime<Utc>>,
@@ -67,7 +73,7 @@ async fn read(tx: &mut Tx, me: Uuid, only: Option<Uuid>) -> AppResult<Vec<Produc
     let rows: Vec<ProductRow> = tx
         .all(ask(format!(
             "SELECT p.id, p.name, p.model_id, md.name AS model_name, p.plates, \
-             p.pieces_per_plate, p.currency, p.notes, p.version, p.archived_at, p.created_at, \
+             p.pieces_per_plate, p.currency, p.packaging, p.labor_minutes, p.notes, p.version, p.archived_at, p.created_at, \
              p.updated_at, \
              (SELECT count(DISTINCT i.order_id) FROM order_items i \
               JOIN product_options o ON o.id = i.product_option_id \
@@ -132,6 +138,8 @@ async fn read(tx: &mut Tx, me: Uuid, only: Option<Uuid>) -> AppResult<Vec<Produc
             plates: p.plates,
             pieces_per_plate: p.pieces_per_plate,
             currency: p.currency.trim().to_string(),
+            packaging: p.packaging,
+            labor_minutes: p.labor_minutes,
             notes: p.notes,
             archived_at: p.archived_at,
             created_at: p.created_at,
@@ -299,6 +307,16 @@ pub async fn save_product(
             "a piece printed on several plates can't also be one of several on a plate".into(),
         ));
     }
+    let packaging = input
+        .packaging
+        .map(|p| money(p, "packing a piece"))
+        .transpose()?;
+    let labor_minutes = input.labor_minutes.map(|m| m.round_dp(2));
+    if labor_minutes.is_some_and(|m| m < Decimal::ZERO || m > Decimal::from(MAX_MINUTES)) {
+        return Err(AppError::BadRequest(format!(
+            "a piece takes 0 to {MAX_MINUTES} minutes of your time"
+        )));
+    }
     let options = clean_options(input)?;
     let mut tx = pool.begin().await?;
     // One save at a time in a shop, so two can't take the same SKU.
@@ -338,7 +356,8 @@ pub async fn save_product(
                 q(
                     "UPDATE products SET name = $2, model_id = $3, plates = $4, \
                    pieces_per_plate = $5, currency = coalesce($6, currency), notes = $7, \
-                   version = version + 1, updated_at = $8 WHERE id = $1",
+                   version = version + 1, updated_at = $8, packaging = $9, \
+                   labor_minutes = $10 WHERE id = $1",
                 )
                 .bind(id)
                 .bind(name)
@@ -347,7 +366,9 @@ pub async fn save_product(
                 .bind(input.pieces_per_plate)
                 .bind(money_in)
                 .bind(notes)
-                .bind(at),
+                .bind(at)
+                .bind(packaging)
+                .bind(labor_minutes),
             )
             .await?;
             id
@@ -357,8 +378,8 @@ pub async fn save_product(
             tx.run(
                 q(
                     "INSERT INTO products (id, owner_id, name, model_id, plates, \
-                   pieces_per_plate, currency, notes, version, created_at, updated_at) \
-                   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1, $9, $9)",
+                   pieces_per_plate, currency, notes, version, created_at, updated_at, packaging, \
+                   labor_minutes) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1, $9, $9, $10, $11)",
                 )
                 .bind(id)
                 .bind(me)
@@ -368,7 +389,9 @@ pub async fn save_product(
                 .bind(input.pieces_per_plate)
                 .bind(money_in)
                 .bind(notes)
-                .bind(at),
+                .bind(at)
+                .bind(packaging)
+                .bind(labor_minutes),
             )
             .await?;
             id

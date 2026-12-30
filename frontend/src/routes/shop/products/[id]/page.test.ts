@@ -84,6 +84,8 @@ describe("a product's page", () => {
 		const asked = open('new');
 		const user = userEvent.setup();
 		await user.type(await screen.findByLabelText(/^Name/), 'Dragon');
+		await user.type(screen.getByLabelText('Packaging per piece'), '0.75');
+		await user.type(screen.getByLabelText('Your minutes per piece'), '2.5');
 		const [first] = options();
 		await user.type(within(first).getByLabelText('Option'), 'Blue');
 		await user.type(within(first).getByLabelText('SKU'), 'DRG-1');
@@ -102,6 +104,7 @@ describe("a product's page", () => {
 		expect(vi.mocked(goto).mock.calls[0][0]).toBe('/shop/products/p1');
 		const [body] = sent(asked, 'POST');
 		expect(body).toMatchObject({ name: 'Dragon', currency: 'EUR', plates: 1, pieces_per_plate: 1 });
+		expect(body).toMatchObject({ packaging: 0.75, labor_minutes: 2.5 });
 		expect(body.options).toEqual([
 			{
 				id: null,

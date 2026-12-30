@@ -200,6 +200,13 @@
 	);
 	const m = (n: number) => money(n, currency);
 
+	/** Your time for one piece, printed on so many plates. */
+	function minutesEach(plates: number): number {
+		const all = (Number(rates.prepMinutes) || 0) + (Number(rates.postMinutes) || 0);
+		const of = plates > 1 ? 1 : Math.max(1, Math.round(Number(pieces) || 1));
+		return Math.round((all / of) * 100) / 100;
+	}
+
 	/** A new product's form, with the price of one piece before tax: an
 	 * order adds its own tax. */
 	function saveAsProduct() {
@@ -213,7 +220,8 @@
 			filament_id: spool ? spool.filament_id : null,
 			plates: each,
 			pieces_per_plate: each > 1 ? 1 : Math.max(1, Math.round(Number(pieces) || 1)),
-			price: Math.round((result.price / result.pieces) * 100) / 100
+			price: Math.round((result.price / result.pieces) * 100) / 100,
+			minutes: minutesEach(each)
 		});
 		goto(resolve('/shop/products/[id]', { id: 'new' }) + search);
 	}

@@ -8,8 +8,9 @@ use super::{
     *,
 };
 use crate::models::{OrderCost, SetOrderCosts, ShopCosts};
-use serde_json::{Value, json};
-use std::collections::HashMap;
+use rust_decimal::prelude::ToPrimitive;
+use serde_json::{Map, Value, json};
+use std::collections::{BTreeMap, HashMap};
 
 /// The most costs one order holds.
 const MAX_COSTS: usize = 20;
@@ -154,47 +155,26 @@ pub async fn set_costs(pool: &Db, by: By, id: Uuid, input: &SetOrderCosts) -> Ap
                 .bind(id),
         )
         .await?;
-    // The rate is the order's own copy: your usual one changing later
-    // changes no order. In another currency that one means nothing.
-    let rate = match (input.labor_minutes, given.or(was.labor_rate)) {
-        (None, _) => None,
-        (Some(_), Some(rate)) => Some(rate),
-        (Some(_), None) if was.currency.trim() == default_currency(&mut tx, me).await? => {
-            let usual: Option<Option<Dec>> = tx
-                .scalar_opt(
-                    q("SELECT labor_per_hour FROM user_settings WHERE user_id = $1").bind(me),
-                )
-                .await?;
-            usual.flatten().map(|r| r.0)
-        }
-        (Some(_), None) => None,
-    };
+    let rate = own_rate(
+        &mut tx,
+        me,
+        &was.currency,
+        input.labor_minutes,
+        given.or(was.labor_rate),
+    )
+    .await?;
     let changes = history::diff(
         &fields(&had, was.postage, was.labor_minutes, was.labor_rate),
         &fields(&costs, postage, input.labor_minutes, rate),
     );
     if !changes.is_empty() {
-        tx.run(
-            q("UPDATE orders SET labor_minutes = $2, labor_rate = $3, postage = $4 WHERE id = $1")
-                .bind(id)
-                .bind(input.labor_minutes)
-                .bind(rate)
-                .bind(postage),
-        )
-        .await?;
-        tx.run(q("DELETE FROM order_costs WHERE order_id = $1").bind(id))
-            .await?;
-        for (i, c) in costs.into_iter().enumerate() {
+        store(&mut tx, id, &costs, postage, input.labor_minutes, rate).await?;
+        // Postage isn't a product's: what is stays theirs until it's changed.
+        if changes.keys().any(|k| k != "postage") {
             tx.run(
-                q(
-                    "INSERT INTO order_costs (id, order_id, sort_order, label, amount) \
-                   VALUES ($1, $2, $3, $4, $5)",
-                )
-                .bind(new_id())
-                .bind(id)
-                .bind(i as i32)
-                .bind(c.label)
-                .bind(c.amount),
+                q("UPDATE orders SET costs_from_products = $2 WHERE id = $1")
+                    .bind(id)
+                    .bind(false),
             )
             .await?;
         }
@@ -202,4 +182,172 @@ pub async fn set_costs(pool: &Db, by: By, id: Uuid, input: &SetOrderCosts) -> Ap
     }
     tx.commit().await?;
     get(pool, me, id).await
+}
+
+/// What an hour counts for on an order whose time is so many minutes: the
+/// rate it has, else your usual one, which later changes to it don't follow.
+/// In another currency than yours, that one means nothing.
+async fn own_rate(
+    tx: &mut Tx,
+    me: Uuid,
+    currency: &str,
+    minutes: Option<i32>,
+    has: Option<Decimal>,
+) -> AppResult<Option<Decimal>> {
+    if minutes.is_none() || has.is_some() {
+        return Ok(has.filter(|_| minutes.is_some()));
+    }
+    if currency.trim() != default_currency(tx, me).await? {
+        return Ok(None);
+    }
+    let usual: Option<Option<Dec>> = tx
+        .scalar_opt(q("SELECT labor_per_hour FROM user_settings WHERE user_id = $1").bind(me))
+        .await?;
+    Ok(usual.flatten().map(|r| r.0))
+}
+
+/// Writes an order's costs in place of the ones it had.
+async fn store(
+    tx: &mut Tx,
+    id: Uuid,
+    costs: &[OrderCost],
+    postage: Option<Decimal>,
+    minutes: Option<i32>,
+    rate: Option<Decimal>,
+) -> AppResult<()> {
+    tx.run(
+        q("UPDATE orders SET labor_minutes = $2, labor_rate = $3, postage = $4 WHERE id = $1")
+            .bind(id)
+            .bind(minutes)
+            .bind(rate)
+            .bind(postage),
+    )
+    .await?;
+    tx.run(q("DELETE FROM order_costs WHERE order_id = $1").bind(id))
+        .await?;
+    for (i, c) in costs.iter().enumerate() {
+        tx.run(
+            q(
+                "INSERT INTO order_costs (id, order_id, sort_order, label, amount) \
+               VALUES ($1, $2, $3, $4, $5)",
+            )
+            .bind(new_id())
+            .bind(id)
+            .bind(i as i32)
+            .bind(c.label.clone())
+            .bind(c.amount),
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+/// What an order sells of the shop's products, which its costs follow: its
+/// currency, and how many of each option.
+pub(super) type Sold = (String, BTreeMap<Uuid, i64>);
+
+pub(super) async fn sold(tx: &mut Tx, id: Uuid) -> AppResult<Sold> {
+    let currency: String = tx
+        .scalar(q("SELECT currency FROM orders WHERE id = $1").bind(id))
+        .await?;
+    let rows: Vec<(Uuid, i32)> = tx
+        .all(
+            q("SELECT product_option_id, quantity FROM order_items \
+               WHERE order_id = $1 AND product_option_id IS NOT NULL")
+            .bind(id),
+        )
+        .await?;
+    let mut of = BTreeMap::new();
+    for (option, n) in rows {
+        *of.entry(option).or_default() += i64::from(n);
+    }
+    Ok((currency.trim().to_string(), of))
+}
+
+/// Works out an order's packaging and time from the products it sells, when
+/// it's new or they changed since `before`, unless they were set by hand.
+/// Gives what changed, for its history.
+pub(super) async fn from_products(
+    tx: &mut Tx,
+    me: Uuid,
+    id: Uuid,
+    before: Option<Sold>,
+) -> AppResult<Map<String, Value>> {
+    let now = sold(tx, id).await?;
+    if before.is_none() {
+        tx.run(
+            q("UPDATE orders SET costs_from_products = $2 WHERE id = $1")
+                .bind(id)
+                .bind(true),
+        )
+        .await?;
+    }
+    let follows: Option<bool> = tx
+        .scalar(q("SELECT costs_from_products FROM orders WHERE id = $1").bind(id))
+        .await?;
+    if follows != Some(true) || before.as_ref() == Some(&now) {
+        return Ok(Map::new());
+    }
+    #[derive(sqlx::FromRow)]
+    struct Each {
+        id: Uuid,
+        currency: String,
+        #[sqlx(try_from = "OptDec")]
+        packaging: Option<Decimal>,
+        #[sqlx(try_from = "OptDec")]
+        labor_minutes: Option<Decimal>,
+    }
+    let (currency, counts) = now;
+    let mut packaging = Decimal::ZERO;
+    let mut minutes: Option<Decimal> = None;
+    if !counts.is_empty() {
+        let query = q(format!(
+            "SELECT o.id, p.currency, p.packaging, p.labor_minutes FROM product_options o \
+             JOIN products p ON p.id = o.product_id WHERE o.id IN ({})",
+            marks(1, counts.len())
+        ));
+        let each: Vec<Each> = tx
+            .all(counts.keys().fold(query, |query, o| query.bind(*o)))
+            .await?;
+        for e in each {
+            let n = Decimal::from(counts[&e.id]);
+            if e.currency.trim() == currency {
+                packaging += n * e.packaging.unwrap_or_default();
+            }
+            if let Some(m) = e.labor_minutes {
+                *minutes.get_or_insert_default() += n * m;
+            }
+        }
+    }
+    let costs: Vec<OrderCost> = (packaging > Decimal::ZERO)
+        .then(|| OrderCost {
+            label: "Packaging".into(),
+            amount: cents(packaging).min(MAX_MONEY),
+        })
+        .into_iter()
+        .collect();
+    // Whole minutes, any part of one counted.
+    let minutes = minutes.map(|m| m.ceil().to_i32().unwrap_or(MAX_MINUTES).min(MAX_MINUTES));
+
+    let was: Was = tx
+        .one(
+            q("SELECT currency, postage, labor_minutes, labor_rate FROM orders WHERE id = $1")
+                .bind(id),
+        )
+        .await?;
+    let had: Vec<OrderCost> = tx
+        .all(
+            q("SELECT label, amount FROM order_costs WHERE order_id = $1 ORDER BY sort_order, id")
+                .bind(id),
+        )
+        .await?;
+    let rate = own_rate(tx, me, &was.currency, minutes, was.labor_rate).await?;
+    let changes = history::diff(
+        &fields(&had, was.postage, was.labor_minutes, was.labor_rate),
+        &fields(&costs, was.postage, minutes, rate),
+    );
+    if !changes.is_empty() {
+        store(tx, id, &costs, was.postage, minutes, rate).await?;
+    }
+    Ok(changes)
 }

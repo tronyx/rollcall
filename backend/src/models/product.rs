@@ -16,6 +16,10 @@ pub struct Product {
     pub pieces_per_plate: i32,
     /// What its prices are in, as a three-letter code.
     pub currency: String,
+    /// What packing one piece costs you, in its currency.
+    pub packaging: Option<Decimal>,
+    /// The minutes of your time one piece takes.
+    pub labor_minutes: Option<Decimal>,
     pub notes: Option<String>,
     /// Left out of the lists and pickers.
     pub archived_at: Option<DateTime<Utc>>,
@@ -79,6 +83,13 @@ pub struct NewProduct {
     /// own.
     #[serde(default)]
     pub currency: Option<String>,
+    /// What packing one piece costs you. A new order starts from it.
+    #[serde(default)]
+    pub packaging: Option<Decimal>,
+    /// The minutes of your time one piece takes, such as 2.5. A new order
+    /// starts from them.
+    #[serde(default)]
+    pub labor_minutes: Option<Decimal>,
     #[serde(default)]
     pub notes: Option<String>,
     /// The version these changes were made from: refused with 409 if the

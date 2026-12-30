@@ -429,3 +429,101 @@ async fn only_the_shop_reaches_its_costs() {
         );
     }
 }
+
+#[tokio::test]
+async fn an_order_starts_from_what_its_products_take() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "sam").await;
+    ok(
+        &app,
+        Method::PUT,
+        "/orders/costs",
+        json!({ "labor_per_hour": 20 }),
+    )
+    .await;
+    let dragon = json!({ "name": "Dragon", "packaging": 0.75, "labor_minutes": 2.5,
+                         "options": [{ "price": 20 }] });
+    for bad in [json!({ "packaging": -1 }), json!({ "labor_minutes": -1 })] {
+        let mut body = dragon.clone();
+        body.as_object_mut()
+            .unwrap()
+            .extend(bad.as_object().unwrap().clone());
+        assert_eq!(
+            refused(&app, Method::POST, "/products", body).await,
+            StatusCode::BAD_REQUEST
+        );
+    }
+    let product = ok(&app, Method::POST, "/products", dragon.clone()).await;
+    assert_eq!(product["packaging"], json!(0.75));
+    assert_eq!(product["labor_minutes"], json!(2.5));
+    let option = product["options"][0]["id"].clone();
+    let body = |n: i32| {
+        json!({ "items": [
+            { "description": "Dragon", "quantity": n, "unit_price": 20, "product_option_id": option },
+            { "description": "Card", "quantity": 1, "unit_price": 1 }
+        ] })
+    };
+
+    let o = ok(&app, Method::POST, "/orders", body(3)).await;
+    let order = format!("/orders/{}", o["id"].as_str().unwrap());
+    let packed = |amount: f64| json!([{ "label": "Packaging", "amount": amount }]);
+    assert_eq!(o["costs"], packed(2.25));
+    assert_eq!(o["labor_minutes"], json!(8), "7.5 minutes, rounded up");
+    assert_eq!(o["labor_rate"], json!(20.0));
+    assert_eq!(o["costs_from_products"], json!(true));
+
+    // Dearer packaging doesn't change an order that's saved as it was.
+    let mut dearer = dragon.clone();
+    dearer["packaging"] = json!(1);
+    dearer["options"][0]["id"] = option.clone();
+    let product = format!("/products/{}", product["id"].as_str().unwrap());
+    ok(&app, Method::PUT, &product, dearer).await;
+    let mut noted = body(3);
+    noted["notes"] = json!("Gift");
+    let o = ok(&app, Method::PUT, &order, noted).await;
+    assert_eq!(o["costs"], packed(2.25));
+    // Postage typed by hand leaves the rest following the products.
+    let same = json!({ "costs": o["costs"], "postage": 4, "labor_minutes": 8 });
+    let costs = format!("{order}/costs");
+    let o = ok(&app, Method::PUT, &costs, same).await;
+    assert_eq!(o["costs_from_products"], json!(true));
+    let o = ok(&app, Method::PUT, &order, body(4)).await;
+    assert_eq!(o["costs"], packed(4.0));
+    assert_eq!(o["labor_minutes"], json!(10));
+    assert_eq!(o["postage"], json!(4.0));
+    let (_, history) = call(&app, Method::GET, &format!("{order}/history"), None).await;
+    assert_eq!(history[0]["changes"]["labor_minutes"], json!([8, 10]));
+
+    // Set by hand, they stay.
+    let o = ok(&app, Method::PUT, &costs, json!({ "labor_minutes": 5 })).await;
+    assert_eq!(o["costs_from_products"], json!(false));
+    let o = ok(&app, Method::PUT, &order, body(9)).await;
+    assert_eq!(o["costs"], json!([]));
+    assert_eq!(o["labor_minutes"], json!(5));
+
+    // In another currency, only the time.
+    let mut euros = body(2);
+    euros["currency"] = json!("EUR");
+    let o = ok(&app, Method::POST, "/orders", euros).await;
+    assert_eq!(o["costs"], json!([]));
+    assert_eq!(o["labor_minutes"], json!(5));
+    assert_eq!(o["labor_rate"], Value::Null);
+
+    // An order from before products had costs is left as it is.
+    let o = ok(&app, Method::POST, "/orders", body(1)).await;
+    let id: uuid::Uuid = o["id"].as_str().unwrap().parse().unwrap();
+    pool.run(rollcall::db::q("DELETE FROM order_costs WHERE order_id = $1").bind(id))
+        .await
+        .unwrap();
+    pool.run(
+        rollcall::db::q(
+            "UPDATE orders SET costs_from_products = NULL, labor_minutes = NULL WHERE id = $1",
+        )
+        .bind(id),
+    )
+    .await
+    .unwrap();
+    let o = ok(&app, Method::PUT, &format!("/orders/{id}"), body(6)).await;
+    assert_eq!(o["costs"], json!([]));
+    assert_eq!(o["labor_minutes"], Value::Null);
+}

@@ -61,6 +61,17 @@ describe("an order's costs", () => {
 		expect(asked[0].body).toMatchObject({ postage: null, labor_rate: 20 });
 	});
 
+	it('say when they come from the products', async () => {
+		const { rerender } = render(OrderCosts, {
+			order: order({ ...filled, costs_from_products: true }),
+			write: true,
+			onchanged: () => {}
+		});
+		expect(screen.getByText(/from the products/)).toBeTruthy();
+		await rerender({ order: order({ postage: 4, costs_from_products: true }) });
+		expect(screen.queryByText(/from the products/)).toBeNull();
+	});
+
 	it('are only shown to a viewer, and only when there are some', async () => {
 		const { rerender } = render(OrderCosts, {
 			order: order(filled),

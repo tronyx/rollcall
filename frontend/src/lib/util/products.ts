@@ -21,6 +21,9 @@ export interface ProductDraft {
 	plates: Typed;
 	pieces_per_plate: Typed;
 	currency: string;
+	/** What packing one piece costs, and the minutes it takes. */
+	packaging: Typed;
+	labor_minutes: Typed;
 	notes: string;
 	version: number | null;
 	options: OptionDraft[];
@@ -37,6 +40,8 @@ export function blankProduct(currency: string): ProductDraft {
 		plates: 1,
 		pieces_per_plate: 1,
 		currency,
+		packaging: null,
+		labor_minutes: null,
 		notes: '',
 		version: null,
 		options: [blankOption()]
@@ -74,6 +79,8 @@ export interface Priced {
 	plates: number;
 	pieces_per_plate: number;
 	price: number;
+	/** Your time for one piece. */
+	minutes: number;
 }
 
 /** The address of a new product's form, filled in. */
@@ -85,6 +92,7 @@ export function productSearch(p: Priced): string {
 	if (p.plates > 1) q.set('plates', String(p.plates));
 	if (p.pieces_per_plate > 1) q.set('pieces', String(p.pieces_per_plate));
 	q.set('price', String(p.price));
+	if (p.minutes > 0) q.set('minutes', String(p.minutes));
 	return `?${q}`;
 }
 
@@ -96,12 +104,14 @@ export function productFromSearch(search: string, currency: string): ProductDraf
 		return Number.isInteger(n) && n > 0 ? n : 1;
 	};
 	const price = Number(q.get('price') ?? NaN);
+	const minutes = Number(q.get('minutes') ?? NaN);
 	return {
 		...blankProduct(currency),
 		name: q.get('name') ?? '',
 		model_id: q.get('model'),
 		plates: count('plates'),
 		pieces_per_plate: count('pieces'),
+		labor_minutes: minutes > 0 ? minutes : null,
 		options: [
 			{
 				...blankOption(Number.isFinite(price) && price >= 0 ? price : null),
@@ -118,6 +128,8 @@ export function toProductDraft(p: Product): ProductDraft {
 		plates: p.plates,
 		pieces_per_plate: p.pieces_per_plate,
 		currency: p.currency,
+		packaging: p.packaging ?? null,
+		labor_minutes: p.labor_minutes ?? null,
 		notes: p.notes ?? '',
 		version: p.version,
 		options: p.options.map((o) => ({
@@ -139,6 +151,8 @@ export function productBody(d: ProductDraft): NewProduct {
 		plates: Number(d.plates) || 1,
 		pieces_per_plate: Number(d.pieces_per_plate) || 1,
 		currency: d.currency.trim() || null,
+		packaging: d.packaging ?? null,
+		labor_minutes: d.labor_minutes ?? null,
 		notes: d.notes.trim() || null,
 		version: d.version,
 		options: d.options.map((o) => ({
