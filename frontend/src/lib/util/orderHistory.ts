@@ -190,6 +190,10 @@ export function describeEntry(
 			};
 		case 'emailed':
 			return { title: 'Emailed', lines: [`To ${after(e, 'to')}`] };
+		case 'told_shipped':
+			return { title: 'Told it has shipped', lines: [`To ${after(e, 'to')}`] };
+		case 'told_pickup':
+			return { title: 'Told it’s ready for pickup', lines: [`To ${after(e, 'to')}`] };
 		case 'reminded':
 			return { title: 'Reminded to pay', lines: [`To ${after(e, 'to')}`] };
 		case 'print_linked':

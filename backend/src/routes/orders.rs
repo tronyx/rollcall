@@ -280,7 +280,7 @@ async fn put_email_settings(
 #[utoipa::path(
     post,
     path = "/orders/{id}/email",
-    summary = "Email an order's invoice or quote to a customer",
+    summary = "Email a customer an order's invoice or quote, or how it's getting on",
     description = "Sent with the mail server under Settings › Email, from its address with \
                    your business name, replies going to your reply-to address. 503 with \
                    the reason when it can't be sent. Noted in the order's history. A \

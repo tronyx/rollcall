@@ -415,7 +415,7 @@ export const HELP = {
 		doc: 'orders/#-etsy'
 	},
 	'order.pay_by': {
-		text: 'When the customer is to pay by, which the invoice says while something is owed. An order gets it as it’s confirmed, from the customer’s own days to pay or else your usual ones in Settings › Orders. Due is when your work is due, and only you see it.',
+		text: 'When the customer is to pay by, which the invoice says while something is owed. An order gets it as it’s confirmed, from the customer’s own days to pay or else your usual ones in Settings › Shop. Due is when your work is due, and only you see it.',
 		doc: 'orders/#-an-order'
 	},
 	'order.sku': {

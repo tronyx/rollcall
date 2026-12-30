@@ -2,7 +2,7 @@
 //!
 //! Each account uses its own Etsy app (a "seller app", which Etsy approves
 //! for your own shop): its keystring and shared secret are saved
-//! in Settings › Orders, and signing in to Etsy (OAuth 2 with PKCE) gives
+//! in Settings › Shop, and signing in to Etsy (OAuth 2 with PKCE) gives
 //! Rollcall a token that reads the shop's receipts. Every 15 minutes, and on
 //! request, the receipts changed since the last read become orders: a new
 //! paid receipt is a new order, with its buyer as a customer and their

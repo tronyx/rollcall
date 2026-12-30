@@ -2848,7 +2848,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Email an order's invoice or quote to a customer
+         * Email a customer an order's invoice or quote, or how it's getting on
          * @description Sent with the mail server under Settings › Email, from its address with your business name, replies going to your reply-to address. 503 with the reason when it can't be sent. Noted in the order's history. A member sends only to the order's customer's saved address, at most 20 an hour (429 past that), and only with Orders turned on.
          */
         post: operations["orders_email_invoice"];
@@ -5694,10 +5694,17 @@ export interface components {
             size_bytes: number;
         };
         /**
-         * @description `POST /api/orders/{id}/email`: an order's invoice or quote, emailed to a
-         *     customer, with the invoice as a PDF file the browser made.
+         * @description `POST /api/orders/{id}/email`: an email about an order to its customer,
+         *     such as its invoice or quote, as a PDF file the browser made.
          */
         EmailInvoice: {
+            /**
+             * @description What it's about; the invoice or quote unless given. A reminder is
+             *     for an order with something left to pay, `shipped` for one that has
+             *     shipped and `pickup` for one that's ready for pickup. The last two
+             *     aren't for orders from Etsy, which tells its buyers itself.
+             */
+            kind?: components["schemas"]["EmailKind"];
             /**
              * @description The invoice as a PDF, in base64, at most 5 MB. Left out, the email
              *     goes without it.
@@ -5705,13 +5712,16 @@ export interface components {
             pdf?: string | null;
             /** @description The PDF's file name, such as `Invoice 12.pdf`. */
             pdf_name?: string | null;
-            /** @description It asks for what's left to pay, which the order's history then says. */
-            reminder?: boolean;
             subject: string;
             /** @description The email's message. */
             text: string;
             to: string;
         };
+        /**
+         * @description What an email to a customer is about, which the order's history says.
+         * @enum {string}
+         */
+        EmailKind: "invoice" | "reminder" | "shipped" | "pickup";
         /** @description A piece of equipment or an accessory, with its brand and printer names. */
         Equipment: {
             acquired_from: string | null;
@@ -6176,7 +6186,7 @@ export interface components {
          */
         HistoryEntry: {
             /**
-             * @description `created`, `changed`, `status`, `deleted`, `emailed`, `reminded`, `print_linked`,
+             * @description `created`, `changed`, `status`, `deleted`, `emailed`, `reminded`, `told_shipped`, `told_pickup`, `print_linked`,
              *     `print_unlinked`, `printed_by_hand`, `stock_kept`, `stock_used` or
              *     `stock_returned`.
              */
@@ -6362,13 +6372,17 @@ export interface components {
         };
         /**
          * @description `GET`, `PUT /api/orders/email`: how invoices and quotes are emailed to
-         *     customers. In the subject and message, `{number}`, `{customer}`,
-         *     `{business}`, `{total}`, `{due}` and `{pay_by}` are filled in when one is
-         *     written.
+         *     customers. In the subjects and messages, `{number}`, `{order}`,
+         *     `{customer}`, `{business}`, `{total}`, `{due}`, `{deposit}`, `{pay_by}`,
+         *     `{carrier}` and `{tracking}` are filled in when one is written.
          */
         InvoiceEmailSettings: {
             /** @description The message above the invoice. */
             message?: string | null;
+            /** @description The message that says an order is ready to pick up. */
+            pickup_message?: string | null;
+            /** @description The subject of the email that says an order is ready to pick up. */
+            pickup_subject?: string | null;
             /** @description The message a payment reminder starts with. */
             reminder_message?: string | null;
             /** @description The subject a payment reminder starts with. */
@@ -6379,6 +6393,10 @@ export interface components {
             sent_from?: string | null;
             /** @description The server has a mail server to send with (read only). */
             server_ready?: boolean;
+            /** @description The message that says an order has shipped. */
+            shipped_message?: string | null;
+            /** @description The subject of the email that says an order has shipped. */
+            shipped_subject?: string | null;
             /** @description The subject an email starts with. */
             subject?: string | null;
         };

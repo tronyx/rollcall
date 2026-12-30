@@ -165,6 +165,8 @@ export type TaxCheckWhy = S['TaxCheckWhy'];
 export type PaymentMethod = S['PaymentMethod'];
 export type InvoiceSettings = S['InvoiceSettings'];
 export type InvoiceEmailSettings = S['InvoiceEmailSettings'];
+/** What an email to a customer is about. */
+export type EmailKind = S['EmailKind'];
 export type EtsyStatus = S['EtsyStatus'];
 export type SaveEtsy = S['SaveEtsy'];
 export type EtsySync = S['EtsySync'];

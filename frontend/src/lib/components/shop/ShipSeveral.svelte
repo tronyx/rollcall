@@ -4,7 +4,9 @@
 	// address to copy onto the label.
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Order } from '#lib/api/types.ts';
+	import TellCustomer from '#lib/components/shop/TellCustomer.svelte';
 	import { addressLines, orderName } from '#lib/util/orders.ts';
+	import { sendAll, type Ready } from '#lib/util/statusEmail.ts';
 	import { untrack } from 'svelte';
 
 	let {
@@ -14,8 +16,9 @@
 	}: {
 		orders: Order[];
 		onclose: () => void;
-		/** After they're shipped, or some were. */
-		ondone: () => void;
+		/** After they're shipped, or some were; with what went wrong with the
+		 * emails, if anything did. */
+		ondone: (problem: string | null) => void;
 	} = $props();
 
 	// The form starts from the orders as the panel opened: the first
@@ -29,6 +32,15 @@
 	let copied = $state<string | null>(null);
 	let shipButton = $state<HTMLButtonElement>();
 	const inputs: HTMLInputElement[] = [];
+	let telling = $state<TellCustomer>();
+	/** The orders as they'll ship, for their emails. */
+	const going = $derived(
+		orders.map((o) => ({
+			...o,
+			carrier: carrier.trim() || null,
+			tracking: (tracking[o.id] ?? '').trim() || null
+		}))
+	);
 
 	function address(o: Order): string[] {
 		const who = o.customer_details;
@@ -53,17 +65,24 @@
 		busy = true;
 		error = null;
 		let done = 0;
+		const emails: Ready[] = telling?.emails() ?? [];
+		/** Tells the customers of the orders that did ship. */
+		const tell = async () => {
+			const shipped = new Set(orders.slice(0, done).map((o) => o.id));
+			return (await sendAll(emails.filter((r) => shipped.has(r.order.id)))).problem;
+		};
 		try {
 			for (const o of orders) {
 				await api.shipOrder(o.id, carrier.trim(), (tracking[o.id] ?? '').trim());
 				done += 1;
 			}
-			ondone();
+			const problem = await tell();
+			ondone(problem);
 			onclose();
 		} catch (err) {
 			const why = err instanceof ApiError ? err.message : 'That didn’t go through.';
 			error = done ? `${done} shipped, then ${orderName(orders[done])} wasn’t: ${why}` : why;
-			if (done) ondone();
+			if (done) ondone(await tell());
 		} finally {
 			busy = false;
 		}
@@ -109,6 +128,7 @@
 			</li>
 		{/each}
 	</ul>
+	<TellCustomer bind:this={telling} kind="shipped" orders={going} />
 	{#if error}<p class="text-sm text-red-700 dark:text-red-400" role="alert">{error}</p>{/if}
 	<div class="flex gap-2">
 		<button type="submit" class="btn-primary" disabled={busy} bind:this={shipButton}>

@@ -1,25 +1,20 @@
 <script lang="ts">
-	// Emails an order's invoice or quote to its customer, as a PDF with a
-	// message, in a pop-up: to give it, or to remind them to pay.
+	// Emails an order's customer, in a pop-up: its invoice or quote as a PDF
+	// with a message, a reminder to pay, or that it has shipped or is ready.
 	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import Modal from '#lib/components/Modal.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type {
 		Customer,
+		EmailKind,
 		InvoiceEmailSettings,
 		InvoiceSettings,
 		Order,
 		PaymentMethod,
 		TaxSettings
 	} from '#lib/api/types.ts';
-	import {
-		DEFAULT_MESSAGE,
-		DEFAULT_REMINDER,
-		DEFAULT_REMINDER_SUBJECT,
-		DEFAULT_SUBJECT,
-		fillTemplate
-	} from '#lib/util/invoiceEmail.ts';
+	import { emailTemplate, fillTemplate } from '#lib/util/invoiceEmail.ts';
 	import { invoiceFileName, invoiceKind, invoicePdf, pdfBase64 } from '#lib/util/invoicePdf.ts';
 	import { session } from '#lib/state/session.svelte.ts';
 	import { resolve } from '$app/paths';
@@ -27,13 +22,12 @@
 	let {
 		open = $bindable(false),
 		order,
-		reminder = false,
+		about = 'invoice',
 		onsent
 	}: {
 		open: boolean;
 		order: Order;
-		/** It reminds them of what's left to pay. */
-		reminder?: boolean;
+		about?: EmailKind;
 		/** With the order as it is now, its history noting the email. */
 		onsent?: (order: Order) => void;
 	} = $props();
@@ -52,6 +46,16 @@
 	let tax = $state<TaxSettings | null>(null);
 
 	const kind = $derived(invoiceKind(order));
+	/** The invoice goes with it, unless it's about how the order's doing. */
+	const withPdf = $derived(about === 'invoice' || about === 'reminder');
+	const title = $derived(
+		{
+			invoice: `Email the ${kind.toLowerCase()}`,
+			reminder: 'Remind them to pay',
+			shipped: 'Tell them it has shipped',
+			pickup: 'Tell them it’s ready for pickup'
+		}[about]
+	);
 	// The email goes out through the admin's mail account: a member sends it
 	// only to the customer's saved address.
 	const admin = $derived(!!session.user?.is_admin);
@@ -62,15 +66,15 @@
 		error = null;
 		mail = null;
 		opened = null;
-		attach = true;
-		load(order, reminder);
+		attach = withPdf;
+		load(order, about);
 	});
 
 	// The email as it was filled in, to tell whether it's been changed.
 	let opened: unknown = null;
 	unsaved(() => open && changed({ to, subject, message }, opened), 'the email');
 
-	async function load(o: Order, reminds: boolean) {
+	async function load(o: Order, what: EmailKind) {
 		try {
 			const [c, b, m, s, t] = await Promise.all([
 				o.customer_id ? api.customer(o.customer_id).catch(() => null) : null,
@@ -84,11 +88,9 @@
 			brand = b;
 			methods = m;
 			to = c?.email ?? '';
-			const [first, text] = reminds
-				? [s.reminder_subject || DEFAULT_REMINDER_SUBJECT, s.reminder_message || DEFAULT_REMINDER]
-				: [s.subject || DEFAULT_SUBJECT, s.message || DEFAULT_MESSAGE];
-			subject = fillTemplate(first, o, c, b);
-			message = fillTemplate(text, o, c, b);
+			const start = emailTemplate(what, s);
+			subject = fillTemplate(start.subject, o, c, b);
+			message = fillTemplate(start.message, o, c, b);
 			mail = s;
 			opened = { to, subject, message };
 		} catch (e) {
@@ -121,7 +123,7 @@
 				text: message,
 				pdf: file,
 				pdf_name: attach ? invoiceFileName(order) : null,
-				reminder
+				kind: about
 			});
 			open = false;
 			onsent?.(sent);
@@ -133,11 +135,7 @@
 	}
 </script>
 
-<Modal
-	bind:open
-	title={reminder ? 'Remind them to pay' : `Email the ${kind.toLowerCase()}`}
-	width="xl"
->
+<Modal bind:open {title} width="xl">
 	{#if error}<div class="mb-3"><Notice kind="error">{error}</Notice></div>{/if}
 	{#if !mail}
 		{#if !error}<p class="py-6 text-center text-sm text-slate-500 dark:text-slate-400">
@@ -191,15 +189,15 @@
 				<span class="field-label">Message</span>
 				<textarea bind:value={message} rows="7" class="field mt-1 w-full"></textarea>
 			</label>
-			<div class="flex flex-wrap items-center justify-between gap-2">
-				<label class="flex items-center gap-2 text-sm">
-					<input type="checkbox" class="size-4 accent-accent-600" bind:checked={attach} />
-					Attach the {kind.toLowerCase()} as a PDF
-				</label>
-				<button type="button" class="link-action text-sm" onclick={preview}>
-					Download the PDF to check it
-				</button>
-			</div>
+			{#if withPdf}<div class="flex flex-wrap items-center justify-between gap-2">
+					<label class="flex items-center gap-2 text-sm">
+						<input type="checkbox" class="size-4 accent-accent-600" bind:checked={attach} />
+						Attach the {kind.toLowerCase()} as a PDF
+					</label>
+					<button type="button" class="link-action text-sm" onclick={preview}>
+						Download the PDF to check it
+					</button>
+				</div>{/if}
 			<p class="text-xs text-slate-500 dark:text-slate-400">
 				Sent from {mail.sent_from}{brand.business_name
 					? ` as ${brand.business_name}`

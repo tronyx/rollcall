@@ -6,13 +6,37 @@
 	import type { InvoiceEmailSettings } from '#lib/api/types.ts';
 	import {
 		DEFAULT_MESSAGE,
-		DEFAULT_REMINDER,
-		DEFAULT_REMINDER_SUBJECT,
 		DEFAULT_SUBJECT,
+		emailTemplate,
 		PLACEHOLDERS
 	} from '#lib/util/invoiceEmail.ts';
 	import { session } from '#lib/state/session.svelte.ts';
 	import { onMount } from 'svelte';
+
+	/** The emails besides the invoice's, folded away. */
+	const OTHERS = [
+		{
+			title: 'Payment reminder',
+			hint: 'What Remind on an order starts with.',
+			subject: 'reminder_subject',
+			message: 'reminder_message',
+			usual: emailTemplate('reminder', {})
+		},
+		{
+			title: 'Shipped',
+			hint: 'Goes out with Mark Shipped when you tick to email them. Not for Etsy orders.',
+			subject: 'shipped_subject',
+			message: 'shipped_message',
+			usual: emailTemplate('shipped', {})
+		},
+		{
+			title: 'Ready for pickup',
+			hint: 'Goes out with Ready for Pickup when you tick to email them. Say where and when to come by.',
+			subject: 'pickup_subject',
+			message: 'pickup_message',
+			usual: emailTemplate('pickup', {})
+		}
+	] as const;
 
 	let form = $state<InvoiceEmailSettings>({});
 	let loaded = $state(false);
@@ -53,9 +77,8 @@
 
 <h2 class="mb-1 font-semibold">Invoice emails</h2>
 <p class="mb-3 text-xs text-slate-500 dark:text-slate-400">
-	<strong>Email</strong> on an order sends its invoice or quote to the customer as a PDF, with this
-	message.
-	<strong>Remind</strong> asks for what's left to pay. Nothing is sent until you press Send. Empty boxes
+	<strong>Email</strong> on an order sends its invoice or quote to the customer as a PDF, with this message.
+	You can also remind them to pay, and tell them an order has shipped or is ready for pickup. Empty boxes
 	use the text shown in them.
 </p>
 {#if loaded}
@@ -107,24 +130,32 @@
 				placeholder={DEFAULT_MESSAGE}
 				class="field mt-1 w-full"></textarea>
 		</label>
-		<label class="block sm:col-span-2">
-			<span class="field-label">Reminder's subject</span>
-			<input
-				bind:value={form.reminder_subject}
-				maxlength="300"
-				placeholder={DEFAULT_REMINDER_SUBJECT}
-				class="field mt-1 w-full"
-			/>
-		</label>
-		<label class="block sm:col-span-2">
-			<span class="field-label">Reminder's message</span>
-			<textarea
-				bind:value={form.reminder_message}
-				rows="8"
-				maxlength="5000"
-				placeholder={DEFAULT_REMINDER}
-				class="field mt-1 w-full"></textarea>
-		</label>
+		{#each OTHERS as o (o.title)}
+			<details class="sm:col-span-2">
+				<summary class="cursor-pointer text-sm font-medium">{o.title}</summary>
+				<div class="mt-2 grid gap-3">
+					<p class="text-xs text-slate-500 dark:text-slate-400">{o.hint}</p>
+					<label class="block">
+						<span class="field-label">{o.title}: subject</span>
+						<input
+							bind:value={form[o.subject]}
+							maxlength="300"
+							placeholder={o.usual.subject}
+							class="field mt-1 w-full"
+						/>
+					</label>
+					<label class="block">
+						<span class="field-label">{o.title}: message</span>
+						<textarea
+							bind:value={form[o.message]}
+							rows="8"
+							maxlength="5000"
+							placeholder={o.usual.message}
+							class="field mt-1 w-full"></textarea>
+					</label>
+				</div>
+			</details>
+		{/each}
 		<details class="text-xs text-slate-600 sm:col-span-2 dark:text-slate-300">
 			<summary class="cursor-pointer font-medium">What fills in</summary>
 			<ul class="mt-1 space-y-0.5">

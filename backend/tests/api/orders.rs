@@ -1189,13 +1189,19 @@ async fn invoices_are_emailed_as_a_pdf() {
         &app,
         Method::PUT,
         "/orders/email",
-        Some(json!({ "reply_to": "sam@example.com", "subject": "Invoice {number}" })),
+        Some(
+            json!({ "reply_to": "sam@example.com", "subject": "Invoice {number}",
+                     "shipped_subject": "On its way", "pickup_message": " Come by after 5 " }),
+        ),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{s}");
     assert_eq!(s["server_ready"], true);
     assert_eq!(s["sent_from"], "Shop, LLC <rollcall@example.com>");
     assert_eq!(s["subject"], "Invoice {number}");
+    assert_eq!(s["shipped_subject"], "On its way");
+    assert_eq!(s["pickup_message"], "Come by after 5");
+    assert_eq!(s["shipped_message"], Value::Null);
     let (status, _) = call(
         &app,
         Method::PUT,
@@ -1257,7 +1263,7 @@ async fn invoices_are_emailed_as_a_pdf() {
 
     // A reminder says so, and only while something is owed.
     let remind = json!({ "to": "pat@example.com", "subject": "Reminder", "text": "Please pay",
-                         "reminder": true });
+                         "kind": "reminder" });
     let path = format!("/orders/{id}/email");
     let (status, _) = call(&app, Method::POST, &path, Some(remind.clone())).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "a quote owes nothing");
@@ -1285,6 +1291,44 @@ async fn invoices_are_emailed_as_a_pdf() {
     .await;
     let (status, _) = call(&app, Method::POST, &path, Some(remind)).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "it's paid");
+
+    // That it's shipped, once it is, and not that it's ready for pickup.
+    let tell = |kind: &str| json!({ "to": "pat@example.com", "subject": "Your order", "text": "Hi", "kind": kind });
+    let (status, _) = call(&app, Method::POST, &path, Some(tell("shipped"))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "it hasn't shipped");
+    for (to, kind, action) in [
+        ("shipped", "shipped", "told_shipped"),
+        ("pickup", "pickup", "told_pickup"),
+    ] {
+        call(
+            &app,
+            Method::POST,
+            &format!("/orders/{id}/status"),
+            Some(json!({ "status": to })),
+        )
+        .await;
+        let (status, o) = call(&app, Method::POST, &path, Some(tell(kind))).await;
+        assert_eq!(status, StatusCode::OK, "{o}");
+        let (_, h) = call(&app, Method::GET, &format!("/orders/{id}/history"), None).await;
+        assert_eq!(h[0]["action"], action, "{h}");
+    }
+    let (status, _) = call(&app, Method::POST, &path, Some(tell("shipped"))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "it waits for pickup now");
+    let (_, etsy) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(json!({ "status": "shipped", "source": "Etsy", "items": [{ "description": "Vase", "unit_price": 1 }] })),
+    )
+    .await;
+    let (status, e) = call(
+        &app,
+        Method::POST,
+        &format!("/orders/{}/email", etsy["id"].as_str().unwrap()),
+        Some(tell("shipped")),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{e}");
 
     // What goes wrong is said in plain words.
     let (refusing, _) = mail_catcher(true).await;

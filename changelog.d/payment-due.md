@@ -1,7 +1,7 @@
 ### Added
 
-- **Shop › Orders**: an order says when it's to be paid by, apart from when your work is due. It's set as the order is confirmed, from your usual **Days to pay** under **Settings › Orders**, or a customer's own, and you can change it on the order. An unpaid order past its date is marked **Payment late**.
-- **Shop › Orders**: **Remind** opens an email about what's left to pay, ready written, for you to look over and send. Change its wording under **Settings › Orders › Invoice emails**, where `{pay_by}` fills in the date to pay by.
+- **Shop › Orders**: an order says when it's to be paid by, apart from when your work is due. It's set as the order is confirmed, from your usual **Days to pay** under **Settings › Shop**, or a customer's own, and you can change it on the order. An unpaid order past its date is marked **Payment late**.
+- **Shop › Orders**: **Remind** opens an email about what's left to pay, ready written, for you to look over and send. Change its wording under **Settings › Shop › Invoice emails**, where `{pay_by}` fills in the date to pay by.
 
 ### Changed
 
