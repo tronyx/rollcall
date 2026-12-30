@@ -40,6 +40,7 @@ struct OrderRow {
     ordered_on: Option<NaiveDate>,
     due_date: Option<NaiveDate>,
     payment_due_on: Option<NaiveDate>,
+    valid_until: Option<NaiveDate>,
     #[sqlx(try_from = "OptDec")]
     deposit_pct: Option<Decimal>,
     #[sqlx(try_from = "OptDec")]
@@ -225,7 +226,7 @@ pub(super) async fn load(pool: &Db, me: Uuid, only: &[Uuid]) -> AppResult<Vec<Or
                o.source,
                o.external_ref, o.currency, o.discount, o.shipping, o.tax, o.tax_included,
                o.tax_mode, o.tax_collected_by, o.ordered_on,
-               o.due_date, o.payment_due_on, o.deposit_pct, o.deposit_fixed, o.delivery_method, o.paid_at, o.shipped_at, o.archived_at, o.carrier, o.tracking, o.notes,
+               o.due_date, o.payment_due_on, o.valid_until, o.deposit_pct, o.deposit_fixed, o.delivery_method, o.paid_at, o.shipped_at, o.archived_at, o.carrier, o.tracking, o.notes,
                o.invoice_note, o.postage, o.package_id, o.weight_oz, o.labor_minutes, o.labor_rate, o.costs_from_products, o.created_at, o.updated_at, o.version
         FROM orders o
         LEFT JOIN customers c ON c.id = o.customer_id
@@ -625,6 +626,7 @@ pub(super) async fn load(pool: &Db, me: Uuid, only: &[Uuid]) -> AppResult<Vec<Or
             ordered_on: r.ordered_on.unwrap_or_else(|| r.created_at.date_naive()),
             due_date: r.due_date,
             payment_due_on: r.payment_due_on,
+            valid_until: r.valid_until,
             deposit: deposit(
                 r.deposit_pct,
                 r.deposit_fixed,

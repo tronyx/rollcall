@@ -262,6 +262,14 @@ export function paymentLate(
 	);
 }
 
+/** Whether a quote is past the last day its prices hold. */
+export function quoteExpired(
+	o: Pick<Order, 'valid_until' | 'status'>,
+	today = new Date()
+): boolean {
+	return o.status === 'quote' && !!o.valid_until && o.valid_until < localToday(today);
+}
+
 /** What a deposit comes to on an order of `total`, before it's saved. */
 export function depositOn(d: NewOrder['deposit'], total: number): number {
 	const asked = d?.pct != null ? Math.round(total * d.pct) / 100 : (d?.fixed ?? 0);
@@ -284,6 +292,7 @@ export function blankOrder(currency: string): NewOrder {
 		ordered_on: localToday(),
 		due_date: null,
 		payment_due_on: null,
+		valid_until: null,
 		deposit: null,
 		delivery_method: 'ship',
 		carrier: '',
@@ -311,6 +320,7 @@ export function toDraft(o: Order): NewOrder {
 		ordered_on: o.ordered_on,
 		due_date: o.due_date,
 		payment_due_on: o.payment_due_on ?? null,
+		valid_until: o.valid_until ?? null,
 		deposit: !o.deposit
 			? null
 			: o.deposit.pct != null

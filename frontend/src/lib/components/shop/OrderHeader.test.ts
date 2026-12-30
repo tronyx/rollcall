@@ -69,6 +69,17 @@ describe("the top of an order's page", () => {
 		expect(on.onremind).toHaveBeenCalledTimes(2);
 	});
 
+	it('says how long a quote holds, and when it no longer does', () => {
+		show(order({ status: 'quote', valid_until: '2099-01-05' }));
+		expect(screen.getByText(/^Valid until/)).toBeTruthy();
+		cleanup();
+		show(order({ status: 'quote', valid_until: '2020-01-05' }));
+		expect(screen.getByText(/Quote expired:/)).toBeTruthy();
+		cleanup();
+		show(order({ valid_until: '2020-01-05' }));
+		expect(screen.queryByText(/Valid until/)).toBeNull();
+	});
+
 	it('marks a deposit until it is paid, on a quote too', () => {
 		const deposit = { pct: 50, fixed: null, amount: 9, due: 9 };
 		show(order({ status: 'quote', deposit }));

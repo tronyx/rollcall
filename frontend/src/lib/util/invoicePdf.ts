@@ -81,14 +81,23 @@ export function invoicePayBy(
 	return asks ? dateOnly(order.payment_due_on ?? null) : '';
 }
 
+/** The last day a quote's prices hold: "Dec 20, 2026", or ''. */
+export function quoteValidUntil(
+	order: Pick<Order, 'status'> & { valid_until?: string | null }
+): string {
+	return order.status === 'quote' ? dateOnly(order.valid_until ?? null) : '';
+}
+
 /** The line under the title: an invoice's order, its day and when to pay
  * by. When the work is due is the shop's own, so it isn't said. */
 export function invoiceDated(order: Order): string {
 	const by = invoicePayBy(order);
+	const until = quoteValidUntil(order);
 	return [
 		order.status !== 'quote' && order.invoice_number ? `Order ${orderName(order)}` : '',
 		dateOnly(order.ordered_on),
-		by ? `Pay by ${by}` : ''
+		by ? `Pay by ${by}` : '',
+		until ? `Valid until ${until}` : ''
 	]
 		.filter(Boolean)
 		.join(' · ');

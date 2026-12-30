@@ -906,6 +906,7 @@ async fn add(pool: &Db, me: Uuid, store: &str, reference: &str, s: &Sale) -> App
             ordered_on: day(&s.date_created),
             due_date: None,
             payment_due_on: None,
+            valid_until: None,
             deposit: None,
             delivery_method: Some(if pickup {
                 DeliveryMethod::Pickup

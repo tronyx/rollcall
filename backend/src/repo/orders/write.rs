@@ -408,7 +408,8 @@ pub(super) async fn write(
            ordered_on = coalesce($5, ordered_on), billing_address_id = $6, \
            payment_due_on = CASE WHEN $7 THEN $8 ELSE payment_due_on END, \
            deposit_pct = CASE WHEN $9 THEN $10 ELSE deposit_pct END, \
-           deposit_fixed = CASE WHEN $9 THEN $11 ELSE deposit_fixed END WHERE id = $1")
+           deposit_fixed = CASE WHEN $9 THEN $11 ELSE deposit_fixed END, \
+           valid_until = CASE WHEN $12 THEN $13 ELSE valid_until END WHERE id = $1")
         .bind(id)
         .bind(input.address_id)
         .bind(invoice_note)
@@ -424,7 +425,9 @@ pub(super) async fn write(
         .bind(input.payment_due_on.flatten())
         .bind(input.deposit.is_some())
         .bind(deposit.pct)
-        .bind(deposit.fixed),
+        .bind(deposit.fixed)
+        .bind(input.valid_until.is_some())
+        .bind(input.valid_until.flatten()),
     )
     .await?;
 
