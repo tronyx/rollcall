@@ -1,5 +1,5 @@
-//! What an order costs besides its prints and its payments' fees: packaging,
-//! postage and the like, and the time it took.
+//! What an order costs besides its prints and its payments' fees: postage,
+//! packaging and the like, and the time it took.
 
 use super::{
     history::{self, By},
@@ -83,20 +83,28 @@ pub async fn set_shop_costs(pool: &Db, me: Uuid, input: &ShopCosts) -> AppResult
 }
 
 #[derive(sqlx::FromRow)]
-struct Labor {
+struct Was {
     currency: String,
+    #[sqlx(try_from = "OptDec")]
+    postage: Option<Decimal>,
     labor_minutes: Option<i32>,
     #[sqlx(try_from = "OptDec")]
     labor_rate: Option<Decimal>,
 }
 
 /// The costs as the history compares them.
-fn fields(costs: &[OrderCost], minutes: Option<i32>, rate: Option<Decimal>) -> Value {
+fn fields(
+    costs: &[OrderCost],
+    postage: Option<Decimal>,
+    minutes: Option<i32>,
+    rate: Option<Decimal>,
+) -> Value {
     json!({
         "costs": costs
             .iter()
             .map(|c| json!({ "label": c.label, "amount": history::num(c.amount) }))
             .collect::<Vec<_>>(),
+        "postage": postage.map(history::num),
         "labor_minutes": minutes,
         "labor_rate": rate.map(history::num),
     })
@@ -126,6 +134,7 @@ pub async fn set_costs(pool: &Db, by: By, id: Uuid, input: &SetOrderCosts) -> Ap
             "the time an order took is 0 to {MAX_MINUTES} minutes"
         )));
     }
+    let postage = input.postage.map(|p| money(p, "postage")).transpose()?;
     let given = input
         .labor_rate
         .map(|r| money(r, "an hour of your time"))
@@ -133,8 +142,11 @@ pub async fn set_costs(pool: &Db, by: By, id: Uuid, input: &SetOrderCosts) -> Ap
 
     let mut tx = pool.begin().await?;
     lock_order(&mut tx, me, id).await?;
-    let was: Labor = tx
-        .one(q("SELECT currency, labor_minutes, labor_rate FROM orders WHERE id = $1").bind(id))
+    let was: Was = tx
+        .one(
+            q("SELECT currency, postage, labor_minutes, labor_rate FROM orders WHERE id = $1")
+                .bind(id),
+        )
         .await?;
     let had: Vec<OrderCost> = tx
         .all(
@@ -158,15 +170,16 @@ pub async fn set_costs(pool: &Db, by: By, id: Uuid, input: &SetOrderCosts) -> Ap
         (Some(_), None) => None,
     };
     let changes = history::diff(
-        &fields(&had, was.labor_minutes, was.labor_rate),
-        &fields(&costs, input.labor_minutes, rate),
+        &fields(&had, was.postage, was.labor_minutes, was.labor_rate),
+        &fields(&costs, postage, input.labor_minutes, rate),
     );
     if !changes.is_empty() {
         tx.run(
-            q("UPDATE orders SET labor_minutes = $2, labor_rate = $3 WHERE id = $1")
+            q("UPDATE orders SET labor_minutes = $2, labor_rate = $3, postage = $4 WHERE id = $1")
                 .bind(id)
                 .bind(input.labor_minutes)
-                .bind(rate),
+                .bind(rate)
+                .bind(postage),
         )
         .await?;
         tx.run(q("DELETE FROM order_costs WHERE order_id = $1").bind(id))

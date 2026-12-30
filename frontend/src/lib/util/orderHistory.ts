@@ -28,6 +28,7 @@ const FIELDS: Record<string, string> = {
 	notes: 'Notes',
 	invoice_note: 'Invoice note',
 	items: 'Items',
+	postage: 'Postage',
 	costs: 'Costs',
 	labor_minutes: 'Minutes of your time',
 	labor_rate: 'Your time, per hour'
@@ -47,7 +48,7 @@ const DETAILS: Record<string, string> = {
 	country: 'Country',
 	billing: 'Billing address'
 };
-const MONEY = new Set(['discount', 'shipping', 'tax', 'tax_included', 'labor_rate']);
+const MONEY = new Set(['discount', 'shipping', 'tax', 'tax_included', 'postage', 'labor_rate']);
 const TAX_MODES: Record<string, string> = { manual: 'Typed', rate: 'Rate', untaxed: 'No tax' };
 const DATES = new Set(['ordered_on', 'due_date']);
 /** Ids that say nothing on their own: only that they changed. */
@@ -76,7 +77,7 @@ function before(e: HistoryEntry, field: string): unknown {
 	return ((e.changes ?? {}) as Record<string, Pair>)[field]?.[0] ?? null;
 }
 
-/** An order's costs as "Box $1.00, Postage $6.00". */
+/** An order's costs as "Box $1.00, Ribbon $6.00". */
 function costList(v: unknown, currency: string): string {
 	const all = (Array.isArray(v) ? v : []) as { label: string; amount: number }[];
 	return all.map((c) => `${c.label} ${money(c.amount, currency)}`).join(', ') || 'none';

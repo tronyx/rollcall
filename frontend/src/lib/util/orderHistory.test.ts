@@ -45,9 +45,10 @@ describe('describeEntry', () => {
 						[],
 						[
 							{ label: 'Box', amount: 1 },
-							{ label: 'Postage', amount: 6 }
+							{ label: 'Ribbon', amount: 6 }
 						]
 					],
+					postage: [null, 4.5],
 					labor_minutes: [null, 25],
 					labor_rate: [null, 20]
 				}
@@ -55,7 +56,8 @@ describe('describeEntry', () => {
 			'USD'
 		);
 		expect(d.lines).toEqual([
-			'Costs: none → Box $1.00, Postage $6.00',
+			'Costs: none → Box $1.00, Ribbon $6.00',
+			'Postage: $4.50',
 			'Minutes of your time: 25',
 			'Your time, per hour: $20.00'
 		]);

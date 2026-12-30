@@ -1395,7 +1395,7 @@ async fn set_payment_fee(
 #[utoipa::path(
     put,
     path = "/orders/{id}/costs",
-    summary = "Set what an order cost besides its prints: packaging, postage, your time",
+    summary = "Set what an order cost besides its prints: postage, packaging, your time",
     responses((status = 200, body = Order)),
 )]
 async fn set_costs(

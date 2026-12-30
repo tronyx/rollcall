@@ -742,6 +742,7 @@ fn leave_out_costs(o: &mut Order) {
     o.profit = None;
     o.fees = Decimal::ZERO;
     o.costs.clear();
+    o.postage = None;
     o.labor_minutes = None;
     o.labor_rate = None;
     o.labor_cost = Decimal::ZERO;
@@ -756,7 +757,9 @@ fn says_more_than_costs(e: &mut HistoryEntry) -> bool {
         return true;
     };
     let had = changes.len();
-    changes.retain(|k, _| !["fee", "costs", "labor_minutes", "labor_rate"].contains(&k.as_str()));
+    changes.retain(|k, _| {
+        !["fee", "costs", "postage", "labor_minutes", "labor_rate"].contains(&k.as_str())
+    });
     // A corrected fee also says which payment it was, by its amount.
     changes.len() == had || changes.keys().any(|k| k != "amount")
 }

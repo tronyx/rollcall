@@ -2731,7 +2731,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Set what an order cost besides its prints: packaging, postage, your time */
+        /** Set what an order cost besides its prints: postage, packaging, your time */
         put: operations["orders_set_costs"];
         post?: never;
         delete?: never;
@@ -7664,7 +7664,7 @@ export interface components {
              *     order's currency; None until a print is linked.
              */
             cost: number | null;
-            /** @description What else it cost, such as packaging or postage. */
+            /** @description What else it cost, such as packaging. */
             costs: components["schemas"]["OrderCost"][];
             /** Format: date-time */
             created_at: string;
@@ -7759,12 +7759,19 @@ export interface components {
              * @description How many pieces the items ask for, and how many are printed.
              */
             pieces: number;
+            /**
+             * Format: double
+             * @description What sending it cost you. None leaves the shipping charged out of
+             *     `profit`; with one, the shipping counts and this comes off it.
+             */
+            postage: number | null;
             /** Format: int32 */
             printed: number;
             /**
              * Format: double
              * @description subtotal - discount - cost - fees - costs - labor_cost: what the
-             *     order makes before the shipping charged and tax. None without a cost.
+             *     order makes, without tax. With `postage` set, the shipping charged is
+             *     added and the postage taken off. None without a cost.
              */
             profit: number | null;
             /** Format: date-time */
@@ -7826,7 +7833,10 @@ export interface components {
             to_print_pieces: number;
             views: components["schemas"]["OrderViewCounts"];
         };
-        /** @description Something an order cost besides its prints: packaging, or postage. */
+        /**
+         * @description Something an order cost besides its prints, such as packaging. What
+         *     sending it cost is its `postage`.
+         */
         OrderCost: {
             /** Format: double */
             amount: number;
@@ -9623,6 +9633,11 @@ export interface components {
              *     in your currency.
              */
             labor_rate?: number | null;
+            /**
+             * Format: double
+             * @description What sending it cost you; null when it isn't known.
+             */
+            postage?: number | null;
         };
         /** @description `POST /api/orders/{id}/status`. */
         SetOrderStatus: {

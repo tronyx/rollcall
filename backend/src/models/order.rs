@@ -483,7 +483,10 @@ pub struct Order {
     /// What its payments cost to take: their fees added up, without the
     /// voided ones.
     pub fees: Decimal,
-    /// What else it cost, such as packaging or postage.
+    /// What sending it cost you. None leaves the shipping charged out of
+    /// `profit`; with one, the shipping counts and this comes off it.
+    pub postage: Option<Decimal>,
+    /// What else it cost, such as packaging.
     pub costs: Vec<OrderCost>,
     /// The minutes it took you, and what an hour of it counts for.
     pub labor_minutes: Option<i32>,
@@ -491,7 +494,8 @@ pub struct Order {
     /// What that time comes to; 0 without a rate.
     pub labor_cost: Decimal,
     /// subtotal - discount - cost - fees - costs - labor_cost: what the
-    /// order makes before the shipping charged and tax. None without a cost.
+    /// order makes, without tax. With `postage` set, the shipping charged is
+    /// added and the postage taken off. None without a cost.
     pub profit: Option<Decimal>,
     /// Its status changes, oldest first. Only on `GET /api/orders/{id}`.
     pub events: Vec<OrderEvent>,
@@ -529,7 +533,8 @@ pub struct Payment {
     pub fee: Option<Decimal>,
 }
 
-/// Something an order cost besides its prints: packaging, or postage.
+/// Something an order cost besides its prints, such as packaging. What
+/// sending it cost is its `postage`.
 #[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema, sqlx::FromRow)]
 pub struct OrderCost {
     pub label: String,
@@ -543,6 +548,8 @@ pub struct SetOrderCosts {
     /// At most 20.
     #[serde(default)]
     pub costs: Vec<OrderCost>,
+    /// What sending it cost you; null when it isn't known.
+    pub postage: Option<Decimal>,
     /// The minutes it took you; null when it isn't counted.
     pub labor_minutes: Option<i32>,
     /// What an hour counts for, in the order's currency. Left out, the

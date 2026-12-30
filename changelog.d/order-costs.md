@@ -1,6 +1,6 @@
 ### Added
 
-- **API**: an order can hold what it cost you besides its prints: the fee kept from each payment, packaging and postage, and the minutes it took at your hourly rate. `profit` takes them all off. A payment method can have a fee of its own, which new payments made that way start from. The Shop's pages for these come next.
+- **API**: an order can hold what it cost you besides its prints: the fee kept from each payment, costs such as packaging, the minutes it took at your hourly rate, and the postage. `profit` takes them all off. Once the postage is filled in, `profit` counts the shipping you charged too. A payment method can have a fee of its own, which new payments made that way start from. The Shop's pages for these come next.
 
 ### Changed
 

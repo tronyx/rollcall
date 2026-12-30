@@ -201,7 +201,7 @@ async fn an_order_has_costs_and_time_of_its_own() {
     .await;
     assert_eq!(rate, json!({ "labor_per_hour": 20.0 }));
     let body = json!({
-        "costs": [{ "label": " Box ", "amount": 1.25 }, { "label": "Postage", "amount": 6 }],
+        "costs": [{ "label": " Box ", "amount": 1.25 }, { "label": "Ribbon", "amount": 6 }],
         "labor_minutes": 25
     });
     let o = ok(&app, Method::PUT, &path, body.clone()).await;
@@ -243,6 +243,7 @@ async fn an_order_has_costs_and_time_of_its_own() {
         json!({ "costs": [{ "label": " ", "amount": 1 }] }),
         json!({ "costs": [{ "label": "Box", "amount": -1 }] }),
         json!({ "costs": vec![json!({ "label": "Box", "amount": 1 }); 21] }),
+        json!({ "postage": -1 }),
         json!({ "labor_minutes": -1 }),
         json!({ "labor_minutes": 5, "labor_rate": -1 }),
     ] {
@@ -266,6 +267,45 @@ async fn an_order_has_costs_and_time_of_its_own() {
     )
     .await;
     assert_eq!(o["labor_cost"], json!(15.0));
+}
+
+#[tokio::test]
+async fn shipping_counts_once_its_postage_is_known() {
+    let (app, order) = shop().await;
+    let (_, o) = call(&app, Method::GET, &order, None).await;
+    let with_shipping = |tax: Value| {
+        json!({ "shipping": 6, "tax_details": tax, "items": [
+            { "id": o["items"][0]["id"], "description": "Dragon", "quantity": 2, "unit_price": 20 }
+        ] })
+    };
+    // Unknown postage: the shipping charged is taken to have paid for it.
+    let saved = ok(&app, Method::PUT, &order, with_shipping(Value::Null)).await;
+    assert_eq!(saved["profit"], json!(38.8));
+
+    let path = format!("{order}/costs");
+    for (postage, profit) in [(json!(6), 38.8), (json!(4.5), 40.3), (json!(0), 44.8)] {
+        let o = ok(&app, Method::PUT, &path, json!({ "postage": postage })).await;
+        assert_eq!(o["profit"], json!(profit), "{postage}");
+    }
+    let o = ok(&app, Method::PUT, &path, json!({})).await;
+    assert_eq!(o["postage"], Value::Null);
+    assert_eq!(o["profit"], json!(38.8));
+
+    // The VAT inside the shipping isn't yours: $1 of the $6.
+    ok(
+        &app,
+        Method::PUT,
+        "/orders/tax",
+        json!({ "enabled": true, "country": "GB" }),
+    )
+    .await;
+    let vat = json!({ "mode": "rate", "name": "UK", "label": "VAT", "prices_include": true,
+                      "shipping_taxed": true, "parts": [{ "name": "VAT", "rate": 20 }] });
+    let before = ok(&app, Method::PUT, &order, with_shipping(vat)).await;
+    assert_eq!(before["tax_included"], json!(7.67));
+    let after = ok(&app, Method::PUT, &path, json!({ "postage": 4 })).await;
+    let gained = after["profit"].as_f64().unwrap() - before["profit"].as_f64().unwrap();
+    assert!((gained - 1.0).abs() < 0.001, "{gained}");
 }
 
 #[tokio::test]
@@ -331,7 +371,7 @@ async fn a_customers_own_copy_leaves_costs_out() {
         &app,
         Method::PUT,
         &format!("{order}/costs"),
-        json!({ "costs": [{ "label": "Box", "amount": 1 }],
+        json!({ "costs": [{ "label": "Box", "amount": 1 }], "postage": 3,
                 "labor_minutes": 10, "labor_rate": 20 }),
     )
     .await;
@@ -339,7 +379,7 @@ async fn a_customers_own_copy_leaves_costs_out() {
     let (status, copy) = call(&app, Method::GET, &format!("/customers/{who}/export"), None).await;
     assert_eq!(status, StatusCode::OK, "{copy}");
     let o = &copy["orders"][0];
-    for field in ["cost", "profit", "labor_minutes", "labor_rate"] {
+    for field in ["cost", "profit", "postage", "labor_minutes", "labor_rate"] {
         assert_eq!(o[field], Value::Null, "{field}");
     }
     assert_eq!(o["fees"], json!(0.0));
@@ -349,7 +389,7 @@ async fn a_customers_own_copy_leaves_costs_out() {
     assert_eq!(o["payments"][0]["fee"], Value::Null);
     let history = copy["history"].to_string();
     assert!(history.contains("payment"), "{history}");
-    for word in ["fee", "costs", "labor"] {
+    for word in ["fee", "costs", "postage", "labor"] {
         assert!(!history.contains(word), "{word}: {history}");
     }
 }

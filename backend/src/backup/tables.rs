@@ -1162,6 +1162,7 @@ pub const TABLES: &[Table] = &[
             ("tax_included", Kind::Dec),
             ("tax_mode", Kind::Text),
             ("tax_collected_by", Kind::Text),
+            ("postage", Kind::Dec),
             ("labor_minutes", Kind::I32),
             ("labor_rate", Kind::Dec),
         ],

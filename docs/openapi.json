@@ -7721,7 +7721,7 @@
             ]
           },
           "costs": {
-            "description": "What else it cost, such as packaging or postage.",
+            "description": "What else it cost, such as packaging.",
             "items": {
               "$ref": "#/components/schemas/OrderCost"
             },
@@ -7886,12 +7886,20 @@
             "format": "int32",
             "type": "integer"
           },
+          "postage": {
+            "description": "What sending it cost you. None leaves the shipping charged out of\n`profit`; with one, the shipping counts and this comes off it.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "printed": {
             "format": "int32",
             "type": "integer"
           },
           "profit": {
-            "description": "subtotal - discount - cost - fees - costs - labor_cost: what the\norder makes before the shipping charged and tax. None without a cost.",
+            "description": "subtotal - discount - cost - fees - costs - labor_cost: what the\norder makes, without tax. With `postage` set, the shipping charged is\nadded and the postage taken off. None without a cost.",
             "format": "double",
             "type": [
               "number",
@@ -8012,6 +8020,7 @@
           "paid_at",
           "payments",
           "pieces",
+          "postage",
           "printed",
           "profit",
           "shipped_at",
@@ -8062,7 +8071,7 @@
         "type": "object"
       },
       "OrderCost": {
-        "description": "Something an order cost besides its prints: packaging, or postage.",
+        "description": "Something an order cost besides its prints, such as packaging. What\nsending it cost is its `postage`.",
         "properties": {
           "amount": {
             "format": "double",
@@ -12396,6 +12405,14 @@
           },
           "labor_rate": {
             "description": "What an hour counts for, in the order's currency. Left out, the\norder keeps its own, or takes your usual one when it has none and is\nin your currency.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "postage": {
+            "description": "What sending it cost you; null when it isn't known.",
             "format": "double",
             "type": [
               "number",
@@ -25775,7 +25792,7 @@
             ]
           }
         ],
-        "summary": "Set what an order cost besides its prints: packaging, postage, your time",
+        "summary": "Set what an order cost besides its prints: postage, packaging, your time",
         "tags": [
           "Orders"
         ]
