@@ -565,13 +565,14 @@ pub async fn news(
             let detail = format!("{owed:.2} {} was to be paid by {by}", r.currency);
             tell(r, OrderNewsKind::PaymentLate, detail, by.to_string());
         }
-        // Etsy's come in paid already.
-        let etsy = r
-            .source
-            .as_deref()
-            .is_some_and(|s| s.trim().eq_ignore_ascii_case(crate::etsy::SOURCE));
+        // Etsy's and WooCommerce's come in paid already.
+        let sold_elsewhere = r.source.as_deref().is_some_and(|s| {
+            [crate::etsy::SOURCE, crate::woo::SOURCE]
+                .iter()
+                .any(|c| s.trim().eq_ignore_ascii_case(c))
+        });
         if let Some(paid) = r.paid_at.filter(|p| *p >= since)
-            && !etsy
+            && !sold_elsewhere
             && r.status != OrderStatus::Cancelled
         {
             let detail = format!("{:.2} {}", r.total(), r.currency);

@@ -4,6 +4,7 @@ pub mod about;
 pub mod auth;
 pub mod backup;
 pub mod catalog;
+pub mod channel;
 pub mod config;
 pub mod connect;
 pub mod db;
@@ -35,6 +36,7 @@ pub mod spoolman;
 pub mod tax;
 pub mod update;
 pub mod web;
+pub mod woo;
 
 /// The tunnel between Rollcall and a home helper, from the `rollcall-link`
 /// crate, which the helper program shares.

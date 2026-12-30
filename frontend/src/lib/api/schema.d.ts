@@ -2808,6 +2808,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/orders/woocommerce": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your WooCommerce store, and how reading its orders last went */
+        get: operations["orders_woo_status"];
+        /**
+         * Save your WooCommerce store's address and a key to it
+         * @description The key is made in WooCommerce › Settings › Advanced › REST API, with Read permission. It's tried at the store before it's saved. Another store needs its own key.
+         */
+        put: operations["orders_save_woo"];
+        post?: never;
+        /**
+         * Forget your WooCommerce store and the key to it
+         * @description The orders that came from it stay.
+         */
+        delete: operations["orders_remove_woo"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/woocommerce/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read your WooCommerce orders now
+         * @description New orders come in with their customer and addresses; orders paid, completed or cancelled at the store move on. It also happens every 15 minutes. Nothing is changed at the store.
+         */
+        post: operations["orders_woo_sync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/orders/{id}": {
         parameters: {
             query?: never;
@@ -10004,6 +10049,19 @@ export interface components {
             /** Format: double */
             replace_after_hours?: number | null;
         };
+        /**
+         * @description `PUT /api/orders/woocommerce`: your store's address and a REST API key
+         *     of it with Read permission.
+         */
+        SaveWoo: {
+            auto_sync?: boolean;
+            /** @description Leave out to keep the saved one, for the same store. */
+            consumer_key?: string | null;
+            /** @description Leave out to keep the saved one, for the same store and key. */
+            consumer_secret?: string | null;
+            /** @description Such as `https://shop.example.com`. It has to be https. */
+            store_url: string;
+        };
         /** @description What the scale sends. */
         ScaleReading: {
             /**
@@ -11600,6 +11658,42 @@ export interface components {
         };
         /** @enum {string} */
         WeightEventKind: "initial" | "print" | "quick_adjust" | "weigh_in" | "correction";
+        /**
+         * @description `GET /api/orders/woocommerce`: your WooCommerce store, and how reading
+         *     its orders last went. The key's secret is never sent.
+         */
+        WooStatus: {
+            /** @description New orders are read every 15 minutes. */
+            auto_sync: boolean;
+            /** @description Whether the store and its key are saved. */
+            connected: boolean;
+            /** @description The end of the consumer key, to tell which one it is. */
+            key_ending: string | null;
+            /** @description Why the last read failed, if it did. */
+            last_error: string | null;
+            /** @description What the store calls itself. */
+            store_name: string | null;
+            store_url: string | null;
+            /**
+             * Format: date-time
+             * @description When the orders were last read.
+             */
+            synced_at: string | null;
+        };
+        /** @description `POST /api/orders/woocommerce/sync`: what reading the orders changed. */
+        WooSync: {
+            /**
+             * Format: int32
+             * @description New orders.
+             */
+            added: number;
+            status: components["schemas"]["WooStatus"];
+            /**
+             * Format: int32
+             * @description Orders that moved on (paid, completed or cancelled at the store).
+             */
+            updated: number;
+        };
     };
     responses: {
         /** @description Anything that went wrong, with the HTTP status saying what kind. */
@@ -16730,6 +16824,92 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OrderTotals"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_woo_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WooStatus"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_save_woo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveWoo"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WooStatus"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_remove_woo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_woo_sync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WooSync"];
                 };
             };
             default: components["responses"]["Error"];
