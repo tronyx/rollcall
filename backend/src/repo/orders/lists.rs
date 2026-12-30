@@ -437,8 +437,8 @@ pub struct OrderNews {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OrderNewsKind {
-    /// Etsy brought it in.
-    FromEtsy,
+    /// Etsy or WooCommerce brought it in.
+    CameIn,
     /// Its day has come and it's still to do.
     Due,
     /// Its day has passed.
@@ -448,9 +448,9 @@ pub enum OrderNewsKind {
     Status,
 }
 
-/// How old an order Etsy brings in can be to be news: connecting a shop
+/// How old an order brought in can be to be news: connecting a shop
 /// reads months of them.
-const ETSY_NEWS_DAYS: i64 = 7;
+const CAME_IN_NEWS_DAYS: i64 = 7;
 
 fn status_label(s: OrderStatus) -> &'static str {
     use OrderStatus as S;
@@ -587,15 +587,16 @@ pub async fn news(
             continue;
         };
         if k.action == "created" {
-            let fresh = r.created_at.date_naive() - chrono::Duration::days(ETSY_NEWS_DAYS);
-            if k.via.as_deref() == Some(crate::etsy::SOURCE)
+            let fresh = r.created_at.date_naive() - chrono::Duration::days(CAME_IN_NEWS_DAYS);
+            if let Some(via) = k.via.as_deref()
+                && [crate::etsy::SOURCE, crate::woo::SOURCE].contains(&via)
                 && r.ordered_on.is_none_or(|on| on >= fresh)
             {
-                let mut detail = format!("{:.2} {}", r.total(), r.currency);
+                let mut detail = format!("{:.2} {} from {via}", r.total(), r.currency);
                 if let Some(due) = r.due_date {
                     detail.push_str(&format!(", due {due}"));
                 }
-                tell(r, OrderNewsKind::FromEtsy, detail, String::new());
+                tell(r, OrderNewsKind::CameIn, detail, String::new());
             }
             continue;
         }

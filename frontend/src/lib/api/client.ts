@@ -8,6 +8,9 @@ import type {
 	EtsyStatus,
 	SaveEtsy,
 	EtsySync,
+	WooStatus,
+	SaveWoo,
+	WooSync,
 	AiSettings,
 	AiStatus,
 	LabelPhoto,
@@ -1222,6 +1225,10 @@ export const api = {
 	etsyCallback: (code: string, state: string) =>
 		request<EtsyStatus>('POST', '/orders/etsy/callback', { code, state }),
 	etsySync: () => request<EtsySync>('POST', '/orders/etsy/sync'),
+	woo: () => request<WooStatus>('GET', '/orders/woocommerce'),
+	saveWoo: (body: SaveWoo) => request<WooStatus>('PUT', '/orders/woocommerce', body, SLOW),
+	removeWoo: () => request<void>('DELETE', '/orders/woocommerce'),
+	wooSync: () => request<WooSync>('POST', '/orders/woocommerce/sync', undefined, SLOW),
 	emailInvoice: (id: string, body: EmailInvoice) =>
 		request<Order>('POST', `/orders/${id}/email`, body, SLOW),
 	packages: () => request<Package[]>('GET', '/packages'),

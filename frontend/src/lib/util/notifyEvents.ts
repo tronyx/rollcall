@@ -65,10 +65,11 @@ export const EVENT_CHOICES: EventChoice[] = [
 	},
 	{
 		key: 'etsy_order',
-		label: 'New Etsy order',
-		short: 'new Etsy orders',
+		label: 'New online order',
+		short: 'new online orders',
 		byDefault: true,
-		shop: true
+		shop: true,
+		hint: 'When one comes in from Etsy or WooCommerce.'
 	},
 	{
 		key: 'order_due',
@@ -92,7 +93,7 @@ export const EVENT_CHOICES: EventChoice[] = [
 		short: 'orders paid',
 		byDefault: false,
 		shop: true,
-		hint: 'When its payments cover the total. Not for Etsy orders, which come in paid.'
+		hint: 'When its payments cover the total. Not for Etsy and WooCommerce orders, which come in paid.'
 	},
 	{
 		key: 'order_status',
@@ -100,7 +101,7 @@ export const EVENT_CHOICES: EventChoice[] = [
 		short: 'order status changes',
 		byDefault: false,
 		shop: true,
-		hint: 'By anyone in the shop, you too, or by Etsy.'
+		hint: 'By anyone in the shop, you too, or by Etsy or WooCommerce.'
 	},
 	{
 		key: 'backup_failed',
