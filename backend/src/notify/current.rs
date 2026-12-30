@@ -238,6 +238,7 @@ impl Notifier {
             use orders::OrderNewsKind as K;
             let (key, event) = match o.what {
                 K::CameIn => ("onew", Event::EtsyOrder),
+                K::Accepted => ("oyes", Event::QuoteAccepted),
                 K::Due => ("odue", Event::OrderDue),
                 K::Late => ("olate", Event::OrderDue),
                 K::PaymentLate => ("opay", Event::PaymentLate),

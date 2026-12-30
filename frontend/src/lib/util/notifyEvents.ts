@@ -72,6 +72,14 @@ export const EVENT_CHOICES: EventChoice[] = [
 		hint: 'When one comes in from Etsy or WooCommerce.'
 	},
 	{
+		key: 'quote_accepted',
+		label: 'Quote accepted',
+		short: 'accepted quotes',
+		byDefault: true,
+		shop: true,
+		hint: 'When a customer accepts a quote through the link you sent them.'
+	},
+	{
 		key: 'order_due',
 		label: 'Order due, or late',
 		short: 'orders due',

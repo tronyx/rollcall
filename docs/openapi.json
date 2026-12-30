@@ -138,6 +138,22 @@
         ],
         "type": "object"
       },
+      "AcceptQuote": {
+        "properties": {
+          "name": {
+            "description": "The customer's name, as they type it.",
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "name"
+        ],
+        "type": "object"
+      },
       "Access": {
         "description": "What the signed-in account may do with a spool or location.",
         "enum": [
@@ -327,6 +343,10 @@
       },
       "AdminSettings": {
         "properties": {
+          "customer_links": {
+            "description": "Whether a shop can send a customer a link to look at their quote and\naccept it, without signing in.",
+            "type": "boolean"
+          },
           "local_network_for_all": {
             "description": "Whether non-admins may point notifications and printer connections\nat local network addresses. Admins always can.",
             "type": "boolean"
@@ -344,6 +364,7 @@
           }
         },
         "required": [
+          "customer_links",
           "local_network_for_all",
           "registration_enabled",
           "storage_quota_mb"
@@ -2370,6 +2391,183 @@
         "required": [
           "customer",
           "on"
+        ],
+        "type": "object"
+      },
+      "CustomerQuote": {
+        "description": "A quote as its customer sees it: what its PDF says, and nothing the shop\nkeeps to itself.",
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "customer_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "deposit": {
+            "description": "What it asks for before the work starts, if anything.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "discount": {
+            "format": "double",
+            "type": "number"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CustomerQuoteItem"
+            },
+            "type": "array"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "number": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "ordered_on": {
+            "format": "date",
+            "type": "string"
+          },
+          "shipping": {
+            "format": "double",
+            "type": "number"
+          },
+          "subtotal": {
+            "format": "double",
+            "type": "number"
+          },
+          "tax": {
+            "description": "Tax added to the prices, and tax already inside them.",
+            "format": "double",
+            "type": "number"
+          },
+          "tax_included": {
+            "format": "double",
+            "type": "number"
+          },
+          "total": {
+            "format": "double",
+            "type": "number"
+          },
+          "valid_until": {
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "currency",
+          "customer_name",
+          "deposit",
+          "discount",
+          "items",
+          "note",
+          "number",
+          "ordered_on",
+          "shipping",
+          "subtotal",
+          "tax",
+          "tax_included",
+          "total",
+          "valid_until"
+        ],
+        "type": "object"
+      },
+      "CustomerQuoteItem": {
+        "description": "A line of the quote, as its customer sees it.",
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "quantity": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "unit_price": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "description",
+          "quantity",
+          "unit_price"
+        ],
+        "type": "object"
+      },
+      "CustomerQuoteView": {
+        "description": "What a customer's link opens.",
+        "properties": {
+          "accepted_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "accepted_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "business_details": {
+            "description": "The rest only while it can be accepted, or once it was.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "business_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "has_pdf": {
+            "type": "boolean"
+          },
+          "logo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "quote": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CustomerQuote"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/QuoteLinkState"
+          }
+        },
+        "required": [
+          "accepted_at",
+          "accepted_name",
+          "business_details",
+          "business_name",
+          "has_pdf",
+          "logo",
+          "quote",
+          "state"
         ],
         "type": "object"
       },
@@ -5489,6 +5687,23 @@
         ],
         "type": "object"
       },
+      "MadeQuoteLink": {
+        "description": "A link just made.",
+        "properties": {
+          "order": {
+            "$ref": "#/components/schemas/Order"
+          },
+          "token": {
+            "description": "The link's secret: the customer's address is `/quote#` and this. It\nisn't kept, so it can't be shown again.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "order",
+          "token"
+        ],
+        "type": "object"
+      },
       "MaintenanceDone": {
         "description": "`POST /api/maintenance/tasks/{id}/done`.",
         "properties": {
@@ -7819,6 +8034,25 @@
         ],
         "type": "object"
       },
+      "NewQuoteLink": {
+        "description": "`POST /api/orders/{id}/quote-link`.",
+        "properties": {
+          "pdf": {
+            "description": "The quote's PDF in base64, at most 5 MB: the one the customer sees.",
+            "type": "string"
+          },
+          "version": {
+            "description": "The order's `version` the PDF was made from: refused if the order\nchanged since.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "pdf"
+        ],
+        "type": "object"
+      },
       "NewReusableSpool": {
         "description": "`POST /api/reusable-spools` and `PUT /api/reusable-spools/{id}` (admins).",
         "properties": {
@@ -8441,6 +8675,25 @@
               "null"
             ]
           },
+          "quote_accepted_at": {
+            "description": "When its customer last accepted the quote through a link.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "quote_link": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/QuoteLink",
+                "description": "The last link made for its customer to accept the quote with, unless\nit was cancelled. Only on `GET /api/orders/{id}`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "shipped_at": {
             "format": "date-time",
             "type": [
@@ -8584,6 +8837,8 @@
           "postage",
           "printed",
           "profit",
+          "quote_accepted_at",
+          "quote_link",
           "shipped_at",
           "shipping",
           "source",
@@ -11865,6 +12120,94 @@
         },
         "required": [
           "ids"
+        ],
+        "type": "object"
+      },
+      "QuoteLink": {
+        "description": "The last link made for an order's customer, as the shop sees it. The link\nitself is shown only once, when it's made.",
+        "properties": {
+          "accepted_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "accepted_name": {
+            "description": "The name the customer typed as they accepted.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "changed": {
+            "description": "Whether the order says something else now than what was sent.",
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "document_id": {
+            "description": "The PDF the customer sees, among the order's documents.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/QuoteLinkState"
+          }
+        },
+        "required": [
+          "accepted_at",
+          "accepted_name",
+          "changed",
+          "created_at",
+          "document_id",
+          "expires_at",
+          "state"
+        ],
+        "type": "object"
+      },
+      "QuoteLinkState": {
+        "description": "Where a quote's link stands.",
+        "enum": [
+          "open",
+          "accepted",
+          "changed",
+          "expired",
+          "closed"
+        ],
+        "type": "string"
+      },
+      "QuoteLinksEnabled": {
+        "description": "Whether customers can be sent links to their quotes.",
+        "properties": {
+          "enabled": {
+            "description": "Off until an admin turns it on, in the server settings.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "type": "object"
+      },
+      "QuoteToken": {
+        "description": "What a customer's browser sends: the part of the link after the `#`.",
+        "properties": {
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
         ],
         "type": "object"
       },
@@ -15785,6 +16128,12 @@
       "UpdateAdminSettings": {
         "description": "`PUT /api/admin/settings`: the settings to change; the rest stay.",
         "properties": {
+          "customer_links": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "local_network_for_all": {
             "type": [
               "boolean",
@@ -19222,6 +19571,109 @@
         "summary": "Change a custom field",
         "tags": [
           "Custom fields"
+        ]
+      }
+    },
+    "/api/customer/quote": {
+      "post": {
+        "description": "The token is the sign-in. 404 for a link that was cancelled or never was, and while an admin has these links off. The quote is there while it can be accepted, and for 30 days once it was.",
+        "operationId": "customer_links_look",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteToken"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerQuoteView"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [],
+        "summary": "The quote a customer's link opens",
+        "tags": [
+          "Customer links"
+        ]
+      }
+    },
+    "/api/customer/quote/accept": {
+      "post": {
+        "description": "Keeps the name and the time. The order stays a quote: the shop is told, and confirms it. 409 once the quote changed, expired or was confirmed.",
+        "operationId": "customer_links_accept",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptQuote"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerQuoteView"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [],
+        "summary": "Accept the quote a customer's link opens",
+        "tags": [
+          "Customer links"
+        ]
+      }
+    },
+    "/api/customer/quote/pdf": {
+      "post": {
+        "operationId": "customer_links_pdf",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteToken"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {}
+            },
+            "description": "The PDF"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [],
+        "summary": "The PDF of the quote a customer's link opens",
+        "tags": [
+          "Customer links"
         ]
       }
     },
@@ -26172,6 +26624,42 @@
         ]
       }
     },
+    "/api/orders/quote-links": {
+      "get": {
+        "operationId": "orders_quote_links_enabled",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuoteLinksEnabled"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Whether customers can be sent links to their quotes",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
     "/api/orders/settings": {
       "get": {
         "operationId": "orders_get_settings",
@@ -28420,6 +28908,110 @@
           }
         ],
         "summary": "Void a payment or refund: it stays on the order, but no longer counts",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/{id}/quote-link": {
+      "delete": {
+        "description": "Nobody can open it any more. What a customer accepted stays on the order.",
+        "operationId": "orders_cancel_quote_link",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Cancel the link a quote's customer has",
+        "tags": [
+          "Orders"
+        ]
+      },
+      "post": {
+        "description": "In place of the link it had. It works until the quote's last day (a year at most), or for 30 days, and only while the quote says what it says now. The token is shown only here. 409 when the order isn't at `version` any more.",
+        "operationId": "orders_add_quote_link",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewQuoteLink"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MadeQuoteLink"
+                }
+              }
+            },
+            "description": "Created."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Make a link for a quote's customer to look at it and accept it",
         "tags": [
           "Orders"
         ]
@@ -35574,6 +36166,9 @@
     },
     {
       "name": "Custom fields"
+    },
+    {
+      "name": "Customer links"
     },
     {
       "name": "Data kept"

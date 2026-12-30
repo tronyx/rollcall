@@ -53,6 +53,7 @@ mod products;
 mod promised;
 mod queue;
 mod queue_orders;
+mod quote_links;
 mod rates;
 mod real_helper;
 mod retention;

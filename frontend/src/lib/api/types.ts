@@ -399,6 +399,7 @@ export type NotificationEvent =
 	| 'maintenance_due'
 	| 'equipment_low'
 	| 'etsy_order'
+	| 'quote_accepted'
 	| 'order_due'
 	| 'payment_late'
 	| 'order_paid'

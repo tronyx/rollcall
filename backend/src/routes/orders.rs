@@ -7,14 +7,14 @@ use crate::{
         Customer, CustomerData, CustomerMatch, CustomerMatchQuery, CustomersImported, EmailInvoice,
         EtsyCallback, EtsyConnect, EtsyConnectUrl, EtsyStatus, EtsySync, HistoryEntry,
         ImportCustomers, ImportOrders, InvoiceEmailSettings, InvoiceSettings, ItemSuggestion,
-        KeepDocument, LinkOrderPrint, MarkPrinted, MergeCustomer, NewAddress, NewCredit,
-        NewCustomer, NewOrder, NewPackage, NewParcels, NewPayment, NewPaymentMethod, NewShopMember,
-        NewStripeLink, NewTaxRate, NotForOrder, NotSameCustomer, Order, OrderBoard,
-        OrderBoardQuery, OrderDocument, OrderFilter, OrderSettings, OrderTotals, OrdersImported,
-        Package, PaymentMethod, PrintSuggestion, SaveEtsy, SaveStripe, SaveWoo, SetOrderCosts,
-        SetOrderStatus, SetPaymentFee, ShopAccess, ShopCosts, ShopInvitation, ShopInvite,
-        ShopMember, ShopRole, StockPieces, StripeStatus, TaxRate, TaxReport, TaxReportQuery,
-        TaxSettings, TotalsQuery, User, WooStatus, WooSync,
+        KeepDocument, LinkOrderPrint, MadeQuoteLink, MarkPrinted, MergeCustomer, NewAddress,
+        NewCredit, NewCustomer, NewOrder, NewPackage, NewParcels, NewPayment, NewPaymentMethod,
+        NewQuoteLink, NewShopMember, NewStripeLink, NewTaxRate, NotForOrder, NotSameCustomer,
+        Order, OrderBoard, OrderBoardQuery, OrderDocument, OrderFilter, OrderSettings, OrderTotals,
+        OrdersImported, Package, PaymentMethod, PrintSuggestion, QuoteLinksEnabled, SaveEtsy,
+        SaveStripe, SaveWoo, SetOrderCosts, SetOrderStatus, SetPaymentFee, ShopAccess, ShopCosts,
+        ShopInvitation, ShopInvite, ShopMember, ShopRole, StockPieces, StripeStatus, TaxRate,
+        TaxReport, TaxReportQuery, TaxSettings, TotalsQuery, User, WooStatus, WooSync,
     },
     repo::orders,
 };
@@ -206,6 +206,11 @@ fn money_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(stripe_status, save_stripe, remove_stripe))
         .routes(routes!(add_stripe_link, close_stripe_link))
         .routes(routes!(check_stripe_link))
+        .routes(routes!(quote_links_enabled))
+        .routes(
+            routes!(add_quote_link, cancel_quote_link)
+                .layer(DefaultBodyLimit::max(orders::MAX_PDF * 4 / 3 + 64 * 1024)),
+        )
 }
 
 #[utoipa::path(
@@ -2087,4 +2092,55 @@ async fn check_stripe_link(
 ) -> AppResult<Json<Order>> {
     let me = shop.writer()?;
     Ok(Json(crate::stripe::check_order(&s.pool, me, id).await?))
+}
+
+#[utoipa::path(
+    get,
+    path = "/orders/quote-links",
+    summary = "Whether customers can be sent links to their quotes",
+    responses((status = 200, body = QuoteLinksEnabled)),
+)]
+async fn quote_links_enabled(
+    State(s): State<AppState>,
+    _: InShop,
+) -> AppResult<Json<QuoteLinksEnabled>> {
+    let enabled = orders::quote_links_on(&s.pool).await?;
+    Ok(Json(QuoteLinksEnabled { enabled }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/orders/{id}/quote-link",
+    summary = "Make a link for a quote's customer to look at it and accept it",
+    description = "In place of the link it had. It works until the quote's last day (a year at most), or for 30 \
+                   days, and only while the quote says what it says now. The token is shown only \
+                   here. 409 when the order isn't at `version` any more.",
+    request_body = NewQuoteLink,
+    responses((status = 201, body = MadeQuoteLink)),
+)]
+async fn add_quote_link(
+    State(s): State<AppState>,
+    shop: InShop,
+    Path(id): Path<Uuid>,
+    Json(body): Json<NewQuoteLink>,
+) -> AppResult<(StatusCode, Json<MadeQuoteLink>)> {
+    let token = orders::make_quote_link(&s.pool, &s.uploads, shop.by()?, id, &body).await?;
+    let order = orders::get(&s.pool, shop.id(), id).await?;
+    Ok((StatusCode::CREATED, Json(MadeQuoteLink { token, order })))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/orders/{id}/quote-link",
+    summary = "Cancel the link a quote's customer has",
+    description = "Nobody can open it any more. What a customer accepted stays on the order.",
+    responses((status = 200, body = Order)),
+)]
+async fn cancel_quote_link(
+    State(s): State<AppState>,
+    shop: InShop,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Order>> {
+    orders::cancel_quote_link(&s.pool, shop.by()?, id).await?;
+    Ok(Json(orders::get(&s.pool, shop.id(), id).await?))
 }

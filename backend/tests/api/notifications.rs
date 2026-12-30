@@ -447,6 +447,7 @@ async fn more_events_are_told_to_the_channels_that_want_them() {
             "humidity_high",
             "maintenance_due",
             "etsy_order",
+            "quote_accepted",
             "order_due",
             "payment_late",
             "backup_failed"

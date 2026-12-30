@@ -71,6 +71,9 @@ pub const NOT_BACKED_UP: &[(&str, &str)] = &[
     ("stripe_accounts", "checked_at"),
     ("stripe_accounts", "last_error"),
     ("stripe_links", "checked_at"),
+    // The secret of a customer's link: a restore must not make one work that
+    // was cancelled after the backup. What was accepted stays.
+    ("quote_links", "token_hash"),
     // How a channel's last message went.
     ("notification_channels", "last_sent_at"),
     ("notification_channels", "last_error"),
@@ -196,6 +199,7 @@ pub const TABLES: &[Table] = &[
             ("updated_at", Kind::Time),
             ("registration_enabled", Kind::Bool),
             ("local_network_for_all", Kind::Bool),
+            ("customer_links", Kind::Bool),
             ("storage_quota_mb", Kind::I32),
             ("backup_enabled", Kind::Bool),
             ("backup_interval_hours", Kind::I32),
@@ -1414,6 +1418,20 @@ pub const TABLES: &[Table] = &[
             ("sent_to", Kind::Text),
             ("actor_id", Kind::Uuid),
             ("created_at", Kind::Time),
+        ],
+    },
+    Table {
+        name: "quote_links",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("order_id", Kind::Uuid),
+            ("document_id", Kind::Uuid),
+            ("shown", Kind::Text),
+            ("created_at", Kind::Time),
+            ("expires_at", Kind::Time),
+            ("cancelled_at", Kind::Time),
+            ("accepted_at", Kind::Time),
+            ("accepted_name", Kind::Text),
         ],
     },
     Table {

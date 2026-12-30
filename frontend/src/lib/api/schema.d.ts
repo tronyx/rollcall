@@ -654,6 +654,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/customer/quote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The quote a customer's link opens
+         * @description The token is the sign-in. 404 for a link that was cancelled or never was, and while an admin has these links off. The quote is there while it can be accepted, and for 30 days once it was.
+         */
+        post: operations["customer_links_look"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/customer/quote/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept the quote a customer's link opens
+         * @description Keeps the name and the time. The order stays a quote: the shop is told, and confirms it. 409 once the quote changed, expired or was confirmed.
+         */
+        post: operations["customer_links_accept"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/customer/quote/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The PDF of the quote a customer's link opens */
+        post: operations["customer_links_pdf"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/customers": {
         parameters: {
             query?: never;
@@ -2581,6 +2638,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/orders/quote-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether customers can be sent links to their quotes */
+        get: operations["orders_quote_links_enabled"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/orders/settings": {
         parameters: {
             query?: never;
@@ -3217,6 +3291,30 @@ export interface paths {
         /** Void a payment or refund: it stays on the order, but no longer counts */
         post: operations["orders_void_payment"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/quote-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a link for a quote's customer to look at it and accept it
+         * @description In place of the link it had. It works until the quote's last day (a year at most), or for 30 days, and only while the quote says what it says now. The token is shown only here. 409 when the order isn't at `version` any more.
+         */
+        post: operations["orders_add_quote_link"];
+        /**
+         * Cancel the link a quote's customer has
+         * @description Nobody can open it any more. What a customer accepted stays on the order.
+         */
+        delete: operations["orders_cancel_quote_link"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4935,6 +5033,11 @@ export interface components {
             /** Format: date-time */
             started_at: string | null;
         };
+        AcceptQuote: {
+            /** @description The customer's name, as they type it. */
+            name: string;
+            token: string;
+        };
         /**
          * @description What the signed-in account may do with a spool or location.
          * @enum {string}
@@ -5002,6 +5105,11 @@ export interface components {
             ships_default: boolean;
         };
         AdminSettings: {
+            /**
+             * @description Whether a shop can send a customer a link to look at their quote and
+             *     accept it, without signing in.
+             */
+            customer_links: boolean;
             /**
              * @description Whether non-admins may point notifications and printer connections
              *     at local network addresses. Admins always can.
@@ -5802,6 +5910,63 @@ export interface components {
             customer: components["schemas"]["Customer"];
             /** @description What's the same: `email`, `phone` or `name`, strongest first. */
             on: string[];
+        };
+        /**
+         * @description A quote as its customer sees it: what its PDF says, and nothing the shop
+         *     keeps to itself.
+         */
+        CustomerQuote: {
+            currency: string;
+            customer_name: string | null;
+            /**
+             * Format: double
+             * @description What it asks for before the work starts, if anything.
+             */
+            deposit: number | null;
+            /** Format: double */
+            discount: number;
+            items: components["schemas"]["CustomerQuoteItem"][];
+            note: string | null;
+            /** Format: int32 */
+            number: number;
+            /** Format: date */
+            ordered_on: string;
+            /** Format: double */
+            shipping: number;
+            /** Format: double */
+            subtotal: number;
+            /**
+             * Format: double
+             * @description Tax added to the prices, and tax already inside them.
+             */
+            tax: number;
+            /** Format: double */
+            tax_included: number;
+            /** Format: double */
+            total: number;
+            /** Format: date */
+            valid_until: string | null;
+        };
+        /** @description A line of the quote, as its customer sees it. */
+        CustomerQuoteItem: {
+            description: string;
+            /** Format: int32 */
+            quantity: number;
+            /** Format: double */
+            unit_price: number;
+        };
+        /** @description What a customer's link opens. */
+        CustomerQuoteView: {
+            /** Format: date-time */
+            accepted_at: string | null;
+            accepted_name: string | null;
+            /** @description The rest only while it can be accepted, or once it was. */
+            business_details: string | null;
+            business_name: string | null;
+            has_pdf: boolean;
+            logo: string | null;
+            quote: components["schemas"]["CustomerQuote"] | null;
+            state: components["schemas"]["QuoteLinkState"];
         };
         /** @description A customer's tax: whether they pay it, an exemption, and their tax ID. */
         CustomerTax: {
@@ -7084,6 +7249,15 @@ export interface components {
              */
             rust_log: boolean;
         };
+        /** @description A link just made. */
+        MadeQuoteLink: {
+            order: components["schemas"]["Order"];
+            /**
+             * @description The link's secret: the customer's address is `/quote#` and this. It
+             *     isn't kept, so it can't be shown again.
+             */
+            token: string;
+        };
         /** @description `POST /api/maintenance/tasks/{id}/done`. */
         MaintenanceDone: {
             /**
@@ -8002,6 +8176,17 @@ export interface components {
             /** Format: uuid */
             printer_id?: string | null;
         };
+        /** @description `POST /api/orders/{id}/quote-link`. */
+        NewQuoteLink: {
+            /** @description The quote's PDF in base64, at most 5 MB: the one the customer sees. */
+            pdf: string;
+            /**
+             * Format: int32
+             * @description The order's `version` the PDF was made from: refused if the order
+             *     changed since.
+             */
+            version: number;
+        };
         /** @description `POST /api/reusable-spools` and `PUT /api/reusable-spools/{id}` (admins). */
         NewReusableSpool: {
             name: string;
@@ -8298,6 +8483,12 @@ export interface components {
              *     added and the postage taken off. None without a cost.
              */
             profit: number | null;
+            /**
+             * Format: date-time
+             * @description When its customer last accepted the quote through a link.
+             */
+            quote_accepted_at: string | null;
+            quote_link: components["schemas"]["QuoteLink"] | null;
             /** Format: date-time */
             shipped_at: string | null;
             /**
@@ -9731,6 +9922,42 @@ export interface components {
         /** @description `PUT /api/queue/order`: every entry's id, top first. */
         QueueOrder: {
             ids: string[];
+        };
+        /**
+         * @description The last link made for an order's customer, as the shop sees it. The link
+         *     itself is shown only once, when it's made.
+         */
+        QuoteLink: {
+            /** Format: date-time */
+            accepted_at: string | null;
+            /** @description The name the customer typed as they accepted. */
+            accepted_name: string | null;
+            /** @description Whether the order says something else now than what was sent. */
+            changed: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: uuid
+             * @description The PDF the customer sees, among the order's documents.
+             */
+            document_id: string | null;
+            /** Format: date-time */
+            expires_at: string;
+            state: components["schemas"]["QuoteLinkState"];
+        };
+        /**
+         * @description Where a quote's link stands.
+         * @enum {string}
+         */
+        QuoteLinkState: "open" | "accepted" | "changed" | "expired" | "closed";
+        /** @description Whether customers can be sent links to their quotes. */
+        QuoteLinksEnabled: {
+            /** @description Off until an admin turns it on, in the server settings. */
+            enabled: boolean;
+        };
+        /** @description What a customer's browser sends: the part of the link after the `#`. */
+        QuoteToken: {
+            token: string;
         };
         ReadLabel: {
             /**
@@ -11363,6 +11590,7 @@ export interface components {
         };
         /** @description `PUT /api/admin/settings`: the settings to change; the rest stay. */
         UpdateAdminSettings: {
+            customer_links?: boolean | null;
             local_network_for_all?: boolean | null;
             registration_enabled?: boolean | null;
             /**
@@ -13025,6 +13253,81 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    customer_links_look: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuoteToken"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerQuoteView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    customer_links_accept: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcceptQuote"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerQuoteView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    customer_links_pdf: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuoteToken"];
+            };
+        };
+        responses: {
+            /** @description The PDF */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": unknown;
+                };
             };
             default: components["responses"]["Error"];
         };
@@ -16600,6 +16903,27 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    orders_quote_links_enabled: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuoteLinksEnabled"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     orders_get_settings: {
         parameters: {
             query?: never;
@@ -17713,6 +18037,56 @@ export interface operations {
             path: {
                 id: string;
                 payment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_add_quote_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewQuoteLink"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MadeQuoteLink"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_cancel_quote_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
             };
             cookie?: never;
         };

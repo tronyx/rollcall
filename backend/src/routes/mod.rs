@@ -50,6 +50,7 @@ mod prints;
 mod products;
 mod projects;
 mod queue;
+mod quote_links;
 mod rates;
 mod reorder;
 mod retention;
@@ -134,7 +135,8 @@ pub(crate) fn described() -> (OpenApiRouter<AppState>, OpenApiRouter<AppState>) 
         .merge(auth::public_routes())
         .merge(helpers::public_routes())
         .merge(tunnel::public_routes())
-        .merge(library::public_routes());
+        .merge(library::public_routes())
+        .merge(quote_links::public_routes());
     let protected = OpenApiRouter::default()
         .merge(auth::routes())
         .merge(activity::routes())

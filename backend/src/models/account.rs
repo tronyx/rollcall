@@ -123,6 +123,9 @@ pub struct AdminSettings {
     /// Whether non-admins may point notifications and printer connections
     /// at local network addresses. Admins always can.
     pub local_network_for_all: bool,
+    /// Whether a shop can send a customer a link to look at their quote and
+    /// accept it, without signing in.
+    pub customer_links: bool,
     /// The megabytes of photos and model files each account may upload.
     /// Null means no limit.
     pub storage_quota_mb: Option<i32>,
@@ -140,6 +143,7 @@ pub struct StorageUse {
 pub struct UpdateAdminSettings {
     pub registration_enabled: Option<bool>,
     pub local_network_for_all: Option<bool>,
+    pub customer_links: Option<bool>,
     /// Left out, it stays; null takes the limit away.
     #[serde(default, deserialize_with = "super::print::present")]
     pub storage_quota_mb: Option<Option<i32>>,

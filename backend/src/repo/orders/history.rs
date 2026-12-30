@@ -52,6 +52,15 @@ impl By {
         }
     }
 
+    /// What a customer did with the link to their quote.
+    pub fn customer(shop: Uuid) -> Self {
+        Self {
+            shop,
+            actor: None,
+            via: Some("The customer"),
+        }
+    }
+
     /// A payment Stripe took for the shop.
     pub fn stripe(shop: Uuid) -> Self {
         Self {

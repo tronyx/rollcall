@@ -723,6 +723,11 @@ pub struct Order {
     /// The Stripe payment links made for it, oldest first. Only on
     /// `GET /api/orders/{id}`.
     pub stripe_links: Vec<StripeLink>,
+    /// The last link made for its customer to accept the quote with, unless
+    /// it was cancelled. Only on `GET /api/orders/{id}`.
+    pub quote_link: Option<crate::models::QuoteLink>,
+    /// When its customer last accepted the quote through a link.
+    pub quote_accepted_at: Option<DateTime<Utc>>,
     /// What the customer paid toward it and was refunded, oldest first,
     /// voided ones included.
     pub payments: Vec<Payment>,

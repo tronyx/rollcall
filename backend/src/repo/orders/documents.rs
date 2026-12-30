@@ -41,19 +41,10 @@ pub(super) async fn keep(
     pdf: &[u8],
     sent_to: Option<&str>,
 ) -> AppResult<OrderDocument> {
-    let dir = uploads.join(FOLDER);
-    tokio::fs::create_dir_all(&dir)
-        .await
-        .map_err(|e| AppError::Internal(anyhow::anyhow!("making {}: {e}", dir.display())))?;
-    let id = Uuid::now_v7();
-    let file_name = format!("{id}.pdf");
-    let path = dir.join(&file_name);
-    tokio::fs::write(&path, pdf)
-        .await
-        .map_err(|e| AppError::Internal(anyhow::anyhow!("saving {}: {e}", path.display())))?;
+    let (id, path) = write(uploads, pdf).await?;
     let kept = async {
         let mut tx = pool.begin().await?;
-        record(&mut tx, by, order, id, &file_name, pdf.len(), sent_to).await?;
+        record(&mut tx, by, order, id, pdf.len(), sent_to).await?;
         tx.commit().await?;
         AppResult::Ok(())
     }
@@ -67,16 +58,52 @@ pub(super) async fn keep(
     docs.pop().ok_or(AppError::NotFound("document"))
 }
 
+/// Writes a PDF to the uploads folder under a new id, not yet recorded.
+pub(super) async fn write(uploads: &Path, pdf: &[u8]) -> AppResult<(Uuid, PathBuf)> {
+    let dir = uploads.join(FOLDER);
+    tokio::fs::create_dir_all(&dir)
+        .await
+        .map_err(|e| AppError::Internal(anyhow::anyhow!("making {}: {e}", dir.display())))?;
+    let id = Uuid::now_v7();
+    let path = dir.join(file_name(id));
+    tokio::fs::write(&path, pdf)
+        .await
+        .map_err(|e| AppError::Internal(anyhow::anyhow!("saving {}: {e}", path.display())))?;
+    Ok((id, path))
+}
+
+fn file_name(id: Uuid) -> String {
+    format!("{id}.pdf")
+}
+
 async fn record(
     tx: &mut Tx,
     by: By,
     order: Uuid,
     id: Uuid,
-    file_name: &str,
     size: usize,
     sent_to: Option<&str>,
 ) -> AppResult<()> {
     lock_order(tx, by.shop, order).await?;
+    let kind = insert(tx, by, order, id, size, sent_to).await?;
+    // Emailing records its own line in the history.
+    if sent_to.is_none() {
+        let changes = history::change("kind", json!(null), json!(kind));
+        history::record(tx, by, "document", id, Some(order), "downloaded", changes).await?;
+    }
+    Ok(())
+}
+
+/// Records a written PDF on an order the caller has locked. Whether it's a
+/// `quote` or an `invoice`.
+pub(super) async fn insert(
+    tx: &mut Tx,
+    by: By,
+    order: Uuid,
+    id: Uuid,
+    size: usize,
+    sent_to: Option<&str>,
+) -> AppResult<&'static str> {
     #[derive(sqlx::FromRow)]
     struct Of {
         number: i32,
@@ -99,19 +126,14 @@ async fn record(
         .bind(order)
         .bind(kind)
         .bind(of.number)
-        .bind(file_name)
+        .bind(file_name(id))
         .bind(size as i64)
         .bind(sent_to)
         .bind(by.actor)
         .bind(now()),
     )
     .await?;
-    // Emailing records its own line in the history.
-    if sent_to.is_none() {
-        let changes = history::change("kind", json!(null), json!(kind));
-        history::record(tx, by, "document", id, Some(order), "downloaded", changes).await?;
-    }
-    Ok(())
+    Ok(kind)
 }
 
 /// Keeps a PDF the browser made and downloaded.

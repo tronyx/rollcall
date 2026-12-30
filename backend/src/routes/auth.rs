@@ -628,6 +628,7 @@ async fn current_admin_settings(s: &AppState) -> AppResult<AdminSettings> {
     Ok(AdminSettings {
         registration_enabled: accounts::registration_enabled(&s.pool).await?,
         local_network_for_all: accounts::local_network_for_all(&s.pool).await?,
+        customer_links: crate::repo::orders::quote_links_on(&s.pool).await?,
         storage_quota_mb: storage::quota_mb(&s.pool).await?,
     })
 }
@@ -662,6 +663,9 @@ async fn update_admin_settings(
     }
     if let Some(on) = body.registration_enabled {
         accounts::set_registration_enabled(&s.pool, on).await?;
+    }
+    if let Some(on) = body.customer_links {
+        crate::repo::orders::set_quote_links(&s.pool, on).await?;
     }
     match (hosted, body.local_network_for_all) {
         (_, None) => {}
