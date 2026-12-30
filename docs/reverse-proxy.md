@@ -16,7 +16,7 @@ Each example below already does all of this. The nginx and Apache examples also 
 | Set `X-Forwarded-Proto: https` | Tells Rollcall the page is on HTTPS, so the sign-in cookie is marked secure. Believed only from a proxy in `TRUSTED_PROXIES`; without it, Rollcall goes by what the browser says about its own page |
 | No response buffering for `/api/events` | Pages update themselves over this one long-lived request ([live updates](settings.md#-live-updates)). Buffering holds the updates back. Rollcall sends `X-Accel-Buffering: no`, which nginx honors |
 | Requests may stay open for at least a minute | `/api/events` stays open. Rollcall sends a keep-alive every 15 seconds, so a proxy timeout of 60 seconds or more is enough |
-| Set `X-Forwarded-For` (or `X-Real-IP`) | Rollcall limits failed sign-ins and new accounts per address. Behind a proxy, every request comes from the proxy, so Rollcall uses the address the proxy adds to `X-Forwarded-For` instead. Believed only from a proxy in `TRUSTED_PROXIES` |
+| Set `X-Forwarded-For` (or `X-Real-IP`) | Rollcall limits failed sign-ins, new accounts and visits to [customers' links](#-links-for-customers) per address. Behind a proxy, every request comes from the proxy, so Rollcall uses the address the proxy adds to `X-Forwarded-For` instead. Believed only from a proxy in `TRUSTED_PROXIES` |
 | Large uploads allowed | Photos are up to 20 MB, a G-code upload up to 256 MB, and model files or a backup to restore up to 4 GB. Many proxies stop at 1 MB unless you raise it |
 
 Rollcall's own pages don't use WebSockets. The [Spoolman API](printers.md#-spoolman-api) does: if a printer or app reaches it through the proxy, the proxy has to pass WebSocket upgrades on for `/spoolman/`. Caddy, Traefik, HAProxy and Cloudflare Tunnel do that by themselves; nginx and Apache need the lines in their sections below, and Nginx Proxy Manager needs **Websockets Support** on. A printer that reaches Rollcall directly, at `http://SERVER:8080`, needs nothing here.
@@ -24,6 +24,16 @@ Rollcall's own pages don't use WebSockets. The [Spoolman API](printers.md#-spool
 A [helper](prints.md#-printers-through-a-helper) uses a WebSocket too. It connects to Rollcall at `/api/helper/tunnel` and keeps that connection open, so a proxy in front of Rollcall has to pass WebSocket upgrades on for that path, in the same way. Rollcall sends a ping on it every 20 seconds, so a proxy timeout of 60 seconds or more is enough. The helper's key is in the `Authorization` header, never in the address. Pairing is a plain request to `/api/helper/pair`, so a helper can pair through a proxy that doesn't pass the upgrade on and then never connect. A sign-in in front of Rollcall, such as Authelia or Cloudflare Access, has to let `/api/helper` through; Rollcall checks the helper's key itself. How to set up a helper is in [the Rollcall Helper](helper.md).
 
 After setting up the proxy, [tell Rollcall about it](#-tell-rollcall-about-the-proxy). If the proxy runs on the same machine, set `BIND_ADDR=127.0.0.1:8080` (or publish the port as `127.0.0.1:8080:8080` in Docker), so only the proxy can reach Rollcall.
+
+## 🔗 Links for customers
+
+If shops may [send customers a link to their quote](orders.md#a-link-for-the-customer), people without an account open a page of your Rollcall. For that:
+
+- Serve Rollcall over HTTPS, and set `PUBLIC_URL` to the address customers can reach. The links start with it.
+- List the proxy in `TRUSTED_PROXIES`. Rollcall takes 60 requests from an address in 5 minutes for these links. Without the setting, all your customers count as one address, the proxy's, and one busy visitor can keep the others out.
+- A sign-in in front of Rollcall, such as Authelia or Cloudflare Access, has to let `/quote`, `/api/customer/` and the page's own files under `/_app/` through. Leave the rest behind it.
+
+The secret in a link comes after the `#`, which browsers don't send, so it isn't in your proxy's logs.
 
 ## 🤝 Tell Rollcall about the proxy
 

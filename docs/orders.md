@@ -29,9 +29,22 @@ Under each order is what you can do without opening it:
 
 Tick orders to work on them together. Orders at the same step move on with one button, such as **Mark Ready (3)**, and **Packing slips (3)** opens their [packing slips](#-packing-slips).
 
-When every order you ticked is ready and ships, **Ship (3)** lists them with their addresses. Type the carrier once for all of them and a tracking number for each. **Enter** goes to the next box, so a barcode scanner can fill them in one after another. **Copy address** copies an order's address for its label. **Mark 3 shipped** ships them all, and can [email the customers](#telling-the-customer) as it does.
+When every order you ticked is ready and ships, **Ship (3)** lists them with their addresses. Type the carrier once for all of them and a tracking number for each. **Enter** goes to the next box, so a barcode scanner can fill them in one after another. **Copy address** copies an order's address for its label. **Mark 3 shipped** ships them all, and can [email the customers](#telling-the-customer) as it does. To buy the labels first, see [labels from Pirate Ship](#labels-from-pirate-ship).
 
-![Shipping three ticked orders: one carrier for all, each order's address with Copy address and a box for its tracking number, and the tick that emails the customers](images/orders-ship.png)
+![Shipping three ticked orders: one carrier for all, Buy labels at Pirate Ship above them, each order's address with Copy address and a box for its tracking number, and the tick that emails the customers](images/orders-ship.png)
+
+### Orders you already have
+
+**Import** on the Orders page adds orders from a file: an export from another shop, or your own spreadsheet with a heading row, as CSV or JSON. Rows with the same order number are one order with several items.
+
+1. Choose the file. Rollcall matches its columns to the parts of an order; check them, and pick the right one where it guessed wrong or found none.
+2. Say where the orders are from, such as Shopify. Use the same name each time, so an order you imported before is left out. An order with no number can't be told apart, and comes in again.
+3. Look over the first orders and the notes: who and what is new, what is there already, and which orders come to another total than the file says.
+4. Press **Add**. Nothing is saved before that, and if one order has a problem, none is added.
+
+An order's customer is added too, unless they're here already. One that was partly refunded comes in as paid in full and one partly paid as not paid, so correct the payments on those. A file can have up to 1,000 orders.
+
+![Importing orders: the file, where they're from, which column is which, and the three orders it found with their items and totals](images/orders-import.png)
 
 ## 📝 An order
 
@@ -43,6 +56,7 @@ When every order you ticked is ready and ships, **Ship (3)** lists them with the
 - **Ordered**: the day it was placed, today for a new order. The sales report and the invoice go by it.
 - **Due**: the day it should go out, or for one you drop off, the day you drop it off. An open order past it shows its date in red. Invoices don't show it.
 - **Pay by**: the day the customer should have paid by, which the invoice shows. It [fills in by itself](#when-to-pay-by) if you've set your days to pay.
+- **Valid until**, on a quote: the last day its prices hold. The quote, its PDF and its email say it, and past it your list and the order's page mark the quote as expired. You can still confirm one.
 - **Sold on** and **Its order number there**: where the order came from, such as Etsy or a craft fair, and its number on that site.
 - **Items**: what you're making. Each has a description, how many and the price of each, and, if you like, the filament and the [model](models.md) it uses. While you type the description, items from your earlier orders are suggested, with their last price; picking one fills in that price if the item has none yet. Once you have [products](#-products), **Product** fills the item in for you. **SKU** is your own code for it, such as `DRG-BLUE`: the search finds it, and packing slips show it.
 - **Discount**, **Shipping charged** and **Tax**, in the order's **Currency** (yours from [Settings](settings.md) to start with). The discount can be as much as the whole order, shipping and tax included, which makes the order free. With [tax](#-tax) turned on, **Tax** is picked from your saved rates instead of typed.
@@ -102,7 +116,7 @@ A ready order goes on the way it reaches the customer:
 - **Pickup**: **Ready for Pickup** makes it pending pickup, and **Mark Picked Up** completes it.
 - **Delivery**: **Ready for Delivery** makes it pending delivery, and **Mark Delivered** completes it.
 
-Each of the buttons that complete an order asks first if some pieces aren't marked printed yet. The **Status** card moves it to any step, with an optional note. **History** lists every change to the order and its payments, newest first: what changed, who changed it (or Etsy, for what came from there) and when. An order from before Rollcall kept this shows the statuses it had until then.
+Each of the buttons that complete an order asks first if some pieces aren't marked printed yet. The **Status** card moves it to any step, with an optional note. **History** lists every change to the order and its payments, newest first: what changed, who changed it (or Etsy, WooCommerce, Stripe or the customer, for what came from them) and when. An order from before Rollcall kept this shows the statuses it had until then.
 
 ## 💵 Payments
 
@@ -123,6 +137,23 @@ An unpaid order past its date says **Payment late**, on its page and in the list
 ### Payment methods
 
 Under **Settings › Shop**, **Payment methods** lists how customers can pay you, such as Venmo, cash or card. Each has a name, details the customer needs (a username, an email, who to make checks out to), and a surcharge if paying that way costs the customer extra: a percent, a fixed amount, or both. **Fee you pay** is what it costs you, which new payments made that way start from. Customers never see it. Mark the ones you'd rather be paid with **Recommended**, and untick **Show on invoices and quotes** to keep one off them. The names are offered when you add a payment. Deleting a method keeps the payments made with it.
+
+**Payment link** is a web address where customers pay you that way, such as your PayPal.Me page. Invoices and quotes show it with a QR code to scan. Put `{amount}` in it where the amount goes and it becomes what's due, with any surcharge, and `{currency}` becomes the order's currency: `https://paypal.me/yourshop/{amount}{currency}`. The address has to start with `https://`. Rollcall doesn't see payments made there, so record them on the order yourself.
+
+### Stripe payment links
+
+With a [Stripe](https://stripe.com/) account, Rollcall can make a payment link for one order, and record the payment by itself.
+
+1. In [Stripe's API keys](https://dashboard.stripe.com/apikeys), create a **restricted** key. Let it **write** Payment Links and Checkout Sessions, and **read** Payment Intents, Charges and Balance Transactions. Leave the rest at None.
+2. Paste the key under **Settings › Shop › Stripe** and press **Connect**. Rollcall tries it at Stripe before it saves it.
+
+A key that starts with `rk_test_` makes test links, which take test cards and no real money. The payments are still recorded on your orders, with a note, so try it on an order you don't mind.
+
+On an order with something to pay, the **Payments** card then has **Make a payment link for** what's owed. With a deposit still to pay, you choose the deposit or all of it. The link goes on the invoice with a QR code, and in emails about it. It takes one payment. Rollcall asks Stripe every few minutes whether it was paid, so your Rollcall doesn't have to be reachable from the internet, and records the payment with the fee Stripe took. **Check now** asks straight away. Money from a bank transfer can take days, and is recorded once it's in.
+
+If the amount due changes, the link is closed, so nobody pays the wrong amount: make a new one. **Close link** closes it yourself. Money you give back at Stripe isn't recorded by itself: the card says how much, and you add the refund. It also says when a customer disputes a payment, which you answer in Stripe. Rollcall never gives money back.
+
+Stripe is told the amount and the invoice's or order's number, and nothing about your customer. The key is kept like Rollcall's other [saved passwords and tokens](configuration.md#-saved-passwords-and-tokens). **Remove** closes the open links and forgets it; the payments recorded stay.
 
 ## 🧾 Tax
 
@@ -223,9 +254,32 @@ With tax worked out, an invoice words it as the order does: tax on top by name a
 
 Your business goes at the top: its logo, name and the details under it, with the customer under **Bill to**. A business customer is shown by its name, with the person to deal with there under it. Your note, such as "We appreciate your business!", goes at the bottom, or the order's own **Note on the invoice** when it has one. Set them under **Settings › Shop**, **Invoices and quotes**: **Choose a logo** takes a picture (PNG keeps a see-through background) and makes it small enough to keep.
 
-![An invoice ready to print: a logo and business name, when to pay by, the customer, the items, the total, a payment, the balance due, the ways to pay and a thank-you note](images/order-invoice.png)
+![An invoice ready to print: a logo and business name, when to pay by, the customer, the items, the total, a payment, the balance due, the ways to pay with a link and its QR code, and a thank-you note](images/order-invoice.png)
 
-![Settings › Shop: tracking turned on, the invoices' logo, business name, details, note and days to pay, the tax switch, the invoice emails, Etsy, the payment methods with the fee on each, your hourly rate and who shares the shop](images/invoice-settings.png)
+![Settings › Shop: tracking turned on, the invoices' logo, business name, details, note and days to pay, the tax switch, the invoice emails, Etsy, WooCommerce, the payment methods with the fee on each, Stripe, the package sizes, your hourly rate and who shares the shop](images/invoice-settings.png)
+
+### A link for the customer
+
+A customer can look at their quote and accept it on a web page, without signing in. An admin turns this on first, with **Let shops send customers a link to their quote** under **Settings › Accounts**. It's off until then, because it opens a page of your Rollcall to people without an account.
+
+On a saved quote, **Make a link** under **Link for the customer** keeps a copy of the quote's PDF and shows a link. Copy it right away and send it to the customer: it can't be shown again, and making a new one stops the old one. The page shows your business, the items, the total and the PDF. It never shows your notes, your costs or anything else in your shop.
+
+To accept, the customer types their name and presses **Accept the quote**. The quote is marked **Accepted** in your list, and a [notification](notifications.md) can tell you. It stays a quote until you confirm it. A link isn't a signature: anyone who has it can open it, and accept under any name.
+
+![The page a customer's link opens: the shop's logo and details, the quote with its last day, total and deposit, a button for the PDF, and a box to type their name and accept it](images/quote-page.png)
+
+![Link for the customer on an order: the link to copy, how long it works, and the buttons to make a new one or stop it](images/quote-link.png)
+
+A link stops working:
+
+- after the quote's **Valid until** day (a year at most), or after 30 days when it has none;
+- when the quote changes, such as its items, prices or address. Make a new link, so the customer accepts what you now offer;
+- when you press **Stop the link**, or confirm or cancel the order;
+- while an admin has these links turned off.
+
+Once accepted, the page can still be opened for 30 days.
+
+Customers have to be able to reach your Rollcall. At home that means a [reverse proxy](reverse-proxy.md) with HTTPS, and `PUBLIC_URL` set so the link starts with the right address; the order says when a link only works on your own network. [Links for customers](reverse-proxy.md#-links-for-customers) has what to set on the proxy.
 
 ### Emailing an invoice
 
@@ -245,9 +299,11 @@ It goes through the mail server an admin sets under **Settings › Email**, from
 | `{total}`, `{due}` | The order's total, and what's left to pay |
 | `{deposit}` | What's left of the deposit |
 | `{pay_by}` | The date to pay by |
+| `{valid_until}` | The last day a quote is valid |
+| `{pay_link}` | Where to pay online: the order's Stripe link, or the first payment method on the invoice with a link |
 | `{carrier}`, `{tracking}` | Who it ships with, and its tracking number |
 
-A line with `{deposit}`, `{pay_by}`, `{carrier}` or `{tracking}` is left out when the order has none.
+A line with `{deposit}`, `{pay_by}`, `{valid_until}`, `{pay_link}`, `{carrier}` or `{tracking}` is left out when the order has none.
 
 Since the email goes out through the admin's mail account, a member (any account that isn't an admin) sends it only to the customer's saved email address, at most 20 emails an hour, and only with the Shop turned on. To send it somewhere else, change the address on the customer. If the email can't be sent, a member is told it didn't go through, and an admin can see why with **Send a test email** under **Settings › Email**. Admins can send to any address. The PDF can be up to 5 MB.
 
@@ -265,6 +321,21 @@ It works for several orders too, on the **Ship (3)** page and with **Ready for P
 
 The tick shows once an admin has set a mail server. **Ready for Pickup** under a single order in the list, and the **Status** card, move the order without an email.
 
+### Labels from Pirate Ship
+
+[Pirate Ship](https://www.pirateship.com/) sells USPS and UPS labels, and takes a file of orders. Tick the orders that are ready to ship, press **Ship (3)** and open **Buy labels at Pirate Ship**:
+
+1. Pick the **Package** each order goes in, or one for all of them, and check the weight in ounces. The weight fills in when every item is a [product](#-products) with a **Weight per piece**: the pieces and the empty package together. You can also leave it out and type it at Pirate Ship.
+2. **Download the file** saves the packages and weights on the orders, and a CSV file with each order's address, package, weight and items.
+3. Upload it at Pirate Ship and buy the labels there. It asks you once which column is which.
+4. Type or scan the tracking numbers into the boxes on the same page, and mark the orders shipped.
+
+An order with no address is left out. The file has no customs details, so an order going abroad needs them added at Pirate Ship.
+
+**Package sizes** under **Settings › Shop** keeps your boxes and mailers: a name, the length, width and height in inches (no height for a flat mailer), and what each weighs empty.
+
+![Buying labels at Pirate Ship: a package and a weight for each of three orders, and the button that downloads the file](images/pirate-ship.png)
+
 ## 📦 Packing slips
 
 A packing slip goes in the box. It says where the order goes, or that it's for pickup, and lists the items with their SKUs and how many of each, with no prices. It ends with the order's **Note on the invoice**, or your usual one, and carries your logo and business name when you've set them.
@@ -281,6 +352,7 @@ A packing slip goes in the box. It says where the order goes, or that it's for p
 - **Plates per piece**, for one printed on several plates, or **Pieces per plate**, for several made at once.
 - **Currency** its prices are in, and **Notes** only you see.
 - **Packaging per piece** and **Your minutes per piece**: what packing one costs you and the time it takes, which start the [costs](#what-an-order-costs-you) of an order with it. Customers never see them.
+- **Weight per piece**, in ounces: fills in what an order weighs for its [shipping label](#labels-from-pirate-ship).
 - **Options**: the ways you sell it, such as its colors or sizes. Each has a name, a SKU, a filament and a price. A product sold one way has one option, and its name can stay empty. A SKU is used once in your shop.
 - **+ Quantity price** on an option: a lower price for each piece when someone buys more of that option, such as $3 each from 10 pieces. **Use for every option** gives the other options the same ones.
 - **In stock**, on a saved product: how many of the option are made and not in an order. [Leftover pieces](#leftover-pieces) go here. You can type the right count too, and it saves by itself; pieces you add this way have no cost. An option can't be removed while it has stock.
@@ -296,6 +368,8 @@ A product that's in an order can't be deleted. **Archive** takes it off the list
 ## 👥 Customers
 
 **Customers** in the Shop's menu lists the people and businesses you sell to. Tiles at the top count your customers, what they owe you, their open orders and how many are new in the last 30 days. The tabs show **All**, **Owes money**, **Open order** or **Archived**, each with how many it holds. Search by name, email, phone (any way it's written), address, notes or tag, and sort by **Name**, **Latest order** or **Most owed**. The tab, search and sort stay in the page's address, so **Back** comes back to the same list. **Download CSV** saves every customer, archived ones too, for a spreadsheet.
+
+**Import** adds customers from a file: an export from another shop or address book, or your own spreadsheet with a heading row, as CSV or JSON. Check which of the file's columns is which, look over the first ones, and press **Add**. Someone already here is left out: a customer with the same email, or without one, the same name and phone. Nothing is saved until you press **Add**, and if a row has a problem, no one is added. A file can have up to 5,000 customers.
 
 Click a customer to open their page: what they owe, what they ordered and paid, how many orders are open and when they last ordered, then their orders, addresses, notes and **History**: what happened to their orders and payments, newest first, the latest ten with **Show all** for the rest. **New order**, **Edit**, and **Archive** for one with orders or **Delete** for one with none are at the top. **All** opens every one of their orders on the Orders page. An archived customer keeps their orders and is left out of the list and the order page's **Customer** picker; the **Archived** tab lists them, and **Unarchive** brings one back.
 
@@ -315,7 +389,7 @@ A quote shows its customer as they are now. Once an order is confirmed it keeps 
 
 ## 🤝 Sharing the shop
 
-Under **Settings › Shop**, **People** shares your shop with other logins on this Rollcall. **Invite** someone by their username, as **Staff** or a **Viewer**. Staff work the shop's orders, customers and payments, email its invoices and run an Etsy sync. Viewers look at all of it and change nothing. Only you change the shop's settings, payment methods, Etsy connection and who is in it. **Remove** takes someone out.
+Under **Settings › Shop**, **People** shares your shop with other logins on this Rollcall. **Invite** someone by their username, as **Staff** or a **Viewer**. Staff work the shop's orders, customers and payments, email its invoices, make payment links and links for customers, and read orders from Etsy or WooCommerce. Viewers look at all of it and change nothing. Only you change the shop's settings, payment methods, package sizes, its connections to Etsy, WooCommerce and Stripe, and who is in it. **Remove** takes someone out.
 
 Nobody is in your shop until they accept. Your invite shows under **Invites** in their **Settings › Shop**, where they **Accept** or **Decline** it. Until then it waits under **People**, where **Cancel** takes it back. An invite runs out after two weeks.
 
@@ -330,7 +404,7 @@ Your Etsy orders can come into Rollcall by themselves. Every 15 minutes, Rollcal
 - A new order comes in with what Etsy kept of it, as the fee on its payment (see [Etsy's fees](#etsys-fees)).
 - New orders from Etsy ship. An order **shipped** on Etsy is marked shipped here, with its carrier and tracking number. One **cancelled** or fully refunded on Etsy is cancelled here.
 
-When an item's SKU is the SKU of one of your [products](#-products), the item is sold from that product by itself, which fills in its filament, model and plates. Etsy's title and price stay. For a listing with no matching SKU, pick the **Product** on the order's item and tick **Use it for this Etsy listing's next orders**: later orders of that listing, in the same options, get it by themselves. Orders already here don't change.
+When an item's SKU is the SKU of one of your [products](#-products), the item is sold from that product by itself, which fills in its filament, model and plates. Etsy's title and price stay. For a listing with no matching SKU, pick the **Product** on the order's item and tick **Use it for this listing's next orders**: later orders of that listing, in the same options, get it by themselves. Orders already here don't change.
 
 Nothing else on an order changes once it's in, so your own edits stay. An order only moves on when Etsy says something new: one you moved back from shipped stays where you put it, and one you archived stays archived. The first read goes back 90 days. Rollcall only reads your shop: it never changes anything on Etsy.
 
@@ -355,6 +429,24 @@ Etsy tells Rollcall the card processing fee of an order, but not the rest of wha
 - **For each item sold**: an amount.
 
 Leave both empty to count only the card processing fee. New orders use what you typed, and the ones already here keep their fees. **Change fee** on an order's payment corrects it.
+
+## 🧺 WooCommerce
+
+Orders from your own [WooCommerce](https://woocommerce.com/) store, the shop plugin for WordPress, can come in by themselves too. Every 15 minutes, Rollcall reads the store's orders:
+
+- A new order that's paid, or that the store is already working on (**Processing**, such as one paid on delivery), becomes a **Confirmed** order here, with **Sold on** WooCommerce and its number there. Its customer, billing and shipping addresses, items with their SKUs, discounts, fees, shipping, tax and the customer's note come too. One paid at the store comes in paid. One still waiting for its payment comes in once it's paid.
+- An order **completed** at the store is marked shipped here, or completed for one that's picked up. One paid later gets its payment, and one cancelled, failed or fully refunded there is cancelled here.
+- Items find your [products](#-products) by SKU, as they do for Etsy.
+
+Nothing else on an order changes once it's in, so your own edits stay. The first read goes back 90 days, and an order you had already imported from a file isn't added twice. Rollcall only reads your store: it never changes anything there, so mark an order completed at the store yourself if you ship it from Rollcall first.
+
+To set it up:
+
+1. In your store's WordPress, open **WooCommerce › Settings › Advanced › REST API** and add a key with **Read** permission, for a user who can see orders.
+2. In **Settings › Shop › WooCommerce**, enter the store's address, which has to start with `https://`, and the key's **consumer key** and **consumer secret**. WooCommerce shows them only once.
+3. Press **Connect**. Rollcall tries the key at the store before it saves it.
+
+**Read orders now** reads them straight away. Untick **Every 15 minutes** to read them only when you ask. **Remove** forgets the store and its key; the orders that came in stay. The key is kept like Rollcall's other [saved passwords and tokens](configuration.md#-saved-passwords-and-tokens).
 
 ## 📈 Sales
 
@@ -397,4 +489,4 @@ Sales count on the day they were ordered, credit notes on their own day; quotes 
 
 ## 🔌 In the API
 
-Orders and customers are in the [API](api.md) under `/api/orders` and `/api/customers`, tax under `/api/orders/tax`, `/api/orders/tax-rates` and `/api/orders/tax-report`, and the Etsy connection under `/api/orders/etsy`. The setting only shows or hides the pages: the API works either way.
+Orders and customers are in the [API](api.md) under `/api/orders` and `/api/customers`, tax under `/api/orders/tax`, `/api/orders/tax-rates` and `/api/orders/tax-report`, and the connections under `/api/orders/etsy`, `/api/orders/woocommerce` and `/api/orders/stripe`. The setting only shows or hides the pages: the API works either way.
