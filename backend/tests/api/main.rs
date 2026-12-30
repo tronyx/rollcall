@@ -69,7 +69,6 @@ mod spools;
 mod stats;
 mod stock;
 mod stocktake;
-mod stripe;
 mod tax;
 mod tax_orders;
 mod tax_report;

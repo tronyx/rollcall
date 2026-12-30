@@ -252,7 +252,6 @@ async fn run() -> anyhow::Result<()> {
     }
     rollcall::etsy::spawn(state.pool.clone(), &state.events);
     rollcall::woo::spawn(state.pool.clone(), &state.events);
-    rollcall::stripe::spawn(state.pool.clone(), &state.events);
     rollcall::repo::ai::apply(&state.pool, &state.scraper).await?;
     rollcall::backup::spawn_schedule(
         state.pool.clone(),

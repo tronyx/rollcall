@@ -660,7 +660,6 @@ pub(super) async fn load(pool: &Db, me: Uuid, only: &[Uuid]) -> AppResult<Vec<Or
             grams: grams.round_dp(1),
             cost,
             events: vec![],
-            stripe_links: vec![],
             quote_link: None,
             quote_accepted_at: r.quote_accepted_at,
             balance: net_total - amount_paid,
@@ -689,7 +688,6 @@ pub async fn get(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Order> {
             .bind(id),
         )
         .await?;
-    order.stripe_links = crate::repo::stripe::of_order(pool, me, &order).await?;
     order.quote_link = super::quote_links::of_order(pool, &order).await?;
     Ok(order)
 }

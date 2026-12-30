@@ -440,8 +440,9 @@ fn older_channel_urls(data: &mut Data) {
 }
 
 /// Tables that older versions backed up and this one no longer has (phone
-/// scanning). A backup that has them restores without them.
-pub(super) const RETIRED: &[&str] = &["barcodes"];
+/// scanning, Stripe payment links). A backup that has them restores without
+/// them.
+pub(super) const RETIRED: &[&str] = &["barcodes", "stripe_accounts", "stripe_links"];
 
 /// Columns that older versions backed up and this one keeps elsewhere: a
 /// spool's one NFC tag, now a row of `spool_tags` (see [`older_tags`]).

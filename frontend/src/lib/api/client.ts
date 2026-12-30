@@ -11,9 +11,6 @@ import type {
 	WooStatus,
 	SaveWoo,
 	WooSync,
-	StripeStatus,
-	SaveStripe,
-	NewStripeLink,
 	MadeQuoteLink,
 	CustomerQuoteView,
 	QuoteLinksEnabled,
@@ -1241,18 +1238,6 @@ export const api = {
 	saveWoo: (body: SaveWoo) => request<WooStatus>('PUT', '/orders/woocommerce', body, SLOW),
 	removeWoo: () => request<void>('DELETE', '/orders/woocommerce'),
 	wooSync: () => request<WooSync>('POST', '/orders/woocommerce/sync', undefined, SLOW),
-	/** The Stripe key payment links are made with. The key itself is never sent. */
-	stripe: () => request<StripeStatus>('GET', '/orders/stripe'),
-	saveStripe: (body: SaveStripe) => request<StripeStatus>('PUT', '/orders/stripe', body, SLOW),
-	/** Closes the open links first; `anyway` forgets the key even when that fails. */
-	removeStripe: (anyway: boolean) =>
-		request<void>('DELETE', `/orders/stripe${anyway ? '?anyway=true' : ''}`, undefined, SLOW),
-	makeStripeLink: (id: string, body: NewStripeLink) =>
-		request<Order>('POST', `/orders/${id}/stripe-link`, body, SLOW),
-	closeStripeLink: (id: string) =>
-		request<Order>('DELETE', `/orders/${id}/stripe-link`, undefined, SLOW),
-	checkStripeLink: (id: string) =>
-		request<Order>('POST', `/orders/${id}/stripe-link/check`, undefined, SLOW),
 	/** Whether an admin lets shops send customers links to their quotes. */
 	quoteLinks: () => request<QuoteLinksEnabled>('GET', '/orders/quote-links'),
 	/** Makes the link for a quote's customer. Its token is only in this answer. */
