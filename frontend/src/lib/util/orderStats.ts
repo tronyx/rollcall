@@ -19,6 +19,16 @@ export interface MonthSales {
 	amount: number;
 }
 
+/** What orders cost, in the main currency. */
+export interface OrderCosts {
+	/** Filament and power of the prints counted. */
+	prints: number;
+	fees: number;
+	postage: number;
+	other: number;
+	time: number;
+}
+
 export interface OrderStats {
 	/** The currency most orders are in; amounts are in it. */
 	currency: string;
@@ -34,9 +44,11 @@ export interface OrderStats {
 	 * their prices, with `withoutTax`). */
 	items: number;
 	average: number;
-	/** Items less discount and what counted prints cost, over the orders with prints counted. */
+	/** The orders' profit, over the ones with prints counted. */
 	made: number;
 	madeOrders: number;
+	/** What those orders cost, by what for. */
+	costs: OrderCosts;
 	/** Sold and not paid yet. */
 	unpaid: number;
 	/** Now, whatever the range. */
@@ -153,6 +165,7 @@ export function orderStats(
 	let items = 0;
 	let made = 0;
 	let madeOrders = 0;
+	const costs: OrderCosts = { prints: 0, fees: 0, postage: 0, other: 0, time: 0 };
 	let unpaid = 0;
 	for (const o of sold) {
 		pieces += o.pieces;
@@ -167,6 +180,11 @@ export function orderStats(
 		if (o.profit != null) {
 			made += o.profit;
 			madeOrders += 1;
+			costs.prints += o.cost ?? 0;
+			costs.fees += o.fees ?? 0;
+			costs.postage += o.postage ?? 0;
+			costs.other += (o.costs ?? []).reduce((s, c) => s + c.amount, 0);
+			costs.time += o.labor_cost ?? 0;
 		}
 		if (o.balance > 0) unpaid += o.balance;
 		// An item is known by its model, else by what it's called, whatever
@@ -207,6 +225,13 @@ export function orderStats(
 			sold.length && total ? cents(total / sold.filter((o) => o.currency === currency).length) : 0,
 		made: cents(made),
 		madeOrders,
+		costs: {
+			prints: cents(costs.prints),
+			fees: cents(costs.fees),
+			postage: cents(costs.postage),
+			other: cents(costs.other),
+			time: cents(costs.time)
+		},
 		unpaid: cents(unpaid),
 		open,
 		quotes: quoted.length,

@@ -4,7 +4,7 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import type { Order, Payment } from '#lib/api/types.ts';
+import type { Order, Payment, PaymentMethod } from '#lib/api/types.ts';
 import { fakeServer } from '#lib/testing/server.ts';
 import OrderPayments from './OrderPayments.svelte';
 
@@ -77,6 +77,47 @@ describe('the Payments card', () => {
 		expect(asked.some((a) => a.method === 'POST' && a.path === '/orders/o1/payments/p1/void')).toBe(
 			true
 		);
+	});
+
+	it('says what a payment cost, and corrects it', async () => {
+		const asked = fakeServer(() => order([pay({ fee: 1.1 })], 30));
+		let got: Order | null = null;
+		render(OrderPayments, {
+			order: order([pay({ fee: 1.17 })], 30),
+			methods: [],
+			write: true,
+			onchanged: (o: Order) => (got = o)
+		});
+		expect(screen.getByText('Fee $1.17')).toBeTruthy();
+		const user = userEvent.setup();
+		await user.click(screen.getByRole('button', { name: 'Change fee' }));
+		const fee = screen.getByLabelText('Fee (USD)');
+		await user.clear(fee);
+		await user.type(fee, '1.1');
+		await user.click(screen.getByRole('button', { name: 'Save fee' }));
+		await waitFor(() => expect(got).not.toBeNull());
+		expect(asked[0]).toMatchObject({
+			method: 'PUT',
+			path: '/orders/o1/payments/p1/fee',
+			body: { fee: 1.1 }
+		});
+	});
+
+	it("says the method's fee, and leaves it to the server unless one is typed", async () => {
+		const asked = fakeServer(() => order([], 0));
+		const card = { id: 'm1', name: 'Card', fee_pct: 2.9, fee_flat: 0.3, recommended: true };
+		render(OrderPayments, {
+			order: order([], 0),
+			methods: [card as PaymentMethod],
+			write: true,
+			onchanged: () => {}
+		});
+		const user = userEvent.setup();
+		await user.click(screen.getByRole('button', { name: '+ Add payment' }));
+		expect(screen.getByText(/it's \$1\.17, from Card's fee/)).toBeTruthy();
+		await user.click(screen.getByRole('button', { name: 'Add payment' }));
+		await waitFor(() => expect(asked.length).toBe(1));
+		expect(asked[0].body).toMatchObject({ amount: 30, method: 'Card', fee: null });
 	});
 
 	it('records a refund', async () => {

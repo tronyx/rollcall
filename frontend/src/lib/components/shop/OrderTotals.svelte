@@ -45,6 +45,17 @@
 			: null
 	);
 	const currency = $derived(draft.currency || 'USD');
+	/** What the saved order cost besides its prints. */
+	const besides = $derived(
+		order
+			? [
+					{ label: 'Payment fees', amount: order.fees ?? 0 },
+					{ label: 'Postage', amount: order.postage ?? 0 },
+					{ label: 'Other costs', amount: (order.costs ?? []).reduce((s, c) => s + c.amount, 0) },
+					{ label: 'Your time', amount: order.labor_cost ?? 0 }
+				].filter((c) => c.amount)
+			: []
+	);
 </script>
 
 <section class="card" aria-label="Totals">
@@ -115,6 +126,12 @@
 						<span class={hint}>({grams(order.grams)})</span>
 					</dd>
 				</div>
+				{#each besides as c (c.label)}
+					<div class="flex justify-between">
+						<dt>{c.label}</dt>
+						<dd class="tabular-nums">{money(c.amount, order.currency)}</dd>
+					</div>
+				{/each}
 				<div class="flex justify-between font-semibold">
 					<dt>Made</dt>
 					<dd
@@ -126,8 +143,13 @@
 					</dd>
 				</div>
 				<p class={hint}>
-					The items, less the discount and what the linked prints cost. Shipping and tax pass
-					through.
+					{#if order.postage != null}
+						The items and the shipping, less the discount and these costs. Tax passes through.
+					{:else}
+						The items, less the discount and {besides.length
+							? 'these costs'
+							: 'what the linked prints cost'}. Shipping and tax pass through.
+					{/if}
 				</p>
 			{:else}
 				<p class={hint}>Link the prints you make for it to see what it cost and what you made.</p>

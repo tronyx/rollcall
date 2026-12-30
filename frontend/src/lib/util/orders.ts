@@ -426,6 +426,29 @@ export function surchargeText(
 	return parts.length ? `${parts.join(' + ')} surcharge` : '';
 }
 
+/** What being paid this way costs the seller, as "2.9% + $0.30 fee". */
+export function feeText(m: Pick<PaymentMethod, 'fee_pct' | 'fee_flat'>, currency: string): string {
+	const parts: string[] = [];
+	if (Number(m.fee_pct)) parts.push(`${Number(m.fee_pct)}%`);
+	if (Number(m.fee_flat)) parts.push(money(Number(m.fee_flat), currency));
+	return parts.length ? `${parts.join(' + ')} fee` : '';
+}
+
+/** The fee the server gives a payment made by the method of this name, or
+ * null when it has none. */
+export function usualFee(methods: PaymentMethod[], name: string, amount: number): number | null {
+	const n = name.trim().toLowerCase();
+	const m = methods.find((x) => x.name.toLowerCase() === n);
+	if (!m || !(amount > 0)) return null;
+	const fee = (amount * (Number(m.fee_pct) || 0)) / 100 + (Number(m.fee_flat) || 0);
+	return Math.min(amount, Math.round(fee * 100 + 1e-7) / 100) || null;
+}
+
+/** A number typed in a form, or null when it's empty. */
+export function typedNumber(v: number | string | null | undefined): number | null {
+	return v === '' || v === null || v === undefined ? null : Number(v);
+}
+
 /**
  * What an item is called, for counting alike items together: lower case,
  * single spaces, and the last word without a plural "s", so "Dice towers"

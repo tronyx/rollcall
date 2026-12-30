@@ -37,6 +37,7 @@
 	import CustomerPicker from '#lib/components/shop/CustomerPicker.svelte';
 	import { owes } from '#lib/util/customers.ts';
 	import { billsTo, shipsTo } from '#lib/util/addresses.ts';
+	import OrderCosts from '#lib/components/shop/OrderCosts.svelte';
 	import OrderTotals from '#lib/components/shop/OrderTotals.svelte';
 	import type { StockChange } from '#lib/components/shop/OrderItemPrinted.svelte';
 	import { canWorkShop } from '#lib/state/prefs.svelte.ts';
@@ -938,6 +939,7 @@
 
 			{#if order}
 				<OrderPayments {order} {methods} {write} onchanged={took} />
+				<OrderCosts {order} {write} onchanged={took} />
 				<OrderCredits {order} {methods} {write} onchanged={took} />
 			{/if}
 

@@ -84,6 +84,30 @@ function order(o: Partial<Order> & { items: OrderLine[] }): Order {
 const today = new Date('2026-12-15T12:00:00');
 
 describe('orderStats', () => {
+	it('adds up what the orders with prints counted cost', () => {
+		const all = [
+			order({
+				items: [line('Dragon', 1, 40)],
+				cost: 5,
+				profit: 20,
+				fees: 1.46,
+				postage: 4.5,
+				costs: [
+					{ label: 'Box', amount: 1 },
+					{ label: 'Ribbon', amount: 0.04 }
+				],
+				labor_cost: 8
+			}),
+			order({ items: [line('Vase', 1, 10)], fees: 3 })
+		];
+		expect(orderStats(all, 12, today).costs).toEqual({
+			prints: 5,
+			fees: 1.46,
+			postage: 4.5,
+			other: 1.04,
+			time: 8
+		});
+	});
 	it('adds up the orders sold in the range, leaving out quotes and cancelled ones', () => {
 		const orders = [
 			order({
