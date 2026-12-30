@@ -37,6 +37,7 @@ describe('notification events', () => {
 		expect(keys(true)).toEqual(
 			expect.arrayContaining([
 				'etsy_order',
+				'quote_accepted',
 				'order_due',
 				'payment_late',
 				'order_paid',
@@ -44,8 +45,9 @@ describe('notification events', () => {
 			])
 		);
 		// What needs someone starts ticked; what only reports doesn't.
-		expect(defaultEvents(false, true).slice(-3)).toEqual([
+		expect(defaultEvents(false, true).slice(-4)).toEqual([
 			'etsy_order',
+			'quote_accepted',
 			'order_due',
 			'payment_late'
 		]);

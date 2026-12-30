@@ -83,6 +83,7 @@ mod parcels;
 mod payments;
 mod products;
 mod promised;
+mod quote_links;
 mod read;
 mod settings;
 mod stock;
@@ -110,6 +111,10 @@ pub use parcels::*;
 pub use payments::*;
 pub use products::*;
 pub use promised::{filament, promised};
+pub use quote_links::{
+    accept_quote, cancel_quote_link, customer_quote, customer_quote_pdf, make_quote_link,
+    quote_links_on, set_quote_links,
+};
 pub use read::*;
 pub use settings::*;
 pub use stock::{keep_leftover, return_stock, set_stock, use_stock};

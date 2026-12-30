@@ -439,6 +439,8 @@ pub struct OrderNews {
 pub enum OrderNewsKind {
     /// Etsy or WooCommerce brought it in.
     CameIn,
+    /// Its customer accepted the quote.
+    Accepted,
     /// Its day has come and it's still to do.
     Due,
     /// Its day has passed.
@@ -489,6 +491,7 @@ pub async fn news(
         order_id: Uuid,
         via: Option<String>,
         at: DateTime<Utc>,
+        entity: String,
         action: String,
         changes: String,
         actor: Option<String>,
@@ -496,10 +499,10 @@ pub async fn news(
     let kept: Vec<Kept> = pool
         .all(
             q(
-                "SELECT h.order_id, h.via, h.at, h.action, h.changes, u.username AS actor \
+                "SELECT h.order_id, h.via, h.at, h.entity, h.action, h.changes, u.username AS actor \
                FROM shop_history h LEFT JOIN users u ON u.id = h.actor_id \
-               WHERE h.owner_id = $1 AND h.entity = 'order' AND h.order_id IS NOT NULL \
-                 AND h.at >= $2 AND h.action IN ('created', 'changed', 'status') \
+               WHERE h.owner_id = $1 AND h.order_id IS NOT NULL \
+                 AND h.at >= $2 AND h.entity IN ('order', 'quote_link') AND h.action IN ('created', 'changed', 'status', 'accepted') \
                ORDER BY h.at, h.id",
             )
             .bind(shop)
@@ -516,7 +519,8 @@ pub async fn news(
                        AND o.status NOT IN ('quote', 'cancelled')) \
                    OR o.paid_at >= $4 \
                    OR o.id IN (SELECT h.order_id FROM shop_history h WHERE h.owner_id = $5 \
-                               AND h.entity = 'order' AND h.order_id IS NOT NULL AND h.at >= $6))"
+                               AND h.entity IN ('order', 'quote_link') AND h.order_id IS NOT NULL \
+                               AND h.at >= $6))"
             ))
             .bind(shop)
             .bind(today)
@@ -586,6 +590,20 @@ pub async fn news(
         let Some(r) = rows.get(&k.order_id) else {
             continue;
         };
+        if k.entity == "quote_link" {
+            if k.action == "accepted" {
+                let changes: serde_json::Value =
+                    serde_json::from_str(&k.changes).unwrap_or_default();
+                let name = changes["name"][1].as_str().unwrap_or("the customer");
+                tell(
+                    r,
+                    OrderNewsKind::Accepted,
+                    format!("{:.2} {}, by {name}", r.total(), r.currency),
+                    k.at.timestamp_micros().to_string(),
+                );
+            }
+            continue;
+        }
         if k.action == "created" {
             let fresh = r.created_at.date_naive() - chrono::Duration::days(CAME_IN_NEWS_DAYS);
             if let Some(via) = k.via.as_deref()

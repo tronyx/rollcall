@@ -41,6 +41,7 @@ struct OrderRow {
     due_date: Option<NaiveDate>,
     payment_due_on: Option<NaiveDate>,
     valid_until: Option<NaiveDate>,
+    quote_accepted_at: Option<DateTime<Utc>>,
     #[sqlx(try_from = "OptDec")]
     deposit_pct: Option<Decimal>,
     #[sqlx(try_from = "OptDec")]
@@ -227,7 +228,8 @@ pub(super) async fn load(pool: &Db, me: Uuid, only: &[Uuid]) -> AppResult<Vec<Or
                o.external_ref, o.currency, o.discount, o.shipping, o.tax, o.tax_included,
                o.tax_mode, o.tax_collected_by, o.ordered_on,
                o.due_date, o.payment_due_on, o.valid_until, o.deposit_pct, o.deposit_fixed, o.delivery_method, o.paid_at, o.shipped_at, o.archived_at, o.carrier, o.tracking, o.notes,
-               o.invoice_note, o.postage, o.package_id, o.weight_oz, o.labor_minutes, o.labor_rate, o.costs_from_products, o.created_at, o.updated_at, o.version
+               o.invoice_note, o.postage, o.package_id, o.weight_oz, o.labor_minutes, o.labor_rate, o.costs_from_products, o.created_at, o.updated_at, o.version,
+               (SELECT max(l.accepted_at) FROM quote_links l WHERE l.order_id = o.id) AS quote_accepted_at
         FROM orders o
         LEFT JOIN customers c ON c.id = o.customer_id
         WHERE o.owner_id = $1 AND {ORDERS}
@@ -656,6 +658,8 @@ pub(super) async fn load(pool: &Db, me: Uuid, only: &[Uuid]) -> AppResult<Vec<Or
             cost,
             events: vec![],
             stripe_links: vec![],
+            quote_link: None,
+            quote_accepted_at: r.quote_accepted_at,
             balance: net_total - amount_paid,
             amount_paid,
             credits,
@@ -683,6 +687,7 @@ pub async fn get(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Order> {
         )
         .await?;
     order.stripe_links = crate::repo::stripe::of_order(pool, me, &order).await?;
+    order.quote_link = super::quote_links::of_order(pool, &order).await?;
     Ok(order)
 }
 

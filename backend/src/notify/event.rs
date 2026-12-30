@@ -22,6 +22,7 @@ pub enum Event {
     MaintenanceDue,
     EquipmentLow,
     EtsyOrder,
+    QuoteAccepted,
     OrderDue,
     PaymentLate,
     OrderPaid,
@@ -51,6 +52,7 @@ impl Event {
         Self::MaintenanceDue,
         Self::EquipmentLow,
         Self::EtsyOrder,
+        Self::QuoteAccepted,
         Self::OrderDue,
         Self::PaymentLate,
         Self::OrderPaid,
@@ -79,6 +81,7 @@ impl Event {
             Self::MaintenanceDue => "maintenance_due",
             Self::EquipmentLow => "equipment_low",
             Self::EtsyOrder => "etsy_order",
+            Self::QuoteAccepted => "quote_accepted",
             Self::OrderDue => "order_due",
             Self::PaymentLate => "payment_late",
             Self::OrderPaid => "order_paid",
@@ -114,6 +117,7 @@ impl Event {
             Self::MaintenanceDue => "wrench",
             Self::EquipmentLow => "toolbox",
             Self::EtsyOrder => "shopping_bags",
+            Self::QuoteAccepted => "handshake",
             Self::OrderDue => "calendar",
             Self::PaymentLate => "hourglass",
             Self::OrderPaid => "moneybag",
@@ -323,6 +327,14 @@ pub fn message(event: Event, items: Vec<Item>) -> Message {
                 format!("{n} new online orders came in")
             },
             "/shop/orders",
+        ),
+        Event::QuoteAccepted => (
+            if one {
+                "A quote was accepted".to_string()
+            } else {
+                format!("{n} quotes were accepted")
+            },
+            "/shop/orders?view=quotes",
         ),
         Event::OrderDue => (
             if one {
