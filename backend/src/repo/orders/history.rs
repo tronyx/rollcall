@@ -51,6 +51,15 @@ impl By {
             via: Some(crate::woo::SOURCE),
         }
     }
+
+    /// A payment Stripe took for the shop.
+    pub fn stripe(shop: Uuid) -> Self {
+        Self {
+            shop,
+            actor: None,
+            via: Some(crate::stripe::SOURCE),
+        }
+    }
 }
 
 /// Keeps one change. `changes` holds each field's `[before, after]`.

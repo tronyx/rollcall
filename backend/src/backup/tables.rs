@@ -59,6 +59,7 @@ pub const NOT_BACKED_UP: &[(&str, &str)] = &[
     ("etsy_accounts", "access_token"),
     ("etsy_accounts", "refresh_token"),
     ("woo_accounts", "consumer_secret"),
+    ("stripe_accounts", "secret_key"),
     // An order's version only tells pages apart: a restore starts it at 1.
     ("orders", "version"),
     // When the Etsy orders were last read, and how it went.
@@ -66,6 +67,10 @@ pub const NOT_BACKED_UP: &[(&str, &str)] = &[
     ("etsy_accounts", "last_error"),
     ("woo_accounts", "synced_at"),
     ("woo_accounts", "last_error"),
+    // When Stripe was last asked, and how it went.
+    ("stripe_accounts", "checked_at"),
+    ("stripe_accounts", "last_error"),
+    ("stripe_links", "checked_at"),
     // How a channel's last message went.
     ("notification_channels", "last_sent_at"),
     ("notification_channels", "last_error"),
@@ -927,6 +932,16 @@ pub const TABLES: &[Table] = &[
             ("created_at", Kind::Time),
         ],
     },
+    // Older backups have no Stripe key and no links made with one.
+    Table {
+        name: "stripe_accounts",
+        columns: &[
+            ("owner_id", Kind::Uuid),
+            ("key_ending", Kind::Text),
+            ("live", Kind::Bool),
+            ("created_at", Kind::Time),
+        ],
+    },
     // The Etsy receipts whose orders were deleted, so they don't come in
     // again. Older backups have none: a restore leaves the table empty.
     Table {
@@ -1363,6 +1378,29 @@ pub const TABLES: &[Table] = &[
     },
     // The invoice and quote PDFs given out: the files go in the backup's
     // documents/ folder.
+    Table {
+        name: "stripe_links",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("owner_id", Kind::Uuid),
+            ("order_id", Kind::Uuid),
+            ("link_id", Kind::Text),
+            ("session_id", Kind::Text),
+            ("url", Kind::Text),
+            ("amount", Kind::Dec),
+            ("currency", Kind::Text),
+            ("asks", Kind::Text),
+            ("live", Kind::Bool),
+            ("state", Kind::Text),
+            ("payment_id", Kind::Uuid),
+            ("fee_known", Kind::Bool),
+            ("refunded", Kind::Dec),
+            ("disputed", Kind::Bool),
+            ("problem", Kind::Text),
+            ("created_at", Kind::Time),
+            ("paid_at", Kind::Time),
+        ],
+    },
     Table {
         name: "order_documents",
         columns: &[
