@@ -71,7 +71,14 @@
 <p class="mb-3 text-xs text-slate-500 dark:text-slate-400">
 	Make a payment link for an order’s balance or deposit. It goes on the invoice with a QR code, and
 	a payment on it is recorded by itself, with Stripe’s fee. Stripe is told the amount and the
-	invoice’s or order’s number, and nothing about your customer. Rollcall never gives money back.
+	invoice’s or order’s number, and nothing about your customer. Rollcall never gives money back. <a
+		class="link-action"
+		href="https://docs.rollcallapp.dev/orders/#stripe-payment-links"
+		target="_blank"
+		rel="noopener"
+	>
+		How to set it up
+	</a>
 </p>
 
 {#if status}

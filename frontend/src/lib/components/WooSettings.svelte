@@ -110,7 +110,14 @@
 <p class="mb-3 text-xs text-slate-500 dark:text-slate-400">
 	Orders from your own WooCommerce store come in by themselves, every 15 minutes, with their
 	customer, addresses and payment. Orders paid, completed or cancelled at the store move on here
-	too. Rollcall only reads your store.
+	too. Rollcall only reads your store. <a
+		class="link-action"
+		href="https://docs.rollcallapp.dev/orders/#-woocommerce"
+		target="_blank"
+		rel="noopener"
+	>
+		How to set it up
+	</a>
 </p>
 
 {#if status}
