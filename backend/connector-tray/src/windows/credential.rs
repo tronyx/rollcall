@@ -48,30 +48,29 @@ fn not_there() -> bool {
 const TRIES: u32 = 20;
 const SETTLE: Duration = Duration::from_millis(50);
 
-impl Credential {
-    /// Makes a change until reading it back gives `want`. When two programs
-    /// change Credential Manager at the same moment, Windows can drop one of
-    /// the changes and still say it was made: a key that was removed is then
-    /// there again.
-    fn until_it_stays(
-        &self,
-        action: &'static str,
-        want: Option<&str>,
-        change: impl Fn(&Self) -> Result<(), StateError>,
-    ) -> Result<(), StateError> {
-        for _ in 0..TRIES {
-            change(self)?;
-            std::thread::sleep(SETTLE);
-            if self.get()?.as_deref() == want {
-                return Ok(());
-            }
+/// Makes a change until `read` gives `want`. When two programs change
+/// Credential Manager at the same moment, Windows can drop one of the changes
+/// and still say it was made: a key that was removed is then there again.
+fn until_it_stays(
+    action: &'static str,
+    want: Option<&str>,
+    change: impl Fn() -> Result<(), StateError>,
+    read: impl Fn() -> Result<Option<String>, StateError>,
+) -> Result<(), StateError> {
+    for _ in 0..TRIES {
+        change()?;
+        std::thread::sleep(SETTLE);
+        if read()?.as_deref() == want {
+            return Ok(());
         }
-        Err(StateError::KeyStore {
-            action,
-            reason: "another program keeps changing Credential Manager".to_owned(),
-        })
     }
+    Err(StateError::KeyStore {
+        action,
+        reason: "another program keeps changing Credential Manager".to_owned(),
+    })
+}
 
+impl Credential {
     fn write(&self, key: &str) -> Result<(), StateError> {
         let mut name = wide(&self.name);
         let mut user = wide("connector");
@@ -140,11 +139,21 @@ impl KeyStore for Credential {
     }
 
     fn set(&self, key: &str) -> Result<(), StateError> {
-        self.until_it_stays("kept in Credential Manager", Some(key), |s| s.write(key))
+        until_it_stays(
+            "kept in Credential Manager",
+            Some(key),
+            || self.write(key),
+            || self.get(),
+        )
     }
 
     fn clear(&self) -> Result<(), StateError> {
-        self.until_it_stays("removed from Credential Manager", None, Self::delete)
+        until_it_stays(
+            "removed from Credential Manager",
+            None,
+            || self.delete(),
+            || self.get(),
+        )
     }
 }
 
@@ -174,26 +183,33 @@ mod tests {
         assert_eq!(kept.get().unwrap(), None);
     }
 
+    /// Removes a key that comes back after each of the first `times` removals,
+    /// as when another program saves something: the outcome, and the tries.
+    fn remove_with_undone(times: u32) -> (Result<(), StateError>, u32) {
+        let tries = std::cell::Cell::new(0);
+        let removed = until_it_stays(
+            "removed",
+            None,
+            || {
+                tries.set(tries.get() + 1);
+                Ok(())
+            },
+            || Ok((tries.get() <= times).then(|| "key".to_owned())),
+        );
+        (removed, tries.get())
+    }
+
     #[test]
     fn a_change_that_did_not_stay_is_made_again() {
-        let _turn = one_at_a_time();
-        let kept = Credential::named(&format!(
-            "Rollcall Connector again test {}",
-            std::process::id()
-        ));
-        kept.set("key").unwrap();
-        // The first removal is undone, as by another program.
-        let tries = std::cell::Cell::new(0);
-        kept.until_it_stays("removed", None, |s| {
-            tries.set(tries.get() + 1);
-            s.delete()?;
-            while tries.get() == 1 && s.get()?.is_none() {
-                s.write("key")?;
-            }
-            Ok(())
-        })
-        .unwrap();
-        assert!(tries.get() >= 2);
-        assert_eq!(kept.get().unwrap(), None);
+        let (removed, tries) = remove_with_undone(2);
+        assert!(removed.is_ok());
+        assert_eq!(tries, 3);
+    }
+
+    #[test]
+    fn a_change_that_never_stays_is_an_error() {
+        let (removed, tries) = remove_with_undone(TRIES);
+        assert!(removed.is_err());
+        assert_eq!(tries, TRIES);
     }
 }
