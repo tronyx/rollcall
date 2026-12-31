@@ -3356,6 +3356,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/phone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Where a phone on your network opens Rollcall
+         * @description Only for Rollcall installed on Windows with its installer. Elsewhere it is 404: Rollcall can't tell which address leads to it from outside a container or a server.
+         */
+        get: operations["updates_on_a_phone"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/photos": {
         parameters: {
             query?: never;
@@ -4913,7 +4933,10 @@ export interface components {
             /** @description The database: its kind and the server's own version. */
             database: string;
             database_version: string | null;
-            /** @description `docker` or `native`, as far as Rollcall can tell. */
+            /**
+             * @description `docker`, `windows` (the service its installer makes) or `native`,
+             *     as far as Rollcall can tell.
+             */
             install: string;
             /** @description The operating system and processor: `linux x86_64`. */
             platform: string;
@@ -8985,6 +9008,19 @@ export interface components {
              *     amount in the order's currency.
              */
             surcharge_pct: number;
+        };
+        /** @description How a phone reaches Rollcall. */
+        Phone: {
+            /**
+             * @description Its addresses on the local network, such as
+             *     `http://192.168.1.20:8080/`, the likeliest one first.
+             */
+            addresses: string[];
+            /**
+             * @description Whether other devices can open it. When not, it listens on its own
+             *     PC only, and `addresses` is empty.
+             */
+            network: boolean;
         };
         /** @description A photo you uploaded. Exactly one of the owner ids is set. */
         Photo: {
@@ -17962,6 +17998,36 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updates_on_a_phone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Phone"];
+                };
+            };
+            /** @description This Rollcall isn't an install on Windows. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
             };
             default: components["responses"]["Error"];
         };

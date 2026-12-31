@@ -42,6 +42,22 @@ describe('the update notice', () => {
 		expect(screen.getByRole('status').textContent).toContain('with 3 changes');
 	});
 
+	it('says to run the new installer on Windows', async () => {
+		const newer = {
+			commit: 'abc1234',
+			changes: 1,
+			published_at: null,
+			url: 'https://example.test/c'
+		};
+		fakeServer((a) =>
+			a.path === '/about' ? { details: { install: 'windows' } } : status({ newer })
+		);
+		render(UpdateNotice);
+		expect((await screen.findByRole('status')).textContent).toContain(
+			'Download the new installer and run it.'
+		);
+	});
+
 	it('names a release with a higher version', async () => {
 		fakeServer(() =>
 			status({

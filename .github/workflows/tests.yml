@@ -836,7 +836,7 @@ jobs:
             backend/target
           key: cargo-native-${{ matrix.arch }}-${{ hashFiles('backend/Cargo.lock') }}
           restore-keys: cargo-native-${{ matrix.arch }}-
-      - name: Build the server
+      - name: Build the server and the icon
         working-directory: backend
         env:
           ROLLCALL_COMMIT: ${{ github.sha }}
@@ -1085,23 +1085,25 @@ jobs:
           restore-keys: cargo-rollcall-windows-
       - name: Lint
         working-directory: backend
-        run: cargo clippy --locked -p rollcall --lib --bins -- -D warnings
+        run: cargo clippy --locked -p rollcall -p rollcall-windows-tray --lib --bins -- -D warnings
       - name: Test
         working-directory: backend
         env:
           TEST_DATABASE_URL: "sqlite:"
-        run: cargo test --locked -p rollcall --lib --bins
+        run: cargo test --locked -p rollcall -p rollcall-windows-tray --lib --bins
       - name: Build the server
         working-directory: backend
         env:
           ROLLCALL_COMMIT: ${{ github.sha }}
           ROLLCALL_BRANCH: ${{ github.ref_name }}
         run: |
-          cargo build --release --locked -p rollcall
-          if grep -aqi 'vcruntime140' target/release/rollcall.exe; then
-            echo "::error::The server needs a C runtime that Windows doesn't have"
-            exit 1
-          fi
+          cargo build --release --locked -p rollcall -p rollcall-windows-tray
+          for exe in rollcall.exe rollcall-windows-tray.exe; do
+            if grep -aqi 'vcruntime140' "target/release/$exe"; then
+              echo "::error::$exe needs a C runtime that Windows doesn't have"
+              exit 1
+            fi
+          done
       - name: Install, use, update and remove its service
         shell: pwsh
         run: .github\scripts\test-rollcall-service.ps1 backend\target\release\rollcall.exe frontend\build

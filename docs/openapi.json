@@ -106,7 +106,7 @@
             ]
           },
           "install": {
-            "description": "`docker` or `native`, as far as Rollcall can tell.",
+            "description": "`docker`, `windows` (the service its installer makes) or `native`,\nas far as Rollcall can tell.",
             "type": "string"
           },
           "platform": {
@@ -10212,6 +10212,27 @@
           "recommended",
           "surcharge_flat",
           "surcharge_pct"
+        ],
+        "type": "object"
+      },
+      "Phone": {
+        "description": "How a phone reaches Rollcall.",
+        "properties": {
+          "addresses": {
+            "description": "Its addresses on the local network, such as\n`http://192.168.1.20:8080/`, the likeliest one first.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "network": {
+            "description": "Whether other devices can open it. When not, it listens on its own\nPC only, and `addresses` is empty.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "addresses",
+          "network"
         ],
         "type": "object"
       },
@@ -28930,6 +28951,53 @@
         "summary": "Change a way you take payment",
         "tags": [
           "Orders"
+        ]
+      }
+    },
+    "/api/phone": {
+      "get": {
+        "description": "Only for Rollcall installed on Windows with its installer. Elsewhere it is 404: Rollcall can't tell which address leads to it from outside a container or a server.",
+        "operationId": "updates_on_a_phone",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Phone"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "This Rollcall isn't an install on Windows."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "admin"
+            ]
+          },
+          {
+            "token": [
+              "admin"
+            ]
+          }
+        ],
+        "summary": "Where a phone on your network opens Rollcall",
+        "tags": [
+          "Updates"
         ]
       }
     },

@@ -318,6 +318,7 @@ async fn run_with(
             .write(file)
             .with_context(|| format!("writing STATUS_PATH {}", file.display()))?;
     }
+    rollcall::phone::listens(listener.local_addr()?, &config.base_path);
     listening();
     serve(listener, app, events, connectors, stop).await
 }

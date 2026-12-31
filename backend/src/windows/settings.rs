@@ -57,7 +57,8 @@ pub fn text(data: &Path, programs: &Path, bind: SocketAddr) -> String {
         at("ROLLCALLDB_CACHE", "rollcalldb.json"),
         at("OCR_MODELS_DIR", "ocr-models"),
         at("SECRET_KEY_AUTO", "secret.key"),
-        "\n# For the installer and the icon.\n".to_string(),
+        "\n# For the installer, the icon and the pages.\n".to_string(),
+        line("ROLLCALL_INSTALL", "windows".into()),
         at("SETUP_CODE_PATH", SETUP_CODE_FILE),
         at("STATUS_PATH", &format!("{PUBLIC}/{STATUS_FILE}")),
     ]
@@ -170,12 +171,13 @@ mod tests {
             ("ROLLCALLDB_CACHE", at("rollcalldb.json")),
             ("OCR_MODELS_DIR", at("ocr-models")),
             ("SECRET_KEY_AUTO", at("secret.key")),
+            ("ROLLCALL_INSTALL", "windows".to_string()),
             ("SETUP_CODE_PATH", at("setup-code.txt")),
             ("STATUS_PATH", at("public/status.json")),
         ] {
             assert_eq!(settings.get(name), Some(&value), "{name}");
         }
-        assert_eq!(settings.len(), 14, "each of them is checked: {settings:?}");
+        assert_eq!(settings.len(), 15, "each of them is checked: {settings:?}");
 
         // The database is made where the address says.
         let pool = rollcall::db::connect_sized(&settings["DATABASE_URL"], None)

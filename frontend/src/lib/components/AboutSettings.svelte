@@ -5,6 +5,7 @@
 	import type { About, UpdateStatus } from '#lib/api/types.ts';
 	import { session } from '#lib/state/session.svelte.ts';
 	import { dateTime, dayOf } from '#lib/util/format.ts';
+	import { howToUpdate, installName } from '#lib/util/howInstalled.ts';
 	import { onMount } from 'svelte';
 
 	let about = $state<About | null>(null);
@@ -57,13 +58,13 @@
 			const n = updates.newer.changes;
 			return {
 				kind: 'info' as const,
-				text: `A newer ${preview ? 'preview' : 'release'} is out with ${n} ${n === 1 ? 'change' : 'changes'}. Pull the new image or download, then restart.`
+				text: `A newer ${preview ? 'preview' : 'release'} is out with ${n} ${n === 1 ? 'change' : 'changes'}. ${howToUpdate(about?.details?.install)}`
 			};
 		}
 		if (updates.release_newer && updates.latest_release) {
 			return {
 				kind: 'info' as const,
-				text: `Rollcall ${updates.latest_release.version} is out. Pull the new image or download, then restart.`
+				text: `Rollcall ${updates.latest_release.version} is out. ${howToUpdate(about?.details?.install)}`
 			};
 		}
 		return { kind: 'success' as const, text: 'This is the newest build.' };
@@ -268,7 +269,7 @@
 			<h3 id="about-server" class="mb-2 text-sm font-semibold">Server</h3>
 			<dl class="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
 				<dt class={term}>Installed</dt>
-				<dd class={value}>{d.install === 'docker' ? 'Docker' : 'Without Docker'}</dd>
+				<dd class={value}>{installName(d.install)}</dd>
 				<dt class={term}>Platform</dt>
 				<dd class={value}>{d.platform}</dd>
 				<dt class={term}>Database</dt>

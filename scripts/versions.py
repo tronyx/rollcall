@@ -10,6 +10,7 @@ release raises all of these together:
     backend/connector-tray/Cargo.toml
                                  the connector as an app for Windows
     backend/windows-app/Cargo.toml
+    backend/windows-tray/Cargo.toml
                                  what the programs for Windows share
     frontend/package.json        Rollcall's web interface
     connector-ui/package.json    the connector's page
@@ -31,6 +32,7 @@ FILES = [
     "backend/connector/Cargo.toml",
     "backend/connector-tray/Cargo.toml",
     "backend/windows-app/Cargo.toml",
+    "backend/windows-tray/Cargo.toml",
     "frontend/package.json",
     "frontend/package-lock.json",
     "connector-ui/package.json",
