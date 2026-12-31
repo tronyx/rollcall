@@ -4,10 +4,11 @@
 use super::{NAME, acl, firewall, settings, wide};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use std::ffi::OsStr;
-use std::io;
+use std::io::{self, Read, Seek, SeekFrom};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+use tokio_util::sync::CancellationToken;
 use windows_service::service::{
     Service, ServiceAccess, ServiceAction, ServiceActionType, ServiceErrorControl, ServiceExitCode,
     ServiceFailureActions, ServiceFailureResetPeriod, ServiceInfo, ServiceStartType, ServiceState,
@@ -114,10 +115,7 @@ pub fn install(phone: bool) -> Result<()> {
 pub fn phone(on: bool) -> Result<()> {
     let service = open(&manager()?)?.context(NOT_INSTALLED)?;
     let program = std::env::current_exe()?;
-    let data = data_folder()?;
-    let file = data.join(settings::FILE);
-    acl::check(&data)?;
-    acl::check(&file)?;
+    let (data, file) = trusted()?;
     let before = std::fs::read_to_string(&file)
         .with_context(|| format!("reading the settings file {}", file.display()))?;
     let (old, base) = settings::listens(&settings::read(&file)?)?;
@@ -483,6 +481,10 @@ fn why(data: &Path) -> String {
     last_error(&logs).unwrap_or_else(|| format!("its log is in {}.", logs.display()))
 }
 
+/// How much of the log's end is looked at, and the most a message says of it.
+const LOG_END: u64 = 64 * 1024;
+const MOST_SAID: usize = 500;
+
 fn last_error(logs: &Path) -> Option<String> {
     let newest = std::fs::read_dir(logs)
         .ok()?
@@ -490,7 +492,12 @@ fn last_error(logs: &Path) -> Option<String> {
         .filter(|e| e.path().extension().is_some_and(|e| e == "log"))
         .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
         .max_by_key(|e| e.metadata().and_then(|m| m.modified()).ok())?;
-    let text = std::fs::read(newest.path()).ok()?;
+    // The service writes it, so it can be any size.
+    let mut file = std::fs::File::open(newest.path()).ok()?;
+    let from = file.metadata().ok()?.len().saturating_sub(LOG_END);
+    file.seek(SeekFrom::Start(from)).ok()?;
+    let mut text = Vec::new();
+    file.take(LOG_END).read_to_end(&mut text).ok()?;
     let text = String::from_utf8_lossy(&text);
     let line = text.lines().rfind(|line| line.contains(" ERROR "))?;
     // After the time, the level and the part of the program.
@@ -500,7 +507,9 @@ fn last_error(logs: &Path) -> Option<String> {
         said.strip_prefix("Rollcall stopped: ")
             .unwrap_or(said)
             .trim()
-            .to_string(),
+            .chars()
+            .take(MOST_SAID)
+            .collect(),
     )
 }
 
@@ -555,6 +564,44 @@ fn data_folder() -> Result<PathBuf> {
             .map(|dir| PathBuf::from(dir).join(NAME))
             .context("Windows doesn't say where programs keep their data (ProgramData)")
     }
+}
+
+/// The data folder and the settings file, once it is sure that only
+/// administrators decided what is in that file.
+fn trusted() -> Result<(PathBuf, PathBuf)> {
+    let data = data_folder()?;
+    let file = data.join(settings::FILE);
+    for path in [&data, &file] {
+        ensure!(
+            std::fs::symlink_metadata(path).is_ok(),
+            "There is no {}. Is Rollcall installed?",
+            path.display()
+        );
+        acl::check(path)?;
+    }
+    Ok((data, file))
+}
+
+/// `cli`: one of Rollcall's own commands, with the service's settings.
+pub fn cli(command: &[&str]) -> Result<()> {
+    ensure!(
+        matches!(command, ["reset-password" | "backup" | "restore", ..]),
+        "Use one of: reset-password USERNAME, backup, restore FILE"
+    );
+    // Says who may do this, where the folder would only say no.
+    manager()?;
+    let (_, file) = trusted()?;
+    super::guard::forget_the_environment();
+    let command: Vec<String> = command.iter().map(|&arg| arg.into()).collect();
+    let runtime = crate::runtime()?;
+    let result = runtime.block_on(crate::run(
+        &command,
+        Some(&file),
+        CancellationToken::new(),
+        || {},
+    ));
+    runtime.shutdown_timeout(crate::EXIT_WAIT);
+    result
 }
 
 /// What to do to take back a new install that fails, last thing first.
