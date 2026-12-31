@@ -42,8 +42,8 @@ function Invoke-Program([string]$Path, [string[]]$Arguments) {
     Write-Host "$(Split-Path $Path -Leaf) $Arguments -> $($process.ExitCode)"
     $process.ExitCode
 }
-function Install([string]$Log, [string[]]$More) { Invoke-Program $Setup ($silent + "/LOG=$logs\$Log.log" + $More) }
-function Uninstall([string[]]$More) {
+function Install([string]$Log, [string[]]$More = @()) { Invoke-Program $Setup ($silent + "/LOG=$logs\$Log.log" + $More) }
+function Uninstall([string[]]$More = @()) {
     Assert ((Invoke-Program "$app\unins000.exe" ($silent + $More)) -eq 0) 'the uninstaller works'
     # It finishes from a copy of itself.
     Wait-Until { -not (Test-Path $app) } 'its folder is gone'
@@ -53,7 +53,7 @@ function Uninstall([string[]]$More) {
     Assert (-not (Test-Path $shortcut)) 'the Start menu entry is gone'
     Assert (-not (Get-NetFirewallRule -DisplayName 'Rollcall (*' -ErrorAction SilentlyContinue)) 'the firewall''s rules are gone'
 }
-function Get-State { (Get-Service Rollcall -ErrorAction SilentlyContinue).Status }
+function Get-State { Get-Service Rollcall -ErrorAction SilentlyContinue | ForEach-Object Status }
 function Get-Icon { Get-Process 'Rollcall Icon' -ErrorAction SilentlyContinue }
 function Get-Where { Get-Content "$data\public\status.json" -Raw | ConvertFrom-Json }
 function Get-Url { "http://127.0.0.1:$((Get-Where).port)" }
