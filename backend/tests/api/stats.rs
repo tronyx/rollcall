@@ -473,7 +473,10 @@ async fn projects_failed_prints_and_usage() {
     assert_eq!(west["months"][at]["grams"], 62.5, "{west}");
     assert_eq!(west["totals"]["grams"], 62.5, "{west}");
     let (_, east) = call(&app, Method::GET, "/stats/usage?months=3&tz=600", None).await;
-    assert_eq!(east["months"][2]["grams"], 62.5, "{east}");
+    // In the last ten hours of a UTC month, it is already next month there.
+    let easts_month = (now + chrono::Duration::hours(10)).month();
+    let at = if easts_month == now.month() { 2 } else { 1 };
+    assert_eq!(east["months"][at]["grams"], 62.5, "{east}");
     for bad in ["841", "-900", "east"] {
         let uri = format!("/stats/usage?tz={bad}");
         let (status, body) = call(&app, Method::GET, &uri, None).await;
