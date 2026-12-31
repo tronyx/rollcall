@@ -37,7 +37,7 @@ function Invoke-Program([string]$Path, [string[]]$Arguments) {
     Assert ($process.ExitCode -eq 0) "$(Split-Path $Path -Leaf) $Arguments ends with 0 ($($process.ExitCode))"
 }
 function Get-App { Get-Process $name -ErrorAction SilentlyContinue }
-function Get-AppCount { @(Get-AppCount) }
+function Get-AppCount { @(Get-App).Count }
 function Get-Startup { (Get-ItemProperty $run).PSObject.Properties[$name].Value }
 function Test-Startup { $null -ne (Get-Item $run).GetValue($name) }
 function Test-Key { [bool](cmdkey /list | Select-String -SimpleMatch "target=$name" -Quiet) }
