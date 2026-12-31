@@ -27,8 +27,9 @@ use std::{
 };
 use tokio::sync::Semaphore;
 
-/// The session cookie's name.
-pub const SESSION_COOKIE: &str = "helper_session";
+/// The session cookie's name. With `__Host-`, a browser takes it only over
+/// HTTPS, for the whole page and for this host alone.
+pub const SESSION_COOKIE: &str = "__Host-helper_session";
 /// However much it is used, a session ends this long after signing in.
 pub const SESSION_LENGTH: Duration = Duration::from_secs(12 * 60 * 60);
 /// The fewest characters a password may have.
@@ -358,11 +359,10 @@ async fn logout(State(auth): State<Auth>, req: Request) -> Response {
         lock(&auth.0.sessions).remove(id);
     }
     let mut res = StatusCode::NO_CONTENT.into_response();
+    let gone = format!("{SESSION_COOKIE}=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0");
     res.headers_mut().insert(
         header::SET_COOKIE,
-        HeaderValue::from_static(
-            "helper_session=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0",
-        ),
+        HeaderValue::from_str(&gone).expect("a plain name"),
     );
     res
 }

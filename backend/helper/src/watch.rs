@@ -36,7 +36,8 @@ pub const KEEP: TimeDelta = TimeDelta::hours(24);
 /// and it is still well inside [`KEEP`].
 const REFRESH: TimeDelta = TimeDelta::hours(12);
 /// The most suggestions kept. When there are this many, what is heard for
-/// the first time waits: those already there stay.
+/// the first time waits: those already there stay. Only what a scan found
+/// takes the place of one that was overheard ([`make_room`]).
 const MAX_SUGGESTIONS: usize = MAX_FOUND;
 
 /// The most suggestions from one sender (an announcement's source address,
@@ -208,13 +209,20 @@ pub fn offer(state: &mut State, found: &[Found], now: DateTime<Utc>) -> bool {
 /// [`offer`], with who sent each printer when that is known and how it
 /// was found: no sender has more than [`MAX_PER_HOST`] suggestions,
 /// whatever addresses it names. A suggestion already there keeps how it
-/// was first found.
+/// was first found. When there is no room, what a scan found takes the
+/// place of what was only overheard: the customer asked for the scan, and
+/// one device on the network can fill the suggestions with made-up ones.
 pub fn offer_from(
     state: &mut State,
     found: &[(Found, Option<IpAddr>, Via)],
     now: DateTime<Utc>,
 ) -> bool {
     let mut changed = false;
+    let scanned: Vec<_> = found
+        .iter()
+        .filter(|(_, _, via)| *via == Via::Scan)
+        .filter_map(|(found, _, _)| Entry::from_found(found).map(|e| key(&e)))
+        .collect();
     for (found, from, via) in found {
         // Not on the customer's own network: never suggested.
         let Some(heard) = Entry::from_found(found) else {
@@ -245,14 +253,17 @@ pub fn offer_from(
             }
             None => {
                 // Full, or this sender has its share: what was there
-                // before stays, and this waits.
+                // before stays, and this waits, unless a scan found it.
                 let sender = from.unwrap_or(heard.host);
                 let at_host = state
                     .suggestions
                     .iter()
                     .filter(|s| sender_of(s) == Some(sender))
                     .count();
-                if state.suggestions.len() >= MAX_SUGGESTIONS || at_host >= MAX_PER_HOST {
+                let only = (at_host >= MAX_PER_HOST).then_some(sender);
+                if (only.is_some() || state.suggestions.len() >= MAX_SUGGESTIONS)
+                    && (*via != Via::Scan || !make_room(state, only, &scanned))
+                {
                     continue;
                 }
                 state.suggestions.push(Suggestion {
@@ -270,6 +281,28 @@ pub fn offer_from(
     prune(state, now) || changed
 }
 
+/// Drops the newest suggestion that was only overheard, one of the sender
+/// `only` when that is given, for what a scan found. One that the same scan
+/// found too (in `scanned`) stays. Whether there was one to drop.
+fn make_room(
+    state: &mut State,
+    only: Option<IpAddr>,
+    scanned: &[(ConnectionKind, IpAddr, Vec<u16>)],
+) -> bool {
+    let at = state.suggestions.iter().rposition(|s| {
+        s.via != Some(Via::Scan)
+            && (only.is_none() || sender_of(s) == only)
+            && Entry::from_found(&s.found).is_none_or(|e| !scanned.contains(&key(&e)))
+    });
+    match at {
+        Some(at) => {
+            state.suggestions.remove(at);
+            true
+        }
+        None => false,
+    }
+}
+
 /// Who a suggestion counts against: who sent it, or where it was found.
 fn sender_of(s: &Suggestion) -> Option<IpAddr> {
     s.source
@@ -277,8 +310,9 @@ fn sender_of(s: &Suggestion) -> Option<IpAddr> {
 }
 
 /// Drops the suggestions that are older than [`KEEP`], aren't usable, or
-/// are on the list by now, and a move whose entry is gone. Whether any
-/// changed.
+/// are on the list by now, and a move whose entry is gone. One from a time
+/// that is still to come (the clock was ahead, and was put right) counts as
+/// seen now, or it would stay until then. Whether any changed.
 pub fn prune(state: &mut State, now: DateTime<Utc>) -> bool {
     let before = state.suggestions.clone();
     let list = &state.list;
@@ -288,6 +322,7 @@ pub fn prune(state: &mut State, now: DateTime<Utc>) -> bool {
                 .is_some_and(|heard| !list.iter().any(|entry| covers(entry, &heard)))
     });
     for s in &mut state.suggestions {
+        s.seen = s.seen.min(now);
         if s.moves
             .is_some_and(|id| !list.iter().any(|entry| entry.id == id))
         {
@@ -605,6 +640,104 @@ mod tests {
             .collect();
         assert!(!offer(&mut state, &flood, then + TimeDelta::minutes(1)));
         assert_eq!(state.suggestions, before);
+    }
+
+    /// What was overheard over mDNS, which doesn't say who answered.
+    fn mdns(found: Found) -> (Found, Option<IpAddr>, Via) {
+        (found, None, Via::Mdns)
+    }
+
+    #[test]
+    fn a_scan_makes_room_among_what_was_only_overheard() {
+        let mut state = State::default();
+        let now = at("2026-12-27T10:00:00Z");
+        // One device can answer for as many addresses as it likes.
+        let flood: Vec<_> = (0..MAX_SUGGESTIONS)
+            .map(|i| {
+                mdns(found(
+                    ConnectionKind::Moonraker,
+                    &format!("10.0.{}.{}", i / 200, i % 200 + 1),
+                ))
+            })
+            .collect();
+        offer_from(&mut state, &flood, now);
+        assert_eq!(state.suggestions.len(), MAX_SUGGESTIONS);
+        let first = state.suggestions[0].clone();
+        // The scan answers for the newest one there too: it isn't what
+        // makes room for the others.
+        let newest = state.suggestions.last().unwrap().clone();
+        let scan = [
+            newest.found.clone(),
+            found(ConnectionKind::Moonraker, "192.168.1.30"),
+            found(ConnectionKind::OctoPrint, "192.168.1.31"),
+        ];
+        assert!(offer(&mut state, &scan, now));
+        assert_eq!(state.suggestions.len(), MAX_SUGGESTIONS);
+        for f in &scan {
+            assert!(state.suggestions.iter().any(|s| s.found == *f), "{f:?}");
+        }
+        // The newest overheard ones went, not those there the longest.
+        assert_eq!(state.suggestions[0], first);
+        // What is overheard after that doesn't push the scan's out.
+        let more = [mdns(found(ConnectionKind::Moonraker, "10.9.0.1"))];
+        assert!(!offer_from(&mut state, &more, now));
+    }
+
+    #[test]
+    fn a_scan_makes_room_at_an_address_others_filled() {
+        let mut state = State::default();
+        let now = at("2026-12-27T10:00:00Z");
+        let made_up: Vec<_> = (1..=4)
+            .map(|port| {
+                mdns(found(
+                    ConnectionKind::Moonraker,
+                    &format!("192.168.1.30:{port}"),
+                ))
+            })
+            .collect();
+        offer_from(&mut state, &made_up, now);
+        assert_eq!(state.suggestions.len(), MAX_PER_HOST);
+        let real = found(ConnectionKind::Moonraker, "192.168.1.30");
+        assert!(offer(&mut state, std::slice::from_ref(&real), now));
+        assert_eq!(state.suggestions.len(), MAX_PER_HOST);
+        assert!(state.suggestions.iter().any(|s| s.found == real));
+    }
+
+    #[test]
+    fn a_scan_doesnt_push_out_what_a_scan_found() {
+        let mut state = State::default();
+        let now = at("2026-12-27T10:00:00Z");
+        let old: Vec<Found> = (0..MAX_SUGGESTIONS)
+            .map(|i| {
+                found(
+                    ConnectionKind::Moonraker,
+                    &format!("10.0.{}.{}", i / 200, i % 200 + 1),
+                )
+            })
+            .collect();
+        offer(&mut state, &old, now);
+        let before = state.suggestions.clone();
+        let more = [found(ConnectionKind::Moonraker, "192.168.1.30")];
+        assert!(!offer(&mut state, &more, now));
+        assert_eq!(state.suggestions, before);
+    }
+
+    #[test]
+    fn a_suggestion_from_the_future_counts_from_now() {
+        let mut state = State::default();
+        let now = at("2026-12-27T10:00:00Z");
+        // Found while the clock was a year ahead, which was then put right.
+        let ahead = now + TimeDelta::days(365);
+        offer(
+            &mut state,
+            &[found(ConnectionKind::Moonraker, "192.168.1.30")],
+            ahead,
+        );
+        assert!(offer(&mut state, &[], now));
+        assert_eq!(state.suggestions[0].seen, now);
+        assert!(!offer(&mut state, &[], now));
+        assert!(offer(&mut state, &[], now + KEEP));
+        assert!(state.suggestions.is_empty());
     }
 
     #[test]
