@@ -414,11 +414,11 @@ jobs:
       # main, develop, and pushes to preview/<name> branches, whose test
       # image is tagged preview-<name> (see publish). A manual run on a
       # preview branch only tests. github.ref rather than ref_name, so a tag
-      # named preview/... doesn't count.
+      # named main, develop or preview/... doesn't count.
       PUBLISH: >-
         ${{ github.repository == 'tronyx/rollcall'
         && github.event_name != 'pull_request'
-        && (github.ref_name == 'main' || github.ref_name == 'develop'
+        && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'
             || (github.event_name == 'push'
                 && startsWith(github.ref, 'refs/heads/preview/'))) }}
       # GHCR needs nothing but the workflow's own token. Docker Hub is added
@@ -639,7 +639,7 @@ jobs:
       PUBLISH: >-
         ${{ github.repository == 'tronyx/rollcall'
         && github.event_name != 'pull_request'
-        && (github.ref_name == 'main' || github.ref_name == 'develop'
+        && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'
             || (github.event_name == 'push'
                 && startsWith(github.ref, 'refs/heads/preview/'))) }}
       DOCKERHUB: ${{ secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
@@ -706,7 +706,9 @@ jobs:
           fingerprint() { docker logs helper 2>&1 | grep -oE 'certificate fingerprint ([0-9A-F]{2}:){31}[0-9A-F]{2}' | tail -1; }
           up() { for _ in $(seq 60); do curl -fsSk https://localhost:8443/api/session && break; sleep 1; done; echo; }
           docker volume create helper-data
-          docker run -d --name helper -p 8443:8443 -v helper-data:/data "$IMAGE"
+          # With the limits docker/helper/compose.yml sets.
+          docker run -d --name helper --cap-drop ALL --security-opt no-new-privileges --read-only \
+            -p 8443:8443 -v helper-data:/data "$IMAGE"
           up
           log=$(docker logs helper 2>&1)
           grep -qE 'setup code [2-9A-Z]{4}-[2-9A-Z]{4}-[2-9A-Z]{4}' <<<"$log"
@@ -972,7 +974,7 @@ jobs:
     if: >-
       github.repository == 'tronyx/rollcall'
       && github.event_name != 'pull_request'
-      && (github.ref_name == 'main' || github.ref_name == 'develop'
+      && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'
           || (github.event_name == 'push'
               && startsWith(github.ref, 'refs/heads/preview/')))
     runs-on: ubuntu-latest
@@ -1019,7 +1021,7 @@ jobs:
       needs.newest.outputs.current == 'true'
       && github.repository == 'tronyx/rollcall'
       && github.event_name != 'pull_request'
-      && (github.ref_name == 'main' || github.ref_name == 'develop'
+      && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'
           || (github.event_name == 'push'
               && startsWith(github.ref, 'refs/heads/preview/')))
     runs-on: ubuntu-latest
@@ -1131,7 +1133,7 @@ jobs:
       needs.newest.outputs.current == 'true'
       && github.repository == 'tronyx/rollcall'
       && github.event_name != 'pull_request'
-      && (github.ref_name == 'main' || github.ref_name == 'develop'
+      && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'
           || (github.event_name == 'push'
               && startsWith(github.ref, 'refs/heads/preview/')))
     runs-on: ubuntu-latest
@@ -1270,7 +1272,7 @@ jobs:
       && needs.newest.outputs.current == 'true'
       && github.repository == 'tronyx/rollcall'
       && github.event_name != 'pull_request'
-      && (github.ref_name == 'main' || github.ref_name == 'develop')
+      && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')
     runs-on: ubuntu-latest
     permissions:
       contents: write

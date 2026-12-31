@@ -28,7 +28,7 @@ jobs:
     name: Update the Docker Hub description (${{ matrix.repository }})
     # A manual run starts on the default branch, develop, unless main is
     # picked; develop's README and links mustn't end up on Docker Hub.
-    if: github.repository == 'tronyx/rollcall' && github.ref_name == 'main'
+    if: github.repository == 'tronyx/rollcall' && github.ref == 'refs/heads/main'
     strategy:
       fail-fast: false
       matrix:
