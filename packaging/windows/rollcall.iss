@@ -60,7 +60,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
 ; Always there: only administrators can change what is in Program Files, and
-; the service runs from it.
+; the service runs from it. PrepareToInstall refuses another.
 DefaultDirName={commonpf64}\{#Name}
 DisableDirPage=yes
 UsePreviousAppDir=no
@@ -191,6 +191,12 @@ var
   Why: String;
 begin
   Result := '';
+  { /DIR= works without the page for it. In another folder every user could
+    replace what the service and administrators run. }
+  if CompareText(RemoveBackslashUnlessRoot(ExpandConstant('{app}')), ExpandConstant('{commonpf64}\{#Name}')) <> 0 then begin
+    Result := 'Rollcall can only be installed in ' + ExpandConstant('{commonpf64}\{#Name}') + '. Start this installer without /DIR.';
+    exit;
+  end;
   { Asked before the icons are closed. A second try finds what the first did. }
   IconRan := IconRan or CheckForMutexes('{#Running}');
   CloseIcons;
