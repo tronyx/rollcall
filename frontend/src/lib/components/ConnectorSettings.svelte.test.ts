@@ -188,7 +188,9 @@ describe('Settings › Apps and printers: Rollcall Connectors', () => {
 		expect(
 			screen.getByRole('link', { name: 'How to run a Rollcall Connector' }).getAttribute('href')
 		).toBe(DOCS);
-		expect(screen.getByText(/Only an admin can add, rename or remove a Rollcall Connector/)).toBeTruthy();
+		expect(
+			screen.getByText(/Only an admin can add, rename or remove a Rollcall Connector/)
+		).toBeTruthy();
 	});
 
 	it('shows nothing to an account that may not use Rollcall Connectors', async () => {
