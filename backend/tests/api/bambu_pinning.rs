@@ -51,12 +51,12 @@ async fn a_pin_is_learned_once() {
     let printer = bambu_printer(&app).await;
     assert_eq!(connections::cert_pin(&pool, printer).await.unwrap(), None);
     assert!(
-        connections::learn_pin(&pool, printer, HOST, A)
+        connections::learn_pin(&pool, printer, HOST, "01S00A", A)
             .await
             .unwrap()
     );
     assert!(
-        !connections::learn_pin(&pool, printer, HOST, B)
+        !connections::learn_pin(&pool, printer, HOST, "01S00A", B)
             .await
             .unwrap()
     );
@@ -78,11 +78,32 @@ async fn a_pin_is_not_learned_for_an_old_address() {
     let app = app(pool.clone()).await;
     let printer = bambu_printer(&app).await;
     assert!(
-        !connections::learn_pin(&pool, printer, "192.168.1.51", A)
+        !connections::learn_pin(&pool, printer, "192.168.1.51", "01S00A", A)
             .await
             .unwrap()
     );
     assert_eq!(keys(&pool, printer).await, (None, None));
+}
+
+#[tokio::test]
+async fn a_pin_is_not_learned_for_an_old_serial() {
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+    let printer = bambu_printer(&app).await;
+    // Another printer at the same address: a session opened for the one
+    // before it has that one's key.
+    assert!(
+        !connections::learn_pin(&pool, printer, HOST, "01S00B", A)
+            .await
+            .unwrap()
+    );
+    assert_eq!(keys(&pool, printer).await, (None, None));
+    assert!(
+        connections::learn_pin(&pool, printer, HOST, "01S00A", B)
+            .await
+            .unwrap()
+    );
+    assert_eq!(keys(&pool, printer).await, (some(B), None));
 }
 
 #[tokio::test]
@@ -103,7 +124,7 @@ async fn a_refused_key_is_noted_once() {
     assert_eq!(keys(&pool, printer).await, (None, None));
 
     assert!(
-        connections::learn_pin(&pool, printer, HOST, A)
+        connections::learn_pin(&pool, printer, HOST, "01S00A", A)
             .await
             .unwrap()
     );
@@ -123,7 +144,7 @@ async fn a_refused_key_is_noted_once() {
     assert_eq!(keys(&pool, printer).await, (some(A), some(C)));
     // And a refused key never becomes the pin by itself.
     assert!(
-        !connections::learn_pin(&pool, printer, HOST, C)
+        !connections::learn_pin(&pool, printer, HOST, "01S00A", C)
             .await
             .unwrap()
     );
@@ -164,7 +185,7 @@ async fn only_a_bambu_connection_learns_or_notes_a_key() {
     )
     .await;
     assert!(
-        !connections::learn_pin(&pool, printer, HOST, A)
+        !connections::learn_pin(&pool, printer, HOST, "01S00A", A)
             .await
             .unwrap()
     );
@@ -193,7 +214,7 @@ async fn trusting_takes_only_the_key_seen() {
     let app = app(pool.clone()).await;
     let printer = bambu_printer(&app).await;
     assert!(
-        connections::learn_pin(&pool, printer, HOST, A)
+        connections::learn_pin(&pool, printer, HOST, "01S00A", A)
             .await
             .unwrap()
     );
@@ -217,7 +238,7 @@ async fn trusting_takes_only_the_key_seen() {
 async fn pinned(pool: &Db, app: &Router) -> Uuid {
     let printer = bambu_printer(app).await;
     assert!(
-        connections::learn_pin(pool, printer, HOST, A)
+        connections::learn_pin(pool, printer, HOST, "01S00A", A)
             .await
             .unwrap()
     );
@@ -275,7 +296,7 @@ async fn saving_the_address_in_another_case_keeps_the_pin() {
     )
     .await;
     assert!(
-        connections::learn_pin(&pool, printer, "Printer.local", A)
+        connections::learn_pin(&pool, printer, "Printer.local", "01S00A", A)
             .await
             .unwrap()
     );
@@ -478,7 +499,7 @@ async fn a_bambu_printer_with_another_key_is_refused() {
     let app = app(pool.clone()).await;
     let printer = local_printer(&app).await;
     assert!(
-        connections::learn_pin(&pool, printer, LOCAL, A)
+        connections::learn_pin(&pool, printer, LOCAL, "01S00A", A)
             .await
             .unwrap()
     );
@@ -502,7 +523,7 @@ async fn a_refused_key_is_noted_once_across_retries() {
     let app = app(pool.clone()).await;
     let printer = local_printer(&app).await;
     assert!(
-        connections::learn_pin(&pool, printer, LOCAL, A)
+        connections::learn_pin(&pool, printer, LOCAL, "01S00A", A)
             .await
             .unwrap()
     );
@@ -539,7 +560,7 @@ async fn a_refused_key_is_forgotten_when_the_follower_meets_the_pinned_one() {
     let printer = local_printer(&app).await;
     let sim = sim_bambu::start("01S00A", "12345678", Default::default()).await;
     assert!(
-        connections::learn_pin(&pool, printer, LOCAL, &sim.pin)
+        connections::learn_pin(&pool, printer, LOCAL, "01S00A", &sim.pin)
             .await
             .unwrap()
     );
@@ -940,7 +961,7 @@ async fn a_trusted_certificate_lets_the_printer_back_in() {
     let app = app(pool.clone()).await;
     let printer = local_printer(&app).await;
     assert!(
-        connections::learn_pin(&pool, printer, LOCAL, A)
+        connections::learn_pin(&pool, printer, LOCAL, "01S00A", A)
             .await
             .unwrap()
     );

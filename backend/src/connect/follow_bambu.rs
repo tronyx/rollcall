@@ -395,7 +395,7 @@ impl Bambu {
             // access code too. A session whose key isn't the one saved
             // doesn't go on: not when the key can't be kept, and not when
             // another was saved meanwhile, which the next session is held to.
-            let kept = connections::learn_pin(pool, printer_id, &target.host, &key)
+            let kept = connections::learn_pin(pool, printer_id, &target.host, &target.serial, &key)
                 .await
                 .map_err(io::Error::other)?;
             if kept {

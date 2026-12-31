@@ -250,7 +250,7 @@ async fn changing_only_the_helper_keeps_the_pin() {
     let second = paired(&pool, "Garage", "rch_other").await;
     let printer = bambu_printer(&app, "X1C").await;
     assert!(
-        connections::learn_pin(&pool, printer, HOST, PIN)
+        connections::learn_pin(&pool, printer, HOST, "01S00A", PIN)
             .await
             .unwrap()
     );
