@@ -112,7 +112,7 @@ pub fn said_no(error: &io::Error) -> bool {
 /// One text of `args`, which the program that is started reads as the same
 /// arguments again (the rules of `CommandLineToArgvW`, which Rust's own
 /// `std::env::args` follows).
-fn command_line(args: &[&str]) -> String {
+pub(crate) fn command_line(args: &[&str]) -> String {
     let mut line = String::new();
     for arg in args {
         if !line.is_empty() {

@@ -144,8 +144,8 @@ pub fn turn(off: bool, on: bool) -> Result<()> {
     if !on {
         return Ok(());
     }
-    let data = data_folder()?;
-    let (bind, base) = settings::listens(&settings::read(&data.join(settings::FILE))?)?;
+    let (data, file) = trusted()?;
+    let (bind, base) = settings::listens(&settings::read(&file)?)?;
     start(&service)?;
     wait_until_it_answers(&service, &data, bind, &base)
 }
@@ -154,7 +154,7 @@ pub fn turn(off: bool, on: bool) -> Result<()> {
 pub fn setup_code() -> Result<String> {
     // Says who may do this, where the file would only say no.
     manager()?;
-    let data = data_folder()?;
+    let (data, _) = trusted()?;
     match std::fs::read_to_string(data.join(settings::SETUP_CODE_FILE)) {
         Ok(code) => Ok(code.trim().to_string()),
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
