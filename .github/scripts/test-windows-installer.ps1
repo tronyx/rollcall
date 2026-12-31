@@ -81,7 +81,8 @@ try {
     Remove-ItemProperty $run $name
     Set-Content "$data\kept.txt" 'kept'
     # A key like the app's own, which it has no other way to get here.
-    cmdkey "/generic:$name" /user:connector /pass:not-a-key | Out-Null
+    # Through cmd, since cmdkey wants the quotes around the name alone.
+    cmd /c "cmdkey /generic:`"$name`" /user:connector /pass:not-a-key" | Out-Null
     Assert (Test-Key) 'there is a key'
     Invoke-Program $Setup ($silent + "/LOG=$env:TEMP\update.log")
     Wait-Until { (Get-AppCount) -eq 1 -and (Get-App).Id -ne $before } 'the new one runs'
