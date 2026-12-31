@@ -13,7 +13,7 @@ publish = false
 # This folder is the workspace's root: the crates beside Rollcall share its
 # Cargo.lock, its build folder and the profiles at the end of this file.
 [workspace]
-members = [".", "link", "connector", "connector-tray"]
+members = [".", "link", "connector", "connector-tray", "windows-app"]
 resolver = "3"
 
 [dependencies]

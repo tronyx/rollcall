@@ -2,9 +2,6 @@
 //! Windows wants them, and the connector itself runs on a second one.
 
 mod credential;
-mod instance;
-mod shell;
-mod startup;
 mod tray;
 
 use crate::log_file::LogFile;
@@ -13,6 +10,7 @@ use rollcall_connector::link::{self, LinkStatus, TlsTransport};
 use rollcall_connector::state::{KeyStore, Store};
 use rollcall_connector::watch;
 use rollcall_connector::web::{self, Api, Local, static_files};
+use rollcall_windows_app::{App, instance, shell, startup};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
@@ -22,6 +20,10 @@ use tokio::sync::watch as channel;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
+const APP: App = App {
+    name: text::NAME,
+    id: "Rollcall-Connector",
+};
 /// The connector's built page (build.rs).
 const PAGE: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/page.rs"));
 /// How long the tunnel and the page have to close once the app is told to
@@ -31,14 +33,14 @@ const STOP_TIMEOUT: Duration = Duration::from_secs(5);
 pub fn run() -> ExitCode {
     let has = |arg: &str| std::env::args_os().skip(1).any(|a| a == arg);
     if has(text::QUIT) {
-        return if instance::quit_running() {
+        return if instance::quit_running(&APP) {
             ExitCode::SUCCESS
         } else {
             ExitCode::FAILURE
         };
     }
     if has(text::FORGET) {
-        let forgotten = instance::quit_running()
+        let forgotten = instance::quit_running(&APP)
             && data_dir().is_ok_and(|dir| forget(&dir, &credential::Credential::new()));
         return if forgotten {
             ExitCode::SUCCESS
@@ -46,13 +48,13 @@ pub fn run() -> ExitCode {
             ExitCode::FAILURE
         };
     }
-    let first = match instance::First::claim() {
+    let first = match instance::First::claim(&APP) {
         Ok(Some(first)) => first,
         // The one that is running opens its page.
         Ok(None) => return ExitCode::SUCCESS,
         Err(error) => return cant_run(&error.to_string()),
     };
-    match start(&first, !has(text::BACKGROUND)) {
+    match start(&first, !has(startup::BACKGROUND)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             // Before the message: while it is open, the app can be started
@@ -65,7 +67,7 @@ pub fn run() -> ExitCode {
 
 fn cant_run(why: &str) -> ExitCode {
     tracing::error!("the app can't run: {why}");
-    shell::message(&format!("{} can't run. {why}", text::NAME));
+    shell::message(&APP, &format!("{} can't run. {why}", text::NAME));
     ExitCode::FAILURE
 }
 
@@ -168,14 +170,30 @@ fn data_dir() -> Result<PathBuf, &'static str> {
         .ok_or("Windows doesn't say where this user's files are (LOCALAPPDATA).")
 }
 
-/// Text as Windows takes it.
-fn wide(text: &str) -> Vec<u16> {
-    text.encode_utf16().chain([0]).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The installer (packaging/windows/connector.iss) and versions of the
+    /// app that are already installed go by these.
+    #[test]
+    fn the_names_windows_knows_the_app_by_stay_the_same() {
+        assert_eq!(APP.name, "Rollcall Connector");
+        assert_eq!(
+            instance::names(&APP),
+            [
+                r"Local\Rollcall-Connector-running",
+                r"Local\Rollcall-Connector-open",
+                r"Local\Rollcall-Connector-quit",
+                r"Local\Rollcall-Connector-opened",
+            ]
+        );
+        assert_eq!(
+            startup::command(r"C:\Programs\Rollcall Connector\Rollcall Connector.exe"),
+            r#""C:\Programs\Rollcall Connector\Rollcall Connector.exe" --background"#
+        );
+        assert_eq!(startup::BACKGROUND, "--background");
+    }
 
     #[test]
     fn forgetting_leaves_no_key_and_no_file() {

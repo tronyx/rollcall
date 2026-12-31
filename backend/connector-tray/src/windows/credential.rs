@@ -1,8 +1,8 @@
 //! The connector's key for Rollcall in Windows Credential Manager, where only
 //! this user's own programs can read it.
 
-use super::wide;
 use rollcall_connector::state::{KeyStore, StateError};
+use rollcall_windows_app::wide;
 use std::io;
 use windows_sys::Win32::Foundation::ERROR_NOT_FOUND;
 use windows_sys::Win32::Security::Credentials::{

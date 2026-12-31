@@ -1,8 +1,8 @@
 //! Starting when the user signs in: a value under this user's `Run` key,
-//! the one the installer writes too. Task Manager and Settings turn it off
+//! the one an installer can write too. Task Manager and Settings turn it off
 //! in a key of their own, and leave that value.
 
-use super::wide;
+use crate::{App, wide};
 use std::io;
 use windows_sys::Win32::Foundation::ERROR_FILE_NOT_FOUND;
 use windows_sys::Win32::System::Registry::{
@@ -13,42 +13,49 @@ use windows_sys::Win32::System::Registry::{
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 /// What Task Manager and Settings say of each value there.
 const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+/// The argument Windows starts an app with when its user signs in: the icon
+/// alone, without opening the page.
+pub const BACKGROUND: &str = "--background";
 /// More than any path has, in bytes.
 const LONGEST: usize = 128 * 1024;
 
 /// Whether Windows starts this program, not another copy of it, at sign-in.
-pub fn is_on() -> bool {
-    command().is_ok_and(|command| on(RUN, APPROVED, &command))
+pub fn is_on(app: &App) -> bool {
+    running_command().is_ok_and(|command| on(app, RUN, APPROVED, &command))
 }
 
 /// Turns it on, for the program that is running, or off.
-pub fn set(on: bool) -> io::Result<()> {
+pub fn set(app: &App, on: bool) -> io::Result<()> {
     if on {
         // Without a word there, it is on.
-        put(APPROVED, None)?;
+        put(app, APPROVED, None)?;
     }
-    put(RUN, if on { Some(command()?) } else { None })
+    put(app, RUN, if on { Some(running_command()?) } else { None })
 }
 
-fn command() -> io::Result<String> {
-    let exe = std::env::current_exe()?;
-    Ok(crate::text::startup_command(&exe.to_string_lossy()))
+/// What Windows runs when the user signs in, for the program at `exe`.
+pub fn command(exe: &str) -> String {
+    format!("\"{exe}\" {BACKGROUND}")
 }
 
-fn on(run: &str, approved: &str, command: &str) -> bool {
+fn running_command() -> io::Result<String> {
+    Ok(command(&std::env::current_exe()?.to_string_lossy()))
+}
+
+fn on(app: &App, run: &str, approved: &str, command: &str) -> bool {
     let command: Vec<u8> = wide(command)
         .into_iter()
         .flat_map(u16::to_le_bytes)
         .collect();
     // The first byte is odd when the user turned it off there.
-    let off = get(approved, RRF_RT_REG_BINARY)
+    let off = get(app, approved, RRF_RT_REG_BINARY)
         .is_some_and(|value| value.first().is_some_and(|first| first % 2 == 1));
-    !off && get(run, RRF_RT_REG_SZ) == Some(command)
+    !off && get(app, run, RRF_RT_REG_SZ) == Some(command)
 }
 
 /// The app's value under `key`, a text with its zero.
-fn get(key: &str, kind: REG_ROUTINE_FLAGS) -> Option<Vec<u8>> {
-    let (key, name) = (wide(key), wide(crate::text::NAME));
+fn get(app: &App, key: &str, kind: REG_ROUTINE_FLAGS) -> Option<Vec<u8>> {
+    let (key, name) = (wide(key), wide(app.name));
     let mut value = vec![0u8; LONGEST];
     let mut length = value.len() as u32;
     // SAFETY: both names end in a zero, and `length` is what `value` holds.
@@ -67,8 +74,8 @@ fn get(key: &str, kind: REG_ROUTINE_FLAGS) -> Option<Vec<u8>> {
     (found == 0).then_some(value)
 }
 
-fn put(key: &str, command: Option<String>) -> io::Result<()> {
-    let (key, name) = (wide(key), wide(crate::text::NAME));
+fn put(app: &App, key: &str, command: Option<String>) -> io::Result<()> {
+    let (key, name) = (wide(key), wide(app.name));
     let done = match command {
         Some(command) => {
             let command = wide(&command);
@@ -104,22 +111,35 @@ mod tests {
     use super::*;
     use windows_sys::Win32::System::Registry::{REG_BINARY, RegDeleteTreeW};
 
+    const APP: App = App {
+        name: "Rollcall app test",
+        id: "Rollcall-app-test",
+    };
+
+    #[test]
+    fn a_path_with_spaces_is_one_argument() {
+        assert_eq!(
+            command(r"C:\Program Files\Rollcall Connector\connector.exe"),
+            r#""C:\Program Files\Rollcall Connector\connector.exe" --background"#
+        );
+    }
+
     #[test]
     fn on_and_off() {
         // A key of its own: never the user's `Run`.
-        let key = format!(r"Software\Rollcall-Connector-test-{}", std::process::id());
+        let key = format!(r"Software\Rollcall-app-test-{}", std::process::id());
         let (run, approved) = (format!(r"{key}\Run"), format!(r"{key}\Approved"));
-        let is_on = || on(&run, &approved, "one");
+        let is_on = || on(&APP, &run, &approved, "one");
         assert!(!is_on());
-        put(&run, None).unwrap();
-        put(&run, Some("one".into())).unwrap();
+        put(&APP, &run, None).unwrap();
+        put(&APP, &run, Some("one".into())).unwrap();
         assert!(is_on());
         // Another copy of the program doesn't count.
-        assert!(!on(&run, &approved, "two"));
+        assert!(!on(&APP, &run, &approved, "two"));
 
         // Turned off, and on again, in Task Manager.
         let says = |first: u8| {
-            let (key, name) = (wide(&approved), wide(crate::text::NAME));
+            let (key, name) = (wide(&approved), wide(APP.name));
             let value = [first, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
             // SAFETY: the names end in a zero, and the length is the value's.
             let done = unsafe {
@@ -139,10 +159,10 @@ mod tests {
         says(2);
         assert!(is_on());
         says(3);
-        put(&approved, None).unwrap();
+        put(&APP, &approved, None).unwrap();
         assert!(is_on());
 
-        put(&run, None).unwrap();
+        put(&APP, &run, None).unwrap();
         assert!(!is_on());
         let key = wide(&key);
         // SAFETY: the name ends in a zero.

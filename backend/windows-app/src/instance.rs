@@ -1,7 +1,7 @@
 //! One app at a time for a signed-in user. A second start has the first
 //! open its page, and `--quit` has it stop.
 
-use super::wide;
+use crate::{App, wide};
 use std::io;
 use std::time::Duration;
 use windows_sys::Win32::Foundation::{
@@ -13,9 +13,6 @@ use windows_sys::Win32::System::Threading::{
     ResetEvent, SYNCHRONIZATION_SYNCHRONIZE, SetEvent, WaitForMultipleObjects, WaitForSingleObject,
 };
 
-/// What the names below start with. `Local\`: for this sign-in to Windows
-/// only.
-const APP: &str = r"Local\Rollcall-Connector";
 const RUNNING: &str = "running";
 const OPEN: &str = "open";
 const QUIT: &str = "quit";
@@ -67,11 +64,7 @@ impl First {
     /// Makes this the running app, or asks the one that is to open its
     /// page (`None`). One that is quitting doesn't open it any more: this
     /// is the running app once that one is gone.
-    pub fn claim() -> io::Result<Option<First>> {
-        First::claim_as(APP)
-    }
-
-    fn claim_as(app: &str) -> io::Result<Option<First>> {
+    pub fn claim(app: &App) -> io::Result<Option<First>> {
         // The events first: once the mutex is there, so are they.
         let events = [event(app, OPEN)?, event(app, QUIT)?];
         let opened = event(app, OPENED)?;
@@ -140,12 +133,23 @@ impl Drop for First {
     }
 }
 
-fn named(app: &str, name: &str) -> Vec<u16> {
-    wide(&format!("{app}-{name}"))
+/// The names the app is found by while it runs: what says it is running,
+/// then what asks it to open its page, to quit, and what says it opened it.
+pub fn names(app: &App) -> [String; 4] {
+    [RUNNING, OPEN, QUIT, OPENED].map(|name| name_of(app, name))
+}
+
+/// `Local\`: for this sign-in to Windows only.
+fn name_of(app: &App, name: &str) -> String {
+    format!(r"Local\{}-{name}", app.id)
+}
+
+fn named(app: &App, name: &str) -> Vec<u16> {
+    wide(&name_of(app, name))
 }
 
 /// An event that wakes one waiter and is then unset again.
-fn event(app: &str, name: &str) -> io::Result<Handle> {
+fn event(app: &App, name: &str) -> io::Result<Handle> {
     let name = named(app, name);
     // SAFETY: `name` ends in a zero.
     Handle::new(unsafe { CreateEventW(std::ptr::null(), 0, 0, name.as_ptr()) })
@@ -153,11 +157,7 @@ fn event(app: &str, name: &str) -> io::Result<Handle> {
 
 /// Has the running app quit and waits until it has. True when none is
 /// running, or no longer.
-pub fn quit_running() -> bool {
-    quit_running_as(APP)
-}
-
-fn quit_running_as(app: &str) -> bool {
+pub fn quit_running(app: &App) -> bool {
     let (running, quit) = (named(app, RUNNING), named(app, QUIT));
     // SAFETY: both names end in a zero.
     let running =
@@ -189,13 +189,12 @@ mod tests {
 
     /// An app with names of its own: never the one the user runs. It runs
     /// on a thread, which is what has the mutex, until `quit` is sent to.
-    fn running(app: &str) -> (mpsc::Receiver<Asked>, mpsc::Sender<bool>) {
+    fn running(app: App) -> (mpsc::Receiver<Asked>, mpsc::Sender<bool>) {
         let (tell, asked) = mpsc::channel();
         let (quit, quitting) = mpsc::channel();
         let (ready, started) = mpsc::channel();
-        let app = app.to_owned();
         std::thread::spawn(move || {
-            let first = First::claim_as(&app).unwrap().expect("the first");
+            let first = First::claim(&app).unwrap().expect("the first");
             first.listen(move |what| tell.send(what).unwrap()).unwrap();
             ready.send(()).unwrap();
             while quitting.recv() == Ok(true) {
@@ -206,37 +205,32 @@ mod tests {
         (asked, quit)
     }
 
-    fn name(test: &str) -> String {
-        format!(
-            r"Local\Rollcall-Connector-test-{}-{test}",
-            std::process::id()
-        )
+    fn app(test: &str) -> App {
+        let id = format!("Rollcall-app-test-{}-{test}", std::process::id());
+        App {
+            name: "Rollcall app test",
+            id: id.leak(),
+        }
     }
 
     #[test]
     fn a_second_start_has_the_first_open_its_page() {
-        let app = name("open");
-        assert!(quit_running_as(&app), "none is running");
-        let (asked, opens) = running(&app);
-        let second = std::thread::spawn({
-            let app = app.clone();
-            move || First::claim_as(&app).unwrap().is_none()
-        });
+        let app = app("open");
+        assert!(quit_running(&app), "none is running");
+        let (asked, opens) = running(app);
+        let second = std::thread::spawn(move || First::claim(&app).unwrap().is_none());
         assert_eq!(asked.recv().unwrap(), Asked::Open);
         opens.send(true).unwrap();
         assert!(second.join().unwrap());
         drop(opens);
-        assert!(quit_running_as(&app));
+        assert!(quit_running(&app));
     }
 
     #[test]
     fn a_start_while_the_first_quits_takes_its_place() {
-        let app = name("quit");
-        let (asked, quit) = running(&app);
-        let second = std::thread::spawn({
-            let app = app.clone();
-            move || First::claim_as(&app).unwrap().is_some()
-        });
+        let app = app("quit");
+        let (asked, quit) = running(app);
+        let second = std::thread::spawn(move || First::claim(&app).unwrap().is_some());
         // It hears of it, and is on its way out.
         assert_eq!(asked.recv().unwrap(), Asked::Open);
         drop(quit);
@@ -245,12 +239,9 @@ mod tests {
 
     #[test]
     fn quit_waits_until_the_first_is_gone() {
-        let app = name("wait");
-        let (asked, quit) = running(&app);
-        let quitter = std::thread::spawn({
-            let app = app.clone();
-            move || quit_running_as(&app)
-        });
+        let app = app("wait");
+        let (asked, quit) = running(app);
+        let quitter = std::thread::spawn(move || quit_running(&app));
         assert_eq!(asked.recv().unwrap(), Asked::Quit);
         std::thread::sleep(Duration::from_millis(50));
         assert!(!quitter.is_finished());
