@@ -1,0 +1,44 @@
+[package]
+name = "rollcall-helper-tray"
+version = "0.9.3"
+edition = "2024"
+rust-version = "1.94"
+description = "Rollcall Helper for Windows: the helper as an app with an icon near the clock"
+license = "AGPL-3.0-or-later"
+homepage = "https://rollcallapp.dev"
+repository = "https://github.com/tronyx/rollcall"
+publish = false
+
+[lib]
+name = "rollcall_helper_tray"
+
+[[bin]]
+name = "rollcall-helper-tray"
+path = "src/main.rs"
+
+# What doesn't touch Windows itself is built and tested on every system, so
+# that the workspace's checks cover it. The app is for Windows only.
+[dependencies]
+rollcall-helper = { path = "../helper" }
+
+[target.'cfg(windows)'.dependencies]
+tokio = { version = "1", features = ["rt", "net", "time", "sync"] }
+tokio-util = "0.7"
+tracing = "0.1"
+# The icon and its menu. Without its default features, which are for Linux.
+tray-icon = { version = "0.29", default-features = false }
+# Credential Manager, the registry, one instance at a time and the message
+# loop. The version tray-icon and tokio already bring.
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Credentials",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+# The program's icon, version and manifest.
+winresource = "0.1"

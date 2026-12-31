@@ -22,6 +22,15 @@ pub fn init(asked: Option<&str>) {
     init_to(asked, std::io::stderr, colours);
 }
 
+/// Starts the log of a helper with nobody at its console: to `writer`, at
+/// `info`.
+pub fn init_to_file<W>(writer: W)
+where
+    W: for<'a> MakeWriter<'a> + Send + Sync + 'static,
+{
+    init_to(None, writer, false);
+}
+
 fn init_to<W>(asked: Option<&str>, writer: W, colours: bool)
 where
     W: for<'a> MakeWriter<'a> + Send + Sync + 'static,
