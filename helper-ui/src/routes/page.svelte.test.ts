@@ -324,6 +324,31 @@ describe('as an app on this computer', () => {
 		).toBeTruthy();
 	});
 
+	it('gives up when the app is gone, which starts again elsewhere', async () => {
+		vi.useFakeTimers();
+		sessionStorage.setItem('helper-session', 's1');
+		let gone = false;
+		let asks = 0;
+		app('c0de', () => {
+			asks++;
+			if (gone) throw new TypeError('Failed to fetch');
+			return makeState();
+		});
+		render(Page);
+		await vi.advanceTimersByTimeAsync(0);
+		gone = true;
+		await vi.advanceTimersByTimeAsync(10_000);
+		expect(screen.getByRole('heading', { level: 1, name: 'garage-helper' })).toBeTruthy();
+		await vi.advanceTimersByTimeAsync(5_000);
+		expect(
+			screen.getByRole('heading', { level: 1, name: 'Open this page from the icon' })
+		).toBeTruthy();
+		expect(sessionStorage.getItem('helper-session')).toBeNull();
+		const then = asks;
+		await vi.advanceTimersByTimeAsync(20_000);
+		expect(asks).toBe(then);
+	});
+
 	it('says why no printers may be found', async () => {
 		sessionStorage.setItem('helper-session', 's1');
 		app();

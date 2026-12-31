@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Checks that the parts of Rollcall that carry a version all carry the same one.
 
-The Rollcall Helper is released with Rollcall and has Rollcall's version, so a
+The Rollcall Connector is released with Rollcall and has Rollcall's version, so a
 release raises all of these together:
 
     backend/Cargo.toml           Rollcall (the version its image is tagged with)
     backend/link/Cargo.toml      the tunnel and discovery, shared with the helper
     backend/helper/Cargo.toml    the helper, which tells Rollcall its version
+    backend/connector-tray/Cargo.toml
+                                 the helper as an app for Windows
     frontend/package.json        Rollcall's web interface
     helper-ui/package.json       the helper's page
     and both package-lock.json files, which repeat their package.json's version
@@ -25,6 +27,7 @@ FILES = [
     "backend/Cargo.toml",
     "backend/link/Cargo.toml",
     "backend/helper/Cargo.toml",
+    "backend/connector-tray/Cargo.toml",
     "frontend/package.json",
     "frontend/package-lock.json",
     "helper-ui/package.json",

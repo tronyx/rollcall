@@ -43,7 +43,7 @@ pub const SESSION_LENGTH: Duration = super::auth::SESSION_LENGTH;
 /// ends.
 const MOST: usize = 64;
 
-const OPEN_IT: &str = "Open this page from the Rollcall Helper icon.";
+const OPEN_IT: &str = "Open this page from the Rollcall Connector icon.";
 
 /// Who may use the page. Cheap to clone.
 #[derive(Clone)]

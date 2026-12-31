@@ -11,6 +11,11 @@
 
 	/** How often the page asks for the state while it can be seen. */
 	const POLL_MS = 5_000;
+	/**
+	 * How many times in a row an app may not answer before its page gives up:
+	 * an app that starts again is at another address.
+	 */
+	const GONE_AFTER = 3;
 
 	let screen = $state<'loading' | 'failed' | 'closed' | 'setup' | 'login' | 'main'>('loading');
 	/** An app on this computer: no password, and opened from its icon. */
@@ -21,6 +26,7 @@
 	let unpairing = $state<'no' | 'asking' | 'busy'>('no');
 	let unpairError = $state<string | null>(null);
 	let signingOut = $state(false);
+	let unanswered = 0;
 
 	const paired = $derived(helper !== null && helper.status.state !== 'unpaired');
 	/** Which screen is showing, once its heading is there to focus. */
@@ -72,7 +78,14 @@
 			if (screen !== 'main') return;
 			helper = got;
 			error = null;
+			unanswered = 0;
 		} catch (e) {
+			unanswered = e instanceof ApiError ? 0 : unanswered + 1;
+			if (local && screen === 'main' && unanswered >= GONE_AFTER) {
+				api.forget();
+				signedOut(null);
+				return;
+			}
 			// An ended session has already sent the page back to Sign in.
 			if (screen === 'main' && !(e instanceof ApiError && e.code === 'signed_out'))
 				error = errorText(e);
@@ -179,8 +192,8 @@
 		{:else if screen === 'closed'}
 			<h1 class="text-lg font-semibold" tabindex="-1">Open this page from the icon</h1>
 			<Message>
-				Choose Open Rollcall Helper from the Rollcall Helper icon, near the clock on the taskbar.
-				You can close this tab.
+				Choose Open Rollcall Connector from the Rollcall Connector icon, near the clock on the
+				taskbar. You can close this tab.
 			</Message>
 		{:else if screen === 'setup'}
 			<Setup ondone={enter} />
