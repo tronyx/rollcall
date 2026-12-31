@@ -54,6 +54,8 @@ Open <http://localhost:8080> and create the first account, which is the admin, w
 
 Without Docker, Rollcall runs as a service on Linux or FreeBSD: see [Installing without Docker](docs/native-install.md). To build it yourself, see [From source](docs/installation.md#-from-source).
 
+If Rollcall isn't on the same network as your printers, the [Rollcall Connector](docs/connector.md) lets it reach them. It runs in Docker or as [an app for Windows](docs/connector.md#-on-windows).
+
 ## 📖 Documentation
 
 | Page | Contents |
@@ -62,6 +64,7 @@ Without Docker, Rollcall runs as a service on Linux or FreeBSD: see [Installing 
 | [🧭 Tour of the app](docs/tour.md) | Each page, with screenshots |
 | [📦 Installation](docs/installation.md) | Docker Compose, other databases, and building from source |
 | [🖥️ Installing without Docker](docs/native-install.md) | A service on Linux or FreeBSD |
+| [🏠 The Rollcall Connector](docs/connector.md) | Reaching your printers from a Rollcall on another network, with Docker or the Windows app |
 | [🚀 Usage](docs/usage.md) | How each part of Rollcall works, and the API |
 | [🐳 Docker](docs/docker.md) | Images, tags, volumes, updates and backups |
 | [⚙️ Configuration](docs/configuration.md) | Every environment variable |
