@@ -352,16 +352,19 @@ pub fn load_settings(file: Option<&Path>) -> Result<()> {
 }
 
 /// What is wrong with a settings file, without its values: a line can hold a
-/// password.
+/// password, and what the error has of the line may be only its value.
 pub fn settings_error(file: &Path, error: dotenvy::Error) -> anyhow::Error {
     let what = match error {
-        dotenvy::Error::LineParse(line, _) => {
-            let name = line.split('=').next().unwrap_or_default().trim();
-            if line.contains('=') {
-                format!("the value of {name} can't be read. Put it in double quotes")
-            } else {
-                "a line in it isn't NAME=value".to_string()
-            }
+        dotenvy::Error::LineParse(part, _) => {
+            let part = part.trim();
+            let line = std::fs::read_to_string(file)
+                .ok()
+                .and_then(|text| text.lines().position(|l| l.trim().ends_with(part)));
+            let which = line.map_or("a line in it".into(), |n| format!("line {}", n + 1));
+            format!(
+                "{which} can't be read. A line is NAME=value, and a value with spaces or \
+                 special characters is in double quotes"
+            )
         }
         other => other.to_string(),
     };
@@ -476,13 +479,13 @@ mod tests {
         let why = |file: &Path| load_settings(Some(file)).unwrap_err().to_string();
         assert!(why(&file).contains(file.to_str().unwrap()));
 
-        // And says what is wrong in it without the value.
-        std::fs::write(&file, "ROLLCALL_TEST_A=a pass word\n").unwrap();
-        let error = why(&file);
-        assert!(error.contains("ROLLCALL_TEST_A"), "{error}");
-        assert!(!error.contains("pass word"), "{error}");
-        std::fs::write(&file, "secret words\n").unwrap();
-        assert!(!why(&file).contains("secret"));
+        // And says where it is wrong without what the line has.
+        for wrong in ["ROLLCALL_TEST_A=a secret=word", "a secret word"] {
+            std::fs::write(&file, format!("ROLLCALL_TEST_B=\"fine\"\n{wrong}\n")).unwrap();
+            let error = why(&file);
+            assert!(error.contains("line 2 can't be read"), "{error}");
+            assert!(!error.contains("secret"), "{error}");
+        }
         std::fs::remove_file(&file).unwrap();
     }
 
