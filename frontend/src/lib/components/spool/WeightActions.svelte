@@ -304,7 +304,7 @@
 				: 'btn-press'}
 			onclick={() => (refillOpen = true)}
 		>
-			{spool.is_refill ? 'Refill' : 'Add spool(s)'}
+			{spool.is_refill ? 'Add refill(s)' : 'Add spool(s)'}
 		</button>
 	{/if}
 </div>

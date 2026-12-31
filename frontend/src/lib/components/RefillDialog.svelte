@@ -1,5 +1,5 @@
 <script lang="ts">
-	// "Add spool(s)" (or "Refill" for filament that comes without a spool): more
+	// "Add spool(s)" (or "Add refill(s)" for filament that comes without a spool): more
 	// of a filament you already have, as new sealed spools. The filament, the
 	// kind, the empty spool weight, the shop and the currency come from the
 	// spool it starts from; only what differs from one purchase to the next
@@ -57,6 +57,7 @@
 	);
 
 	const refill = $derived(!!spool?.is_refill);
+	const kind = $derived(refill ? 'refill' : 'spool');
 	const n = $derived(Math.max(1, Math.floor(count ?? 1) || 1));
 
 	async function save(e: SubmitEvent) {
@@ -95,7 +96,7 @@
 	}
 </script>
 
-<Modal bind:open title={refill ? 'Refill' : 'Add spool(s)'}>
+<Modal bind:open title={refill ? 'Add refill(s)' : 'Add spool(s)'}>
 	{#if spool}
 		<div class="mb-4 flex items-center gap-3">
 			<ColorSwatch
@@ -159,7 +160,7 @@
 				<input type="text" bind:value={lot} class="field mt-1 w-full" autocomplete="off" />
 			</label>
 			<p class="col-span-2 text-xs text-slate-600 dark:text-slate-300">
-				{n > 1 ? `Adds ${n} sealed spools as one entry` : 'Adds one sealed spool'} of this filament{spool.vendor
+				{n > 1 ? `Adds ${n} sealed ${kind}s as one entry` : `Adds one sealed ${kind}`} of this filament{spool.vendor
 					? `, from ${spool.vendor}`
 					: ''}.
 				{#if refill}
@@ -185,7 +186,7 @@
 					Cancel
 				</button>
 				<button type="submit" disabled={saving} class="btn-primary">
-					{saving ? 'Adding…' : n > 1 ? `Add ${n} spools` : 'Add spool'}
+					{saving ? 'Adding…' : n > 1 ? `Add ${n} ${kind}s` : `Add ${kind}`}
 				</button>
 			</div>
 		</form>
