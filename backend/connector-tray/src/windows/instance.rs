@@ -13,9 +13,9 @@ use windows_sys::Win32::System::Threading::{
 };
 
 /// `Local\`: for this sign-in to Windows only.
-const RUNNING: &str = r"Local\Rollcall-Helper-running";
-const OPEN: &str = r"Local\Rollcall-Helper-open";
-const QUIT: &str = r"Local\Rollcall-Helper-quit";
+const RUNNING: &str = r"Local\Rollcall-Connector-running";
+const OPEN: &str = r"Local\Rollcall-Connector-open";
+const QUIT: &str = r"Local\Rollcall-Connector-quit";
 /// How long the running app has to quit.
 const QUIT_WAIT: Duration = Duration::from_secs(20);
 

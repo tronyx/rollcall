@@ -80,7 +80,7 @@ mod tests {
     #[test]
     fn on_and_off() {
         // A key of its own: never the user's `Run`.
-        let key = format!(r"Software\Rollcall-Helper-test-{}", std::process::id());
+        let key = format!(r"Software\Rollcall-Connector-test-{}", std::process::id());
         assert!(!on(&key));
         put(&key, None).unwrap();
         put(&key, Some("one".into())).unwrap();

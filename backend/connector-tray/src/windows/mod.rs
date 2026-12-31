@@ -60,7 +60,7 @@ fn start(first: &instance::First, open: bool) -> Result<(), Box<dyn std::error::
     rollcall_helper::logging::init_to_file(Mutex::new(LogFile::open(&dir)?));
     tracing::info!(
         version = rollcall_helper::VERSION,
-        "Rollcall Helper for Windows"
+        "Rollcall Connector for Windows"
     );
     let store = Arc::new(Store::open_with(
         &dir,
@@ -114,7 +114,7 @@ async fn serve(
     );
 }
 
-/// `%LOCALAPPDATA%\Rollcall Helper`: this user's, on this computer.
+/// `%LOCALAPPDATA%\Rollcall Connector`: this user's, on this computer.
 fn data_dir() -> Result<PathBuf, &'static str> {
     std::env::var_os("LOCALAPPDATA")
         .filter(|dir| !dir.is_empty())

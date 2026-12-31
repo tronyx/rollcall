@@ -72,7 +72,7 @@ impl KeyStore for Credential {
 
     fn set(&self, key: &str) -> Result<(), StateError> {
         let mut name = wide(&self.name);
-        let mut user = wide("helper");
+        let mut user = wide("connector");
         let mut blob = key.as_bytes().to_vec();
         // SAFETY: a credential of all zeros is a valid one (null pointers).
         let mut credential: CREDENTIALW = unsafe { std::mem::zeroed() };
@@ -109,7 +109,7 @@ mod tests {
     fn a_key_goes_in_and_comes_out() {
         // A name of its own: never the app's.
         let kept = Credential {
-            name: format!("Rollcall Helper test {}", std::process::id()),
+            name: format!("Rollcall Connector test {}", std::process::id()),
         };
         assert_eq!(kept.get().unwrap(), None);
         kept.clear().unwrap();

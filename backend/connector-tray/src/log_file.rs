@@ -5,8 +5,8 @@ use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-pub const FILE: &str = "helper.log";
-pub const OLD_FILE: &str = "helper.old.log";
+pub const FILE: &str = "connector.log";
+pub const OLD_FILE: &str = "connector.old.log";
 const MOST: u64 = 1024 * 1024;
 
 pub struct LogFile {

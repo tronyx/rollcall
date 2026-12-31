@@ -1,19 +1,19 @@
 [package]
-name = "rollcall-helper-tray"
+name = "rollcall-connector-tray"
 version = "0.9.3"
 edition = "2024"
 rust-version = "1.94"
-description = "Rollcall Helper for Windows: the helper as an app with an icon near the clock"
+description = "Rollcall Connector for Windows: an app with an icon near the clock"
 license = "AGPL-3.0-or-later"
 homepage = "https://rollcallapp.dev"
 repository = "https://github.com/tronyx/rollcall"
 publish = false
 
 [lib]
-name = "rollcall_helper_tray"
+name = "rollcall_connector_tray"
 
 [[bin]]
-name = "rollcall-helper-tray"
+name = "rollcall-connector-tray"
 path = "src/main.rs"
 
 # What doesn't touch Windows itself is built and tested on every system, so

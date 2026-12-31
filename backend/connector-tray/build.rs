@@ -16,8 +16,8 @@ fn main() {
         // The numbers are the ones in src/windows/tray.rs.
         .set_icon_with_id("icons/connected.ico", "1")
         .set_icon_with_id("icons/not-connected.ico", "2")
-        .set("ProductName", "Rollcall Helper")
-        .set("FileDescription", "Rollcall Helper")
+        .set("ProductName", "Rollcall Connector")
+        .set("FileDescription", "Rollcall Connector")
         .set("LegalCopyright", "AGPL-3.0-or-later")
         .set_manifest(MANIFEST);
     resource.compile().expect("the program's icons");

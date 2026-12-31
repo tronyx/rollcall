@@ -59,7 +59,7 @@ pub fn run(
 
     let now = status.borrow_and_update().clone();
     let state = MenuItem::new(text::status(&now), false, None);
-    let page = MenuItem::new("Open Rollcall Helper", true, None);
+    let page = MenuItem::new("Open Rollcall Connector", true, None);
     let start = CheckMenuItem::new("Start when I sign in", true, startup::is_on(), None);
     let log = MenuItem::new("Open the log", true, None);
     let latest = MenuItem::new("Get the latest version", true, None);

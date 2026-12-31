@@ -2526,7 +2526,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "rollcall-helper-tray"
+name = "rollcall-connector-tray"
 version = "0.9.3"
 dependencies = [
  "rollcall-helper",

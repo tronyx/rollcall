@@ -3,11 +3,11 @@
 
 #[cfg(windows)]
 fn main() -> std::process::ExitCode {
-    rollcall_helper_tray::windows::run()
+    rollcall_connector_tray::windows::run()
 }
 
 #[cfg(not(windows))]
 fn main() -> std::process::ExitCode {
-    eprintln!("This is the Rollcall Helper for Windows. Elsewhere it runs in Docker.");
+    eprintln!("This is the Rollcall Connector for Windows. Elsewhere it runs in Docker.");
     std::process::ExitCode::FAILURE
 }

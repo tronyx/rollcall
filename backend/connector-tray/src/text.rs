@@ -3,7 +3,7 @@
 use rollcall_helper::link::LinkStatus;
 
 /// The app's name, wherever Windows shows one.
-pub const NAME: &str = "Rollcall Helper";
+pub const NAME: &str = "Rollcall Connector";
 /// The argument Windows starts the app with when its user signs in: the
 /// icon alone, without opening the page.
 pub const BACKGROUND: &str = "--background";
@@ -18,7 +18,7 @@ pub fn status(status: &LinkStatus) -> &'static str {
         LinkStatus::Connected { .. } => "Connected to Rollcall",
         LinkStatus::Waiting { .. } => "Not connected to Rollcall",
         LinkStatus::Removed => "Removed from Rollcall: pair it again",
-        LinkStatus::NeedsUpdate => "This helper needs an update",
+        LinkStatus::NeedsUpdate => "This Rollcall Connector needs an update",
     }
 }
 
@@ -54,7 +54,7 @@ mod tests {
         ];
         for one in &all {
             let tip = tooltip(one);
-            assert!(tip.starts_with("Rollcall Helper: "), "{tip}");
+            assert!(tip.starts_with("Rollcall Connector: "), "{tip}");
             // Windows keeps 127 characters.
             assert!(tip.encode_utf16().count() < 128, "{tip}");
         }
@@ -63,8 +63,8 @@ mod tests {
     #[test]
     fn a_path_with_spaces_is_one_argument() {
         assert_eq!(
-            startup_command(r"C:\Program Files\Rollcall Helper\helper.exe"),
-            r#""C:\Program Files\Rollcall Helper\helper.exe" --background"#
+            startup_command(r"C:\Program Files\Rollcall Connector\helper.exe"),
+            r#""C:\Program Files\Rollcall Connector\helper.exe" --background"#
         );
     }
 }

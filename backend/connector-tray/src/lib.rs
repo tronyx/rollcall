@@ -1,4 +1,4 @@
-//! Rollcall Helper for Windows: the helper (`rollcall-helper`) as an app
+//! Rollcall Connector for Windows: the helper (`rollcall-helper`) as an app
 //! with an icon near the clock, for people who don't run Docker.
 //!
 //! It runs while its user is signed in. Its page is on this computer only
