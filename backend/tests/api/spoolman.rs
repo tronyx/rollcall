@@ -1699,6 +1699,8 @@ async fn served_under_spoolman_with_the_base_path() {
     let app = signed_in(st.clone()).await;
     let t = token(&app).await;
     let config = rollcall::config::Config {
+        setup_code_path: None,
+        status_path: None,
         database_url: String::new(),
         database_max_connections: None,
         bind_addr: String::new(),

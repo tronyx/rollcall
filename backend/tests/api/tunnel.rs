@@ -985,6 +985,8 @@ async fn the_key_is_not_logged_by_the_tunnel() {
     let (id, key) = paired_connector(&admin, &nobody, "Workshop").await;
     let id: Uuid = id.parse().unwrap();
     let config = rollcall::config::Config {
+        setup_code_path: None,
+        status_path: None,
         database_url: String::new(),
         database_max_connections: None,
         bind_addr: String::new(),

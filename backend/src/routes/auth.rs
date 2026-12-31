@@ -208,7 +208,7 @@ async fn register(
     }
     if let (true, Some(code)) = (first, &s.setup_code) {
         let typed = body.setup_code.as_deref().unwrap_or_default();
-        if !auth::setup_code_matches(code, typed) {
+        if !code.matches(typed) {
             tracing::warn!(ip = %caller.ip, "first account refused: wrong setup code");
             let mut res = AppError::Forbidden(
                 "That setup code isn't right. Rollcall writes it to its log when it starts.".into(),
@@ -220,6 +220,9 @@ async fn register(
     }
     let hash = auth::hash_password(&body.password).await?;
     let user = accounts::create_user(&s.pool, &username, &hash, false).await?;
+    if let Some(code) = &s.setup_code {
+        code.used();
+    }
     tracing::info!(username = %user.username, admin = user.is_admin, "account registered");
     sign_in(&s, &caller, user, StatusCode::CREATED, None).await
 }

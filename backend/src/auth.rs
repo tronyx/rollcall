@@ -18,7 +18,8 @@ use axum::{
 use chrono::{DateTime, Duration, Utc};
 use rand_core::{OsRng, RngCore};
 use sha2::{Digest, Sha256};
-use std::sync::OnceLock;
+use std::path::Path;
+use std::sync::{Arc, OnceLock};
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
@@ -124,6 +125,85 @@ pub fn check_password(password: &str) -> AppResult<()> {
         )));
     }
     Ok(())
+}
+
+/// The code that creating the first account asks for, while there is none.
+#[derive(Clone)]
+pub struct SetupCode {
+    code: Arc<str>,
+    /// Where it was written too (`SETUP_CODE_PATH`).
+    file: Option<Arc<Path>>,
+}
+
+impl SetupCode {
+    /// A new code, also in `file` if there is one. When it can't be written
+    /// there, the log still has it.
+    pub fn new(file: Option<&Path>) -> SetupCode {
+        let code = new_setup_code();
+        if let Some(file) = file
+            && let Err(e) = write_private(file, &format!("{code}\n"))
+        {
+            tracing::warn!("couldn't write the setup code to {}: {e}", file.display());
+        }
+        SetupCode {
+            code: code.into(),
+            file: file.map(Arc::from),
+        }
+    }
+
+    pub fn code(&self) -> &str {
+        &self.code
+    }
+
+    pub fn matches(&self, typed: &str) -> bool {
+        setup_code_matches(&self.code, typed)
+    }
+
+    /// There is an account now.
+    pub fn used(&self) {
+        if let Some(file) = &self.file {
+            SetupCode::forget(file);
+        }
+    }
+
+    /// Deletes the file: there is an account, so its code is of no use.
+    pub fn forget(file: &Path) {
+        match std::fs::remove_file(file) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                tracing::warn!(
+                    "couldn't delete the setup code's file {}: {e}",
+                    file.display()
+                );
+            }
+            _ => {}
+        }
+    }
+}
+
+/// For tests.
+impl From<&str> for SetupCode {
+    fn from(code: &str) -> SetupCode {
+        SetupCode {
+            code: code.into(),
+            file: None,
+        }
+    }
+}
+
+/// Writes a new file that on Unix only this user can read; on Windows its
+/// folder decides.
+fn write_private(file: &Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    // One from an earlier start may have other permissions.
+    match std::fs::remove_file(file) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(file)?.write_all(text.as_bytes())
 }
 
 /// Whether `typed` is the setup code, ignoring case, spaces and dashes.
@@ -606,6 +686,22 @@ impl<S: Send + Sync> FromRequestParts<S> for Admin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_setup_codes_file_goes_with_the_first_account() {
+        let file = std::env::temp_dir().join(format!("rollcall-code-{}", uuid::Uuid::new_v4()));
+        let read = || std::fs::read_to_string(&file).unwrap();
+        let first = SetupCode::new(Some(&file));
+        assert_eq!(read().trim(), first.code());
+        assert!(first.matches(&read()[..read().len() - 1]));
+        // A start without an account makes a new one.
+        let code = SetupCode::new(Some(&file));
+        assert_eq!(read().trim(), code.code());
+        code.used();
+        assert!(!file.exists());
+        // And nothing there is fine.
+        SetupCode::forget(&file);
+    }
 
     fn rights(role: Role, scope: Option<TokenScope>) -> Rights {
         Rights { role, scope }

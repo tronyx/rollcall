@@ -355,6 +355,7 @@ async fn scratch_dir(backup: &Path) -> Result<std::path::PathBuf> {
         .unwrap_or_else(|| std::path::PathBuf::from(format!(".{name}")));
     let mut last = None;
     for dir in [std::env::temp_dir().join(&name), beside] {
+        #[cfg_attr(not(unix), allow(unused_mut))]
         let mut builder = tokio::fs::DirBuilder::new();
         // It holds every account's data for a moment.
         #[cfg(unix)]
