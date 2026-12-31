@@ -18,12 +18,12 @@ The parser runs these steps from the most to the least trustworthy. Each field g
 8. **The title**: brand, material, color name, weight, and diameter.
 9. **The page text**: temperature ranges, speeds, and drying conditions.
 10. **The optional AI step**, only when a model is picked in **Settings › AI** (an OpenAI-compatible model, on your own server or hosted, or Claude; `ANTHROPIC_API_KEY` picks Claude until then) and important fields are still empty. It only fills gaps. It is given the codes on your materials list, so it can name a material you added yourself.
-11. **The link itself**: the brand from the store's domain, and the material and color from the path.
+11. **The link itself**: the brand from the store's domain or the start of the product's name in the link, and the material, color and diameter from the path.
 12. **Derived values**: a swatch color from the color name, the finish from the product and color names ("Silk Gold" is silk), the usual spelling of the brand, and a short product name. A material that isn't on your list yet is kept when the page names it by a short code, and is added when you save the spool.
 
 ## 🧱 When a store blocks the page
 
-Amazon and some other stores often answer automated requests with a captcha. Then the parser still returns what it can get from the link (usually the brand, and sometimes the material and color) and a warning. Fill in the rest of the form by hand, or paste the manufacturer's own product page instead.
+Amazon and some other stores often answer automated requests with a captcha. Then the parser still returns what it can get from the link (usually the brand, and sometimes the material, color and diameter) and a warning. Fill in the rest of the form by hand, or paste the manufacturer's own product page instead.
 
 ## 🧪 Trying it on a saved page
 
