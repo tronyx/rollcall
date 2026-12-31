@@ -80,11 +80,71 @@ pub enum StateError {
         path.display()
     )]
     BadKey { path: PathBuf },
+    #[error("The helper's key couldn't be {action}: {reason}")]
+    KeyStore {
+        action: &'static str,
+        reason: String,
+    },
+}
+
+/// Where the key Rollcall gave this helper is kept. It is a secret: no
+/// error from here may have it in it.
+pub trait KeyStore: Send + Sync {
+    /// Where that is, for the log.
+    fn place(&self) -> String;
+    /// What is kept, or none when nothing is.
+    fn get(&self) -> Result<Option<String>, StateError>;
+    fn set(&self, key: &str) -> Result<(), StateError>;
+    /// Removes the key. None there is no error.
+    fn clear(&self) -> Result<(), StateError>;
+}
+
+/// The key in a file of the data folder, for the helper's own user only.
+struct KeyFile {
+    dir: PathBuf,
+}
+
+impl KeyFile {
+    fn path(&self) -> PathBuf {
+        self.dir.join(KEY_FILE)
+    }
+}
+
+impl KeyStore for KeyFile {
+    fn place(&self) -> String {
+        self.path().display().to_string()
+    }
+
+    fn get(&self) -> Result<Option<String>, StateError> {
+        let path = self.path();
+        match read(&path)? {
+            None => Ok(None),
+            Some(bytes) => String::from_utf8(bytes)
+                .map(Some)
+                .map_err(|_| StateError::BadKey { path }),
+        }
+    }
+
+    fn set(&self, key: &str) -> Result<(), StateError> {
+        write_atomic(&self.path(), key.as_bytes())
+    }
+
+    fn clear(&self) -> Result<(), StateError> {
+        let path = self.path();
+        match std::fs::remove_file(&path) {
+            // Synced, so a power cut doesn't bring the key back.
+            Ok(()) => sync_dir(&self.dir),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(io(&path, "removed")(error)),
+        }
+        Ok(())
+    }
 }
 
 /// The helper's data folder, and what is in it.
 pub struct Store {
     dir: PathBuf,
+    keys: Box<dyn KeyStore>,
     state: Mutex<State>,
     key: Mutex<Option<String>>,
     /// Counts the changes to the state and the key, for whoever waits for
@@ -97,6 +157,16 @@ impl Store {
     /// `state.json` is a helper that was never set up; no `key` is one
     /// that isn't paired.
     pub fn open(dir: &Path) -> Result<Store, StateError> {
+        Store::open_with(
+            dir,
+            Box::new(KeyFile {
+                dir: dir.to_owned(),
+            }),
+        )
+    }
+
+    /// [`Store::open`], with the key kept in `keys` instead of a file.
+    pub fn open_with(dir: &Path, keys: Box<dyn KeyStore>) -> Result<Store, StateError> {
         std::fs::create_dir_all(dir).map_err(io(dir, "made"))?;
         sweep(dir, &[STATE_FILE, KEY_FILE]);
         let path = dir.join(STATE_FILE);
@@ -114,30 +184,25 @@ impl Store {
         if state.name.is_empty() {
             state.name = default_name();
         }
-        let path = dir.join(KEY_FILE);
-        let key = match read(&path)? {
-            None => None,
-            Some(bytes) => Some(
-                String::from_utf8(bytes).map_err(|_| StateError::BadKey { path: path.clone() })?,
-            ),
-        };
-        let key = key
+        let key = keys
+            .get()?
             .map(|key| key.trim().to_owned())
             .filter(|key| !key.is_empty());
         // A key of another shape is one Rollcall would never take: the
-        // helper is as good as not paired. The file is left as it is.
+        // helper is as good as not paired. What is kept is left as it is.
         let key = key.filter(|key| {
             let ok = is_key(key);
             if !ok {
                 tracing::warn!(
-                    file = %path.display(),
-                    "the key file doesn't hold a helper's key: this helper counts as not paired"
+                    kept = %keys.place(),
+                    "what is kept as the key isn't a helper's key: this helper counts as not paired"
                 );
             }
             ok
         });
         Ok(Store {
             dir: dir.to_owned(),
+            keys,
             state: Mutex::new(state),
             key: Mutex::new(key),
             changes: watch::Sender::new(0),
@@ -191,15 +256,9 @@ impl Store {
     /// it.
     pub fn set_key(&self, key: Option<&str>) -> Result<(), StateError> {
         let mut kept = lock(&self.key);
-        let path = self.dir.join(KEY_FILE);
         match key {
-            Some(key) => write_atomic(&path, key.as_bytes())?,
-            None => match std::fs::remove_file(&path) {
-                // Synced, so a power cut doesn't bring the key back.
-                Ok(()) => sync_dir(&self.dir),
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                Err(error) => return Err(io(&path, "removed")(error)),
-            },
+            Some(key) => self.keys.set(key)?,
+            None => self.keys.clear()?,
         }
         *kept = key.map(str::to_owned);
         self.changed();
@@ -237,7 +296,12 @@ impl fmt::Debug for State {
 /// The name a helper has before the customer gives it one: the machine's
 /// (in Docker, the container's).
 fn default_name() -> String {
-    std::env::var("HOSTNAME")
+    let var = if cfg!(windows) {
+        "COMPUTERNAME"
+    } else {
+        "HOSTNAME"
+    };
+    std::env::var(var)
         .ok()
         .or_else(|| std::fs::read_to_string("/etc/hostname").ok())
         .as_deref()
@@ -621,6 +685,71 @@ pub(crate) mod tests {
             state.suggestions[0].source,
             Some("192.168.1.1".parse().unwrap())
         );
+    }
+
+    use std::sync::Arc;
+
+    /// A key kept in memory, or a place that refuses every change.
+    struct Elsewhere(Arc<Mutex<Option<String>>>, bool);
+
+    impl KeyStore for Elsewhere {
+        fn place(&self) -> String {
+            "elsewhere".into()
+        }
+        fn get(&self) -> Result<Option<String>, StateError> {
+            Ok(lock(&self.0).clone())
+        }
+        fn set(&self, key: &str) -> Result<(), StateError> {
+            self.put(Some(key.to_owned()), "kept")
+        }
+        fn clear(&self) -> Result<(), StateError> {
+            self.put(None, "removed")
+        }
+    }
+
+    impl Elsewhere {
+        fn put(&self, key: Option<String>, action: &'static str) -> Result<(), StateError> {
+            if self.1 {
+                return Err(StateError::KeyStore {
+                    action,
+                    reason: "it was refused".into(),
+                });
+            }
+            *lock(&self.0) = key;
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_key_kept_elsewhere_is_in_no_file() {
+        let dir = Dir::new();
+        let kept = Arc::new(Mutex::new(None));
+        let open =
+            |refuses| Store::open_with(&dir.0, Box::new(Elsewhere(kept.clone(), refuses))).unwrap();
+        let store = open(false);
+        assert_eq!(store.key(), None);
+        store.update(|s| s.name = "Garage".into()).unwrap();
+        store.set_key(Some(KEY)).unwrap();
+        assert_eq!(lock(&kept).as_deref(), Some(KEY));
+        assert!(!dir.0.join(KEY_FILE).exists());
+        drop(store);
+
+        // After a restart it is read back. A place that refuses to remove
+        // it leaves the helper paired, as the error says.
+        let store = open(true);
+        assert_eq!(store.key().as_deref(), Some(KEY));
+        let error = store.set_key(None).unwrap_err().to_string();
+        assert_eq!(
+            error,
+            "The helper's key couldn't be removed: it was refused"
+        );
+        assert_eq!(store.key().as_deref(), Some(KEY));
+        drop(store);
+
+        let store = open(false);
+        store.set_key(None).unwrap();
+        assert_eq!(store.key(), None);
+        assert_eq!(*lock(&kept), None);
     }
 
     #[test]

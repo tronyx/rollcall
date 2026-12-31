@@ -9,6 +9,8 @@ afterEach(() => {
 	cleanup();
 	vi.unstubAllGlobals();
 	vi.useRealTimers();
+	sessionStorage.clear();
+	history.replaceState(null, '', '/');
 });
 
 const PASSWORD = 'correct horse battery';
@@ -261,5 +263,71 @@ describe('the helper', () => {
 		document.dispatchEvent(new Event('visibilitychange'));
 		await vi.advanceTimersByTimeAsync(0);
 		expect(asks).toBe(first + 2);
+	});
+});
+
+describe('as an app on this computer', () => {
+	/** An app's helper: `good` opens it once, and gives the session `s1`. */
+	function app(good = 'c0de', state: () => unknown = () => makeState()): Asked[] {
+		let left = [good];
+		return fakeServer((a) => {
+			const signed_in = a.headers['x-helper-session'] === 's1';
+			if (a.path === '/api/session') return { local: true, setup_needed: false, signed_in };
+			if (a.path === '/api/open') {
+				const { code } = a.body as { code: string };
+				if (!left.includes(code)) return refusal(401, 'wrong_code', 'Open it again.');
+				left = [];
+				return { session: 's1' };
+			}
+			if (!signed_in) return refusal(401, 'signed_out', 'Open it again.');
+			return a.path === '/api/state' ? state() : done;
+		});
+	}
+
+	it('swaps the code in the address for a session, and takes it out', async () => {
+		history.replaceState(null, '', '/#open=c0de');
+		const asked = app();
+		render(Page);
+		expect(await screen.findByRole('heading', { level: 1, name: 'garage-helper' })).toBeTruthy();
+		expect(location.hash).toBe('');
+		expect(asked.find((a) => a.path === '/api/open')?.body).toEqual({ code: 'c0de' });
+		expect(asked.find((a) => a.path === '/api/state')?.headers['x-helper-session']).toBe('s1');
+		// Nothing about a password.
+		expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull();
+		expect(screen.queryByText('Change password')).toBeNull();
+		expect(screen.getByRole('button', { name: 'Save name' })).toBeTruthy();
+	});
+
+	it('keeps its session when the tab is loaded again', async () => {
+		sessionStorage.setItem('helper-session', 's1');
+		app();
+		render(Page);
+		expect(await screen.findByRole('heading', { level: 1, name: 'garage-helper' })).toBeTruthy();
+	});
+
+	it.each(['/', '/#open=used'])('says where to open it from at %s', async (at) => {
+		history.replaceState(null, '', at);
+		app();
+		render(Page);
+		expect(
+			await screen.findByRole('heading', { level: 1, name: 'Open this page from the icon' })
+		).toBeTruthy();
+		expect(screen.queryByLabelText('Password')).toBeNull();
+	});
+
+	it('says so again when the session ends', async () => {
+		sessionStorage.setItem('helper-session', 's1');
+		app('c0de', () => refusal(401, 'signed_out', 'Open it again.'));
+		render(Page);
+		expect(
+			await screen.findByRole('heading', { level: 1, name: 'Open this page from the icon' })
+		).toBeTruthy();
+	});
+
+	it('says why no printers may be found', async () => {
+		sessionStorage.setItem('helper-session', 's1');
+		app();
+		render(Page);
+		expect(await screen.findByText(/Windows Firewall can keep this app/)).toBeTruthy();
 	});
 });

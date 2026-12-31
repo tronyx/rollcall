@@ -81,6 +81,18 @@ pub async fn serve(
     serve_with(listener, tls, app, shutdown, Limits::default()).await;
 }
 
+/// Serves `app` without TLS on `listener`, which is [`listen_local`]'s, as
+/// [`serve`] does. Every connection comes from this computer, so its one
+/// address may have all of them.
+pub async fn serve_local(listener: TcpListener, app: Router, shutdown: CancellationToken) {
+    let limits = Limits::default();
+    let limits = Limits {
+        per_address: limits.connections,
+        ..limits
+    };
+    serve_on(listener, None, app, shutdown, limits).await;
+}
+
 pub(crate) async fn serve_with(
     listener: TcpListener,
     tls: Arc<ServerConfig>,
@@ -88,7 +100,23 @@ pub(crate) async fn serve_with(
     shutdown: CancellationToken,
     limits: Limits,
 ) {
-    let acceptor = TlsAcceptor::from(tls);
+    serve_on(
+        listener,
+        Some(TlsAcceptor::from(tls)),
+        app,
+        shutdown,
+        limits,
+    )
+    .await;
+}
+
+async fn serve_on(
+    listener: TcpListener,
+    acceptor: Option<TlsAcceptor>,
+    app: Router,
+    shutdown: CancellationToken,
+    limits: Limits,
+) {
     let mut connections = JoinSet::new();
     let open = Arc::new(Semaphore::new(limits.connections));
     let addresses = Addresses::default();
@@ -123,6 +151,9 @@ pub(crate) async fn serve_with(
             // Both held until the connection ends.
             let _permit = permit;
             let _counted = counted;
+            let Some(acceptor) = acceptor else {
+                return serve_one(tcp, from, app, shutdown, limits).await;
+            };
             let Ok(Ok(tls)) = tokio::time::timeout(limits.handshake, acceptor.accept(tcp)).await
             else {
                 return;
@@ -341,6 +372,12 @@ pub fn listen(port: u16) -> std::io::Result<TcpListener> {
         Err(_) => bind(Domain::IPV4, (Ipv4Addr::UNSPECIFIED, port).into())?,
     };
     TcpListener::from_std(socket.into())
+}
+
+/// The socket of a page for this computer only: 127.0.0.1, on a port the
+/// system picks.
+pub async fn listen_local() -> std::io::Result<TcpListener> {
+    TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await
 }
 
 #[cfg(test)]
@@ -593,5 +630,32 @@ mod tests {
         }
         let taken = listen(port).unwrap_err();
         assert_eq!(taken.kind(), std::io::ErrorKind::AddrInUse, "{taken}");
+    }
+
+    #[tokio::test]
+    async fn the_local_page_is_plain_and_on_this_computer_only() {
+        let listener = listen_local().await.unwrap();
+        let at = listener.local_addr().unwrap();
+        assert!(at.ip().is_loopback());
+        let app = Router::new().fallback(|| async { "here" });
+        let shutdown = CancellationToken::new();
+        let serving = tokio::spawn(serve_local(listener, app, shutdown.clone()));
+        // More at once than another address could have.
+        let mut open = Vec::new();
+        for _ in 0..Limits::default().per_address + 4 {
+            let mut tcp = TcpStream::connect(at).await.unwrap();
+            tcp.write_all(b"GET / HTTP/1.1\r\nHost: x\r\n\r\n")
+                .await
+                .unwrap();
+            let mut got = [0u8; 15];
+            tcp.read_exact(&mut got).await.unwrap();
+            assert_eq!(&got, b"HTTP/1.1 200 OK");
+            open.push(tcp);
+        }
+        shutdown.cancel();
+        tokio::time::timeout(DRAIN * 2, serving)
+            .await
+            .expect("it stops")
+            .unwrap();
     }
 }
