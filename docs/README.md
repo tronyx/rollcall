@@ -8,6 +8,7 @@ The [README](../README.md) tells you what Rollcall does and how to start. These 
 | [🧭 Tour of the app](tour.md) | Each page, with screenshots, and what you do there |
 | [📦 Installation](installation.md) | Requirements, running Rollcall with Docker Compose, and building it from source |
 | [🚀 Usage](usage.md) | How to use each part, page by page: [spools](spools.md), [labels and tags](labels-and-tags.md), [tuned settings, humidity and drying](filament-care.md), [prints and stats](prints.md), [printers](printers.md), [models](models.md), [orders](orders.md), [notifications](notifications.md), [accounts](accounts.md), [settings](settings.md) and the [API](api.md) |
+| [🪟 Rollcall on Windows](windows.md) | Installing Rollcall on a PC, using it from your phone, updates, backups and uninstalling |
 | [🖥️ Installing without Docker](native-install.md) | Running Rollcall as a service on Linux (Debian, Ubuntu, RHEL, Oracle Linux and others) or FreeBSD, with each database |
 | [🐳 Docker](docker.md) | The images, their tags, the database volume, updates, and backups |
 | [⚙️ Configuration](configuration.md) | Every environment variable |

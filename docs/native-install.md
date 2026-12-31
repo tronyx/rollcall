@@ -2,7 +2,7 @@
 
 [← All documentation](README.md)
 
-Rollcall also runs straight on the machine, as a service, without Docker. A download has the server, the web interface, and an install script that sets everything up:
+Rollcall also runs straight on the machine, as a service, without Docker. This page is for Linux and FreeBSD; for a Windows PC, see [Rollcall on Windows](windows.md). A download has the server, the web interface, and an install script that sets everything up:
 
 | Download | For |
 | --- | --- |

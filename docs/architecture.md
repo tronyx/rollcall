@@ -194,7 +194,7 @@ rollcall/
 ├── docker/connector/            # the Rollcall Connector's example compose.yml, and its README for Docker Hub
 ├── docker-compose.yml           # postgres:18 (+ healthcheck, volume); app service under a "full" profile
 ├── .env.example
-├── packaging/                   # native install: install.sh, systemd unit, FreeBSD rc.d script, settings file, `rollcall` command; the Rollcall Connector's Windows installer in windows/
+├── packaging/                   # native install: install.sh, systemd unit, FreeBSD rc.d script, settings file, `rollcall` command; the Windows installers of Rollcall and the Rollcall Connector in windows/
 ├── scripts/seed-dev.sh          # sample data through the API
 ├── scripts/package-native.sh    # packs a native download (server + web interface + packaging/)
 ├── scripts/changelog.py         # checks the entries in changelog.d/, and moves them into CHANGELOG.md for a release

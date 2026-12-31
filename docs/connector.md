@@ -9,7 +9,7 @@ You need a Rollcall Connector when Rollcall isn't on the same network as your pr
 - [a hosted Rollcall](configuration.md#-a-hosted-rollcall), which never connects to printers itself;
 - your own Rollcall on a server in another place, such as a rented server or a friend's house.
 
-When Rollcall runs on your home network next to the printers, you don't need one: Rollcall connects to them [directly](prints.md#-prints-from-your-slicer).
+When Rollcall runs on your home network next to the printers, you don't need one: Rollcall connects to them [directly](prints.md#-prints-from-your-slicer). The same goes for [Rollcall on a Windows PC](windows.md) at home.
 
 The Rollcall Connector connects out, so you don't open a port on your router for it. Its connection to Rollcall is always HTTPS, with TLS 1.3. What Rollcall can and can't ask of a Rollcall Connector is under [printers through a Rollcall Connector](prints.md#-printers-through-a-rollcall-connector).
 
