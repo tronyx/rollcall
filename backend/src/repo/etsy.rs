@@ -3,11 +3,12 @@
 //! set, and opened here, so the rest of the code sees them as Etsy gave them.
 
 use crate::{
-    db::{Db, now, q, upsert},
+    db::{Db, OptDec, now, q, upsert},
     error::{AppError, AppResult},
     models::{EtsyStatus, SaveEtsy},
 };
 use chrono::{DateTime, Utc};
+use rust_decimal::Decimal;
 use uuid::Uuid;
 
 /// An account's row, secrets opened. Never sent to a browser.
@@ -25,6 +26,10 @@ pub struct Stored {
     pub synced_until: Option<DateTime<Utc>>,
     pub synced_at: Option<DateTime<Utc>>,
     pub last_error: Option<String>,
+    #[sqlx(try_from = "OptDec")]
+    pub fee_pct: Option<Decimal>,
+    #[sqlx(try_from = "OptDec")]
+    pub fee_item: Option<Decimal>,
 }
 
 impl Stored {
@@ -50,13 +55,15 @@ impl Stored {
             auto_sync: self.auto_sync,
             synced_at: self.synced_at,
             last_error: self.last_error.clone(),
+            fee_pct: self.fee_pct.unwrap_or_default(),
+            fee_item: self.fee_item.unwrap_or_default(),
         }
     }
 }
 
 const COLUMNS: &str = "owner_id, keystring, shared_secret, access_token, refresh_token, \
                        token_expires_at, shop_id, shop_name, auto_sync, synced_until, synced_at, \
-                       last_error";
+                       last_error, fee_pct, fee_item";
 
 pub async fn get(pool: &Db, me: Uuid) -> AppResult<Option<Stored>> {
     let row: Option<Stored> = pool
@@ -107,7 +114,17 @@ pub async fn save(pool: &Db, me: Uuid, input: &SaveEtsy) -> AppResult<EtsyStatus
             "that shared secret is too long".into(),
         ));
     }
+    let fee_pct = input.fee_pct.map(|p| p.round_dp(3));
+    if fee_pct.is_some_and(|p| p < Decimal::ZERO || p > Decimal::ONE_HUNDRED) {
+        return Err(AppError::BadRequest("a fee is 0 to 100%".into()));
+    }
+    let fee_item = input
+        .fee_item
+        .map(|f| crate::repo::orders::money(f, "a fee"))
+        .transpose()?;
     let before = get(pool, me).await?;
+    let fee_pct = fee_pct.or(before.as_ref().and_then(|b| b.fee_pct));
+    let fee_item = fee_item.or(before.as_ref().and_then(|b| b.fee_item));
     let same_app = before.as_ref().is_some_and(|b| b.keystring == keystring);
     let secret = match secret {
         Some(s) => Some(s.to_string()),
@@ -121,10 +138,17 @@ pub async fn save(pool: &Db, me: Uuid, input: &SaveEtsy) -> AppResult<EtsyStatus
     }
     let sql = upsert(
         pool.backend(),
-        "INSERT INTO etsy_accounts (owner_id, keystring, shared_secret, auto_sync, created_at) \
-         VALUES ($1, $2, $3, $4, $5)",
+        "INSERT INTO etsy_accounts (owner_id, keystring, shared_secret, auto_sync, created_at, \
+                                    fee_pct, fee_item) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
         "owner_id",
-        &["keystring", "shared_secret", "auto_sync"],
+        &[
+            "keystring",
+            "shared_secret",
+            "auto_sync",
+            "fee_pct",
+            "fee_item",
+        ],
     );
     pool.run(
         q(sql)
@@ -132,7 +156,9 @@ pub async fn save(pool: &Db, me: Uuid, input: &SaveEtsy) -> AppResult<EtsyStatus
             .bind(keystring)
             .bind(crate::secrets::seal_opt(secret))
             .bind(input.auto_sync)
-            .bind(now()),
+            .bind(now())
+            .bind(fee_pct)
+            .bind(fee_item),
     )
     .await?;
     if !same_app {

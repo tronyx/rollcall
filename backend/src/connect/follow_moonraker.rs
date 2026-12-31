@@ -5,7 +5,7 @@
 //! ended.
 
 use super::{
-    http,
+    dial::Dial,
     log::{announce, announce_slots, log_used_on_tools, retried},
     moonraker,
     moonraker_ws::{self, Notice},
@@ -14,41 +14,31 @@ use super::{
 use crate::{
     db::Db,
     events::Events,
-    models::{LinkState, Live},
-    net::Reach,
+    models::{LinkState, Live, Telemetry},
     repo::{connections, connections::Stored},
 };
 use std::{collections::BTreeMap, convert::Infallible, sync::Arc, time::Duration};
 use tokio::{sync::RwLock, time::Instant};
 use uuid::Uuid;
 
-/// `reach`: how far the owner may connect. Short of an admin's, every
-/// connection checks where it goes.
+/// `dial`: how the printer's connections are opened. Directly, that is as
+/// far as the owner may connect: short of an admin's reach, every
+/// connection checks where it goes. Through a connector, all of them are the
+/// connector's.
 pub(super) async fn run(
     pool: Db,
     events: Events,
     row: Stored,
     live: Arc<RwLock<Live>>,
-    reach: Reach,
+    dial: Dial,
 ) {
     let target = moonraker::Target {
         base: moonraker::base_url(&row.host),
         api_key: row.secret.clone().filter(|k| !k.is_empty()),
         every: Duration::from_secs(5),
-        public_only: reach == Reach::Public,
+        dial,
     };
-    let client = moonraker::Client::with_http(target.clone(), http::client_within(reach));
-    follow_with(
-        pool,
-        events,
-        row.printer_id,
-        row.owner_id,
-        client,
-        target,
-        reach,
-        live,
-    )
-    .await
+    follow(pool, events, row.printer_id, row.owner_id, target, live).await
 }
 
 /// A plain reason Moonraker can't be followed.
@@ -65,6 +55,7 @@ fn moonraker_reason(host: &str, e: &moonraker::Error) -> String {
              and port are right."
         ),
         moonraker::Error::Other(e) => format!("Lost the connection to Moonraker: {e}"),
+        moonraker::Error::Connector { shown } => (*shown).into(),
     }
 }
 
@@ -79,34 +70,13 @@ pub async fn follow(
     target: moonraker::Target,
     live: Arc<RwLock<Live>>,
 ) {
-    let client = moonraker::Client::new(target.clone());
-    let reach = if target.public_only {
-        Reach::Public
-    } else {
-        Reach::Anywhere
-    };
-    follow_with(pool, events, printer_id, owner, client, target, reach, live).await
-}
-
-#[allow(clippy::too_many_arguments)]
-async fn follow_with(
-    pool: Db,
-    events: Events,
-    printer_id: Uuid,
-    owner: Uuid,
-    client: moonraker::Client,
-    target: moonraker::Target,
-    reach: Reach,
-    live: Arc<RwLock<Live>>,
-) {
     let link = Moonraker {
         pool,
         events,
         printer_id,
         owner,
-        client,
+        client: moonraker::Client::new(target.clone()),
         target,
-        reach,
         socket_after: Instant::now(),
         socket_fails: 0,
         tags_seen: BTreeMap::new(),
@@ -132,8 +102,9 @@ struct Moonraker {
     printer_id: Uuid,
     owner: Uuid,
     client: moonraker::Client,
+    /// Where Moonraker is, and how its connections are opened: the HTTP
+    /// requests and the socket alike.
     target: moonraker::Target,
-    reach: Reach,
     /// When the socket is tried next, and how often it failed in a row.
     socket_after: Instant,
     socket_fails: u32,
@@ -198,7 +169,7 @@ impl Moonraker {
             ),
             None => None,
         };
-        moonraker_ws::Feed::open(self.reach, &self.target.base, token.as_deref()).await
+        moonraker_ws::Feed::open(&self.target.dial, &self.target.base, token.as_deref()).await
     }
 
     /// Reads the print history, logs what ended, and shows the printer's
@@ -206,14 +177,19 @@ impl Moonraker {
     async fn look(
         &mut self,
         klipper: moonraker::Klipper,
-        status: Option<moonraker::Status>,
+        watched: Option<&moonraker::Watched>,
         live: &Arc<RwLock<Live>>,
     ) -> Result<(), moonraker::Error> {
         let (pool, client) = (&self.pool, &self.client);
-        let status = match status {
-            Some(s) => s,
-            None => client.status().await?,
+        let asked;
+        let watched = match watched {
+            Some(w) => w,
+            None => {
+                asked = client.watch(&klipper).await?;
+                &asked
+            }
         };
+        let status = watched.status();
         let jobs = client.history(5).await?;
         // A Snapmaker U1 says what is in each toolhead, and which toolhead
         // each slicer filament prints on; other printers show the last
@@ -239,6 +215,7 @@ impl Moonraker {
             let mut l = live.write().await;
             l.state = LinkState::Online;
             moonraker::live(&mut l, &status, trays);
+            l.telemetry = watched.telemetry();
             l.last_seen_at = Some(chrono::Utc::now());
         }
         // A tagged spool goes in its toolhead's slot, as on a Bambu Lab
@@ -290,7 +267,7 @@ impl Moonraker {
         live: &Arc<RwLock<Live>>,
     ) -> Result<String, moonraker::Error> {
         let mut watched = moonraker::Watched::default();
-        match feed.subscribe(klipper.snapmaker).await {
+        match feed.subscribe(&klipper).await {
             Ok(status) => watched.merge(&status),
             Err(e) => return Ok(e),
         }
@@ -299,7 +276,7 @@ impl Moonraker {
             self.printer_id,
             if feed.agent { ", as an agent" } else { "" }
         );
-        self.look(klipper, Some(watched.status()), live).await?;
+        self.look(klipper, Some(&watched), live).await?;
         let mut looked = Instant::now();
         let mut quiet = 0u8;
         loop {
@@ -327,44 +304,51 @@ impl Moonraker {
                         || changes.get("filament_detect").is_some()
                     {
                         watched.merge(&changes);
-                        self.look(klipper, Some(watched.status()), live).await?;
+                        self.look(klipper, Some(&watched), live).await?;
                         looked = Instant::now();
                         continue;
                     }
                     watched.merge(&changes);
                     let status = watched.status();
                     let mut l = live.write().await;
+                    l.busy = status.busy();
+                    l.paused = status.paused();
                     l.print_state = Some(status.state).filter(|s| !s.is_empty());
                     if status.filename.is_some() {
                         l.job = status.filename;
                     }
                     l.progress = status.progress;
+                    l.telemetry = watched.telemetry();
                     l.last_seen_at = Some(chrono::Utc::now());
                 }
                 Notice::History => {
-                    self.look(klipper, Some(watched.status()), live).await?;
+                    self.look(klipper, Some(&watched), live).await?;
                     looked = Instant::now();
                 }
                 Notice::KlippyReady => {
-                    match feed.subscribe(klipper.snapmaker).await {
+                    match feed.subscribe(&klipper).await {
                         Ok(status) => watched.merge(&status),
                         Err(e) => return Ok(e),
                     }
-                    self.look(klipper, Some(watched.status()), live).await?;
+                    self.look(klipper, Some(&watched), live).await?;
                     looked = Instant::now();
                 }
                 Notice::KlippyDown(what) => {
                     watched.state = what.to_string();
+                    watched.forget_telemetry();
                     let mut l = live.write().await;
                     l.print_state = Some(what.to_string());
+                    l.busy = false;
+                    l.paused = false;
                     l.progress = None;
+                    l.telemetry = Telemetry::default();
                     l.last_seen_at = Some(chrono::Utc::now());
                 }
                 Notice::SetSpool(params) => self.set_spool(&params, live).await,
                 Notice::Nothing => {}
             }
             if looked.elapsed() > LOOK_EVERY {
-                self.look(klipper, Some(watched.status()), live).await?;
+                self.look(klipper, Some(&watched), live).await?;
                 looked = Instant::now();
             }
         }

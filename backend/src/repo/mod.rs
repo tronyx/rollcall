@@ -7,6 +7,7 @@ pub mod activity;
 pub mod ai;
 pub mod barcodes;
 pub mod connections;
+pub mod connectors;
 pub mod custom;
 pub mod dryers;
 pub mod drying;

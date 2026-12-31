@@ -21,6 +21,12 @@ pub enum Event {
     DryingFinished,
     MaintenanceDue,
     EquipmentLow,
+    EtsyOrder,
+    QuoteAccepted,
+    OrderDue,
+    PaymentLate,
+    OrderPaid,
+    OrderStatus,
     BackupFailed,
     BackupOk,
     UpdateAvailable,
@@ -45,6 +51,12 @@ impl Event {
         Self::DryingFinished,
         Self::MaintenanceDue,
         Self::EquipmentLow,
+        Self::EtsyOrder,
+        Self::QuoteAccepted,
+        Self::OrderDue,
+        Self::PaymentLate,
+        Self::OrderPaid,
+        Self::OrderStatus,
         Self::BackupFailed,
         Self::BackupOk,
         Self::UpdateAvailable,
@@ -68,6 +80,12 @@ impl Event {
             Self::DryingFinished => "drying_finished",
             Self::MaintenanceDue => "maintenance_due",
             Self::EquipmentLow => "equipment_low",
+            Self::EtsyOrder => "etsy_order",
+            Self::QuoteAccepted => "quote_accepted",
+            Self::OrderDue => "order_due",
+            Self::PaymentLate => "payment_late",
+            Self::OrderPaid => "order_paid",
+            Self::OrderStatus => "order_status",
             Self::BackupFailed => "backup_failed",
             Self::BackupOk => "backup_ok",
             Self::UpdateAvailable => "update_available",
@@ -98,6 +116,12 @@ impl Event {
             Self::DryingDue => "droplet",
             Self::MaintenanceDue => "wrench",
             Self::EquipmentLow => "toolbox",
+            Self::EtsyOrder => "shopping_bags",
+            Self::QuoteAccepted => "handshake",
+            Self::OrderDue => "calendar",
+            Self::PaymentLate => "hourglass",
+            Self::OrderPaid => "moneybag",
+            Self::OrderStatus => "package",
             Self::PrintFinished | Self::BackupOk | Self::DryingFinished => "white_check_mark",
             Self::PrintFailed | Self::BackupFailed => "x",
             Self::PrinterOffline => "electric_plug",
@@ -113,7 +137,8 @@ impl Event {
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct Item {
     /// What `id` is the id of: `spool`, `filament`, `print`, `printer`,
-    /// `location`, `equipment`, `maintenance_task`, `backup` or `update`.
+    /// `location`, `equipment`, `maintenance_task`, `order`, `backup` or
+    /// `update`.
     pub kind: &'static str,
     /// None for a backup or an update.
     pub id: Option<Uuid>,
@@ -295,6 +320,54 @@ pub fn message(event: Event, items: Vec<Item>) -> Message {
             },
             "/equipment?low=1",
         ),
+        Event::EtsyOrder => (
+            if one {
+                "A new Etsy order came in".to_string()
+            } else {
+                format!("{n} new Etsy orders came in")
+            },
+            "/shop/orders",
+        ),
+        Event::QuoteAccepted => (
+            if one {
+                "A quote was accepted".to_string()
+            } else {
+                format!("{n} quotes were accepted")
+            },
+            "/shop/orders?view=quotes",
+        ),
+        Event::OrderDue => (
+            if one {
+                "An order is due".to_string()
+            } else {
+                format!("{n} orders are due")
+            },
+            "/shop/orders",
+        ),
+        Event::PaymentLate => (
+            if one {
+                "A payment is late".to_string()
+            } else {
+                format!("{n} payments are late")
+            },
+            "/shop/orders?view=unpaid",
+        ),
+        Event::OrderPaid => (
+            if one {
+                "An order is paid".to_string()
+            } else {
+                format!("{n} orders are paid")
+            },
+            "/shop/orders",
+        ),
+        Event::OrderStatus => (
+            if one {
+                "An order's status changed".to_string()
+            } else {
+                format!("{n} orders' status changed")
+            },
+            "/shop/orders",
+        ),
         Event::BackupFailed => (
             "The automatic backup failed".to_string(),
             "/settings#backups",
@@ -330,6 +403,17 @@ pub fn message(event: Event, items: Vec<Item>) -> Message {
                 },
             ],
         ) => format!("/?location_id={id}"),
+        // One order: open it.
+        (
+            _,
+            [
+                Item {
+                    kind: "order",
+                    id: Some(id),
+                    ..
+                },
+            ],
+        ) => format!("/shop/orders/{id}"),
         _ => path.to_string(),
     };
     Message {

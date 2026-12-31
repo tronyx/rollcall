@@ -6,10 +6,13 @@
 
 ```bash
 cd backend
-cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-cargo test
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo test -p rollcall-connector
 ```
+
+`backend/` is a Cargo workspace of three crates: Rollcall itself, `link` (what Rollcall and the Rollcall Connector share) and `connector` (the [Rollcall Connector](connector.md)). Without `--all` or `--workspace`, `cargo fmt`, `cargo clippy` and `cargo test` cover Rollcall's crate only. `cargo test --workspace` builds the Rollcall Connector with `test-plain`, a tunnel and pairing without TLS that Rollcall's tests turn on, so `cargo test -p rollcall-connector` runs the Rollcall Connector's tests again without it, as the image builds it.
 
 The API tests run on the database that `TEST_DATABASE_URL` names (or `DATABASE_URL` if it isn't set). Each test gets its own fresh database with the migrations applied, so tests never see each other's data:
 
@@ -21,9 +24,11 @@ The API tests run on the database that `TEST_DATABASE_URL` names (or `DATABASE_U
 
 The user needs permission to create databases. The test databases are left behind, so use a throwaway server.
 
-- **API tests** (`backend/tests/api/`) call the real router: a spool's whole life (adding it, weight changes and undo, the dashboard numbers), search and filters, and validation errors. They are one test program, `api`, with a module for each area (`spools.rs`, `prints.rs`, `printers.rs`, `backups.rs`, `auth.rs` and so on) and the helpers they share in `main.rs`. A new test goes next to related tests in the module for its area; `cargo test --test api <name>` runs the ones whose name matches.
+- **API tests** (`backend/tests/api/`) call the real router: a spool's whole life (adding it, weight changes and undo, the dashboard numbers), search and filters, and validation errors. They are one test program, `api`, with a module for each area (`spools.rs`, `prints.rs`, `printers.rs`, `backups.rs`, `auth.rs` and so on) and the Rollcall Connectors they share in `backend/tests/common/mod.rs`. A new test goes next to related tests in the module for its area; `cargo test --test api <name>` runs the ones whose name matches.
+- **Hosted tests** (`backend/tests/hosted/`) are a second test program, `hosted`, for a Rollcall with `ROLLCALL_HOSTED` on. The setting is one for the whole process, so these tests can't live in `api`; they use the same Rollcall Connectors. `cargo test --test hosted` runs them.
 - **Parser tests** run the link parser on saved product pages in `backend/tests/fixtures/`. They never use the network, so a store changing its page can't break the build.
 - **Unit tests** next to the code cover the color and brand tables, the title and text patterns, and the safety check for private addresses.
+- **The tunnel and the Rollcall Connector** (`backend/link`, `backend/connector`) have unit tests next to their code: the tunnel's frames, discovery, the Rollcall Connector's list and what it refuses, its state files, pairing, connecting again after Rollcall restarts, and its page's sign-in and API.
 
 ### 📜 The API's description
 
@@ -78,21 +83,36 @@ E2E_BASE_URL=http://127.0.0.1:8099 E2E_SETUP_CODE=XXXX-XXXX-XXXX npm run e2e
 
 Delete the database file before each run. CI doesn't run this test: it is for checking a larger change to the interface by hand before it is merged.
 
+## 🏠 The Rollcall Connector's page
+
+The Rollcall Connector's page (`connector-ui/`) has its own packages and lock file, and the same checks as the frontend:
+
+```bash
+cd connector-ui
+npm ci
+npm run lint && npm run check && npm test && npm run build
+```
+
+`npm run lint` there is Prettier and ESLint, with no generated API types to check.
+
 ## 🔧 On GitHub
 
 `.github/workflows/tests.yml` runs on every pull request, and on every push to `develop`, `main` and `preview/` branches. Other branches are tested by their pull request's run, and a new commit on a pull request stops the run for the one before it:
 
 | Job | What it checks |
 | --- | --- |
-| Lint | actionlint (with shellcheck) on the workflows, shellcheck on the shell scripts, hadolint on the Dockerfile, `scripts/changelog.py check` on the entries in `changelog.d/`, and markdownlint on the documentation |
-| Backend | The API tests on PostgreSQL 18, SQLite, MariaDB 11.4 and MySQL 8.4, as four jobs side by side, each server keeping its data in memory. The PostgreSQL job also runs rustfmt, clippy and the unit tests. **Backend (Rust)** passes when all four do |
+| Lint | actionlint (with shellcheck) on the workflows, shellcheck on the shell scripts, hadolint on the two Dockerfiles, `scripts/versions.py` for the version numbers, `scripts/changelog.py check` on the entries in `changelog.d/`, and markdownlint on the documentation |
+| Backend | The API tests on PostgreSQL 18, SQLite, MariaDB 11.4 and MySQL 8.4, as four jobs side by side, each server keeping its data in memory. The PostgreSQL job also runs rustfmt, clippy, the unit tests of the whole workspace, and the Rollcall Connector's tests on their own. **Backend (Rust)** passes when all four do |
 | Frontend | The four checks above (not the end-to-end test) |
-| Dependency advisories | `cargo audit` on the backend's crates and `npm audit` on the frontend's packages, for known vulnerabilities. A finding fails the job (for npm, one rated high or critical), on a pull request too; an unmaintained or yanked crate is only listed. No other job waits for it, so it never holds back an image. An advisory with no fix yet, or about code Rollcall doesn't use, gets an `--ignore` for exactly that id in the workflow, with the reason |
+| Rollcall Connector page | The same four checks in `connector-ui/` |
+| Dependency advisories | `cargo audit` on the backend's crates and `npm audit` on the frontend's and the Rollcall Connector page's packages, for known vulnerabilities. A finding fails the job (for npm, one rated high or critical), on a pull request too; an unmaintained or yanked crate is only listed. No other job waits for it, so it never holds back an image. An advisory with no fix yet, or about code Rollcall doesn't use, gets an `--ignore` for exactly that id in the workflow, with the reason |
 | Docker image | Builds the image on `amd64` and `arm64`, starts it next to PostgreSQL 18 and on its own with SQLite, checks the API, the web interface, saving a spool and the health check, and scans it with Trivy |
+| Rollcall Connector image | Builds the Rollcall Connector's image on `amd64` and `arm64`, checks that it is built without `test-plain`, starts it, checks that the setup code and the certificate fingerprint reach its log and that its page answers, and scans it with Trivy |
 | Native build | Builds the static Linux server for x86_64 and aarch64 and packs the downloads. It installs each one as a systemd service with `install.sh`, then checks the API, the `rollcall` command, an upgrade, and uninstalling. The x86_64 download is also installed in Debian 13, Ubuntu 24.04, Rocky Linux 9 and Oracle Linux 9 containers |
 | Native build (FreeBSD) | In a FreeBSD 14 virtual machine: builds the server, runs the API tests on SQLite, and installs and starts the rc.d service. It's slow, so it runs only for a pull request into `main`, a push to `main`, the weekly run and a run started by hand |
 | Still the newest commit | On `develop` and `main` only: whether this run's commit is still the newest on its branch. When a later push has landed, the two publish jobs skip, so an older run that finishes last can't put an older build on the tags |
 | Publish | On `develop` and `main` only: tags the tested images (see [Docker](docker.md)) |
+| Publish the Rollcall Connector's Docker image | On `develop` and `main` only: tags the tested Rollcall Connector images, and signs them with cosign (see [checking the image's signature](connector.md#-checking-the-images-signature)) |
 | Publish the native downloads | On `develop` and `main` only: puts the tested downloads on the `develop-build` or `latest` release (see [Installing without Docker](native-install.md)) |
 
 It also runs each Monday, so a new Rust release or runner image that breaks the build shows up without a push. The Dockerfile's base images are pinned by digest, and Dependabot raises them.

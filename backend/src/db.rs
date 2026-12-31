@@ -189,6 +189,20 @@ async fn ensure_uuidv7(pool: &PgPool) -> Result<()> {
     Ok(())
 }
 
+/// Whether the database undid a statement because another one ran into it
+/// at the same moment: a deadlock (MySQL and MariaDB 1213, PostgreSQL
+/// 40P01) or a serialization failure (40001). The same statement tried
+/// again sees what the other one did.
+pub fn lost_a_race(e: &sqlx::Error) -> bool {
+    let sqlx::Error::Database(db) = e else {
+        return false;
+    };
+    if let Some(my) = db.try_downcast_ref::<sqlx::mysql::MySqlDatabaseError>() {
+        return my.number() == 1213;
+    }
+    matches!(db.code().as_deref(), Some("40001" | "40P01"))
+}
+
 /// The current time, at the microsecond precision all three databases keep.
 pub fn now() -> DateTime<Utc> {
     Utc::now().trunc_subsecs(6)
@@ -1123,6 +1137,45 @@ pub fn ilike(backend: Backend, column: &str, param: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A database error with only an SQLSTATE, as PostgreSQL gives.
+    #[derive(Debug)]
+    struct Coded(&'static str);
+    impl std::fmt::Display for Coded {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str(self.0)
+        }
+    }
+    impl std::error::Error for Coded {}
+    impl sqlx::error::DatabaseError for Coded {
+        fn message(&self) -> &str {
+            self.0
+        }
+        fn code(&self) -> Option<std::borrow::Cow<'_, str>> {
+            Some(self.0.into())
+        }
+        fn as_error(&self) -> &(dyn std::error::Error + Send + Sync + 'static) {
+            self
+        }
+        fn as_error_mut(&mut self) -> &mut (dyn std::error::Error + Send + Sync + 'static) {
+            self
+        }
+        fn into_error(self: Box<Self>) -> Box<dyn std::error::Error + Send + Sync + 'static> {
+            self
+        }
+        fn kind(&self) -> sqlx::error::ErrorKind {
+            sqlx::error::ErrorKind::Other
+        }
+    }
+
+    #[test]
+    fn a_deadlock_or_serialization_failure_is_a_lost_race() {
+        let coded = |c| sqlx::Error::Database(Box::new(Coded(c)));
+        assert!(lost_a_race(&coded("40P01")));
+        assert!(lost_a_race(&coded("40001")));
+        assert!(!lost_a_race(&coded("23505")));
+        assert!(!lost_a_race(&sqlx::Error::RowNotFound));
+    }
 
     #[test]
     fn mysql_gets_question_marks_in_order() {

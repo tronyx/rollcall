@@ -83,6 +83,12 @@ describe('dashboard address', () => {
 		expect(fromParams(new URLSearchParams(q)).filter).toEqual({ no_location: true });
 		expect(filtering({ no_location: true })).toBe(true);
 	});
+	it('keeps exact materials in the address, apart from the families', () => {
+		const q = toParams({ material: 'PLA+,PETG' }, 'default');
+		expect(q).toBe('?material=PLA%2B%2CPETG');
+		expect(fromParams(new URLSearchParams(q)).filter).toEqual({ material: 'PLA+,PETG' });
+		expect(filtering({ material: 'PLA' })).toBe(true);
+	});
 	it('keeps the spools without a price in the address', () => {
 		const q = toParams({ no_price: true }, 'default');
 		expect(q).toBe('?no_price=1');

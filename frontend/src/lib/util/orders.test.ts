@@ -2,20 +2,24 @@ import { describe, expect, it } from 'vitest';
 import {
 	blankOrder,
 	discountTooBig,
-	inView,
+	VIEWS,
 	itemKey,
 	localToday,
+	nextAction,
 	nextStep,
+	orderSteps,
 	otherStep,
 	overdue,
-	pastItems,
 	platesDone,
 	slicedPlates,
 	surchargeOn,
 	surchargeText,
+	rateText,
+	taxChoiceOf,
+	toDraft,
 	totals
 } from './orders.ts';
-import type { Order } from '#lib/api/types.ts';
+import type { Order, OrderStatus } from '#lib/api/types.ts';
 
 describe('orders', () => {
 	it('adds up the items, then discount, shipping and tax', () => {
@@ -96,6 +100,20 @@ describe('orders', () => {
 		expect(overdue({ due_date: null, status: 'confirmed' }, today)).toBe(false);
 	});
 
+	it("isn't late on its due date late in the evening, where UTC is already tomorrow", () => {
+		const zone = process.env.TZ;
+		process.env.TZ = 'America/Los_Angeles';
+		try {
+			// 9 December at 20:00 in Los Angeles is 10 December in UTC.
+			const evening = new Date('2026-12-10T04:00:00Z');
+			expect(overdue({ due_date: '2026-12-09', status: 'printing' }, evening)).toBe(false);
+			expect(overdue({ due_date: '2026-12-08', status: 'printing' }, evening)).toBe(true);
+		} finally {
+			if (zone === undefined) delete process.env.TZ;
+			else process.env.TZ = zone;
+		}
+	});
+
 	it('works out a surcharge', () => {
 		const card = { surcharge_pct: 3, surcharge_flat: 0.3 };
 		expect(surchargeOn(card, 50)).toBe(1.8);
@@ -117,56 +135,6 @@ describe('itemKey', () => {
 		expect(itemKey('Keychain Accessories')).toBe('keychain accessory');
 		expect(itemKey('Glass')).toBe('glass');
 		expect(itemKey('Dragon')).toBe('dragon');
-	});
-});
-
-describe('pastItems', () => {
-	it('lists each item once, with its newest price', () => {
-		const o = (created_at: string, items: [string, number][]) =>
-			({
-				created_at,
-				items: items.map(([description, unit_price]) => ({ description, unit_price }))
-			}) as unknown as Order;
-		expect(
-			pastItems([
-				o('2026-11-01T00:00:00Z', [['Dice tower', 20]]),
-				o('2026-12-01T00:00:00Z', [
-					['Dice towers', 25],
-					['Dragon', 40]
-				])
-			])
-		).toEqual([
-			{ description: 'Dice towers', unit_price: 25 },
-			{ description: 'Dragon', unit_price: 40 }
-		]);
-	});
-});
-
-describe('order tabs', () => {
-	const o = (status: Order['status'], balance: number) => ({ status, balance });
-
-	it('keeps an unpaid order open, whatever else it is', () => {
-		expect(inView(o('shipped', 20), 'open')).toBe(true);
-		expect(inView(o('completed', 0.01), 'open')).toBe(true);
-		expect(inView(o('shipped', 20), 'done')).toBe(false);
-		// Paid, or overpaid: done.
-		expect(inView(o('shipped', 0), 'open')).toBe(false);
-		expect(inView(o('completed', -5), 'done')).toBe(true);
-	});
-
-	it('leaves quotes and cancelled orders where they are, owed or not', () => {
-		expect(inView(o('quote', 50), 'open')).toBe(false);
-		expect(inView(o('quote', 50), 'quotes')).toBe(true);
-		expect(inView(o('cancelled', 50), 'open')).toBe(false);
-		expect(inView(o('cancelled', 50), 'cancelled')).toBe(true);
-	});
-
-	it('shows orders still being made as open, paid or not', () => {
-		expect(inView(o('printing', 0), 'open')).toBe(true);
-		expect(inView(o('pickup', 30), 'open')).toBe(true);
-		expect(inView(o('delivery', 30), 'open')).toBe(true);
-		expect(inView(o('assembling', 0), 'open')).toBe(true);
-		expect(inView(o('printing', 0), 'all')).toBe(true);
 	});
 });
 
@@ -196,5 +164,132 @@ describe('plates', () => {
 		expect(
 			platesDone({ plates: 3, plates_printed: 0, quantity: 1, printed_by_hand: 1 })
 		).toBeNull();
+	});
+});
+
+describe('tax on an order', () => {
+	const calculated = {
+		...toDraft({
+			customer_id: null,
+			address_id: null,
+			billing_address_id: null,
+			status: 'quote',
+			source: null,
+			external_ref: null,
+			currency: 'USD',
+			discount: 0,
+			shipping: 5,
+			tax: 1.9,
+			tax_included: 0,
+			tax_mode: 'rate',
+			tax_details: null,
+			ordered_on: '2026-12-28',
+			due_date: null,
+			delivery_method: 'ship',
+			carrier: null,
+			tracking: null,
+			notes: null,
+			invoice_note: null,
+			version: 3,
+			items: [
+				{ id: 'i1', description: 'Sign', quantity: 2, plates: 1, unit_price: 10, taxable: false }
+			]
+		} as unknown as Order)
+	};
+
+	it('keeps a worked-out tax worked out from the order’s copy, and items’ taxable', () => {
+		expect(calculated.tax_details).toEqual({ mode: 'rate' });
+		expect(calculated.items?.[0].taxable).toBe(false);
+	});
+
+	it('keeps an untaxed order’s reason, and leaves a typed one as it was', () => {
+		const o = {
+			tax_mode: 'untaxed',
+			tax_details: { untaxed_reason: 'resale', untaxed_note: 'On file' }
+		} as unknown as Order;
+		expect(taxChoiceOf(o)).toEqual({
+			mode: 'untaxed',
+			untaxed_reason: 'resale',
+			untaxed_note: 'On file'
+		});
+		expect(taxChoiceOf({ tax_mode: 'manual', tax_details: null } as unknown as Order)).toBeNull();
+	});
+
+	it('limits a discount to the items and shipping while the tax is worked out', () => {
+		const d = { ...calculated, discount: 25 };
+		expect(discountTooBig(d)).toBe(false);
+		d.discount = 25.01;
+		// The typed tax doesn't count: it's worked out again.
+		expect(discountTooBig(d)).toBe(true);
+	});
+
+	it('names a rate with its percent', () => {
+		expect(rateText({ name: 'Austin, TX', total: 8.25 })).toBe('Austin, TX · 8.25%');
+		expect(rateText({ name: 'Quebec', total: 14.975 })).toBe('Quebec · 14.975%');
+	});
+});
+
+describe('the work board', () => {
+	it('has a tab for each stage, then money, then the rest', () => {
+		expect(VIEWS.map((v) => v.label)).toEqual([
+			'To print',
+			'Printing',
+			'To send',
+			'Unpaid',
+			'Quotes',
+			'Shipped and done',
+			'Cancelled',
+			'All',
+			'Archived'
+		]);
+	});
+});
+
+describe('the steps of an order', () => {
+	const steps = (status: OrderStatus, delivery_method: 'ship' | 'pickup' | 'delivery' = 'ship') =>
+		orderSteps({ status, delivery_method }).map((s) => `${s.label}:${s.at}`);
+
+	it('says which are done, which it is at, and what is to come', () => {
+		expect(steps('ready')).toEqual([
+			'Confirmed:done',
+			'Printing:done',
+			'Ready:now',
+			'Shipped:next',
+			'Completed:next'
+		]);
+	});
+
+	it('follows how it reaches the customer', () => {
+		expect(steps('ready', 'pickup')[3]).toBe('Pending pickup:next');
+		expect(steps('delivery', 'delivery')[3]).toMatch(/:now$/);
+		// Moved to pickup by hand, though it ships.
+		expect(steps('pickup')[3]).toBe('Pending pickup:now');
+	});
+
+	it('has a step for a quote or assembling only while it is one', () => {
+		expect(steps('quote')[0]).toBe('Quote:now');
+		expect(steps('assembling')[2]).toBe('Assembling:now');
+		expect(steps('confirmed')).toHaveLength(5);
+	});
+
+	it('ends with every step done, and has none once cancelled', () => {
+		expect(steps('completed').at(-1)).toBe('Completed:done');
+		expect(steps('cancelled')).toEqual([]);
+	});
+});
+
+describe('the action on an order', () => {
+	const at = (status: OrderStatus, pieces: number, printed: number) =>
+		nextAction({ status, delivery_method: 'ship', pieces, printed });
+
+	it('is the next step', () => {
+		expect(at('confirmed', 3, 2)?.label).toBe('Start Printing');
+		// Nothing to print is not everything printed.
+		expect(at('confirmed', 0, 0)?.label).toBe('Start Printing');
+	});
+
+	it('skips printing when everything is printed', () => {
+		expect(at('confirmed', 3, 3)).toEqual({ status: 'ready', label: 'Mark Ready' });
+		expect(at('quote', 3, 3)?.status).toBe('confirmed');
 	});
 });

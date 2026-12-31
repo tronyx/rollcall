@@ -2,6 +2,8 @@
 	import { unsaved } from '#lib/state/unsaved.svelte.ts';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { AiProvider, AiSettings } from '#lib/api/types.ts';
+	import { hosting } from '#lib/state/hosting.svelte.ts';
+	import { HOSTED_ONLY } from '#lib/util/hosted.ts';
 	import { onMount } from 'svelte';
 	import Help from './Help.svelte';
 	const uid = $props.id();
@@ -89,23 +91,30 @@
 		}
 	}
 
-	const choices: { value: AiProvider; title: string; text: string }[] = [
+	const choices = $derived<{ value: AiProvider; title: string; text: string }[]>([
 		{
 			value: 'none',
 			title: 'None',
 			text: 'Links are read by Rollcall’s own parser only. Free, and nothing leaves your server.'
 		},
-		{
-			value: 'local',
-			title: 'OpenAI-compatible (local or hosted)',
-			text: 'Ollama, LM Studio or vLLM on your own server (photos stay on your network), or a hosted GPU such as RunPod.'
-		},
+		// A hosted Rollcall reaches no server on a local network.
+		hosting.hosted
+			? {
+					value: 'local',
+					title: 'OpenAI-compatible',
+					text: `A model server at an internet address, such as a hosted GPU on RunPod. ${HOSTED_ONLY}`
+				}
+			: {
+					value: 'local',
+					title: 'OpenAI-compatible (local or hosted)',
+					text: 'Ollama, LM Studio or vLLM on your own server (photos stay on your network), or a hosted GPU such as RunPod.'
+				},
 		{
 			value: 'claude',
 			title: 'Claude',
 			text: 'Anthropic’s model, with your API key. Usually the most accurate, and billed by Anthropic.'
 		}
-	];
+	]);
 
 	// A saved key is only kept for the provider it was saved with.
 	const keySaved = $derived(!!saved?.api_key_set && provider === saved.provider);
@@ -171,7 +180,7 @@
 						bind:value={url}
 						required
 						inputmode="url"
-						placeholder="http://ollama:11434"
+						placeholder={hosting.hosted ? 'https://ai.example.com' : 'http://ollama:11434'}
 						class="field mt-1 w-full"
 					/>
 				</div>

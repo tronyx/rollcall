@@ -1,4 +1,19 @@
-import type { AmsUnit, PrinterConnection, PrinterLive, PrintSlot, Tray } from '#lib/api/types.ts';
+import type {
+	AmsUnit,
+	ConnectionKind,
+	PrinterConnection,
+	PrinterLive,
+	PrintSlot,
+	Tray
+} from '#lib/api/types.ts';
+
+/** The kinds of printer Rollcall connects to, as the connection form names them. */
+export const CONNECTION_KINDS: { kind: ConnectionKind; label: string }[] = [
+	{ kind: 'bambu', label: 'Bambu Lab' },
+	{ kind: 'moonraker', label: 'Klipper (Moonraker), Snapmaker U1' },
+	{ kind: 'prusalink', label: 'Prusa (PrusaLink)' },
+	{ kind: 'octoprint', label: 'OctoPrint' }
+];
 
 /**
  * The AMS unit a Bambu Lab slot is in and its place there, both from 0:
@@ -78,17 +93,20 @@ export function slotTrays(connection: Pick<PrinterConnection, 'kind' | 'live' | 
 
 /** What the printer is doing: printing (or paused on) a job, or idle. */
 export function activity(l: PrinterLive): { printing: boolean; paused: boolean; text: string } {
-	// Bambu says RUNNING and PAUSE, Klipper printing and paused.
-	const s = l.print_state?.toUpperCase();
-	const paused = s === 'PAUSE' || s === 'PAUSED';
-	const busy = !!s && (paused || ['PREPARE', 'RUNNING', 'PRINTING'].includes(s)) && !!l.job;
+	// The server says whether a print is under way, for every kind of printer.
+	const busy = l.busy;
+	const paused = busy && l.paused;
+	const progress = l.progress != null ? `, ${l.progress}%` : '';
+	const doing = l.job
+		? `${paused ? 'Paused on' : 'Printing'} ${l.job}${progress}`
+		: `${paused ? 'Paused' : 'Printing'}${progress}`;
 	return {
 		printing: busy,
-		paused: busy && paused,
+		paused,
 		text: busy
-			? `${paused ? 'Paused on' : 'Printing'} ${l.job}${l.progress != null ? `, ${l.progress}%` : ''}`
+			? doing
 			: // OctoPrint runs, but has no connection to its printer.
-				s?.startsWith('OFFLINE')
+				l.print_state?.toUpperCase().startsWith('OFFLINE')
 				? 'OctoPrint has no printer'
 				: 'Idle'
 	};

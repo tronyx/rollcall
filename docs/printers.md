@@ -6,7 +6,11 @@
 
 Select **Printers** in the bar at the top for your printers and everything else besides filament.
 
-**Printers** come first. Select **+ Add printer** and give it a name, and optionally the model, nozzle size, how many **filament slots** it has (4 with an AMS, 5 with an MMU, for loading spools when Rollcall isn't connected to it), its **Build volume** in mm (width, depth and height: all three or none, so a [model's page](models.md#-model-library) can say which printers it fits on), and notes. For a printer with a nozzle on each tool (an IDEX printer or a tool changer), **+ Add a nozzle for a second tool** adds one for T1, and so on; the first nozzle is then tool T0's. Pick one as the default. Each printer shows how many items it has. Select a printer to see only its items; **+ Add for** and the printer's name then adds the new item for that printer. Select it again, **All printers**, **× Show all**, or click beside the printer cards to see everything again. Deleting a printer keeps its items, which then count for any printer, and deletes its [tuned settings](filament-care.md#-tuned-settings). Each printer lists the spools loaded in it, and selecting it shows **What's loaded**, slot by slot, where you can load a spool or take one out (see [the shelf and the printers](spools.md#-the-shelf-and-the-printers)).
+**Printers** come first. Select **+ Add printer** and give it a name, and optionally the model, nozzle size, how many **filament slots** it has (4 with an AMS, 5 with an MMU, for loading spools when Rollcall isn't connected to it), its **Build volume** in mm (width, depth and height: all three or none, so a [model's page](models.md#-model-library) can say which printers it fits on), and notes. For a printer with a nozzle on each tool (an IDEX printer or a tool changer), **+ Add a nozzle for a second tool** adds one for T1, and so on; the first nozzle is then tool T0's. Pick one as the default. Each printer shows how many items it has. Select a printer to see only its items; **+ Add for** and the printer's name then adds the new item for that printer. Select it again, **All printers**, **× Show all**, or click beside the printer cards to see everything again. Deleting a printer keeps its items, which then count for any printer, and deletes its [tuned settings](filament-care.md#-tuned-settings). Each printer lists the spools loaded in it, and **View details** on its card shows **What's loaded**, slot by slot, where you can load a spool or take one out (see [the shelf and the printers](spools.md#-the-shelf-and-the-printers)).
+
+A connected printer's card shows what it's doing. While it prints, a ring around its picture fills, and a panel gives the file, how far it got, the layer, the time left and when it will be done. Chips show the nozzle, bed and chamber temperatures, and each filament slot is a spool ring that fills to how much is left, with the slot in use outlined. An idle printer shows how its last print ended, where the printer says, and an offline one is greyed out and says why.
+
+**View details** on a printer's card opens a pop-up with a larger view of it, above its connection and maintenance. While a connected printer prints, a banner gives the print's elapsed time, time left, when it will be done, the layer, the speed and any faults. Around the printer's picture are its temperatures and the filament in use, and below it is every slot, with each AMS unit's humidity and temperature. Units sit side by side, so several one-slot units, such as AMS HT, fill a row. For many Bambu Lab printers and the Snapmaker U1, the pop-up shows the maker's photo of the printer in place of the drawing. To show your own photo there and on the card, add one under **Picture** when you edit the printer (see **Pictures of printers and dryers** below). Select a slot to see its filament, colour and amount left, and the Rollcall spool in it. The pop-up refreshes every 5 seconds while that printer prints, and every 10 otherwise. What a printer doesn't report isn't shown: OctoPrint and Prusa printers don't report layers, and only Bambu Lab printers say which slot is in use.
 
 **Dryers** come after the printers, and are described [below](#-dryers).
 
@@ -19,7 +23,7 @@ Below them are your items:
 
 For an item with a printer, **Where is it?** says whether it's **on the printer now** or **a spare, or just fits it**. The item's card then reads "On X1C now" or "For X1C", and each printer lists what is on it. A nozzle or hotend also has a **Nozzle size**, and a build plate a **Plate surface** such as Textured PEI; both show on the card and with the printer. A nozzle can also say whether it's **Hardened**. When a nozzle that says is on a printer, it sets the printer's nozzle size and **Hardened nozzle**, so the abrasive warning goes by what's fitted; the printer's own checkbox then names that nozzle and can't be changed there. Fitting a brass nozzle in its place turns **Hardened nozzle** off again. Brands are shared with filament, so typing "bambu lab" matches "Bambu Lab".
 
-![The printers and equipment page: a printer with 1 task due, the dryers, a notice that 1 item is running low, and a nozzle marked Running low with 1 left, keep 3 and Used one](images/equipment.png)
+![The printers and equipment page: a printer printing at 64% with 1 task due, a second printing at 23%, a third showing its last print finished, the dryers, a notice that 1 item is running low, and a nozzle marked Running low with 1 left, keep 3 and Used one](images/equipment.png)
 
 Filter the list with the **All**, **Equipment**, and **Accessories** tabs, by brand, and by printer. **Not tied to a printer** shows items for any printer.
 
@@ -28,6 +32,8 @@ When something wears out or you give it away, edit it and tick **Retired**. Reti
 ### 🖼️ Pictures of printers and dryers
 
 Each printer and dryer card shows a picture. Rollcall has its own drawings of many printers and dryers. When you type in **Model**, the list offers the models it has drawings for, such as Bambu Lab, Prusa, Creality, Elegoo, Anycubic, Flashforge, QIDI, Sovol and Snapmaker printers, and Sunlu, Creality, Comgrow, Elegoo, Flashforge, Sovol, Polymaker and eSUN dryers. A model it doesn't know gets a general drawing, by its kind where the name says one, such as IDEX or dry box.
+
+For some printers, the **View details** pop-up shows the maker's own product photo in place of the drawing. The card keeps the drawing. For now, these are the Bambu Lab A1, A1 mini, A2L, H2C, H2D, H2S, H3C, P1S, P2S, P3C, X1 Carbon and X2D, and the Snapmaker U1.
 
 To use your own picture, edit the printer or dryer. Under **Picture**:
 
@@ -61,7 +67,7 @@ For an item that is **on the printer now**, Rollcall counts what it has been thr
 
 ### 🪛 Maintenance
 
-Select a printer to see its **Maintenance** section under the printer's connection. It holds jobs that come round, like "Lubricate the Z rods every 200 h", and a log of what was done.
+Choose **View details** on a printer's card to see its **Maintenance** section, under the printer's connection. It holds jobs that come round, like "Lubricate the Z rods every 200 h", and a log of what was done.
 
 - **+ Add task**: give it a name, and **Every (print hours)**, **Every (days)**, or both. With both it's due at whichever comes first. Print hours are the hours of every print logged for the printer, the same ones [wear](#-wear-and-when-to-replace) counts.
 - Each task reads like "every 200 h or 90 days · 143 h / 40 days since". It counts from the last time it was done, or from when you added it. At 90% of an interval it's **Due soon**, and at the interval it's **Due**. The printer's card then shows "1 task due".

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { flushSync } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Equipment } from '#lib/api/types.ts';
@@ -23,6 +23,14 @@ vi.mock('$app/state', () => ({
 		state: {}
 	}
 }));
+
+HTMLDialogElement.prototype.showModal = function () {
+	this.open = true;
+};
+HTMLDialogElement.prototype.close = function () {
+	this.open = false;
+	this.dispatchEvent(new Event('close'));
+};
 
 const { default: Page } = await import('./+page.svelte');
 
@@ -138,5 +146,104 @@ describe('the equipment page', () => {
 		goTo('/equipment?low=1');
 		await waitFor(() => expect(screen.queryByText('Plenty of wipes')).toBeNull());
 		expect(screen.getByText('Low plate')).toBeTruthy();
+	});
+});
+
+describe('the equipment page polls its printers', () => {
+	const printer = {
+		id: 'p1',
+		name: 'H3C',
+		model: 'Bambu Lab H3C',
+		nozzle_diameter_mm: 0.4,
+		extra_nozzles: [],
+		hardened_nozzle: false,
+		is_default: false,
+		loaded: [],
+		photo_url: null
+	};
+	function connection(printState: string) {
+		return {
+			printer_id: 'p1',
+			kind: 'bambu',
+			enabled: true,
+			host: '192.168.1.20',
+			slots: [],
+			live: {
+				ams: [],
+				faults: [],
+				busy: printState === 'RUNNING',
+				job: 'flexy_ring',
+				last_seen_at: null,
+				message: null,
+				paused: false,
+				print_state: printState,
+				progress: 50,
+				state: 'online',
+				telemetry: {
+					active_slot: null,
+					active_tool: null,
+					bed: null,
+					chamber: null,
+					elapsed_s: null,
+					layer: null,
+					layers: null,
+					nozzles: [],
+					remaining_s: null,
+					speed: null
+				},
+				trays: []
+			}
+		};
+	}
+
+	afterEach(() => vi.useRealTimers());
+
+	it("opens a printer's details in a dialog from its card, not by selecting it", async () => {
+		address.url = new URL('http://rollcall.test/equipment?printer=p1');
+		fakeServer(({ path }) => {
+			if (path === '/printers') return [printer];
+			if (path === '/printer-connections') return [connection('RUNNING')];
+			if (path === '/settings') return { default_currency: 'USD' };
+			return [];
+		});
+		render(Page);
+		const button = await screen.findByRole('button', { name: 'View details of H3C' });
+		// Selected, but its details stay shut.
+		expect(screen.queryByRole('heading', { name: 'H3C', level: 2 })).toBeNull();
+		await fireEvent.click(button);
+		const dialog = screen.getByRole('dialog', { name: 'Printer details' });
+		expect(dialog.contains(screen.getByRole('heading', { name: 'H3C', level: 2 }))).toBe(true);
+		expect(dialog.textContent).toContain('Maintenance');
+		await fireEvent.click(within(dialog).getAllByRole('button', { name: 'Close' })[0]);
+		expect(screen.queryByRole('heading', { name: 'H3C', level: 2 })).toBeNull();
+	});
+
+	it('every 5 s while the printer whose details are open prints, else every 10 s', async () => {
+		vi.useFakeTimers();
+		let state = 'RUNNING';
+		const asked = fakeServer(({ path }) => {
+			if (path === '/printers') return [printer];
+			if (path === '/printer-connections') return [connection(state)];
+			if (path === '/settings') return { default_currency: 'USD' };
+			return [];
+		});
+		const polls = () => asked.filter((a) => a.path === '/printer-connections').length;
+		render(Page);
+		await vi.advanceTimersByTimeAsync(0);
+		await fireEvent.click(screen.getByRole('button', { name: 'View details of H3C' }));
+		const first = polls();
+		expect(first).toBe(1);
+
+		await vi.advanceTimersByTimeAsync(5_000);
+		expect(polls()).toBe(first + 1);
+
+		// It finished: back to every 10 s.
+		state = 'FINISH';
+		await vi.advanceTimersByTimeAsync(5_000);
+		expect(polls()).toBe(first + 2);
+		await vi.advanceTimersByTimeAsync(5_000);
+		expect(polls()).toBe(first + 2);
+		await vi.advanceTimersByTimeAsync(5_000);
+		expect(polls()).toBe(first + 3);
 	});
 });

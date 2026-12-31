@@ -16,14 +16,17 @@ on:
     - cron: "0 6 * * 1"
   workflow_dispatch:
 
-# Every job can only read the repository, except the three that need more:
-# docker and publish (push the image to the GitHub Container Registry; docker
-# also uploads its scan to the Security tab), and rebuild-latest (starts a
-# run).
+# Every job can only read the repository, except the ones that need more:
+# docker and publish, and docker-connector and publish-connector for the Rollcall Connector's
+# image (push the image to the GitHub Container Registry; the docker jobs
+# also upload their scans to the Security tab, and publish-connector signs with
+# the run's identity, id-token), native-release (writes the releases, and
+# attests the Windows installer with that identity), and rebuild-latest
+# (starts a run).
 #
 # Actions from anyone but GitHub are pinned to a commit, not a tag, since a
-# tag can be moved to other code: docker and publish hand them the Docker Hub
-# token. The comment after each pin is its version, which Dependabot reads
+# tag can be moved to other code: the docker and publish jobs hand them the
+# Docker Hub token. The comment after each pin is its version, which Dependabot reads
 # and updates along with the commit.
 #
 # Every checkout has persist-credentials: false, so the workflow's token
@@ -75,6 +78,16 @@ jobs:
         with:
           dockerfile: Dockerfile
           config: .hadolint.yaml
+      - name: Lint the Rollcall Connector's Dockerfile
+        uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
+        with:
+          dockerfile: Dockerfile.connector
+          config: .hadolint.yaml
+      # The Rollcall Connector is released with Rollcall and carries its version, and
+      # the npm lock files repeat their package's (see the script for the
+      # files).
+      - name: Check the versions match
+        run: python3 scripts/versions.py
       # Each file in changelog.d/ is one change's lines for the next
       # release (see changelog.d/README.md). Python comes with the runners.
       - name: Check the changelog entries
@@ -199,17 +212,20 @@ jobs:
           sha256sum -c SHA256SUMS
       - name: Format
         if: matrix.db == 'postgres'
-        run: cargo fmt --check
+        run: cargo fmt --all --check
       - name: Clippy
         if: matrix.db == 'postgres'
-        run: cargo clippy --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
       # Each test makes its own database, about 250 of 80-odd tables, and
       # MySQL's defaults cache 2,000 table definitions and 4,000 open tables.
       # Once they're full, statements are re-prepared as tables are evicted,
       # and now and then one gives up with error 1615 ("Prepared statement
       # needs to be re-prepared"). Both caches can be raised while the
       # server runs; this makes room for every test table.
-      - name: Make room in MySQL's table caches
+      # The databases are kept in memory (--tmpfs above), at most half the
+      # runner's, and a file for each table filled it ("disk is full"). In
+      # one shared file, a test's database takes about 5 MB instead of 12.
+      - name: Make room for the tests' tables in MySQL
         if: matrix.db == 'mysql'
         env:
           DB_ID: ${{ job.services.db.id }}
@@ -217,16 +233,36 @@ jobs:
           docker exec "$DB_ID" mysql -uroot -prollcall --table -e "
             SET GLOBAL table_definition_cache = 32768;
             SET GLOBAL table_open_cache = 32768;
+            SET GLOBAL innodb_file_per_table = OFF;
             SHOW GLOBAL VARIABLES WHERE Variable_name IN
-              ('table_definition_cache', 'table_open_cache');" 2>/dev/null
+              ('table_definition_cache', 'table_open_cache',
+               'innodb_file_per_table');" 2>/dev/null
       # The unit tests (and the OCR ones) don't touch a database, so they
-      # run once, with PostgreSQL; the others run only the API tests.
+      # run once, with PostgreSQL; the others run only the API tests and
+      # the hosted ones (the API with ROLLCALL_HOSTED on, a test program of
+      # its own because the setting is one for the whole process). The
+      # PostgreSQL run takes the workspace's other crates with it (the
+      # tunnel and discovery, in backend/link).
       - name: Test
         id: tests
-        run: cargo test --locked ${{ matrix.db != 'postgres' && '--test api' || '' }}
+        run: cargo test --locked ${{ matrix.db != 'postgres' && '--test api --test hosted' || '--workspace' }}
         env:
           TEST_DATABASE_URL: ${{ matrix.url }}
           OCR_TEST_MODELS: ${{ runner.temp }}/ocr-models
+      # The run above builds the Rollcall Connector with "test-plain", which Rollcall's
+      # tests turn on (backend/Cargo.toml) and Cargo then turns on for the
+      # whole workspace. The image builds it without, so its tests run that
+      # way too, or a test that fails only without the feature would pass.
+      - name: Test the Rollcall Connector on its own
+        if: matrix.db == 'postgres'
+        run: cargo test --locked -p rollcall-connector
+      # How full the tests left the server's disk, to see it coming.
+      - name: Show the database server's disk use
+        if: always() && matrix.db != 'sqlite' && steps.tests.outcome != 'skipped'
+        env:
+          DB_ID: ${{ job.services.db.id }}
+          DATA: ${{ matrix.data }}
+        run: docker exec "$DB_ID" df -h "$DATA"
       # If a MySQL test fails, this prints the cache sizes, how full they got,
       # and the server's log, to show whether error 1615 is back.
       - name: Show the MySQL server's state
@@ -285,10 +321,34 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  # The Rollcall Connector's own page (connector-ui/), which the Rollcall Connector serves:
+  # its own packages and lock file, tested like the frontend.
+  connector-ui:
+    name: Rollcall Connector page (SvelteKit)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: connector-ui
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: connector-ui/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
+
   # Known vulnerabilities in what Rollcall is built from: the crates in
   # backend/Cargo.lock, checked against the RustSec advisory database, and
-  # the npm packages in frontend/package-lock.json. Trivy, in the docker job,
-  # only knows the image's Debian packages.
+  # the npm packages in frontend/package-lock.json and
+  # connector-ui/package-lock.json. Trivy, in the docker job, only knows the
+  # image's Debian packages.
   #
   # It fails on a finding, on a pull request as on the Monday run (which
   # emails whoever last changed the schedule above), so a change that brings
@@ -329,6 +389,10 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: frontend
         run: npm audit --audit-level=high
+      - name: Audit the Rollcall Connector page's npm packages
+        if: ${{ !cancelled() }}
+        working-directory: connector-ui
+        run: npm audit --audit-level=high
 
   docker:
     name: Docker image (${{ matrix.arch }})
@@ -352,11 +416,11 @@ jobs:
       # main, develop, and pushes to preview/<name> branches, whose test
       # image is tagged preview-<name> (see publish). A manual run on a
       # preview branch only tests. github.ref rather than ref_name, so a tag
-      # named preview/... doesn't count.
+      # named main, develop or preview/... doesn't count.
       PUBLISH: >-
         ${{ github.repository == 'tronyx/rollcall'
         && github.event_name != 'pull_request'
-        && (github.ref_name == 'main' || github.ref_name == 'develop'
+        && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'
             || (github.event_name == 'push'
                 && startsWith(github.ref, 'refs/heads/preview/'))) }}
       # GHCR needs nothing but the workflow's own token. Docker Hub is added
@@ -507,7 +571,8 @@ jobs:
       # them listed here and, except for pull requests, in the Security tab;
       # a critical one fails the job, so the image isn't published. Scanned
       # once, then converted, so the report and the check agree. A Trivy
-      # outage only skips the scan.
+      # outage only skips the scan on a run that publishes nothing; a run
+      # that publishes stops, so no unscanned image is published.
       - name: Scan for vulnerabilities
         id: trivy
         continue-on-error: true
@@ -518,7 +583,7 @@ jobs:
           docker run --rm -v "$RUNNER_TEMP:/out" "$TRIVY" convert --format sarif --output /out/trivy.sarif /out/trivy.json
       - name: Upload the scan to the Security tab
         if: github.event_name != 'pull_request' && steps.trivy.outcome == 'success'
-        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: ${{ runner.temp }}/trivy.sarif
           category: trivy-${{ matrix.arch }}
@@ -528,6 +593,11 @@ jobs:
         run: |
           docker run --rm -v "$RUNNER_TEMP:/out" "$TRIVY" convert --quiet --format table \
             --severity CRITICAL --exit-code 1 /out/trivy.json
+      - name: Stop if the scan didn't finish
+        if: env.PUBLISH == 'true' && steps.trivy.outcome != 'success'
+        run: |
+          echo "::error::The vulnerability scan didn't finish, so this image isn't published"
+          exit 1
       # Only reached if every step above passed, so only tested images get one.
       - name: Save the pushed digest for the publish job
         if: env.PUBLISH == 'true'
@@ -541,6 +611,174 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: digest-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  # The Rollcall Connector's image (Dockerfile.connector), built, tested and
+  # scanned like Rollcall's in the docker job above, and pushed by digest
+  # under the same rules for publish-connector to tag and sign.
+  docker-connector:
+    name: Rollcall Connector image (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    permissions:
+      contents: read
+      packages: write
+      security-events: write
+    env:
+      IMAGE: rollcall-connector:ci
+      # The same pin as the docker job; Dependabot can't update it.
+      TRIVY: aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+      # The same rule as the docker job's.
+      PUBLISH: >-
+        ${{ github.repository == 'tronyx/rollcall'
+        && github.event_name != 'pull_request'
+        && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'
+            || (github.event_name == 'push'
+                && startsWith(github.ref, 'refs/heads/preview/'))) }}
+      DOCKERHUB: ${{ secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
+    # Naming the shell adds -o pipefail, which GitHub's default bash lacks.
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The image builds the Rollcall Connector on its own (cargo build -p
+      # rollcall-connector), which leaves out "test-plain": a tunnel and pairing
+      # without TLS, for Rollcall's tests only. This asks Cargo for the same
+      # build's features and fails if that one is among them. Cargo reads
+      # the crates' manifests only; nothing is compiled. The answer is the
+      # same for both architectures, so it's asked once.
+      - name: Check the Rollcall Connector is built without test-plain
+        if: matrix.arch == 'amd64'
+        working-directory: backend
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          features=$(cargo tree --locked -p rollcall-connector -e features,normal,build -i rollcall-connector)
+          echo "$features"
+          if grep -q 'feature "test-plain"' <<<"$features"; then
+            echo "::error::The image's build of rollcall-connector has the test-plain feature"
+            exit 1
+          fi
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - if: env.PUBLISH == 'true' && env.DOCKERHUB == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - if: env.PUBLISH == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      # As in the docker job: loaded into Docker as $IMAGE, and (when
+      # publishing) pushed by digest, with no cache.
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Dockerfile.connector
+          pull: true
+          no-cache: true
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.url=https://rollcallapp.dev
+            org.opencontainers.image.documentation=https://docs.rollcallapp.dev/
+          outputs: |
+            type=docker,name=${{ env.IMAGE }}
+            type=image,"name=${{ env.DOCKERHUB == 'true' && 'tronyx/rollcall-connector,' || '' }}ghcr.io/tronyx/rollcall-connector",push-by-digest=true,name-canonical=true,push=${{ env.PUBLISH }}
+      # Starts the image like a new install, with a new volume, and checks
+      # that it writes its setup code and certificate's fingerprint to the
+      # log, serves its page and API over HTTPS, runs as its own user and
+      # keeps its files in the volume across a restart.
+      - name: Run the image like a user
+        run: |
+          fingerprint() { docker logs connector 2>&1 | grep -oE 'certificate fingerprint ([0-9A-F]{2}:){31}[0-9A-F]{2}' | tail -1; }
+          up() { for _ in $(seq 60); do curl -fsSk https://localhost:8443/api/session && break; sleep 1; done; echo; }
+          docker volume create connector-data
+          # With the limits docker/connector/compose.yml sets.
+          docker run -d --name connector --cap-drop ALL --security-opt no-new-privileges --read-only \
+            -p 8443:8443 -v connector-data:/data "$IMAGE"
+          up
+          log=$(docker logs connector 2>&1)
+          grep -qE 'setup code [2-9A-Z]{4}-[2-9A-Z]{4}-[2-9A-Z]{4}' <<<"$log"
+          first=$(fingerprint)
+          test -n "$first"
+          # Each answer is read whole before it's searched: grep -q stops at
+          # the first match, which could cut curl off mid-answer.
+          body=$(curl -fsSk https://localhost:8443/api/session)
+          grep -q '"setup_needed":true' <<<"$body"
+          test "$(curl -sk -o /dev/null -w '%{http_code}' https://localhost:8443/api/state)" = "401"
+          body=$(curl -fsSk https://localhost:8443/)
+          grep -q '<title>Rollcall Connector</title>' <<<"$body"
+          # Not root: the image's own user, which owns what it wrote.
+          docker exec connector grep -Eq '^Uid:[[:space:]]+10001[[:space:]]+10001[[:space:]]' /proc/1/status
+          for f in state.json tls/cert.pem tls/key.pem; do
+            test "$(docker exec connector stat -c %u:%g "/data/$f")" = 10001:10001
+          done
+          test "$(docker exec connector stat -c %a /data/tls/key.pem)" = 600
+          # Stops cleanly when Docker asks, and keeps its certificate.
+          docker stop connector
+          test "$(docker inspect -f '{{.State.ExitCode}}' connector)" = 0
+          docker start connector
+          up
+          test "$(fingerprint)" = "$first"
+      # The setup code is blanked out: the log of a public repository's run
+      # is public, and the code is a secret wherever it is written.
+      - name: Rollcall Connector log
+        if: always()
+        run: |
+          docker logs connector 2>&1 | tail -50 \
+            | sed -E 's/(setup code )[2-9A-Z]{4}-[2-9A-Z]{4}-[2-9A-Z]{4}/\1XXXX-XXXX-XXXX/' || true
+      # As in the docker job, filed under a category of its own.
+      - name: Scan for vulnerabilities
+        id: trivy
+        continue-on-error: true
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$RUNNER_TEMP:/out" "$TRIVY" \
+            image --scanners vuln --ignore-unfixed --format json --output /out/trivy.json "$IMAGE"
+          docker run --rm -v "$RUNNER_TEMP:/out" "$TRIVY" convert --scanners vuln --format table /out/trivy.json
+          docker run --rm -v "$RUNNER_TEMP:/out" "$TRIVY" convert --format sarif --output /out/trivy.sarif /out/trivy.json
+      - name: Upload the scan to the Security tab
+        if: github.event_name != 'pull_request' && steps.trivy.outcome == 'success'
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: ${{ runner.temp }}/trivy.sarif
+          category: trivy-connector-${{ matrix.arch }}
+      - name: Fail on fixable critical vulnerabilities
+        if: steps.trivy.outcome == 'success'
+        run: |
+          docker run --rm -v "$RUNNER_TEMP:/out" "$TRIVY" convert --quiet --format table \
+            --severity CRITICAL --exit-code 1 /out/trivy.json
+      - name: Stop if the scan didn't finish
+        if: env.PUBLISH == 'true' && steps.trivy.outcome != 'success'
+        run: |
+          echo "::error::The vulnerability scan didn't finish, so this image isn't published"
+          exit 1
+      - name: Save the pushed digest for the publish-connector job
+        if: env.PUBLISH == 'true'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          test -n "$DIGEST" || { echo "::error::The build reported no digest"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/digests"
+          touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
+      - if: env.PUBLISH == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: connector-digest-${{ matrix.arch }}
           path: ${{ runner.temp }}/digests/*
           if-no-files-found: error
           retention-days: 1
@@ -687,7 +925,7 @@ jobs:
           npm ci --no-audit --no-fund
           ROLLCALL_BUILD_BASE=/__rollcall_base__ npm run build
       - name: Build, test and install on FreeBSD
-        uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1.6.0
+        uses: vmactions/freebsd-vm@6039daf7922cbb2e6f15e364505b13e777a06c45 # v1.6.2
         env:
           ROLLCALL_COMMIT: ${{ github.sha }}
           ROLLCALL_BRANCH: ${{ github.ref_name }}
@@ -706,7 +944,7 @@ jobs:
             export CARGO_TARGET_DIR=/root/target CARGO_INCREMENTAL=0
             (cd backend && cargo build --release --locked)
             # Without debug info the test build is smaller and links faster.
-            (cd backend && CARGO_PROFILE_DEV_DEBUG=0 TEST_DATABASE_URL=sqlite: cargo test --locked --test api)
+            (cd backend && CARGO_PROFILE_DEV_DEBUG=0 TEST_DATABASE_URL=sqlite: cargo test --locked --test api --test hosted)
             scripts/package-native.sh /root/target/release/rollcall frontend/build "$NAME" dist
             cd /tmp && tar -xzf "$REPO/dist/$NAME.tar.gz" && cd "$NAME"
             ./install.sh
@@ -727,6 +965,81 @@ jobs:
           path: dist/${{ env.NAME }}.tar.gz
           if-no-files-found: error
 
+  # The Rollcall Connector as an app for Windows (backend/connector-tray): its
+  # tests, which Linux can only run in part, and its installer, which is
+  # installed, started, updated and uninstalled. Neither is signed.
+  # native-release publishes the installer that was tested here.
+  connector-windows:
+    name: Rollcall Connector for Windows
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      # Without debug info the test build is smaller and links faster.
+      CARGO_PROFILE_DEV_DEBUG: 0
+      # The C runtime goes into the program: Windows itself doesn't have it.
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: connector-ui/package-lock.json
+      - name: Build its page
+        working-directory: connector-ui
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            backend/target
+          key: cargo-connector-windows-${{ hashFiles('backend/Cargo.lock') }}
+          restore-keys: cargo-connector-windows-
+      - name: Lint
+        working-directory: backend
+        run: cargo clippy --locked -p rollcall-connector-tray --all-targets -- -D warnings
+      - name: Test
+        working-directory: backend
+        run: cargo test --locked -p rollcall-connector -p rollcall-connector-tray -p rollcall-link
+      - name: Build the app
+        working-directory: backend
+        run: |
+          cargo build --release --locked -p rollcall-connector-tray
+          if grep -aqi 'vcruntime140' target/release/rollcall-connector-tray.exe; then
+            echo "::error::The app needs a C runtime that Windows doesn't have"
+            exit 1
+          fi
+      # Inno Setup comes with GitHub's Windows runners.
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $version = (Select-String '^version = "(.+)"' backend\Cargo.toml | Select-Object -First 1).Matches.Groups[1].Value
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DVersion=$version" `
+            "/DProgram=backend\target\release\rollcall-connector-tray.exe" packaging\windows\connector.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Install, start, update and uninstall it
+        shell: pwsh
+        run: .github\scripts\test-windows-installer.ps1 dist\RollcallConnector-Setup-x86_64.exe
+      # "native-", so native-release fetches it with the other downloads.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-connector-windows-x86_64
+          path: dist/RollcallConnector-Setup-x86_64.exe
+          if-no-files-found: error
+
   # Whether this run's commit is still the newest on its branch. Two quick
   # pushes run side by side, and the older one can finish last: publishing
   # it then would put the older build back on "develop" (or "latest", or a
@@ -738,7 +1051,7 @@ jobs:
     if: >-
       github.repository == 'tronyx/rollcall'
       && github.event_name != 'pull_request'
-      && (github.ref_name == 'main' || github.ref_name == 'develop'
+      && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'
           || (github.event_name == 'push'
               && startsWith(github.ref, 'refs/heads/preview/')))
     runs-on: ubuntu-latest
@@ -785,7 +1098,7 @@ jobs:
       needs.newest.outputs.current == 'true'
       && github.repository == 'tronyx/rollcall'
       && github.event_name != 'pull_request'
-      && (github.ref_name == 'main' || github.ref_name == 'develop'
+      && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'
           || (github.event_name == 'push'
               && startsWith(github.ref, 'refs/heads/preview/')))
     runs-on: ubuntu-latest
@@ -875,6 +1188,140 @@ jobs:
             docker buildx imagetools inspect "$repo:$TAG"
           done
 
+  # Publishes the tested Rollcall Connector images like publish does Rollcall's, as
+  # ghcr.io/tronyx/rollcall-connector and tronyx/rollcall-connector with the same
+  # tags, then signs each registry's image with cosign. The signature is
+  # keyless: it is made with this run's GitHub identity (id-token: write),
+  # which names this workflow and branch, and is recorded in Sigstore's
+  # public log. Anyone can check it, for example:
+  #
+  #   cosign verify ghcr.io/tronyx/rollcall-connector:develop \
+  #     --certificate-identity https://github.com/tronyx/rollcall/.github/workflows/tests.yml@refs/heads/develop \
+  #     --certificate-oidc-issuer https://token.actions.githubusercontent.com
+  #
+  # The first push makes the GHCR package, which GitHub makes private: make
+  # it public in its settings, and give tronyx/rollcall the Admin role
+  # under Manage Actions access for preview-cleanup.yml. Docker Hub needs
+  # the tronyx/rollcall-connector repository to exist.
+  publish-connector:
+    name: Publish the Rollcall Connector's Docker image
+    needs: [lint, connector-ui, docker-connector, newest]
+    if: >-
+      needs.newest.outputs.current == 'true'
+      && github.repository == 'tronyx/rollcall'
+      && github.event_name != 'pull_request'
+      && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'
+          || (github.event_name == 'push'
+              && startsWith(github.ref, 'refs/heads/preview/')))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    concurrency:
+      group: publish-connector-${{ github.ref_name }}
+      cancel-in-progress: false
+    env:
+      DOCKERHUB: ${{ secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: backend/Cargo.toml
+          sparse-checkout-cone-mode: false
+      # Rollcall's version, which the Rollcall Connector's is kept equal to (the lint
+      # job checks it).
+      - name: Read the version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' backend/Cargo.toml | head -n 1)
+          test -n "$version" || { echo "::error::No version in backend/Cargo.toml"; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: connector-digest-*
+          path: ${{ runner.temp }}/digests
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - if: env.DOCKERHUB == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      # The tag is worked out and checked as in publish. Each registry's
+      # index is signed by its digest, which the signature then covers,
+      # rather than by a tag that can be moved.
+      - name: Tag and sign the tested images
+        working-directory: ${{ runner.temp }}/digests
+        env:
+          BRANCH: ${{ github.ref_name }}
+          SOURCE: https://github.com/${{ github.repository }}
+          REVISION: ${{ github.sha }}
+        run: |
+          case "$BRANCH" in
+            main) TAG=latest ;;
+            develop) TAG=develop ;;
+            preview/*)
+              name=${BRANCH#preview/}
+              if [[ ! "$name" =~ ^[A-Za-z0-9._-]+$ ]]; then
+                echo "::error::Preview branch name '$name' may only use letters, digits, '.', '_' and '-'"
+                exit 1
+              fi
+              TAG="preview-$name"
+              if [ "${#TAG}" -gt 128 ]; then
+                echo "::error::Image tag '$TAG' is longer than Docker's 128 characters"
+                exit 1
+              fi
+              ;;
+            *) echo "::error::No image tag for branch '$BRANCH'"; exit 1 ;;
+          esac
+          echo "Tagging $TAG"
+          digests=(*)
+          test "${#digests[@]}" -eq 2 || { echo "::error::Expected 2 digests, got: ${digests[*]}"; exit 1; }
+          repos=(ghcr.io/tronyx/rollcall-connector)
+          if [ "$DOCKERHUB" = true ]; then repos+=(tronyx/rollcall-connector); fi
+          for repo in "${repos[@]}"; do
+            tags=(-t "$repo:$TAG")
+            # A release is also tagged with its version, so it can be pinned.
+            if [ "$TAG" = latest ]; then tags+=(-t "$repo:$VERSION"); fi
+            # What the tag names now, to go back to if signing fails.
+            previous=$(docker buildx imagetools inspect "$repo:$TAG" --format '{{json .Manifest}}' 2>/dev/null | jq -r '.digest // empty' || true)
+            docker buildx imagetools create "${tags[@]}" \
+              --annotation "index:org.opencontainers.image.title=rollcall-connector" \
+              --annotation "index:org.opencontainers.image.description=Rollcall Connector: reaches the 3D printers on your own network for Rollcall." \
+              --annotation "index:org.opencontainers.image.source=$SOURCE" \
+              --annotation "index:org.opencontainers.image.url=https://rollcallapp.dev" \
+              --annotation "index:org.opencontainers.image.documentation=https://docs.rollcallapp.dev/" \
+              --annotation "index:org.opencontainers.image.revision=$REVISION" \
+              --annotation "index:org.opencontainers.image.licenses=AGPL-3.0-or-later" \
+              --annotation "index:org.opencontainers.image.version=$VERSION" \
+              "${digests[@]/#/$repo@sha256:}"
+            docker buildx imagetools inspect "$repo:$TAG"
+            index=$(docker buildx imagetools inspect "$repo:$TAG" --format '{{json .Manifest}}' | jq -r .digest)
+            [[ "$index" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::No index digest for $repo:$TAG"; exit 1; }
+            echo "Signing $repo@$index"
+            # Once more after a pause if Sigstore doesn't answer. If it still
+            # doesn't, the tag goes back to the image it named before, which
+            # was signed, so no one pulls an unsigned image by its tag.
+            if ! { cosign sign --yes "$repo@$index" || { sleep 30; cosign sign --yes "$repo@$index"; }; }; then
+              if [[ "$previous" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+                docker buildx imagetools create -t "$repo:$TAG" "$repo@$previous"
+                echo "::error::Signing failed; $repo:$TAG is back on $previous"
+              else
+                echo "::error::Signing failed and $repo:$TAG had no earlier image to go back to"
+              fi
+              exit 1
+            fi
+          done
+
   # Puts the tested native downloads on GitHub Releases, like the image tags:
   # main on the "latest" release, develop on the "develop-build" prerelease.
   # Both are replaced on every push, so their links always give the newest
@@ -884,9 +1331,14 @@ jobs:
   # main also gets a release for its version, "v0.1.0", made once from the
   # first build of that version with its CHANGELOG section as the notes, and
   # left alone after that. A 0.x version is marked as a prerelease (beta).
+  #
+  # The Rollcall Connector's installer for Windows goes with them. It isn't
+  # signed, so GitHub keeps a record that it came from this workflow, which
+  #   gh attestation verify RollcallConnector-Setup-x86_64.exe --repo tronyx/rollcall
+  # checks.
   native-release:
     name: Publish the native downloads
-    needs: [lint, backend, frontend, docker, native, native-freebsd, newest]
+    needs: [lint, backend, frontend, docker, native, native-freebsd, connector-ui, connector-windows, newest]
     # FreeBSD may be skipped on develop (see native-freebsd), which would
     # skip this job too without !cancelled(); so each job it needs is checked.
     if: >-
@@ -896,16 +1348,21 @@ jobs:
       && needs.frontend.result == 'success'
       && needs.docker.result == 'success'
       && needs.native.result == 'success'
+      && needs.connector-ui.result == 'success'
+      && needs.connector-windows.result == 'success'
       && (needs.native-freebsd.result == 'success'
           || (needs.native-freebsd.result == 'skipped' && github.ref_name == 'develop'))
       && needs.newest.result == 'success'
       && needs.newest.outputs.current == 'true'
       && github.repository == 'tronyx/rollcall'
       && github.event_name != 'pull_request'
-      && (github.ref_name == 'main' || github.ref_name == 'develop')
+      && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      # For the installer's attestation.
+      id-token: write
+      attestations: write
     concurrency:
       group: native-release-${{ github.ref_name }}
       cancel-in-progress: false
@@ -929,11 +1386,17 @@ jobs:
           pattern: native-*
           path: dist
           merge-multiple: true
+      - name: Attest the installer
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/*.exe
       - name: Publish
         working-directory: dist
         run: |
-          sha256sum -- *.tar.gz | tee SHA256SUMS
+          sha256sum -- *.tar.gz *.exe | tee SHA256SUMS
           notes="Built from $BRANCH at ${SHA:0:7} on $(date -u +%Y-%m-%d). Install it with the guide: https://docs.rollcallapp.dev/native-install/"
+          connector="RollcallConnector-Setup-x86_64.exe is the [Rollcall Connector](https://docs.rollcallapp.dev/connector/) for Windows. This app isn't signed, so Windows warns you when you open it."
+          notes+=$'\n\n'"$connector"
           if gh release view "$TAG" >/dev/null 2>&1; then
             # Move the tag to this commit, then replace the files.
             gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$TAG" -f sha="$SHA" -F force=true >/dev/null
@@ -944,11 +1407,11 @@ jobs:
             gh release create "$TAG" --target "$SHA" "${flags[@]}" \
               --title "Rollcall ($BRANCH)" --notes "$notes"
           fi
-          gh release upload "$TAG" --clobber -- *.tar.gz SHA256SUMS
+          gh release upload "$TAG" --clobber -- *.tar.gz *.exe SHA256SUMS
           # A build without FreeBSD (develop, see native-freebsd) takes down
           # the one from an earlier build, so no download is older than the rest.
           for old in $(gh release view "$TAG" --json assets -q '.assets[].name'); do
-            case "$old" in *.tar.gz) test -e "$old" || gh release delete-asset "$TAG" "$old" --yes ;; esac
+            case "$old" in *.tar.gz | *.exe) test -e "$old" || gh release delete-asset "$TAG" "$old" --yes ;; esac
           done
       - name: Publish the version
         if: github.ref_name == 'main'
@@ -969,11 +1432,12 @@ jobs:
           image="ghcr.io/$GH_REPO:$version"
           printf '\nDocker: %s. Native downloads are below; see the [install guide](https://docs.rollcallapp.dev/native-install/).\n' \
             "\`$image\`" >> notes.md
+          printf '\n%s\n' "RollcallConnector-Setup-x86_64.exe is the [Rollcall Connector](https://docs.rollcallapp.dev/connector/) for Windows. This app isn't signed, so Windows warns you when you open it." >> notes.md
           flags=(--latest=false)
           title="Rollcall $version"
           case "$version" in 0.*) flags+=(--prerelease); title="$title (beta)" ;; esac
           gh release create "v$version" --target "$SHA" "${flags[@]}" \
-            --title "$title" --notes-file notes.md -- *.tar.gz SHA256SUMS
+            --title "$title" --notes-file notes.md -- *.tar.gz *.exe SHA256SUMS
 
   # The weekly run only tests and rebuilds develop. Once all of it has passed,
   # this starts the workflow on main, from main's own copy of this file,

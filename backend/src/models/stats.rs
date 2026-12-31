@@ -21,6 +21,10 @@ pub struct InventoryStats {
     /// Of `remaining_kg`, what is on those spools.
     #[sqlx(try_from = "crate::db::Dec")]
     pub shared_remaining_kg: Decimal,
+    /// The same spools and weight by material, in the order of its code.
+    /// A material with nothing in stock isn't in it.
+    #[sqlx(skip)]
+    pub by_material: Vec<MaterialStock>,
     /// What the filament left on your own spools in stock is worth, from
     /// what you paid: one amount per currency, largest first. Spools
     /// without a price aren't in it. Where there are exchange rates, spools
@@ -40,6 +44,23 @@ pub struct InventoryStats {
     /// Your spools in stock without a price, so not in `value_left`.
     #[sqlx(skip)]
     pub unpriced_spools: i64,
+}
+
+/// The spools in stock of one material, and what is left on them.
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+pub struct MaterialStock {
+    /// The material's code, such as `PLA+`.
+    pub material: String,
+    /// Spools in stock, each roll of an entry counted.
+    pub spools: i64,
+    #[sqlx(try_from = "crate::db::Dec")]
+    pub remaining_g: Decimal,
+    /// Of `spools`, the ones that are someone else's, in a location shared
+    /// with you.
+    pub shared_spools: i64,
+    /// Of `remaining_g`, what is on those spools.
+    #[sqlx(try_from = "crate::db::Dec")]
+    pub shared_remaining_g: Decimal,
 }
 
 /// An amount of money in one currency.

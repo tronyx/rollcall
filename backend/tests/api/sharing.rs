@@ -587,6 +587,81 @@ async fn a_viewer_gets_no_prices_and_stats_tell_shared_from_own() {
     assert_eq!(stats["shared_remaining_kg"], 0.0);
 }
 
+/// The counts and weights by material cover the same spools as the totals:
+/// every roll of an entry, shared spools too, nothing empty or archived.
+#[tokio::test]
+async fn stats_by_material_add_up_to_the_totals() {
+    let pool = test_db().await;
+    let (alice, _) = as_user(&pool, "alice").await;
+    let (bob, _) = as_user(&pool, "bob").await;
+    let (_, shelf) = call(&alice, Method::POST, "/locations/shelf", None).await;
+    let shelf = shelf["id"].as_str().unwrap().to_string();
+    let (status, _) = call(
+        &alice,
+        Method::PUT,
+        &format!("/locations/{shelf}/shares"),
+        Some(json!({ "username": "bob", "access": "view" })),
+    )
+    .await;
+    assert!(status.is_success());
+
+    let of = |material: &str, weight: f64| {
+        let mut s = new_spool(material, "#112233", weight);
+        s["filament"]["material_code"] = json!(material);
+        s
+    };
+    // Alice shares one PLA and one TPU.
+    for material in ["PLA", "TPU"] {
+        let mut s = of(material, 400.25);
+        s["location_id"] = json!(shelf);
+        let (status, s) = call(&alice, Method::POST, "/spools", Some(s)).await;
+        assert_eq!(status, StatusCode::CREATED, "{s}");
+    }
+    // Bob: two PLA entries (one of three rolls, one roll used up), a PLA+,
+    // and an empty and an archived spool that count nowhere.
+    let mut several = of("PLA", 1700.5);
+    several["initial_weight_g"] = json!(3000);
+    several["spool_count"] = json!(3);
+    for s in [several, of("PLA", 333.33), of("PLA+", 1000.0)] {
+        let (status, s) = call(&bob, Method::POST, "/spools", Some(s)).await;
+        assert_eq!(status, StatusCode::CREATED, "{s}");
+    }
+    for status in ["empty", "archived"] {
+        let (code, s) = call(&bob, Method::POST, "/spools", Some(of("ABS", 500.0))).await;
+        assert_eq!(code, StatusCode::CREATED, "{s}");
+        let (code, s) = call(
+            &bob,
+            Method::PUT,
+            &format!("/spools/{}", s["id"].as_str().unwrap()),
+            Some(json!({
+                "filament_id": s["filament_id"], "status": status,
+                "initial_weight_g": 1000, "tare_weight_g": 250, "currency": "USD"
+            })),
+        )
+        .await;
+        assert_eq!(code, StatusCode::OK, "{s}");
+        assert_eq!(s["status"], status);
+    }
+
+    let (_, stats) = call(&bob, Method::GET, "/stats", None).await;
+    assert_eq!(
+        stats["by_material"],
+        json!([
+            { "material": "PLA", "spools": 4, "remaining_g": 2434.08,
+              "shared_spools": 1, "shared_remaining_g": 400.25 },
+            { "material": "PLA+", "spools": 1, "remaining_g": 1000.0,
+              "shared_spools": 0, "shared_remaining_g": 0.0 },
+            { "material": "TPU", "spools": 1, "remaining_g": 400.25,
+              "shared_spools": 1, "shared_remaining_g": 400.25 },
+        ]),
+        "{stats}"
+    );
+    assert_eq!(stats["spools_in_stock"], 6);
+    assert_eq!(stats["shared_spools_in_stock"], 2);
+    assert_eq!(stats["remaining_kg"], 3.83);
+    assert_eq!(stats["shared_remaining_kg"], 0.8);
+}
+
 /// Several shares at different levels: each spool is judged by the share on
 /// its own location, whichever was made first.
 #[tokio::test]

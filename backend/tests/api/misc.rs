@@ -29,6 +29,7 @@ async fn serves_frontend_with_spa_fallback() {
             base_path: base.to_string(),
             public_url: None,
             update_check: false,
+            hosted: false,
             exchange_rates_url: rollcall::repo::rates::DEFAULT_URL.into(),
             frame_ancestors: rollcall::config::DEFAULT_FRAME_ANCESTORS.into(),
             scraper: ScraperConfig::default(),
@@ -44,6 +45,7 @@ async fn serves_frontend_with_spa_fallback() {
             },
             ocr: Default::default(),
         };
+        let connectors = rollcall::connectors::Tunnels::new();
         let state = AppState {
             pool: pool.clone(),
             scraper: Arc::new(test_scraper()),
@@ -52,11 +54,17 @@ async fn serves_frontend_with_spa_fallback() {
             library: Arc::new(config.library_dir.clone()),
             catalog: test_catalog(),
             events: Default::default(),
-            printers: rollcall::connect::Connections::new(pool.clone(), Default::default()),
+            printers: rollcall::connect::Connections::new(
+                pool.clone(),
+                Default::default(),
+                connectors.clone(),
+            ),
             notify: rollcall::notify::Notifier::new(pool.clone(), None),
             logging: rollcall::logging::Logging::detached(Default::default()),
             setup_code: None,
             rates: rollcall::repo::rates::Fetcher::new("http://127.0.0.1:9/no-rates-in-tests"),
+            discovery: Arc::new(rollcall::discover::Discovery::fixed(Default::default())),
+            connectors,
         };
         let web = rollcall::web::WebApp::load(&dir, base).unwrap();
         let app = routes::router(state, &config, Some(web));
@@ -241,7 +249,9 @@ async fn metrics_for_prometheus() {
         &app,
         Method::PUT,
         &format!("/printers/{pid}/connection"),
-        Some(json!({ "kind": "moonraker", "host": "192.0.2.1", "enabled": true })),
+        Some(
+            json!({ "connector_id": null, "kind": "moonraker", "host": "192.0.2.1", "enabled": true }),
+        ),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{c}");
@@ -714,6 +724,15 @@ async fn about_this_rollcall() {
     let software = details["software"].as_array().unwrap();
     assert_eq!(software[0]["name"], "Rust");
     assert!(software.iter().any(|c| c["name"] == "axum"), "{about}");
+}
+
+#[tokio::test]
+async fn about_says_not_hosted() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let (status, about) = call(&app, Method::GET, "/about", None).await;
+    assert_eq!(status, StatusCode::OK, "{about}");
+    assert_eq!(about["hosted"], false, "{about}");
 }
 
 #[tokio::test]
@@ -1652,4 +1671,21 @@ async fn the_servers_time() {
     let at = chrono::DateTime::parse_from_rfc3339(now).unwrap();
     let slack = chrono::Duration::milliseconds(1);
     assert!(at >= before - slack && at <= after + slack, "{now}");
+}
+
+/// The pages learn whether Rollcall is hosted with who is signed in, so
+/// they never show what a hosted one can't do. Nobody signed out is told.
+#[tokio::test]
+async fn the_auth_status_says_not_hosted_to_a_signed_in_account() {
+    let pool = test_db().await;
+    let (bob, _) = as_user(&pool, "bob").await;
+    let (status, body) = call(&bob, Method::GET, "/auth/status", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["user"]["username"], "bob", "{body}");
+    assert_eq!(body["hosted"], false, "{body}");
+    let anonymous = routes::api(state(pool));
+    let (status, _, body) = send(&anonymous, Method::GET, "/auth/status", None, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body["user"].is_null(), "{body}");
+    assert!(body["hosted"].is_null(), "{body}");
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import MultiSelect from '#lib/components/MultiSelect.svelte';
 	import PageTitle from '#lib/components/PageTitle.svelte';
 	import { replaceState } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -11,16 +12,44 @@
 	import PrintCard from '#lib/components/prints/PrintCard.svelte';
 	import ProjectPanel from '#lib/components/prints/ProjectPanel.svelte';
 	import SlicerScriptHelp from '#lib/components/prints/SlicerScriptHelp.svelte';
+	import PrintSuggestionNote from '#lib/components/shop/PrintSuggestionNote.svelte';
+	import { api } from '#lib/api/client.ts';
+	import type { PrintSuggestion } from '#lib/api/types.ts';
+	import { prefs } from '#lib/state/prefs.svelte.ts';
 	import { onLiveChange } from '#lib/state/live.ts';
-	import { PrintsView } from '#lib/state/printsView.svelte.ts';
+	import { loadPrinters, printerList } from '#lib/state/printers.svelte.ts';
+	import { NO_PRINTER, PrintsView } from '#lib/state/printsView.svelte.ts';
 
 	// The prints, what they are shown with, and what the cards do to them.
-	// Which project shows is in the address, so Stats can link to it.
+	// Which project and printers show is in the address, so Stats can link
+	// to it and a reload keeps them.
 	const view = new PrintsView({
 		onlyPending: page.url.searchParams.has('pending'),
-		projectId: page.url.searchParams.get('project') ?? ''
+		projectId: page.url.searchParams.get('project') ?? '',
+		printers: page.url.searchParams.get('printer') ?? ''
 	});
 	const project = $derived(view.project);
+	// "No printer" holds the prints logged by hand, from a file, or on a
+	// printer since removed.
+	const printerChoices = $derived([
+		{ value: NO_PRINTER, label: 'No printer' },
+		...printerList.printers.map((p) => ({ value: p.id, label: p.name }))
+	]);
+
+	// Finished prints that look made for open orders, with the Shop on. Kept
+	// as loaded while you count or mark them, so each keeps its undo.
+	let suggestions = $state<PrintSuggestion[]>([]);
+	const suggestionOf = $derived(new Map(suggestions.map((s) => [s.print_id, s])));
+	function loadSuggestions() {
+		if (!prefs.orders) return;
+		api
+			.printSuggestions()
+			.then((s) => (suggestions = s))
+			.catch(() => {});
+	}
+	$effect(() => {
+		if (prefs.orders) loadSuggestions();
+	});
 
 	let fileInput = $state<HTMLInputElement>();
 	let loggingByHand = $state(false);
@@ -28,19 +57,33 @@
 
 	onMount(() => {
 		view.load();
+		void loadPrinters();
 		return onLiveChange(
 			['prints', 'spools', 'filaments', 'slicer-profiles', 'projects', 'models'],
 			() => view.load()
 		);
 	});
 
-	function showProject(id: string) {
+	/** Puts one filter in the address, or takes it out, so a reload or a link keeps it. */
+	function remember(key: string, value: string) {
 		const params = new URLSearchParams(page.url.search);
-		if (id) params.set('project', id);
-		else params.delete('project');
+		if (value) params.set(key, value);
+		else params.delete(key);
 		const qs = params.toString();
 		replaceState(resolve('/prints') + (qs ? `?${qs}` : ''), page.state);
+	}
+
+	function showProject(id: string) {
+		remember('project', id);
 		view.show({ projectId: id });
+	}
+
+	/** Only the prints of the printers picked; none picked is every printer. */
+	function showPrinters(picked: string | undefined) {
+		const value = picked ?? '';
+		if (value === view.printers) return;
+		remember('printer', value);
+		view.show({ printers: value });
 	}
 
 	/** All prints, or only the ones that need a spool: the server's work, so none is missed. */
@@ -127,6 +170,16 @@
 			{/each}
 		</select>
 	{/if}
+	{#if printerList.printers.length || view.printers}
+		<MultiSelect
+			class="field max-w-60 min-w-0"
+			label="Printer"
+			all="Every printer"
+			plural="printers"
+			choices={printerChoices}
+			bind:value={() => view.printers || undefined, showPrinters}
+		/>
+	{/if}
 	{#if view.shown.length}
 		<button
 			type="button"
@@ -164,9 +217,11 @@
 		<p class="font-medium">
 			{view.onlyPending
 				? 'Every print has its spool.'
-				: project
-					? 'No prints in this project yet.'
-					: 'No prints yet.'}
+				: view.printers
+					? 'No prints on these printers.'
+					: project
+						? 'No prints in this project yet.'
+						: 'No prints yet.'}
 		</p>
 		{#if project}
 			<p class="mt-1 text-sm text-slate-500 dark:text-slate-400">
@@ -182,6 +237,15 @@
 	<ul class="space-y-3" data-write-all>
 		{#each view.shown as p (p.id)}
 			<PrintCard {view} print={p} />
+			{#if suggestionOf.get(p.id)}
+				<li class="-mt-2">
+					<PrintSuggestionNote
+						suggestion={suggestionOf.get(p.id)!}
+						write
+						onchange={() => view.load()}
+					/>
+				</li>
+			{/if}
 		{/each}
 	</ul>
 	{#if view.next}

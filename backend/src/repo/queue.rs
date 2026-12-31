@@ -6,9 +6,10 @@ use crate::{
     db::{Db, new_id, now, q},
     error::{AppError, AppResult},
     models::{
-        ModelFile, NewQueueEntry, QueueEntry, QueueNeed, SlicedPlate, UpdateQueueEntry, trim_opt,
+        ModelFile, NewQueueEntry, QueueEntry, QueueFor, QueueItemPieces, QueueNeed, SlicedPlate,
+        UpdateQueueEntry, trim_opt,
     },
-    repo::{library, spool_page::color_family},
+    repo::{library, orders, spool_page::color_family},
 };
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
@@ -17,6 +18,10 @@ use uuid::Uuid;
 
 /// The most copies one entry asks for.
 const MAX_COPIES: i32 = 1000;
+/// The most pieces one copy makes.
+const MAX_PIECES_EACH: i32 = 1000;
+/// The most pieces of one order item an entry prints.
+const MAX_PIECES: i32 = 100_000;
 
 #[derive(sqlx::FromRow)]
 struct Row {
@@ -31,6 +36,19 @@ struct Row {
     position: i32,
     note: Option<String>,
     created_at: DateTime<Utc>,
+    pieces_each: i32,
+}
+
+#[derive(sqlx::FromRow)]
+struct Link {
+    queue_id: Uuid,
+    order_item_id: Uuid,
+    order_id: Uuid,
+    number: i32,
+    customer_name: Option<String>,
+    description: String,
+    due_date: Option<chrono::NaiveDate>,
+    pieces: i32,
 }
 
 #[derive(sqlx::FromRow)]
@@ -53,7 +71,8 @@ pub async fn list(pool: &Db, uploads: &Path, root: &Path, me: Uuid) -> AppResult
         .all(
             q(r#"
         SELECT q.id, q.model_id, m.name AS model_name, q.plate, q.copies, q.done_by_hand,
-               q.printer_id, pr.name AS printer_name, q.position, q.note, q.created_at
+               q.printer_id, pr.name AS printer_name, q.position, q.note, q.created_at,
+               q.pieces_each
         FROM print_queue q
         JOIN models m ON m.id = q.model_id
         LEFT JOIN printers pr ON pr.id = q.printer_id
@@ -91,6 +110,36 @@ pub async fn list(pool: &Db, uploads: &Path, root: &Path, me: Uuid) -> AppResult
             .bind(me),
         )
         .await?;
+
+    let links: Vec<Link> = pool
+        .all(
+            q(r#"
+        SELECT l.queue_id, l.order_item_id, i.order_id, o.number,
+               coalesce(c.company, c.name) AS customer_name, i.description, o.due_date,
+               l.pieces
+        FROM print_queue_items l
+        JOIN print_queue q ON q.id = l.queue_id
+        JOIN order_items i ON i.id = l.order_item_id
+        JOIN orders o ON o.id = i.order_id
+        LEFT JOIN customers c ON c.id = o.customer_id
+        WHERE q.owner_id = $1
+        ORDER BY o.due_date IS NULL, o.due_date, o.number, i.sort_order, i.id
+        "#)
+            .bind(me),
+        )
+        .await?;
+    let mut for_items: HashMap<Uuid, Vec<QueueFor>> = HashMap::new();
+    for l in links {
+        for_items.entry(l.queue_id).or_default().push(QueueFor {
+            order_item_id: l.order_item_id,
+            order_id: l.order_id,
+            number: l.number,
+            customer_name: l.customer_name,
+            description: l.description,
+            due_date: l.due_date,
+            pieces: l.pieces,
+        });
+    }
 
     // Each model's 3MF plates and thumbnail, read together.
     let models = library::queued(pool, uploads, root, me).await?;
@@ -176,6 +225,8 @@ pub async fn list(pool: &Db, uploads: &Path, root: &Path, me: Uuid) -> AppResult
             seconds_each,
             needs,
             covered,
+            pieces_each: r.pieces_each,
+            for_items: for_items.remove(&r.id).unwrap_or_default(),
         });
     }
     Ok(out)
@@ -207,18 +258,33 @@ pub async fn add(
 ) -> AppResult<Uuid> {
     let model = library::get(pool, me, body.model_id).await?;
     library::with_plates(pool, uploads, root, model).await?;
-    let copies = body.copies.unwrap_or(1);
+    let pieces_each = match body.pieces_each {
+        Some(n) => n,
+        None => match product_pieces(pool, me, body).await? {
+            Some(n) => n,
+            None => last_pieces(pool, me, body.model_id).await?,
+        },
+    };
+    check_pieces_each(pieces_each)?;
+    check_items(pool, me, body.model_id, &body.for_items).await?;
+    let wanted: i32 = body.for_items.iter().map(|i| i.pieces).sum();
+    let copies = body.copies.unwrap_or(if wanted > 0 {
+        (wanted + pieces_each - 1) / pieces_each
+    } else {
+        1
+    });
     check(pool, me, body.plate, copies, 0, body.printer_id).await?;
     let id = new_id();
     let at = now();
-    pool.run(
+    let mut tx = pool.begin().await?;
+    tx.run(
         q(r#"
         INSERT INTO print_queue
             (id, owner_id, model_id, plate, copies, printer_id, position, done_by_hand, note,
-             created_at, updated_at)
+             created_at, updated_at, pieces_each)
         VALUES ($1, $2, $3, $4, $5, $6,
                 (SELECT coalesce(max(x.position), -1) + 1 FROM print_queue x WHERE x.owner_id = $2),
-                0, $7, $8, $8)
+                0, $7, $8, $8, $9)
         "#)
         .bind(id)
         .bind(me)
@@ -227,13 +293,17 @@ pub async fn add(
         .bind(copies)
         .bind(body.printer_id)
         .bind(note(body.note.clone())?)
-        .bind(at),
+        .bind(at)
+        .bind(pieces_each),
     )
     .await?;
+    put_items(&mut tx, id, &body.for_items).await?;
+    tx.commit().await?;
     Ok(id)
 }
 
-/// Changes an entry's plate, copies, printer, note or copies counted by hand.
+/// Changes an entry's plate, copies, printer, note, copies counted by hand,
+/// pieces each copy makes, or the order items it's for.
 pub async fn update(pool: &Db, me: Uuid, id: Uuid, body: &UpdateQueueEntry) -> AppResult<()> {
     check(
         pool,
@@ -244,25 +314,148 @@ pub async fn update(pool: &Db, me: Uuid, id: Uuid, body: &UpdateQueueEntry) -> A
         body.printer_id,
     )
     .await?;
-    let n = pool
-        .run(
-            q(r#"
+    if let Some(n) = body.pieces_each {
+        check_pieces_each(n)?;
+    }
+    let model: Uuid = pool
+        .scalar_opt(
+            q("SELECT model_id FROM print_queue WHERE id = $1 AND owner_id = $2")
+                .bind(id)
+                .bind(me),
+        )
+        .await?
+        .ok_or(AppError::NotFound("queue entry"))?;
+    if let Some(items) = &body.for_items {
+        check_items(pool, me, model, items).await?;
+    }
+    let mut tx = pool.begin().await?;
+    tx.run(
+        q(r#"
         UPDATE print_queue
-        SET plate = $3, copies = $4, printer_id = $5, note = $6, done_by_hand = $7, updated_at = $8
+        SET plate = $3, copies = $4, printer_id = $5, note = $6, done_by_hand = $7, updated_at = $8,
+            pieces_each = coalesce($9, pieces_each)
         WHERE id = $1 AND owner_id = $2
         "#)
-            .bind(id)
-            .bind(me)
-            .bind(body.plate)
-            .bind(body.copies)
-            .bind(body.printer_id)
-            .bind(note(body.note.clone())?)
-            .bind(body.done_by_hand)
-            .bind(now()),
+        .bind(id)
+        .bind(me)
+        .bind(body.plate)
+        .bind(body.copies)
+        .bind(body.printer_id)
+        .bind(note(body.note.clone())?)
+        .bind(body.done_by_hand)
+        .bind(now())
+        .bind(body.pieces_each),
+    )
+    .await?;
+    if let Some(items) = &body.for_items {
+        tx.run(q("DELETE FROM print_queue_items WHERE queue_id = $1").bind(id))
+            .await?;
+        put_items(&mut tx, id, items).await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+/// How many pieces a plate makes, by the product the entry's first order
+/// item was sold from: none when it has no such product, or one that makes
+/// a single piece, which it also says while nobody has set it.
+async fn product_pieces(pool: &Db, me: Uuid, body: &NewQueueEntry) -> AppResult<Option<i32>> {
+    let Some(first) = body.for_items.first() else {
+        return Ok(None);
+    };
+    let shop = orders::shop_of(pool, me).await?.owner_id;
+    let n: Option<i32> = pool
+        .scalar_opt(
+            q(r#"
+        SELECT p.pieces_per_plate FROM order_items i
+        JOIN product_options o ON o.id = i.product_option_id
+        JOIN products p ON p.id = o.product_id
+        WHERE i.id = $1 AND p.owner_id = $2 AND p.model_id = $3
+        "#)
+            .bind(first.order_item_id)
+            .bind(shop)
+            .bind(body.model_id),
         )
         .await?;
-    if n == 0 {
-        return Err(AppError::NotFound("queue entry"));
+    Ok(n.filter(|n| *n > 1))
+}
+
+/// How many pieces the model's latest print with its pieces set made, or 1.
+async fn last_pieces(pool: &Db, me: Uuid, model: Uuid) -> AppResult<i32> {
+    let n: Option<i32> = pool
+        .scalar_opt(
+            q(r#"
+        SELECT pieces FROM prints
+        WHERE owner_id = $1 AND model_id = $2 AND pieces IS NOT NULL
+        ORDER BY coalesce(finished_at, created_at) DESC
+        LIMIT 1
+        "#)
+            .bind(me)
+            .bind(model),
+        )
+        .await?;
+    Ok(n.unwrap_or(1).clamp(1, MAX_PIECES_EACH))
+}
+
+fn check_pieces_each(n: i32) -> AppResult<()> {
+    if !(1..=MAX_PIECES_EACH).contains(&n) {
+        return Err(AppError::BadRequest("a copy makes 1 to 1000 pieces".into()));
+    }
+    Ok(())
+}
+
+/// The order items are the shop's, each of the entry's model, each once.
+async fn check_items(pool: &Db, me: Uuid, model: Uuid, items: &[QueueItemPieces]) -> AppResult<()> {
+    if items.is_empty() {
+        return Ok(());
+    }
+    let shop = orders::shop_of(pool, me).await?.owner_id;
+    let mut seen = std::collections::HashSet::new();
+    for i in items {
+        if !(1..=MAX_PIECES).contains(&i.pieces) {
+            return Err(AppError::BadRequest(
+                "an order item's pieces are 1 to 100000".into(),
+            ));
+        }
+        if !seen.insert(i.order_item_id) {
+            return Err(AppError::BadRequest(
+                "each order item is listed once".into(),
+            ));
+        }
+        let of: Option<Option<Uuid>> = pool
+            .opt::<(Option<Uuid>,)>(
+                q(r#"
+            SELECT i.model_id FROM order_items i
+            JOIN orders o ON o.id = i.order_id
+            WHERE i.id = $1 AND o.owner_id = $2
+            "#)
+                .bind(i.order_item_id)
+                .bind(shop),
+            )
+            .await?
+            .map(|(m,)| m);
+        match of {
+            None => return Err(AppError::NotFound("order item")),
+            Some(m) if m != Some(model) => {
+                return Err(AppError::BadRequest(
+                    "an order item in the queue is of the entry's model".into(),
+                ));
+            }
+            Some(_) => {}
+        }
+    }
+    Ok(())
+}
+
+async fn put_items(tx: &mut crate::db::Tx, id: Uuid, items: &[QueueItemPieces]) -> AppResult<()> {
+    for i in items {
+        tx.run(
+            q("INSERT INTO print_queue_items (queue_id, order_item_id, pieces) VALUES ($1, $2, $3)")
+                .bind(id)
+                .bind(i.order_item_id)
+                .bind(i.pieces),
+        )
+        .await?;
     }
     Ok(())
 }
@@ -411,7 +604,7 @@ fn one_copy(
 }
 
 /// A material as both a spool and a 3MF name it: `pla` for "PLA".
-fn material_key(m: &str) -> String {
+pub(crate) fn material_key(m: &str) -> String {
     m.trim().to_uppercase()
 }
 

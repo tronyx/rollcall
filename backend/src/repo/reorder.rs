@@ -1,5 +1,6 @@
 //! The reorder list: filaments with fewer spools left than you keep, and
-//! filaments that run out soon at the pace you have been using them.
+//! filaments that run out soon at the pace you have been using them, or
+//! that your shop's open orders need more of than there is.
 //!
 //! The pace is grams a day from the weight log: what prints, quick deducts
 //! and weigh-ins took over the last 30 and the last 90 days, the recent
@@ -7,7 +8,7 @@
 //! was used in the last 30 days, so one you finished and left alone drops
 //! off by itself.
 
-use super::spools;
+use super::{orders, spools};
 use crate::{
     db::{Db, Dec, now, q},
     error::{AppError, AppResult},
@@ -43,14 +44,17 @@ pub struct Reorder {
     pub reorder_below: Option<i32>,
     /// One of its spools, for opening its page; None when none are left.
     pub spool_id: Option<Uuid>,
-    /// Why it's here: `count` (fewer spools than you keep), `days` (runs
-    /// out soon at the pace it's used), or both.
+    /// Why it's here, one or more of: `count` (fewer spools than you keep),
+    /// `days` (runs out soon at the pace it's used) and `orders` (your
+    /// shop's open orders need more than there is).
     pub reasons: Vec<&'static str>,
     /// The same in words: "1 of 2 spools left", "about 9 days left at 32 g
     /// a day".
     pub reason: String,
     /// Grams left on the spools not used up.
     pub grams_left: Decimal,
+    /// Grams your shop's confirmed and printing orders still need.
+    pub promised_g: Decimal,
     /// The pace, when it was used in the last 30 days.
     pub grams_per_day: Option<Decimal>,
     /// Days until it's used up at that pace.
@@ -163,6 +167,7 @@ struct Stock {
     since: Option<DateTime<Utc>>,
     used_recent: Decimal,
     used_long: Decimal,
+    promised: Decimal,
 }
 
 impl Stock {
@@ -240,6 +245,18 @@ async fn picture(pool: &Db, me: Uuid) -> AppResult<Picture> {
         let first = s.opened_at.unwrap_or(s.created_at);
         e.since = Some(e.since.map_or(first, |t| t.min(first)));
     }
+    // One the orders need is listed with no spool of it, too.
+    for (f, grams) in orders::promised(pool, me).await? {
+        stock
+            .entry(f.id)
+            .or_insert_with(|| Stock {
+                name: f.name,
+                material_code: f.material_code,
+                color_hex: f.color_hex,
+                ..Stock::default()
+            })
+            .promised = grams;
+    }
     if days_ahead > 0 {
         let recent = at - chrono::Duration::days(RECENT_DAYS);
         // What prints, quick deducts and weigh-ins took; a print that was
@@ -312,7 +329,10 @@ fn entries(p: &Picture) -> Vec<Entry> {
         let days = pace.map(|pace| days_left(s.grams_left, pace));
         let by_days = days.is_some_and(|d| d <= ahead);
         let near = days.is_some_and(|d| d <= slack);
-        if !by_count && !near {
+        let promised = s.promised.round_dp(0);
+        let grams_left = s.grams_left.round_dp(0);
+        let by_orders = promised > grams_left;
+        if !by_count && !near && !by_orders {
             continue;
         }
         let mut reasons = Vec::new();
@@ -321,12 +341,18 @@ fn entries(p: &Picture) -> Vec<Entry> {
             reasons.push("count");
             words.push(format!("{} of {b} spools left", s.spools_left));
         }
-        if let (true, Some(pace), Some(days)) = (by_days || !by_count, pace, days) {
+        if let (true, Some(pace), Some(days)) = (by_days || !(by_count || by_orders), pace, days) {
             reasons.push("days");
             words.push(pace_words(s.grams_left, pace, days));
         }
+        if by_orders {
+            reasons.push("orders");
+            words.push(format!(
+                "orders need {promised} g and {grams_left} g is left"
+            ));
+        }
         out.push(Entry {
-            due: by_count || by_days,
+            due: by_count || by_days || by_orders,
             near,
             reorder: Reorder {
                 filament_id: *id,
@@ -337,7 +363,8 @@ fn entries(p: &Picture) -> Vec<Entry> {
                 spool_id: s.any.map(|(_, id)| id),
                 reasons,
                 reason: words.join(", "),
-                grams_left: s.grams_left.round_dp(0),
+                grams_left,
+                promised_g: promised,
                 grams_per_day: pace,
                 days_left: days,
             },

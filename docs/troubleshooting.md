@@ -23,7 +23,7 @@ A volume made by PostgreSQL 17 or older, mounted at `/var/lib/postgresql/data`, 
 ## 🔗 The link parser fills in almost nothing
 
 - The store probably blocked the request. The form shows a warning when it did. Try the manufacturer's own product page, or fill in the form by hand.
-- A link to a server on your own network is refused unless you set `SCRAPER_ALLOW_PRIVATE_HOSTS=true`.
+- A link to a server on your own network is refused unless you set `SCRAPER_ALLOW_PRIVATE_HOSTS=true`. On [a hosted Rollcall](configuration.md#-a-hosted-rollcall) it is always refused.
 - Pick an AI model in **Settings › AI** (an OpenAI-compatible one, on your own server or hosted, or Claude) to fill the gaps on pages that the parser can reach but can't fully read.
 
 ## 🧱 Rollcall started with an empty inventory after changing `DATABASE_URL`
@@ -76,6 +76,14 @@ Rollcall refuses a change that a browser says another site's page sent. If you s
 
 A printer connection or notification channel of an account that isn't an admin can't point at Rollcall's own machine (`localhost`, `127.0.0.1`, `::1`) or at a link-local address (`169.254.x.x`, `fe80::...`), whatever the local network setting says. Use the device's address on your network, such as `192.168.1.50`, or ask an admin to set it up. A connection saved before this rule stays offline with the same message.
 
+## 🏢 "This Rollcall is hosted" and "On a hosted Rollcall"
+
+A hosting service runs this Rollcall with `ROLLCALL_HOSTED=true`, so its server isn't on your network. See [a hosted Rollcall](configuration.md#-a-hosted-rollcall).
+
+- **"This Rollcall is hosted, so it connects only to internet addresses, not to local network ones."**: a notification channel, the mail server, the MQTT broker, the backup storage or the model server has a local address, or a name that leads to one. Use an address that is reachable from the internet.
+- **"This Rollcall is hosted, so local network addresses are always off."**: this is in **Settings › Accounts** in place of the switch. Nobody can turn it on, admins included.
+- **"On a hosted Rollcall, printers connect through a Rollcall Connector on your own network. Choose it in the printer's connection."**: a hosted Rollcall doesn't connect to printers itself. A connection without a Rollcall Connector stays saved and waits with this on its card, and saving one is refused with it. Edit the connection and choose a Rollcall Connector under **Connect through**, or remove it; see [printers through a Rollcall Connector](prints.md#-printers-through-a-rollcall-connector). While there is no Rollcall Connector, an admin adds one under **Settings › Apps and printers**, and runs [it](connector.md) on a computer on your network.
+
 ## 🧾 The slicer script doesn't run
 
 When the slicer runs post-processing scripts depends on the slicer and the printer. Bambu Studio runs them each time it slices a plate. OrcaSlicer does too for a Bambu Lab printer; for other printers it runs them when you export the G-code or send it to the printer, not when you only slice. Snapmaker Orca skips them when you press **Print**. If yours doesn't run it, export the file instead, or [connect the printer to Rollcall](prints.md#-straight-from-a-klipper-printer), which logs a print however it was sent.
@@ -114,6 +122,7 @@ The printer card on **Printers and equipment** says why:
 - **Print history is off**: add a `[history]` section to `moonraker.conf` and restart Moonraker.
 - **Couldn't find the filament used**: the slicer didn't write the grams into the G-code. OrcaSlicer, PrusaSlicer and SuperSlicer write them by default; other slicers may not.
 - **Prints show up late, or the card lags a few seconds behind**: Rollcall couldn't open Moonraker's WebSocket and is asking every few seconds instead. Prints are still logged. If Rollcall reaches Moonraker through a reverse proxy, let it pass WebSocket upgrades on `/websocket`, or use Moonraker's own port, 7125.
+- **Lost the connection, with "the printer answered with a redirect that Rollcall doesn't follow"**: the printer's saved address sends Rollcall on to another host. Rollcall follows a redirect only on the same host, such as from `http` to `https` or to another port, so the printer's API key isn't sent anywhere else. Save the address the printer really is at.
 - **The `rollcall_set_spool` macro does nothing**: it needs the WebSocket (see above), and Klipper must be running when Rollcall connects. Klipper's log says `Remote method 'rollcall_set_spool' not registered` when Rollcall isn't connected as an agent, for example because another program already holds that place. When the macro names a label code no spool of yours has, the printer's card says so.
 
 ## 🔌 A Prusa printer won't connect
@@ -124,6 +133,9 @@ The printer card on **Printers and equipment** says why:
 - **Can't reach the printer**: check that PrusaLink is turned on, that the IP address is right, and that Rollcall's server is on the same network.
 - **PrusaLink is too old**: Rollcall uses PrusaLink's `/api/v1` API. Update the printer's firmware, or PrusaLink on a Raspberry Pi.
 - **Couldn't find the filament used**: the print file doesn't say how much filament it needs. Slice it with PrusaSlicer.
+- **Lost the connection, with "the printer answered with a redirect that Rollcall doesn't follow"**: the printer's saved address sends Rollcall on to another host. Rollcall follows a redirect only on the same host, such as from `http` to `https` or to another port, so the printer's password or API key isn't sent anywhere else. Save the address the printer really is at.
+- **Refused the password, though it is right**: a known limit. When the printer signs in with a user name and password and its saved address redirects to another port or to `https`, the sign-in doesn't go along with the redirect, so the printer refuses it. Save the address and port the printer answers at without a redirect.
+- **Couldn't download "…", with "the printer gave an address that isn't its own, which isn't asked"**: the printer's link to the print's file leads somewhere other than its saved address. Rollcall asks only the saved address, so a printer can't send its password or API key to another one. If you see this with a real printer, please [open an issue](https://github.com/tronyx/rollcall/issues/new/choose) with what the card says.
 
 ## 🔌 OctoPrint won't connect
 
@@ -133,6 +145,74 @@ The printer card on **Printers and equipment** says why:
 - **Can't reach OctoPrint** or **answers, but not like OctoPrint**: check the address and the port. OctoPi answers on port 80; OctoPrint started by itself listens on 5000, so use an address like `192.168.1.80:5000`.
 - **Every print waits with a needs grams tag**: Rollcall turns OctoPrint's filament length into grams with the spool picked for each tool. Pick a spool for every tool the print uses under **Spools in the printer**, and check that its filament has a density. Prints from the printer's SD card, and files OctoPrint hasn't finished analysing, have no length at all.
 - **The card says OctoPrint has no printer**: OctoPrint runs but has no serial connection to the printer. Choose **Connect** in OctoPrint.
+- **Lost the connection, with "the printer answered with a redirect that Rollcall doesn't follow"**: the printer's saved address sends Rollcall on to another host. Rollcall follows a redirect only on the same host, such as from `http` to `https` or to another port, so the printer's API key isn't sent anywhere else. Save the address the printer really is at.
+
+## 🏠 A printer that connects through a Rollcall Connector won't connect
+
+The printer card on **Printers and equipment** says why. See [printers through a Rollcall Connector](prints.md#-printers-through-a-rollcall-connector) for how Rollcall Connectors work.
+
+- **"The Rollcall Connector this printer connects through isn't connected. Check that it's running on your network."**: the Rollcall Connector program isn't running, or can't get to Rollcall. **Settings › Apps and printers** shows each Rollcall Connector as **Connected** or **Not connected**, with when it was last seen. The printer waits, and is followed again as soon as the Rollcall Connector is back. If Rollcall is behind a reverse proxy, the proxy has to pass WebSocket upgrades on for `/api/connector/tunnel`: see [reverse proxy](reverse-proxy.md#-what-rollcall-needs-from-the-proxy). A Rollcall Connector that has only just connected says this for a moment too, until it has sent its list.
+- **"The Rollcall Connector refused to connect to this printer. Add the printer to its list, on the Rollcall Connector's page."**: the printer's address, or its port, isn't on the Rollcall Connector's list. Rollcall can't put it there. Add it on the Rollcall Connector, with the address and port the connection has.
+- **"The Rollcall Connector couldn't reach this printer. Check that the printer is on and that its address on the Rollcall Connector's list is right."**: the Rollcall Connector tried, and the printer didn't answer. For a Bambu Lab printer the card says "The Rollcall Connector couldn't reach this printer. Check that the printer is on, that LAN mode (or Developer Mode) is on, and that its address on the Rollcall Connector's list is right."
+- **"The Rollcall Connector has too many printer connections open. Connect some of its printers through another Rollcall Connector."**: one Rollcall Connector carries at most 32 connections at a time, for all its printers together. Rollcall tries again by itself, so this can pass when another printer's file has been read.
+- **"The Rollcall Connector couldn't open a connection to this printer. Rollcall keeps trying."**: the Rollcall Connector didn't open the connection for a reason of its own, which Rollcall isn't told.
+- **"An admin has turned off local network addresses for non-admins."** on the card, or **"Only an admin can connect printers through a Rollcall Connector while local network addresses are off for everyone else."** when you save: on your own server, a Member uses a Rollcall Connector only while **Let everyone connect to addresses on the local network** is on in **Settings › Accounts**. Ask an admin to turn it on, or to set up the printer. You can still turn the connection off. A hosted Rollcall doesn't have this rule.
+- **"A view-only account can't connect printers through a Rollcall Connector."**: the account that owns the printer is view only now. Its printers that connect through a Rollcall Connector aren't followed until an admin changes its role.
+- **"The Rollcall Connector this printer connected through was removed. Edit the connection to choose how Rollcall reaches the printer."**: an admin removed the Rollcall Connector, which turned this connection off. Edit the connection, choose another Rollcall Connector or **Directly** under **Connect through**, and save. Turning it on without choosing is refused with "This printer's Rollcall Connector was removed. Choose how Rollcall reaches it before you turn it on: through a Rollcall Connector, or directly."
+- **"That Rollcall Connector isn't in Rollcall. Choose another one for this printer."** when you save: the Rollcall Connector was removed while the form was open, or isn't paired yet.
+- **Lost the connection, with "the printer answered with a redirect, and through a Rollcall Connector Rollcall follows none"**: put the address and port the printer really answers at on the Rollcall Connector's list, and choose it again with **Find printers**.
+- **The Rollcall Connector's page says "That pairing code isn't right, or it has run out. Make a new one in Rollcall."**: the code was mistyped, used before, or is older than 10 minutes. Add the Rollcall Connector again under **Settings › Apps and printers** for a new code. After 5 wrong codes from one address in 10 minutes, Rollcall answers no more from it until the time is up, and the Rollcall Connector's page says "Too many tries. Try again in" and how long.
+
+## 🏠 Setting up the Rollcall Connector
+
+How to run and pair one is in [Rollcall Connector](connector.md). What its page and its log say when something is wrong:
+
+- **"Can't reach the Rollcall Connector. Check that it's running."**: the page can't reach the Rollcall Connector program. Check that the container runs (`docker ps`), and read its log. Open the page at `https://`, on port 8443 or the `CONNECTOR_PORT` you set, at the address of the computer that runs it.
+- **The browser warns that the connection isn't private**: the Rollcall Connector made its own certificate, which no browser knows. Compare the certificate's SHA-256 fingerprint with the `certificate fingerprint` line in the Rollcall Connector's log, and continue only if they're the same. See [first start](connector.md#-first-start).
+- **"That setup code isn't right. It's in the container's log."**: each start makes a new setup code, and only the newest works. Use the code from the last `No password yet` line in the log.
+- **"This Rollcall Connector's password is already set. Sign in with it."**: someone set the password already. Sign in with it. If you didn't set it, someone else on your network did: start the Rollcall Connector again with a new volume, and set it up again.
+- **You forgot the page's password**: it can't be reset. Delete the Rollcall Connector's volume, start it again, and set it up, pair it and approve its printers as new. Then [move its printers](connector.md#-pairing-it-again) to the new Rollcall Connector in Rollcall.
+- **"Too many tries. Try again in"** and how long: 5 wrong passwords or setup codes from one address in 10 minutes. Wait, then try again.
+- **"You were signed out. Sign in again."**: a sign-in lasts 12 hours, and changing the password signs everyone else out. The Rollcall Connector restarting signs everyone out too.
+- **"Rollcall's address must start with https://. The Rollcall Connector never connects without HTTPS."**: the Rollcall Connector doesn't connect to a Rollcall on plain HTTP. Put Rollcall behind a [reverse proxy](reverse-proxy.md) with HTTPS, open Rollcall at its `https://` address, and add the Rollcall Connector again there for its address.
+- **"Type Rollcall's address, as its Settings page shows it."** or **"That isn't an address the Rollcall Connector can use. Copy it from Rollcall's Settings page, for example `https://rollcall.example.com`."**: copy **Rollcall's address** from **Settings › Apps and printers** with **Copy address**. It has no sign-in name, password, `?` or `#` in it.
+- **"Rollcall's certificate isn't one this Rollcall Connector trusts. If Rollcall has a certificate of your own, paste it into Rollcall's certificate."**: Rollcall's certificate isn't from a public authority. Paste your certificate authority's certificate, or Rollcall's own self-signed one, into **Rollcall's certificate** when you pair. The certificate has to name the address you entered and be in date. See [a Rollcall with its own certificate](connector.md#-a-rollcall-with-its-own-certificate).
+- **"That isn't a certificate. Paste the whole text, from -----BEGIN CERTIFICATE----- to -----END CERTIFICATE-----."** or **"That certificate can't be read. Export it again in PEM form."**: the Rollcall Connector takes a certificate as PEM text only, with its first and last lines. Export it again in that form, not as a `.der` or `.p12` file.
+- **"The Rollcall Connector couldn't reach Rollcall at that address. Check the address and that this machine can reach it."**: the Rollcall Connector got no answer, or no TLS 1.3 connection. Check the address, that the computer the Rollcall Connector runs on can reach it (try `curl -I` with the address from that computer), and that the HTTPS in front of Rollcall offers TLS 1.3.
+- **"What answered at that address isn't Rollcall, or is a version without Rollcall Connectors (status"** and a number **"). Check the address."**: something answered, but not as Rollcall does. Check the address, including any sub-path, and that Rollcall is up to date.
+- **"The Rollcall Connector was added in Rollcall, but it couldn't save the pairing here. Remove it in Rollcall, then pair it again. Its log says why."**: the Rollcall Connector couldn't write its volume. Check that user 10001 can write to it (see [keeping the volume](connector.md#-keeping-the-volume)), remove the Rollcall Connector in Rollcall, and pair it again with a new code.
+- **"This Rollcall Connector is already paired. Unpair it first."**: choose **Unpair** on the page before you pair it again.
+- **"Only addresses on your own network can be added: 10.x, 172.16-31.x, 192.168.x, 169.254.x, or IPv6 fc00::/7."**: the Rollcall Connector reaches printers on your own network only. Enter the printer's address on your network, without `http://` or a port.
+- **"That printer is already on the list."**: the same kind of printer, at the same address and ports, is on the list already.
+- **"Enter a range like 192.168.1.0/24, 192.168.1.20-192.168.1.40 or one address."**, **"Only addresses on your local network can be scanned."** or **"Scan at most 256 addresses (a /24) at a time."**: enter a range in one of those forms, on your own network, of at most 256 addresses.
+- **"No printers answered."** after a scan, or nothing under **Found on your network**: check that the Rollcall Connector runs on the host's network (`network_mode: host`, or `--network host`), since on a Docker bridge network it hears no printers. A Bambu Lab printer has to be on and on the same network; a Klipper printer announces itself only when `moonraker.conf` has a `[zeroconf]` section. You can always add a printer by its address.
+- **"That printer isn't on the list any more. Reload the page."** or **"That printer isn't suggested any more. Reload the page."**: the list changed in another tab, or the Rollcall Connector dropped a printer it hadn't heard from for a day. Reload the page.
+
+When the container stops at once, its log says why, after **"Rollcall Connector can't start."**:
+
+- **"… couldn't be written: Permission denied"** or **"couldn't be made"**: user 10001 can't write the folder mounted on `/data`. Run `sudo chown -R 10001:10001` on it, or use a named volume.
+- **"… isn't a state file this Rollcall Connector can read …"**: `state.json` is damaged, or from something else. The Rollcall Connector never replaces it on its own. Put the right file back, or delete it to set the Rollcall Connector up again.
+- **"… isn't a key this Rollcall Connector can read. Delete it, then pair again."**: delete the `key` file in the volume, then pair the Rollcall Connector again with a new code from Rollcall.
+- **"… isn't a certificate or key this Rollcall Connector can read."** or **"… is missing, but … is there."**: delete the `tls` folder in the volume, and the Rollcall Connector makes a new certificate for its page. Its fingerprint changes.
+- **"Port 8443 couldn't be used"**: something else on the computer uses the port. Set `CONNECTOR_PORT` to another one.
+
+## 🏠 The Rollcall Connector's page says "Not connected to Rollcall"
+
+Under **Rollcall**, the Rollcall Connector's page says **Not connected to Rollcall.**, then why, then when it tries again. It tries again by itself, from 6 seconds up to 5 minutes apart. The reasons:
+
+- **"The Rollcall Connector couldn't reach Rollcall."**: Rollcall's address doesn't answer from the Rollcall Connector's computer. Check that computer's internet connection, and that Rollcall is up.
+- **"Rollcall isn't answering."**: something answered for Rollcall, such as a reverse proxy, but Rollcall didn't (`502`, `503` or `504`). Check that Rollcall runs.
+- **"Rollcall's certificate isn't one this Rollcall Connector trusts."**: Rollcall's certificate changed, or isn't from a public authority. [Pair the Rollcall Connector again](connector.md#-pairing-it-again) with the right certificate in **Rollcall's certificate**.
+- **"The saved copy of Rollcall's certificate can't be read."**: the certificate saved with the pairing is damaged. [Pair the Rollcall Connector again](connector.md#-pairing-it-again) with the certificate.
+- **"Rollcall's address must start with https://. The Rollcall Connector never connects without HTTPS."**: the address in `state.json` was changed to `http://`. [Pair the Rollcall Connector again](connector.md#-pairing-it-again) with Rollcall's `https://` address.
+- **"What answered at Rollcall's address isn't Rollcall, or is a version without Rollcall Connectors."**: often a reverse proxy that doesn't pass WebSocket upgrades on for `/api/connector/tunnel`. Add the lines from [reverse proxy](reverse-proxy.md#-what-rollcall-needs-from-the-proxy). Otherwise, update Rollcall.
+- **"Something at Rollcall's address refused the Rollcall Connector before it reached Rollcall (401). If a sign-in page or a proxy is in front of Rollcall, let /api/connector through it."**: a sign-in in front of Rollcall, such as Authelia, Authentik or Cloudflare Access, stops the Rollcall Connector. Let `/api/connector` through it without a sign-in; Rollcall checks the Rollcall Connector's key itself.
+- **"Rollcall asked the Rollcall Connector to wait."**: the Rollcall Connector connected too often, or Rollcall is busy. It waits as long as Rollcall says.
+- **"The connection to Rollcall was lost."** or **"Rollcall stopped answering."**: the connection dropped, or nothing came from Rollcall for 60 seconds. A proxy with a timeout under 60 seconds does this; see [reverse proxy](reverse-proxy.md#-what-rollcall-needs-from-the-proxy).
+- **"Rollcall is restarting."** or **"Rollcall restored a backup."**: the Rollcall Connector connects again once Rollcall is back.
+- **"Rollcall closed the connection: another Rollcall Connector connected with the same key, or this one was removed."**: a second copy of this Rollcall Connector, with the same volume, runs somewhere else. Stop one. If the Rollcall Connector was removed, the next try says so.
+
+When the page says **"This Rollcall Connector was removed from Rollcall. Pair it again."**, an admin removed it in Rollcall, and it stops trying. Choose **Unpair**, add the Rollcall Connector again in Rollcall, and pair it with the new code. Its list of printers is kept. Removing the Rollcall Connector turned off the printer connections that went through it: edit each one, choose the new Rollcall Connector under **Connect through**, and save. When it says **"This Rollcall Connector needs an update. Pull the new image."**, [update the Rollcall Connector](connector.md#-updating).
 
 ## 📦 "That doesn't fit in the storage this server gives each account"
 

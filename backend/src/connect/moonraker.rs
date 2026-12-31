@@ -4,12 +4,12 @@
 
 use crate::{
     gcode::{SlicedPrint, SlotUsage, hex_color, split_values},
-    models::{Live, Tray},
+    models::{Heater, Live, Telemetry, Tray},
 };
 use rust_decimal::{Decimal, prelude::FromPrimitive};
 use serde::Deserialize;
 use serde_json::Value;
-use std::time::Duration;
+use std::{collections::BTreeMap, time::Duration};
 
 /// Moonraker's own port. Mainsail and Fluidd also pass the API through
 /// on port 80, so an address with a port is used as it is.
@@ -23,11 +23,13 @@ pub struct Target {
     pub api_key: Option<String>,
     /// How often to ask the printer what it's doing.
     pub every: Duration,
-    /// Refuse local network addresses and redirects.
-    pub public_only: bool,
+    /// How its connections are opened: from Rollcall, as far as the
+    /// printer's owner may connect, or through a connector.
+    pub dial: Dial,
 }
 
 pub use super::http::Error;
+use super::{dial::Dial, http::Http};
 
 /// `http://{host}:7125`, or the host's own port if it names one.
 pub fn base_url(host: &str) -> String {
@@ -48,6 +50,18 @@ pub struct Status {
     pub excluded: Vec<String>,
 }
 
+impl Status {
+    /// A print is under way, even while it's paused.
+    pub fn busy(&self) -> bool {
+        matches!(self.state.as_str(), "printing" | "paused")
+    }
+
+    /// The print is under way but paused.
+    pub fn paused(&self) -> bool {
+        self.state == "paused"
+    }
+}
+
 /// The printer's state as it's built up from Moonraker's reports, which
 /// carry only what changed (`print_stats` and `virtual_sdcard`).
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -59,11 +73,73 @@ pub struct Watched {
     /// See [`Status::objects`].
     pub objects: Vec<String>,
     pub excluded: Vec<String>,
+    /// The heaters, as last reported: a report may give only one of the
+    /// temperature and the target.
+    nozzles: BTreeMap<usize, Temp>,
+    bed: Option<Temp>,
+    chamber: Option<Temp>,
+    active_tool: Option<i16>,
+    /// The speed factor, 1 for as sliced.
+    speed_factor: Option<f64>,
+    /// Seconds spent printing, without the time paused.
+    print_duration: Option<f64>,
+    layer: Option<i32>,
+    layers: Option<i32>,
 }
+
+/// A heater's temperature and target, each as last heard.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct Temp {
+    current: Option<f64>,
+    target: Option<f64>,
+}
+
+impl Temp {
+    /// Takes in a heater's report; what it leaves out stays as it was.
+    /// `target` is whether the heater has a target to take.
+    fn take(&mut self, report: &Value, target: bool) {
+        if let Some(c) = number(&report["temperature"]) {
+            self.current = Some(c);
+        }
+        if let Some(t) = number(&report["target"]).filter(|_| target) {
+            self.target = Some(t);
+        }
+    }
+
+    fn heater(&self) -> Option<Heater> {
+        Some(Heater::new(self.current?, self.target))
+    }
+}
+
+/// A finite number.
+fn number(v: &Value) -> Option<f64> {
+    v.as_f64().filter(|f| f.is_finite())
+}
+
+/// The tool an extruder object is: `extruder` is 0, `extruder1` is 1.
+fn tool_of(extruder: &str) -> Option<i16> {
+    let n = extruder.strip_prefix("extruder")?;
+    if n.is_empty() {
+        return Some(0);
+    }
+    if n.chars().all(|c| c.is_ascii_digit()) {
+        n.parse().ok()
+    } else {
+        None
+    }
+}
+
+/// The chamber objects Klipper may have, in the order they're preferred.
+const CHAMBERS: [&str; 3] = [
+    "heater_generic chamber",
+    "temperature_sensor chamber",
+    "temperature_fan chamber",
+];
 
 impl Watched {
     /// Takes in a `status` object, whole or in part.
     pub fn merge(&mut self, status: &Value) {
+        self.merge_telemetry(status);
         let stats = &status["print_stats"];
         if let Some(s) = stats["state"].as_str() {
             self.state = s.to_string();
@@ -87,6 +163,88 @@ impl Watched {
                 .filter_map(|o| o.as_str().map(str::to_string))
                 .collect();
         }
+    }
+
+    /// Takes in the heaters, the speed and the layers of a `status` object.
+    fn merge_telemetry(&mut self, status: &Value) {
+        for (name, report) in status.as_object().into_iter().flatten() {
+            if let Some(tool) = tool_of(name) {
+                self.nozzles
+                    .entry(tool as usize)
+                    .or_default()
+                    .take(report, true);
+            }
+        }
+        if status["heater_bed"].is_object() {
+            self.bed
+                .get_or_insert_with(Temp::default)
+                .take(&status["heater_bed"], true);
+        }
+        if let Some(name) = CHAMBERS.iter().find(|n| status[**n].is_object()) {
+            let chamber = self.chamber.get_or_insert_with(Temp::default);
+            chamber.take(&status[*name], name.starts_with("heater_generic"));
+        }
+        if let Some(tool) = status["toolhead"]["extruder"].as_str().and_then(tool_of) {
+            self.active_tool = Some(tool);
+        }
+        if let Some(f) = number(&status["gcode_move"]["speed_factor"]) {
+            self.speed_factor = Some(f);
+        }
+        let stats = &status["print_stats"];
+        if let Some(d) = number(&stats["print_duration"]) {
+            self.print_duration = Some(d);
+        }
+        let info = &stats["info"];
+        let count = |v: &Value| v.as_i64().and_then(|n| i32::try_from(n).ok());
+        if let Some(info) = info.as_object() {
+            if let Some(v) = info.get("current_layer") {
+                self.layer = count(v);
+            }
+            if let Some(v) = info.get("total_layer") {
+                self.layers = count(v);
+            }
+        }
+    }
+
+    /// Forgets the temperatures and the print's progress.
+    pub fn forget_telemetry(&mut self) {
+        *self = Self {
+            state: std::mem::take(&mut self.state),
+            filename: self.filename.take(),
+            progress: self.progress,
+            objects: std::mem::take(&mut self.objects),
+            excluded: std::mem::take(&mut self.excluded),
+            ..Default::default()
+        };
+    }
+
+    /// What the person sees of the heaters and the print. The print's own
+    /// numbers are known only while it prints or is paused.
+    pub fn telemetry(&self) -> Telemetry {
+        let mut t = Telemetry {
+            nozzles: self.nozzles.values().filter_map(Temp::heater).collect(),
+            active_tool: self.active_tool,
+            bed: self.bed.as_ref().and_then(Temp::heater),
+            chamber: self.chamber.as_ref().and_then(Temp::heater),
+            speed: self
+                .speed_factor
+                .map(|f| format!("{}%", (f * 100.0).round() as i64)),
+            ..Default::default()
+        };
+        if matches!(self.state.as_str(), "printing" | "paused") {
+            t.layer = self.layer;
+            t.layers = self.layers;
+            t.elapsed_s = self
+                .print_duration
+                .filter(|d| *d >= 0.0)
+                .map(|d| d.round() as i64);
+            // The time so far over how far it is, less the time so far.
+            t.remaining_s = self
+                .print_duration
+                .filter(|d| *d > 0.0 && self.progress > 0.0 && self.progress < 1.0)
+                .map(|d| (d / self.progress - d).round() as i64);
+        }
+        t
     }
 
     pub fn status(&self) -> Status {
@@ -385,27 +543,70 @@ pub fn on_toolheads(mut print: SlicedPrint, map: &[usize]) -> SlicedPrint {
 }
 
 /// What Klipper has: how many extruders, and whether it's a Snapmaker U1
-/// with its toolhead filament objects.
-#[derive(Debug, Clone, Copy)]
+/// with its toolhead filament objects. What it has to tell of heaters, and
+/// the speed, is what its object list names.
+#[derive(Debug, Clone, Copy, Default)]
 pub struct Klipper {
     pub tools: usize,
     pub snapmaker: bool,
+    /// Which extruders there are: bit N is `extruderN` (`extruder` is 0).
+    pub(super) extruders: u32,
+    pub(super) bed: bool,
+    pub(super) toolhead: bool,
+    pub(super) gcode_move: bool,
+    /// The chamber object, one of [`CHAMBERS`].
+    pub(super) chamber: Option<&'static str>,
+}
+
+impl Klipper {
+    /// The objects to watch for the heaters and the speed, with the fields
+    /// of each (None for all of them).
+    pub fn telemetry_objects(&self) -> Vec<(String, Option<&'static [&'static str]>)> {
+        const HEATER: &[&str] = &["temperature", "target"];
+        let mut objects = Vec::new();
+        for n in 0..u32::BITS {
+            if self.extruders & (1 << n) != 0 {
+                let name = if n == 0 {
+                    "extruder".to_string()
+                } else {
+                    format!("extruder{n}")
+                };
+                objects.push((name, Some(HEATER)));
+            }
+        }
+        if self.bed {
+            objects.push(("heater_bed".into(), Some(HEATER)));
+        }
+        if self.toolhead {
+            objects.push(("toolhead".into(), Some(&["extruder"][..])));
+        }
+        if self.gcode_move {
+            objects.push(("gcode_move".into(), Some(&["speed_factor"][..])));
+        }
+        if let Some(c) = self.chamber {
+            let fields = if c.starts_with("heater_generic") {
+                HEATER
+            } else {
+                &HEATER[..1]
+            };
+            objects.push((c.into(), Some(fields)));
+        }
+        objects
+    }
 }
 
 /// Talks to one Moonraker.
 pub struct Client {
-    http: reqwest::Client,
+    http: Http,
     target: Target,
 }
 
 impl Client {
+    /// Asks the way `target.dial` says: directly, with a client made for
+    /// how far the printer's owner may connect (see `http::client_within`),
+    /// or through a connector.
     pub fn new(target: Target) -> Self {
-        Self::with_http(target.clone(), super::http::client(target.public_only))
-    }
-
-    /// With a client made for how far the printer's owner may connect
-    /// (see `http::client_within`).
-    pub fn with_http(target: Target, http: reqwest::Client) -> Self {
+        let http = Http::through(&target.dial, &target.base);
         Self { http, target }
     }
 
@@ -415,14 +616,15 @@ impl Client {
     }
 
     async fn get(&self, path: &str, query: &[(&str, &str)]) -> Result<reqwest::Response, Error> {
-        let mut req = self
-            .http
-            .get(format!("{}{path}", self.target.base))
-            .query(query);
-        if let Some(key) = &self.target.api_key {
-            req = req.header("X-Api-Key", key);
+        let mut url = format!("{}{path}", self.target.base);
+        if !query.is_empty() {
+            url = reqwest::Url::parse_with_params(&url, query)
+                .map_err(|e| Error::Other(e.to_string()))?
+                .into();
         }
-        Ok(req.send().await?.error_for_status()?)
+        let key = self.target.api_key.as_deref();
+        let headers: Vec<_> = key.map(|key| ("X-Api-Key", key)).into_iter().collect();
+        Ok(self.http.get(&url, &headers).await?.error_for_status()?)
     }
 
     async fn json(&self, path: &str, query: &[(&str, &str)]) -> Result<Value, Error> {
@@ -431,15 +633,27 @@ impl Client {
     }
 
     pub async fn status(&self) -> Result<Status, Error> {
-        let v = self
-            .json(
-                "/printer/objects/query?print_stats&virtual_sdcard&exclude_object",
-                &[],
-            )
-            .await?;
+        Ok(self.watch(&Klipper::default()).await?.status())
+    }
+
+    /// The printer as it is now: the print, and the heaters and the speed
+    /// where `klipper` has them.
+    pub async fn watch(&self, klipper: &Klipper) -> Result<Watched, Error> {
+        let mut path =
+            "/printer/objects/query?print_stats&virtual_sdcard&exclude_object".to_string();
+        for (name, _) in klipper.telemetry_objects() {
+            path.push('&');
+            // A name may have a space in it: `heater_generic chamber`.
+            path.push_str(
+                &url::form_urlencoded::byte_serialize(name.as_bytes())
+                    .collect::<String>()
+                    .replace('+', "%20"),
+            );
+        }
+        let v = self.json(&path, &[]).await?;
         let mut watched = Watched::default();
         watched.merge(&v["status"]);
-        Ok(watched.status())
+        Ok(watched)
     }
 
     /// A token good for opening one WebSocket, for a Moonraker that wants
@@ -458,6 +672,11 @@ impl Client {
             .as_array()
             .map(|o| o.iter().filter_map(Value::as_str).collect())
             .unwrap_or_default();
+        let extruders = objects
+            .iter()
+            .filter_map(|n| tool_of(n))
+            .filter(|t| *t < 32)
+            .fold(0u32, |mask, t| mask | 1 << t);
         Ok(Klipper {
             tools: objects
                 .iter()
@@ -468,6 +687,11 @@ impl Client {
                 .count()
                 .max(1),
             snapmaker: objects.contains(&"print_task_config"),
+            extruders,
+            bed: objects.contains(&"heater_bed"),
+            toolhead: objects.contains(&"toolhead"),
+            gcode_move: objects.contains(&"gcode_move"),
+            chamber: CHAMBERS.into_iter().find(|c| objects.contains(c)),
         })
     }
 
@@ -513,6 +737,8 @@ impl Client {
 /// Fills in what the person sees about the printer.
 pub fn live(live: &mut Live, status: &Status, trays: Vec<Tray>) {
     live.print_state = Some(status.state.clone()).filter(|s| !s.is_empty());
+    live.busy = status.busy();
+    live.paused = status.paused();
     if status.filename.is_some() {
         live.job = status.filename.clone();
     }
@@ -701,6 +927,136 @@ mod tests {
         // A report without them leaves them as they were.
         w.merge(&json!({"virtual_sdcard": {"progress": 0.5}}));
         assert_eq!(w.status().excluded, ["RING_2"]);
+    }
+
+    const FULL: &str = r#"{
+        "extruder": {"temperature": 210.04, "target": 210},
+        "heater_bed": {"temperature": 60, "target": 60},
+        "print_stats": {"state": "printing", "print_duration": 600,
+                        "info": {"current_layer": 10, "total_layer": 100}},
+        "virtual_sdcard": {"progress": 0.25},
+        "gcode_move": {"speed_factor": 1.1},
+        "toolhead": {"extruder": "extruder"}
+    }"#;
+
+    #[test]
+    fn watched_reads_heaters_and_layers() {
+        let mut w = Watched::default();
+        w.merge(&serde_json::from_str(FULL).unwrap());
+        let t = w.telemetry();
+        assert_eq!(t.nozzles, [Heater::new(210.0, Some(210.0))]);
+        assert_eq!(t.bed, Some(Heater::new(60.0, Some(60.0))));
+        assert_eq!(t.chamber, None);
+        assert_eq!((t.layer, t.layers), (Some(10), Some(100)));
+        assert_eq!((t.elapsed_s, t.remaining_s), (Some(600), Some(1800)));
+        assert_eq!(t.speed.as_deref(), Some("110%"));
+        assert_eq!(t.active_tool, Some(0));
+    }
+
+    #[test]
+    fn partial_update_keeps_heaters() {
+        let mut w = Watched::default();
+        w.merge(&serde_json::from_str(FULL).unwrap());
+        w.merge(&json!({"extruder": {"temperature": 209.5}}));
+        assert_eq!(w.telemetry().nozzles, [Heater::new(209.5, Some(210.0))]);
+        // A target alone, before any temperature, shows nothing yet.
+        let mut w = Watched::default();
+        w.merge(&json!({"extruder1": {"target": 200}}));
+        assert!(w.telemetry().nozzles.is_empty());
+    }
+
+    #[test]
+    fn tools_are_numbered_from_their_extruders() {
+        let mut w = Watched::default();
+        w.merge(&json!({
+            "extruder": {"temperature": 200.0}, "extruder1": {"temperature": 201.0},
+            "toolhead": {"extruder": "extruder1"}
+        }));
+        let t = w.telemetry();
+        assert_eq!(t.nozzles.len(), 2);
+        assert_eq!(t.active_tool, Some(1));
+        assert_eq!(tool_of("extruder"), Some(0));
+        assert_eq!(tool_of("extruder12"), Some(12));
+        assert_eq!(tool_of("extruder_x"), None);
+        assert_eq!(tool_of(""), None);
+    }
+
+    #[test]
+    fn chamber_sensor_has_no_target() {
+        let mut w = Watched::default();
+        w.merge(&json!({"temperature_sensor chamber": {"temperature": 38.2, "target": 40}}));
+        assert_eq!(w.telemetry().chamber, Some(Heater::new(38.2, None)));
+        let mut w = Watched::default();
+        w.merge(&json!({"heater_generic chamber": {"temperature": 38.2, "target": 45}}));
+        assert_eq!(w.telemetry().chamber, Some(Heater::new(38.2, Some(45.0))));
+    }
+
+    /// A paused print is under way and paused; a finished one is neither.
+    #[test]
+    fn busy_and_paused_from_the_state() {
+        let live_of = |state: &str| {
+            let mut w = Watched::default();
+            w.merge(&json!({"print_stats": {"state": state, "filename": "Rings.gcode"}}));
+            let mut l = Live::default();
+            live(&mut l, &w.status(), vec![]);
+            (l.busy, l.paused)
+        };
+        assert_eq!(live_of("printing"), (true, false));
+        assert_eq!(live_of("paused"), (true, true));
+        assert_eq!(live_of("complete"), (false, false));
+        assert_eq!(live_of("standby"), (false, false));
+    }
+
+    #[test]
+    fn the_prints_numbers_are_known_while_it_prints() {
+        let mut w = Watched::default();
+        w.merge(&serde_json::from_str(FULL).unwrap());
+        w.merge(&json!({"print_stats": {"state": "paused"}}));
+        assert_eq!(w.telemetry().layer, Some(10));
+        w.merge(&json!({"print_stats": {"state": "complete"}}));
+        let t = w.telemetry();
+        assert_eq!(
+            (t.layer, t.layers, t.elapsed_s, t.remaining_s),
+            (None, None, None, None)
+        );
+        assert_eq!(t.bed, Some(Heater::new(60.0, Some(60.0))));
+        // No progress yet: no guess at what is left.
+        w.merge(
+            &json!({"print_stats": {"state": "printing"}, "virtual_sdcard": {"progress": 0.0}}),
+        );
+        assert_eq!(w.telemetry().remaining_s, None);
+        // A layer count of null is unknown.
+        w.merge(&json!({"print_stats": {"info": {"current_layer": null}}}));
+        assert_eq!(w.telemetry().layer, None);
+    }
+
+    #[test]
+    fn forgetting_telemetry_keeps_the_print() {
+        let mut w = Watched::default();
+        w.merge(&serde_json::from_str(FULL).unwrap());
+        w.forget_telemetry();
+        assert!(w.telemetry().nozzles.is_empty());
+        assert_eq!(w.status().state, "printing");
+    }
+
+    #[test]
+    fn only_listed_objects_are_watched() {
+        let k = Klipper {
+            extruders: 0b101,
+            bed: true,
+            chamber: Some("temperature_sensor chamber"),
+            ..Default::default()
+        };
+        let names: Vec<String> = k.telemetry_objects().into_iter().map(|o| o.0).collect();
+        assert_eq!(
+            names,
+            [
+                "extruder",
+                "extruder2",
+                "heater_bed",
+                "temperature_sensor chamber"
+            ]
+        );
     }
 
     #[test]

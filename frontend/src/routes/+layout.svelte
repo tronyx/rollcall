@@ -8,6 +8,7 @@
 	import { page } from '$app/state';
 	import { api, ApiError, handleSignedOut } from '#lib/api/client.ts';
 	import { session, viewOnly } from '#lib/state/session.svelte.ts';
+	import { askHosting, hosting, noteHosting } from '#lib/state/hosting.svelte.ts';
 	import ViewOnlyNotice from '#lib/components/ViewOnlyNotice.svelte';
 	import AppNav from '#lib/components/AppNav.svelte';
 	import ShortcutHelp from '#lib/components/ShortcutHelp.svelte';
@@ -47,6 +48,12 @@
 		return onLiveChange(['settings'], loadPrefs);
 	});
 
+	// Whether this Rollcall is hosted is known before anyone is signed in
+	// here, but for a sign-in whose own question about it failed: asked again.
+	$effect(() => {
+		if (session.user && !hosting.known) void askHosting();
+	});
+
 	// The shared lists (locations, materials, brands) are the account's:
 	// forgotten when it signs out, so the next one doesn't see them.
 	const account = $derived(session.user?.id ?? null);
@@ -64,12 +71,16 @@
 	let checked = $state(false);
 	let loadError = $state<string | null>(null);
 	const onLogin = $derived(page.route.id === '/login');
+	// A customer's quote: for anyone with the link, so nobody is asked to
+	// sign in, and nothing of the app shows.
+	const forCustomer = $derived(page.route.id === '/quote');
 	// The wall view fills the screen, without the bar.
 	const wall = $derived(page.route.id === '/wall');
+	const bar = $derived(!onLogin && !wall && !forCustomer);
 
 	function toLogin() {
 		session.user = null;
-		if (page.route.id === '/login') return;
+		if (page.route.id === '/login' || page.route.id === '/quote') return;
 		const next = page.url.pathname + page.url.search;
 		goto(`${resolve('/login')}?next=${encodeURIComponent(next)}`, { replaceState: true });
 	}
@@ -86,8 +97,16 @@
 
 	onMount(async () => {
 		handleSignedOut(toLogin);
+		if (page.route.id === '/quote') {
+			checked = true;
+			return;
+		}
 		try {
-			session.user = (await api.authStatus()).user;
+			const status = await api.authStatus();
+			// Whether this Rollcall is hosted comes with who is signed in, so no
+			// page shows before it is known.
+			noteHosting(status);
+			session.user = status.user;
 			if (!session.user) toLogin();
 		} catch (e) {
 			loadError = e instanceof ApiError ? e.message : "Can't reach the Rollcall server.";
@@ -116,13 +135,13 @@
 		<Notice kind="error">
 			{loadError}
 		</Notice>
-	{:else if checked && (session.user || onLogin)}
-		{#if !onLogin && !wall}<AppNav />{/if}
-		{#if !onLogin && !wall}<AppUpdate />{/if}
-		{#if !onLogin && !wall && session.user?.is_admin}<UpdateNotice />{/if}
-		{#if !onLogin && !wall}<WhatsNew />{/if}
-		{#if !onLogin}<ShortcutHelp />{/if}
-		{#if !onLogin && !wall}<ScanListener /><ScanDialog />{/if}
+	{:else if checked && (forCustomer || session.user || onLogin)}
+		{#if bar}<AppNav />{/if}
+		{#if bar}<AppUpdate />{/if}
+		{#if bar && session.user?.is_admin}<UpdateNotice />{/if}
+		{#if bar}<WhatsNew />{/if}
+		{#if !onLogin && !forCustomer}<ShortcutHelp />{/if}
+		{#if bar}<ScanListener /><ScanDialog />{/if}
 		<main id="main" tabindex="-1">
 			{@render children()}
 		</main>

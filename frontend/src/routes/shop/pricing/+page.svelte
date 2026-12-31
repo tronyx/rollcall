@@ -4,6 +4,7 @@
 	// electricity, the printer's wear, your time, failed prints and extras),
 	// then fees, profit and tax. A model from the library fills in its
 	// filament and print time; anything can be typed in instead.
+	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
@@ -14,6 +15,8 @@
 	import { money } from '#lib/util/format.ts';
 	import { checkStock, needsOf, needsSources, perGram, powerOf } from '#lib/util/modelNeeds.ts';
 	import SpoolPicker from '#lib/components/SpoolPicker.svelte';
+	import { canWorkShop } from '#lib/state/prefs.svelte.ts';
+	import { productSearch } from '#lib/util/products.ts';
 	import { spoolLabel } from '#lib/util/prints.ts';
 	import { isSliced } from '#lib/util/modelNeeds.ts';
 	import {
@@ -196,6 +199,32 @@
 		})
 	);
 	const m = (n: number) => money(n, currency);
+
+	/** Your time for one piece, printed on so many plates. */
+	function minutesEach(plates: number): number {
+		const all = (Number(rates.prepMinutes) || 0) + (Number(rates.postMinutes) || 0);
+		const of = plates > 1 ? 1 : Math.max(1, Math.round(Number(pieces) || 1));
+		return Math.round((all / of) * 100) / 100;
+	}
+
+	/** A new product's form, with the price of one piece before tax: an
+	 * order adds its own tax. */
+	function saveAsProduct() {
+		const src = sources[sourceIndex];
+		// Read from all of a model's plates, one piece takes them all.
+		const each = src?.kind === 'plates' && src.plate == null ? src.file.plates.length : 1;
+		const spool = filaments.length === 1 && spools.find((x) => x.id === filaments[0].spoolId);
+		const search = productSearch({
+			name: model?.name ?? '',
+			model_id: model?.id ?? null,
+			filament_id: spool ? spool.filament_id : null,
+			plates: each,
+			pieces_per_plate: each > 1 ? 1 : Math.max(1, Math.round(Number(pieces) || 1)),
+			price: Math.round((result.price / result.pieces) * 100) / 100,
+			minutes: minutesEach(each)
+		});
+		goto(resolve('/shop/products/[id]', { id: 'new' }) + search);
+	}
 	const pct = (n: number) => `${Math.round(n * 10) / 10}%`;
 
 	// What the price is made of, each in its own color: the costs to make it,
@@ -670,13 +699,25 @@
 					Each piece costs {m(result.costPerPiece)} to make.
 				</p>
 			{/if}
-			<button
-				type="button"
-				class="btn-outline mt-4 text-sm"
-				onclick={() => (rates = { ...DEFAULT_RATES })}
-			>
-				Reset rates
-			</button>
+			<div class="mt-4 flex flex-wrap gap-2">
+				{#if canWorkShop() && !result.problem && result.price > 0}
+					<button type="button" class="btn-outline text-sm" onclick={saveAsProduct}>
+						Save as product
+					</button>
+				{/if}
+				<button
+					type="button"
+					class="btn-outline text-sm"
+					onclick={() => (rates = { ...DEFAULT_RATES })}
+				>
+					Reset rates
+				</button>
+			</div>
+			{#if canWorkShop() && !result.problem && result.price > 0 && rates.taxPct > 0}
+				<p class="mt-2 text-xs text-slate-500 dark:text-slate-400">
+					A product is saved at its price before tax.
+				</p>
+			{/if}
 		</section>
 	</aside>
 </div>

@@ -3,10 +3,13 @@
 //! The job says how far the print got, and the print file's metadata has
 //! the slicer's grams per tool.
 
-use super::http::{self, Error};
+use super::{
+    dial::Dial,
+    http::{self, Error, Http},
+};
 use crate::{
     gcode::{SlicedPrint, SlotUsage, hex_color, split_values},
-    models::{Live, Tray},
+    models::{Heater, Live, Telemetry, Tray},
 };
 use md5::{Digest, Md5};
 use rust_decimal::{Decimal, prelude::FromPrimitive};
@@ -29,8 +32,9 @@ pub struct Target {
     pub username: Option<String>,
     pub secret: Option<String>,
     pub every: Duration,
-    /// Refuse local network addresses and redirects.
-    pub public_only: bool,
+    /// How its connections are opened: from Rollcall, as far as the
+    /// printer's owner may connect, or through a connector.
+    pub dial: Dial,
 }
 
 /// What the printer is doing now.
@@ -41,15 +45,65 @@ pub struct Status {
     pub state: String,
     pub job_id: Option<i64>,
     pub progress: Option<f64>,
+    /// Temperatures, speed and the job's times. The times are only set
+    /// while a print is under way.
+    pub telemetry: Telemetry,
+}
+
+/// A finite number.
+fn number(v: &Value) -> Option<f64> {
+    v.as_f64().filter(|f| f.is_finite())
+}
+
+/// Whole seconds from a finite, non-negative number.
+fn seconds(v: &Value) -> Option<i64> {
+    number(v).filter(|f| *f >= 0.0).map(|f| f.round() as i64)
 }
 
 impl Status {
+    /// What `/api/v1/status` says.
+    pub fn from_json(v: &Value) -> Self {
+        let printer = &v["printer"];
+        let heater = |temp: &str, target: &str| {
+            Some(Heater::new(
+                number(&printer[temp])?,
+                number(&printer[target]),
+            ))
+        };
+        let mut status = Self {
+            state: printer["state"]
+                .as_str()
+                .unwrap_or_default()
+                .to_ascii_uppercase(),
+            job_id: v["job"]["id"].as_i64(),
+            progress: v["job"]["progress"].as_f64(),
+            telemetry: Telemetry {
+                nozzles: heater("temp_nozzle", "target_nozzle").into_iter().collect(),
+                bed: heater("temp_bed", "target_bed"),
+                speed: number(&printer["speed"])
+                    .filter(|f| *f >= 0.0)
+                    .map(|f| format!("{}%", f.round() as i64)),
+                ..Telemetry::default()
+            },
+        };
+        if status.busy() {
+            status.telemetry.elapsed_s = seconds(&v["job"]["time_printing"]);
+            status.telemetry.remaining_s = seconds(&v["job"]["time_remaining"]);
+        }
+        status
+    }
+
     /// A print is under way, even if it's waiting on the person.
     pub fn busy(&self) -> bool {
         matches!(
             self.state.as_str(),
             "PRINTING" | "PAUSED" | "ATTENTION" | "BUSY"
         ) && self.job_id.is_some()
+    }
+
+    /// The print is under way but paused, or waiting on the person.
+    pub fn paused(&self) -> bool {
+        self.busy() && matches!(self.state.as_str(), "PAUSED" | "ATTENTION")
     }
 }
 
@@ -264,21 +318,18 @@ fn md5_hex(s: &str) -> String {
 
 /// Talks to one PrusaLink.
 pub struct Client {
-    http: reqwest::Client,
+    http: Http,
     target: Target,
     challenge: Mutex<Option<Challenge>>,
 }
 
 impl Client {
+    /// Asks the way `target.dial` says: directly, with a client made for
+    /// how far the printer's owner may connect (see `http::client_within`),
+    /// or through a connector.
     pub fn new(target: Target) -> Self {
-        Self::with_http(target.clone(), http::client(target.public_only))
-    }
-
-    /// With a client made for how far the printer's owner may connect
-    /// (see `http::client_within`).
-    pub fn with_http(target: Target, http: reqwest::Client) -> Self {
         Self {
-            http,
+            http: Http::through(&target.dial, &target.base),
             target,
             challenge: Mutex::new(None),
         }
@@ -289,26 +340,27 @@ impl Client {
         self.target.every
     }
 
-    fn request(&self, path: &str) -> reqwest::RequestBuilder {
-        let mut req = self.http.get(format!("{}{path}", self.target.base));
-        match (&self.target.username, &self.target.secret) {
+    /// One GET, with the sign-in the printer last asked for or the key.
+    async fn request(&self, path: &str) -> Result<reqwest::Response, Error> {
+        let header = match (&self.target.username, &self.target.secret) {
             (Some(user), pass) => {
-                if let Some(c) = self.challenge.lock().unwrap().as_mut() {
-                    req = req.header(
-                        "Authorization",
-                        c.header(user, pass.as_deref().unwrap_or_default(), path),
-                    );
-                }
+                let mut challenge = self.challenge.lock().unwrap();
+                let pass = pass.as_deref().unwrap_or_default();
+                challenge
+                    .as_mut()
+                    .map(|c| ("Authorization", c.header(user, pass, path)))
             }
-            (None, Some(key)) => req = req.header("X-Api-Key", key),
-            (None, None) => {}
-        }
-        req
+            (None, Some(key)) => Some(("X-Api-Key", key.clone())),
+            (None, None) => None,
+        };
+        let headers: Vec<_> = header.iter().map(|(name, v)| (*name, v.as_str())).collect();
+        let url = format!("{}{path}", self.target.base);
+        self.http.get(&url, &headers).await
     }
 
     /// A GET, signing in again when the printer asks.
     async fn get(&self, path: &str) -> Result<reqwest::Response, Error> {
-        let res = self.request(path).send().await?;
+        let res = self.request(path).await?;
         if res.status().as_u16() == 401 && self.target.username.is_some() {
             let challenge = res
                 .headers()
@@ -317,8 +369,11 @@ impl Client {
                 .filter_map(|v| v.to_str().ok())
                 .find_map(Challenge::parse);
             if let Some(c) = challenge {
+                // The first answer's connection is closed before the next
+                // is opened.
+                drop(res);
                 *self.challenge.lock().unwrap() = Some(c);
-                return Ok(self.request(path).send().await?.error_for_status()?);
+                return Ok(self.request(path).await?.error_for_status()?);
             }
         }
         Ok(res.error_for_status()?)
@@ -326,14 +381,7 @@ impl Client {
 
     pub async fn status(&self) -> Result<Status, Error> {
         let v = http::json(self.get("/api/v1/status").await?).await?;
-        Ok(Status {
-            state: v["printer"]["state"]
-                .as_str()
-                .unwrap_or_default()
-                .to_ascii_uppercase(),
-            job_id: v["job"]["id"].as_i64(),
-            progress: v["job"]["progress"].as_f64(),
-        })
+        Ok(Status::from_json(&v))
     }
 
     /// The job the printer is on, or `None` between jobs.
@@ -361,8 +409,15 @@ impl Client {
         })
     }
 
-    /// Reads the grams from the print file itself.
+    /// Reads the grams from the print file itself. `path` is the printer's
+    /// word for where the file is: only a path on the printer itself is
+    /// asked for.
     pub async fn download(&self, path: &str) -> Result<Option<SlicedPrint>, Error> {
+        if !path.starts_with('/') {
+            return Err(Error::Other(
+                "the printer gave a file address that isn't a path on it".into(),
+            ));
+        }
         http::read_print(self.get(path).await?).await
     }
 }
@@ -370,6 +425,8 @@ impl Client {
 /// Fills in what the person sees about the printer.
 pub fn live(live: &mut Live, status: &Status, job: Option<&Job>, trays: Vec<Tray>) {
     live.print_state = Some(status.state.clone()).filter(|s| !s.is_empty());
+    live.busy = status.busy();
+    live.paused = status.paused();
     if let Some(j) = job {
         live.job = Some(j.name.clone());
     }
@@ -379,12 +436,37 @@ pub fn live(live: &mut Live, status: &Status, job: Option<&Job>, trays: Vec<Tray
         .flatten()
         .map(percent);
     live.trays = trays;
+    live.telemetry = status.telemetry.clone();
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// A print waiting on the person shows as under way and paused; the
+    /// printer busy with a job shows as under way.
+    #[test]
+    fn busy_and_paused_from_the_status() {
+        let live_of = |v: Value| {
+            let mut l = Live::default();
+            live(&mut l, &Status::from_json(&v), None, Vec::new());
+            (l.busy, l.paused)
+        };
+        let job = |state: &str| json!({"printer": {"state": state}, "job": {"id": 3}});
+        assert_eq!(live_of(job("ATTENTION")), (true, true));
+        assert_eq!(live_of(job("PAUSED")), (true, true));
+        assert_eq!(live_of(job("BUSY")), (true, false));
+        assert_eq!(live_of(job("PRINTING")), (true, false));
+        assert_eq!(
+            live_of(json!({"printer": {"state": "BUSY"}})),
+            (false, false)
+        );
+        assert_eq!(
+            live_of(json!({"printer": {"state": "IDLE"}})),
+            (false, false)
+        );
+    }
 
     #[test]
     fn jobs_and_their_grams() {
@@ -414,6 +496,39 @@ mod tests {
         assert_eq!(one.slots[0].slot, 1);
         assert_eq!(one.slots[0].filament_type.as_deref(), Some("PLA"));
         assert!(sliced_from_meta(&json!({"filament_type": "PLA"})).is_none());
+    }
+
+    #[test]
+    fn status_temperatures_and_times() {
+        let s = Status::from_json(&json!({
+            "printer": {"state": "PRINTING", "temp_nozzle": 215.2, "target_nozzle": 215,
+                "temp_bed": 60.1, "target_bed": 60, "speed": 100},
+            "job": {"id": 3, "progress": 12.0, "time_printing": 420, "time_remaining": 3000}
+        }));
+        let t = &s.telemetry;
+        assert_eq!(t.nozzles, [Heater::new(215.2, Some(215.0))]);
+        assert_eq!(t.bed, Some(Heater::new(60.1, Some(60.0))));
+        assert_eq!(t.speed.as_deref(), Some("100%"));
+        assert_eq!(t.elapsed_s, Some(420));
+        assert_eq!(t.remaining_s, Some(3000));
+        let mut l = Live::default();
+        live(&mut l, &s, None, Vec::new());
+        assert_eq!(l.telemetry, s.telemetry);
+
+        let idle = Status::from_json(&json!({"printer": {"state": "IDLE", "temp_nozzle": 24}}));
+        assert_eq!(idle.telemetry.nozzles, [Heater::new(24.0, None)]);
+        assert_eq!(idle.telemetry.bed, None);
+        assert_eq!(idle.telemetry.elapsed_s, None);
+        assert_eq!(idle.telemetry.remaining_s, None);
+
+        // Times of a finished job are not shown; bad numbers are dropped.
+        let done = Status::from_json(&json!({
+            "printer": {"state": "FINISHED", "temp_nozzle": null, "temp_bed": -5.5, "speed": -1},
+            "job": {"id": 3, "time_printing": 900, "time_remaining": -1}
+        }));
+        assert!(done.telemetry.nozzles.is_empty());
+        assert_eq!(done.telemetry.speed, None);
+        assert_eq!(done.telemetry.elapsed_s, None);
     }
 
     #[test]

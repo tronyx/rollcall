@@ -1,6 +1,7 @@
 //! Order, invoice and invoice email settings, and sending an invoice.
 
 use super::*;
+use crate::models::EmailKind;
 
 pub async fn settings(pool: &Db, me: Uuid) -> AppResult<OrderSettings> {
     let enabled: Option<bool> = pool
@@ -30,7 +31,8 @@ pub async fn invoice_settings(pool: &Db, me: Uuid) -> AppResult<InvoiceSettings>
         .opt(
             q("SELECT invoice_business_name AS business_name, \
                         invoice_business_details AS business_details, \
-                        invoice_logo AS logo, invoice_note AS note \
+                        invoice_logo AS logo, invoice_note AS note, \
+                        invoice_payment_days AS payment_days \
                  FROM user_settings WHERE user_id = $1")
             .bind(me),
         )
@@ -78,17 +80,20 @@ pub async fn set_invoice_settings(
     )?;
     let note = text(input.note.as_deref(), "the invoice note", 2000)?;
     let logo = logo(input.logo.as_deref())?;
+    let days = invoice_numbers::payment_days(input.payment_days)?;
     pool.run(
         q(
             "UPDATE user_settings SET invoice_business_name = $2, invoice_business_details = $3, \
-             invoice_logo = $4, invoice_note = $5, updated_at = $6 WHERE user_id = $1",
+             invoice_logo = $4, invoice_note = $5, updated_at = $6, \
+             invoice_payment_days = $7 WHERE user_id = $1",
         )
         .bind(me)
         .bind(name)
         .bind(details)
         .bind(logo)
         .bind(note)
-        .bind(now()),
+        .bind(now())
+        .bind(days),
     )
     .await?;
     invoice_settings(pool, me).await
@@ -115,7 +120,13 @@ pub async fn email_settings(pool: &Db, me: Uuid) -> AppResult<InvoiceEmailSettin
         .opt(
             q(
                 "SELECT invoice_reply_to AS reply_to, invoice_email_subject AS subject, \
-                        invoice_email_message AS message \
+                        invoice_email_message AS message, \
+                        invoice_reminder_subject AS reminder_subject, \
+                        invoice_reminder_message AS reminder_message, \
+                        shipped_email_subject AS shipped_subject, \
+                        shipped_email_message AS shipped_message, \
+                        pickup_email_subject AS pickup_subject, \
+                        pickup_email_message AS pickup_message \
                  FROM user_settings WHERE user_id = $1",
             )
             .bind(me),
@@ -137,39 +148,107 @@ pub async fn set_email_settings(
     if let Some(r) = &reply_to {
         crate::mail::address(r, "Replies go to").map_err(AppError::BadRequest)?;
     }
+    let told = |v: &Option<String>, what: &str, max: usize| text(v.as_deref(), what, max);
     let subject = text(input.subject.as_deref(), "the subject", 300)?;
     let message = text(input.message.as_deref(), "the message", 5000)?;
+    let reminder_subject = text(
+        input.reminder_subject.as_deref(),
+        "the reminder's subject",
+        300,
+    )?;
+    let reminder_message = text(
+        input.reminder_message.as_deref(),
+        "the reminder's message",
+        5000,
+    )?;
     pool.run(
         q(
             "UPDATE user_settings SET invoice_reply_to = $2, invoice_email_subject = $3, \
-             invoice_email_message = $4, updated_at = $5 WHERE user_id = $1",
+             invoice_email_message = $4, updated_at = $5, invoice_reminder_subject = $6, \
+             invoice_reminder_message = $7, shipped_email_subject = $8, \
+             shipped_email_message = $9, pickup_email_subject = $10, \
+             pickup_email_message = $11 WHERE user_id = $1",
         )
         .bind(me)
         .bind(reply_to)
         .bind(subject)
         .bind(message)
-        .bind(now()),
+        .bind(now())
+        .bind(reminder_subject)
+        .bind(reminder_message)
+        .bind(told(
+            &input.shipped_subject,
+            "the shipped email's subject",
+            300,
+        )?)
+        .bind(told(
+            &input.shipped_message,
+            "the shipped email's message",
+            5000,
+        )?)
+        .bind(told(
+            &input.pickup_subject,
+            "the pickup email's subject",
+            300,
+        )?)
+        .bind(told(
+            &input.pickup_message,
+            "the pickup email's message",
+            5000,
+        )?),
     )
     .await?;
     email_settings(pool, me).await
 }
 
-/// Emails an order's invoice (or quote) and notes it in the order's history.
+/// Whether an email of this kind fits the order as it is now, or why not.
+fn fits(kind: EmailKind, order: &Order) -> AppResult<()> {
+    let bad = |why: &str| Err(AppError::BadRequest(why.into()));
+    let live = !matches!(order.status, OrderStatus::Quote | OrderStatus::Cancelled);
+    // Etsy tells its buyers itself.
+    let etsy = order
+        .source
+        .as_deref()
+        .is_some_and(|s| s.trim().eq_ignore_ascii_case("etsy"));
+    match kind {
+        EmailKind::Invoice => Ok(()),
+        EmailKind::Reminder if !(live && order.balance > Decimal::ZERO) => {
+            bad("There's nothing left to pay on this order.")
+        }
+        EmailKind::Reminder => Ok(()),
+        _ if etsy => bad("Etsy tells its buyers about their orders itself."),
+        EmailKind::Shipped
+            if !matches!(order.status, OrderStatus::Shipped | OrderStatus::Completed) =>
+        {
+            bad("This order hasn't shipped yet.")
+        }
+        EmailKind::Pickup if order.status != OrderStatus::Pickup => {
+            bad("This order isn't ready for pickup.")
+        }
+        EmailKind::Shipped | EmailKind::Pickup => Ok(()),
+    }
+}
+
+/// Emails an order's customer its invoice (or quote), or how it's getting
+/// on, and notes it in the order's history.
 /// It goes out through the admin's mail account, so a member sends only to
 /// the order's customer, at most [`MEMBER_EMAILS_PER_HOUR`] an hour, and
 /// isn't shown the mail server's details when it fails; an admin may send
 /// it anywhere.
 pub async fn email(
     pool: &Db,
-    me: Uuid,
+    uploads: &std::path::Path,
+    by: super::By,
     admin: bool,
     id: Uuid,
     input: &EmailInvoice,
 ) -> AppResult<Order> {
+    let me = by.shop;
     if !settings(pool, me).await?.enabled {
         return Err(AppError::NotFound("order"));
     }
     let order = get(pool, me, id).await?;
+    fits(input.kind, &order)?;
     let to = crate::mail::address(&input.to, "To").map_err(AppError::BadRequest)?;
     if !admin {
         let saved: Option<String> = match order.customer_id {
@@ -190,7 +269,7 @@ pub async fn email(
         };
         if !saved.trim().eq_ignore_ascii_case(to.email.as_ref()) {
             return Err(AppError::BadRequest(format!(
-                "an invoice goes to the order's customer, {}: change their address on the \
+                "an email goes to the order's customer, {}: change their address on the \
                  customer to send it somewhere else",
                 saved.trim()
             )));
@@ -208,15 +287,7 @@ pub async fn email(
     };
     let mut files = Vec::new();
     if let Some(pdf) = input.pdf.as_deref().filter(|p| !p.is_empty()) {
-        use base64::Engine;
-        let bytes = base64::engine::general_purpose::STANDARD
-            .decode(pdf.trim())
-            .ok()
-            .filter(|b| b.starts_with(b"%PDF-"))
-            .ok_or_else(|| AppError::BadRequest("the attachment isn't a PDF".into()))?;
-        if bytes.len() > MAX_PDF {
-            return Err(AppError::BadRequest("the PDF is at most 5 MB".into()));
-        }
+        let bytes = super::documents::decode_pdf(pdf)?;
         let name: String = input
             .pdf_name
             .as_deref()
@@ -254,12 +325,16 @@ pub async fn email(
             text: input.text.clone(),
             reply_to: mine.reply_to,
             from_name: brand.business_name,
-            files,
+            files: files.clone(),
         },
     )
     .await
     .map_err(|e| {
-        if admin {
+        if e == crate::net::HOSTED_ONLY {
+            // Nothing was tried: a hosted Rollcall refused the mail
+            // server's address, and says only that.
+            AppError::Unavailable(e)
+        } else if admin {
             AppError::Unavailable(format!("The email didn't go through: {e}."))
         } else {
             // The reason names the admin's mail server and account.
@@ -276,10 +351,28 @@ pub async fn email(
         &mut tx,
         id,
         order.status,
-        Some(format!("{what} emailed to {}", to.email)),
+        Some(match input.kind {
+            EmailKind::Invoice => format!("{what} emailed to {}", to.email),
+            EmailKind::Reminder => format!("Payment reminder emailed to {}", to.email),
+            EmailKind::Shipped => format!("Told {} it has shipped", to.email),
+            EmailKind::Pickup => format!("Told {} it's ready for pickup", to.email),
+        }),
         now(),
     )
     .await?;
+    let changes =
+        super::history::change("to", serde_json::Value::Null, to.email.to_string().into());
+    let action = match input.kind {
+        EmailKind::Invoice => "emailed",
+        EmailKind::Reminder => "reminded",
+        EmailKind::Shipped => "told_shipped",
+        EmailKind::Pickup => "told_pickup",
+    };
+    super::history::record(&mut tx, by, "order", id, Some(id), action, changes).await?;
     tx.commit().await?;
+    // A copy of what was sent is kept on the order.
+    if let Some((_, pdf, _)) = files.first() {
+        super::documents::keep(pool, uploads, by, id, pdf, Some(to.email.as_ref())).await?;
+    }
     get(pool, me, id).await
 }

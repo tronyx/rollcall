@@ -33,6 +33,12 @@ pub const EVENTS: &[&str] = &[
     "drying_finished",
     "maintenance_due",
     "equipment_low",
+    "etsy_order",
+    "quote_accepted",
+    "order_due",
+    "payment_late",
+    "order_paid",
+    "order_status",
     "backup_failed",
     "backup_ok",
     "update_available",
@@ -46,6 +52,10 @@ pub const DEFAULT_EVENTS: &[&str] = &[
     "printer_error",
     "humidity_high",
     "maintenance_due",
+    "etsy_order",
+    "quote_accepted",
+    "order_due",
+    "payment_late",
     "backup_failed",
 ];
 

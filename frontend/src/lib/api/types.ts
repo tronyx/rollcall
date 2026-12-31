@@ -56,6 +56,7 @@ export type MovedSpools = S['MovedSpools'];
 export type WeightEvent = S['WeightEvent'];
 export type WeightChange = S['WeightChange'];
 export type InventoryStats = S['InventoryStats'];
+export type MaterialStock = S['MaterialStock'];
 export type Brand = S['Brand'];
 export type ReusableSpool = S['ReusableSpool'];
 export type NewReusableSpool = S['NewReusableSpool'];
@@ -79,10 +80,15 @@ export type Tray = S['Tray'];
 export type PrinterLive = S['PrinterLive'];
 export type AmsUnit = S['AmsUnit'];
 export type PrinterFault = S['PrinterFault'];
+export type PrinterTelemetry = S['PrinterTelemetry'];
+export type Heater = S['Heater'];
 export type PrinterSlot = S['PrinterSlot'];
 export type LoadedSpool = S['LoadedSpool'];
 export type PrinterConnection = S['PrinterConnection'];
 export type SaveConnection = S['SaveConnection'];
+export type FoundPrinter = S['FoundPrinter'];
+export type DiscoveryResult = S['DiscoveryResult'];
+export type ScanRange = S['ScanRange'];
 /** The values you can tune per printer. Empty ones fall back to the filament's. */
 export type TunedValues = Pick<
 	S['TunedSettings'],
@@ -133,27 +139,81 @@ export type FailureReasonCount = S['FailureReasonCount'];
 export type Project = S['Project'];
 export type Customer = S['Customer'];
 export type NewCustomer = S['NewCustomer'];
+export type CustomerMatch = S['CustomerMatch'];
+export type CustomersImported = S['CustomersImported'];
+export type ImportOrder = S['ImportOrder'];
+export type OrdersImported = S['OrdersImported'];
+export type Product = S['Product'];
+export type ProductOption = S['ProductOption'];
+export type NewProduct = S['NewProduct'];
 export type Address = S['Address'];
 export type NewAddress = S['NewAddress'];
 export type Payment = S['Payment'];
+export type OrderDocument = S['OrderDocument'];
+export type OrderFilament = S['OrderFilament'];
+export type UncountedReason = S['UncountedReason'];
+export type PaymentKind = S['PaymentKind'];
+export type ShopAccess = S['ShopAccess'];
+export type ShopMember = S['ShopMember'];
+export type ShopInvite = S['ShopInvite'];
+export type ShopInvitation = S['ShopInvitation'];
+export type NewShopMember = S['NewShopMember'];
 export type NewPayment = S['NewPayment'];
+export type Package = S['Package'];
+export type NewPackage = S['NewPackage'];
+export type NewParcel = S['NewParcel'];
+export type Credit = S['Credit'];
+export type CreditItem = S['CreditItem'];
+export type NewCredit = S['NewCredit'];
+export type TaxReport = S['TaxReport'];
+export type CurrencyTaxReport = S['CurrencyTaxReport'];
+export type TaxCheckWhy = S['TaxCheckWhy'];
 export type PaymentMethod = S['PaymentMethod'];
 export type InvoiceSettings = S['InvoiceSettings'];
 export type InvoiceEmailSettings = S['InvoiceEmailSettings'];
+/** What an email to a customer is about. */
+export type EmailKind = S['EmailKind'];
 export type EtsyStatus = S['EtsyStatus'];
 export type SaveEtsy = S['SaveEtsy'];
 export type EtsySync = S['EtsySync'];
+export type QuoteLink = S['QuoteLink'];
+export type QuoteLinksEnabled = S['QuoteLinksEnabled'];
+export type MadeQuoteLink = S['MadeQuoteLink'];
+export type CustomerQuoteView = S['CustomerQuoteView'];
 export type EmailInvoice = S['EmailInvoice'];
 export type NewPaymentMethod = S['NewPaymentMethod'];
+export type SetOrderCosts = S['SetOrderCosts'];
+export type ShopCosts = S['ShopCosts'];
+export type TaxSettings = S['TaxSettings'];
+export type TaxRate = S['TaxRate'];
+export type TaxRatePart = S['TaxRatePart'];
+export type NewTaxRate = S['NewTaxRate'];
+export type TaxChoice = S['TaxChoice'];
+export type TaxMode = S['TaxMode'];
+export type UntaxedReason = S['UntaxedReason'];
+export type CustomerTax = S['CustomerTax'];
+export type CustomerTaxStatus = S['CustomerTaxStatus'];
+export type ExemptReason = S['ExemptReason'];
+export type OrderTax = S['OrderTax'];
+export type OrderTotals = S['OrderTotals'];
+export type TaxSuggestion = S['TaxSuggestion'];
 export type Order = S['Order'];
+export type PrintSuggestion = S['PrintSuggestion'];
+export type SuggestedPart = S['SuggestedPart'];
 export type OrderLine = S['OrderLine'];
 export type OrderPrint = S['OrderPrint'];
 export type OrderEvent = S['OrderEvent'];
+export type CustomerDetails = S['CustomerDetails'];
+export type HistoryEntry = S['HistoryEntry'];
 export type OrderStatus = S['OrderStatus'];
 export type DeliveryMethod = S['DeliveryMethod'];
 export type NewOrder = S['NewOrder'];
 export type NewOrderLine = S['NewOrderLine'];
 export type OrderFilter = Query<'orders_list'>;
+export type OrderBoard = S['OrderBoard'];
+export type OrderView = NonNullable<OrderFilter['view']>;
+export type OrderSort = NonNullable<OrderFilter['sort']>;
+export type ItemSuggestion = S['ItemSuggestion'];
 export type PlannedFilament = S['PlannedFilament'];
 export type QueueEntry = S['QueueEntry'];
 export type QueueNeed = S['QueueNeed'];
@@ -185,6 +245,9 @@ export type NewApiToken = S['NewApiToken'];
 export type SpoolmanToken = S['SpoolmanToken'];
 export type SpoolmanClient = S['SpoolmanClient'];
 export type NewSpoolmanToken = S['NewSpoolmanToken'];
+export type Connector = S['Connector'];
+export type PairingCode = S['PairingCode'];
+export type RemovedConnector = S['RemovedConnector'];
 export type AdminSettings = S['AdminSettings'];
 export type StorageUse = S['StorageUse'];
 export type BackupSettings = S['BackupSettings'];
@@ -331,6 +394,12 @@ export type NotificationEvent =
 	| 'drying_finished'
 	| 'maintenance_due'
 	| 'equipment_low'
+	| 'etsy_order'
+	| 'quote_accepted'
+	| 'order_due'
+	| 'payment_late'
+	| 'order_paid'
+	| 'order_status'
 	| 'backup_failed'
 	| 'backup_ok'
 	| 'update_available';

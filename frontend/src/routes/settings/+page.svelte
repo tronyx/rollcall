@@ -7,7 +7,7 @@
 	import MenuIcon, { type IconName } from '#lib/components/MenuIcon.svelte';
 	import { session, viewOnly } from '#lib/state/session.svelte.ts';
 	import ReorderSettings from '#lib/components/ReorderSettings.svelte';
-	import { prefs } from '#lib/state/prefs.svelte.ts';
+	import { ownsShop, prefs } from '#lib/state/prefs.svelte.ts';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import { onMount } from 'svelte';
 	import { okToLeave } from '#lib/state/unsaved.svelte.ts';
@@ -101,7 +101,8 @@
 		appearance:
 			'Light or dark, page width, the color theme, and workshop mode for use at the printer.',
 		locations: 'The places you keep spools, and the ones shared with you.',
-		orders: 'Turn the Shop on, and set up invoices, invoice emails, Etsy and payment methods.',
+		orders:
+			'Turn the Shop on, and set up invoices, invoice emails, Etsy, payment methods and package sizes.',
 		account: 'Your password, and the API tokens other apps sign in with.',
 		notifications: 'Where alerts are sent, what they tell you about, and sensors over MQTT.',
 		assistants: 'Let an AI assistant such as Claude read your spools and prints over MCP.',
@@ -221,7 +222,15 @@
 					<GeneralSettings bind:settings />
 				</section>
 				<section class="card mt-4" data-write-all><ReorderSettings /></section>
+			{:else if active === 'orders' && !ownsShop() && prefs.shop}
+				{#await import('#lib/components/ShopInvitations.svelte') then { default: ShopInvitations }}<ShopInvitations
+					/>{/await}
+				{#await import('#lib/components/ShopMembership.svelte') then { default: ShopMembership }}<ShopMembership
+						shop={prefs.shop}
+					/>{:catch}<LoadFailed inline />{/await}
 			{:else if active === 'orders'}
+				{#await import('#lib/components/ShopInvitations.svelte') then { default: ShopInvitations }}<ShopInvitations
+					/>{/await}
 				<section class="card" data-write-all>
 					{#await import('#lib/components/OrdersSettings.svelte') then { default: OrdersSettings }}<OrdersSettings
 						/>{:catch}<LoadFailed inline />{/await}
@@ -229,6 +238,10 @@
 				{#if prefs.orders}
 					<section class="card mt-4" data-write-all>
 						{#await import('#lib/components/InvoiceSettings.svelte') then { default: InvoiceSettings }}<InvoiceSettings
+							/>{:catch}<LoadFailed inline />{/await}
+					</section>
+					<section class="card mt-4" data-write-all>
+						{#await import('#lib/components/TaxSettings.svelte') then { default: TaxSettings }}<TaxSettings
 							/>{:catch}<LoadFailed inline />{/await}
 					</section>
 					<section class="card mt-4" data-write-all>
@@ -242,6 +255,19 @@
 					<section class="card mt-4" data-write-all>
 						{#await import('#lib/components/PaymentMethodsSettings.svelte') then { default: PaymentMethodsSettings }}<PaymentMethodsSettings
 								currency={settings?.default_currency}
+							/>{:catch}<LoadFailed inline />{/await}
+					</section>
+					<section class="card mt-4" data-write-all>
+						{#await import('#lib/components/PackagesSettings.svelte') then { default: PackagesSettings }}<PackagesSettings
+							/>{:catch}<LoadFailed inline />{/await}
+					</section>
+					<section class="card mt-4" data-write-all>
+						{#await import('#lib/components/ShopTimeSettings.svelte') then { default: ShopTimeSettings }}<ShopTimeSettings
+								currency={settings?.default_currency}
+							/>{:catch}<LoadFailed inline />{/await}
+					</section>
+					<section class="card mt-4" data-write-all>
+						{#await import('#lib/components/ShopMembersSettings.svelte') then { default: ShopMembersSettings }}<ShopMembersSettings
 							/>{:catch}<LoadFailed inline />{/await}
 					</section>
 				{/if}
@@ -281,6 +307,9 @@
 					{#await import('#lib/components/SpoolmanSettings.svelte') then { default: SpoolmanSettings }}<SpoolmanSettings
 						/>{:catch}<LoadFailed inline />{/await}
 				</section>
+				<!-- Its own card, which it leaves out for an account that may not use connectors. -->
+				{#await import('#lib/components/ConnectorSettings.svelte') then { default: ConnectorSettings }}<ConnectorSettings
+					/>{:catch}<section class="card mt-4"><LoadFailed inline /></section>{/await}
 			{:else if active === 'custom-fields'}
 				<section class="card">
 					{#await import('#lib/components/CustomFieldsSettings.svelte') then { default: CustomFieldsSettings }}<CustomFieldsSettings

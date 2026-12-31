@@ -38,6 +38,10 @@ pub const LOGIN_WINDOW: Duration = Duration::from_secs(15 * 60);
 /// Registrations an address gets in `REGISTER_WINDOW`.
 pub const REGISTRATIONS: u32 = 10;
 pub const REGISTER_WINDOW: Duration = Duration::from_secs(60 * 60);
+/// Times an address opens customers' links to quotes in `QUOTE_WINDOW`: a
+/// link can't be guessed, so this only keeps anyone from tying up the server.
+pub const QUOTE_LOOKS: u32 = 60;
+pub const QUOTE_WINDOW: Duration = Duration::from_secs(5 * 60);
 /// Below this many counts, nothing is cleaned up.
 const PRUNE_AT: usize = 1_024;
 /// Expired counts are dropped at most this often, so a sign-in doesn't
@@ -275,6 +279,21 @@ pub async fn limit_register(State(l): State<AuthLimits>, req: Request, next: Nex
     res
 }
 
+/// Middleware for the links customers open: counts every request, by address.
+pub async fn limit_quote_links(
+    State(l): State<Arc<Limiter<IpAddr>>>,
+    req: Request,
+    next: Next,
+) -> Response {
+    if let Err(wait) = l.take(client_ip(&req), Instant::now()) {
+        return too_many(
+            wait,
+            "Too many tries from here. Try again in a few minutes.",
+        );
+    }
+    next.run(req).await
+}
+
 /// A 429 that says when to try again.
 pub fn too_many(wait: Duration, message: &str) -> Response {
     let secs = wait.as_secs().max(1);
@@ -292,7 +311,8 @@ pub fn client_ip(req: &Request) -> IpAddr {
     bucket(Caller::of(req.extensions(), req.headers()).ip)
 }
 
-fn bucket(ip: IpAddr) -> IpAddr {
+/// The address `ip` is counted as: an IPv6 one by its /64.
+pub(crate) fn bucket(ip: IpAddr) -> IpAddr {
     match ip {
         IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
             Some(v4) => IpAddr::V4(v4),

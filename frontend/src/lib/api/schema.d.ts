@@ -618,6 +618,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/connector/pair": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Trade a pairing code for a Rollcall Connector's key
+         * @description Called by the Rollcall Connector program, not by a person: it needs no sign-in, only the pairing code an admin was shown when adding the Rollcall Connector. The answer has the Rollcall Connector's key, this once; Rollcall keeps only its SHA-256. The key is good for the Rollcall Connector's own connection to Rollcall and for nothing else: it is no API token, and every other address answers it `401`. A code works once. A wrong code, a used one and one that has run out get the same `401`. After 5 of those in 10 minutes an address must wait, whatever code it sends then.
+         */
+        post: operations["rollcall_connectors_pair"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/connector/tunnel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A Rollcall Connector's tunnel
+         * @description Called by the Rollcall Connector program, not by a person. A paired Rollcall Connector opens a WebSocket here and keeps it open: Rollcall reaches the printers on the Rollcall Connector's list through it. It needs the Rollcall Connector's key as `Authorization: Bearer rch_...` and nothing else: no session and no API token opens it, and the key is never taken from the address or a cookie. The messages are binary frames of the tunnel's protocol (version 1), of at most 64 KiB each. The Rollcall Connector says hello first; one that speaks another version is closed with code `1002` and "This Rollcall Connector needs an update." Rollcall sends a ping every 20 seconds, and a Rollcall Connector it hears nothing from for 60 seconds is taken as gone. A Rollcall Connector has one tunnel: when it connects again, the older one is closed (`1008`), and it may connect 10 times a minute. Removing the Rollcall Connector closes it too (`1008`); a restored backup closes it with `1012`, and Rollcall stopping with `1001`, after which the Rollcall Connector connects again.
+         */
+        get: operations["rollcall_connectors_tunnel"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/connectors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The Rollcall Connectors
+         * @description A Rollcall Connector is a small program on your own network that connects out to Rollcall, so Rollcall can reach the printers there through it. Rollcall Connectors belong to the whole Rollcall, not to one account. This lists every Rollcall Connector, the ones still waiting for their pairing code too (`paired` is false; they are left out once the code has run out). A Rollcall Connector's key is never sent back. For the accounts that may connect a printer through a Rollcall Connector: admins; members too on a hosted Rollcall, and elsewhere while an admin has local network addresses on for everyone.
+         */
+        get: operations["rollcall_connectors_list"];
+        put?: never;
+        /**
+         * Add a Rollcall Connector
+         * @description Makes a Rollcall Connector that waits to be paired, and the pairing code to enter in the Rollcall Connector program. The code works once, for 10 minutes; it is shown this once, and only its SHA-256 is kept. A Rollcall Connector whose code ran out unused is dropped.
+         */
+        post: operations["rollcall_connectors_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/connectors/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a Rollcall Connector
+         * @description The Rollcall Connector's key stops working and its connection to Rollcall is closed at once. Every printer connection that went through it is turned off and left without a Rollcall Connector (`disabled` names the printers): none goes on to reach its printer another way until someone chooses one. Rollcall keeps that each lost its Rollcall Connector (`connector_removed` on the connection), and turns none of them on again until a save names another Rollcall Connector or says `direct: true`.
+         */
+        delete: operations["rollcall_connectors_remove"];
+        options?: never;
+        head?: never;
+        /** Rename a Rollcall Connector */
+        patch: operations["rollcall_connectors_rename"];
+        trace?: never;
+    };
     "/api/custom-fields": {
         parameters: {
             query?: never;
@@ -654,6 +739,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/customer/quote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The quote a customer's link opens
+         * @description The token is the sign-in. 404 for a link that was cancelled or never was, and while an admin has these links off. The quote is there while it can be accepted, and for 30 days once it was.
+         */
+        post: operations["customer_links_look"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/customer/quote/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept the quote a customer's link opens
+         * @description Keeps the name and the time. The order stays a quote: the shop is told, and confirms it. 409 once the quote changed, expired or was confirmed.
+         */
+        post: operations["customer_links_accept"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/customer/quote/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The PDF of the quote a customer's link opens */
+        post: operations["customer_links_pdf"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/customers": {
         parameters: {
             query?: never;
@@ -672,6 +814,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/customers/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your customers as CSV */
+        get: operations["orders_customers_csv"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/customers/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add many customers at once
+         * @description All or none: one that's wrong adds nobody, and the answer says which. One already there is left out and listed: a customer with the same email; for one without an email, the same name and phone number; with neither, the same name. With `check`, nothing is saved and the answer says what would happen. At most 5000 customers and 10 MB.
+         */
+        post: operations["orders_import_customers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/customers/matches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Customers who may be the same person
+         * @description Your customers with the same email (in any case), the same phone number (its digits, at least 7) or the same name as the one given, strongest first, each with what is the same. For a warning before adding a customer who is already there.
+         */
+        get: operations["orders_customer_matches"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/customers/{id}": {
         parameters: {
             query?: never;
@@ -684,7 +883,7 @@ export interface paths {
         /** Change a customer */
         put: operations["orders_update_customer"];
         post?: never;
-        /** Delete a customer; their orders stay */
+        /** Delete a customer with no orders; one with orders is archived instead */
         delete: operations["orders_remove_customer"];
         options?: never;
         head?: never;
@@ -721,6 +920,140 @@ export interface paths {
         post?: never;
         /** Delete one of a customer's addresses */
         delete: operations["orders_remove_address"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/customers/{id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Archive a customer, leaving them out of the lists; their orders keep them */
+        post: operations["orders_archive_customer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/customers/{id}/erase": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Erase a customer
+         * @description For a customer who asks to be forgotten. One with orders keeps them, for your totals, as "Erased customer": their email, phone, notes, tags, addresses and Etsy id go, and so do the details their orders copied, the invoice and quote files kept for those orders, and their name and contact in the shop history. They're archived. One with no orders is deleted (204). Backups made before still hold them. Can't be undone.
+         */
+        post: operations["orders_erase_customer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/customers/{id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Everything kept about a customer, as a file
+         * @description Who they are, their orders in full (items, payments and prints) and what happened to them and their orders, all of it: for a customer who asks what you keep. Sent as a download named after them.
+         */
+        get: operations["orders_customer_data"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/customers/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A customer's history: their orders' changes and their own, newest first
+         * @description What happened to the customer's orders and payments, and to the customer (such as another merged in), the latest 200. Each entry's `order_id` says which order it was about, or is null for the customer itself.
+         */
+        get: operations["orders_customer_history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/customers/{id}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Merge another customer into this one
+         * @description Moves the other customer's orders, addresses and ids elsewhere (such as Etsy's) to this one, which takes their email and phone where it has none and their notes after its own; then the other is removed. This customer's default addresses stay. Orders past Quote keep the details their invoices show. It can't be undone, and is kept in the shop's history.
+         */
+        post: operations["orders_merge_customer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/customers/{id}/not-same": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say two customers aren't the same person
+         * @description Neither is then among the other's matches (`GET /api/customers/matches` with `except`).
+         */
+        post: operations["orders_not_same_customer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/customers/{id}/unarchive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bring an archived customer back to the lists */
+        post: operations["orders_unarchive_customer"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1863,11 +2196,52 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Your orders, newest first */
+        /**
+         * Your orders, newest first
+         * @description Every order that matches, or a page of them with `limit`: `X-Next-Cursor` then says there are more, and `X-Total-Count` how many match in all.
+         */
         get: operations["orders_list"];
         put?: never;
         /** Add an order */
         post: operations["orders_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/board": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How many orders are at each stage, late and still to print */
+        get: operations["orders_board"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/costs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What an hour of your time counts for on the shop's orders */
+        get: operations["orders_get_shop_costs"];
+        /**
+         * Change what an hour of your time counts for
+         * @description For the orders whose time is filled in from now on. Each keeps the rate it had.
+         */
+        put: operations["orders_put_shop_costs"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1974,6 +2348,87 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/orders/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A period's orders and their items as CSV
+         * @description The orders placed in the period, oldest first, a row for each item. What belongs to the whole order (discount, shipping, tax, total, costs, profit) is on its first row only, so a column adds up. Quotes and cancelled orders are left out. Nothing is converted: each row says its currency.
+         */
+        get: operations["orders_orders_csv"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add many orders at once
+         * @description All or none: one that's wrong adds nothing, and the answer says which. An order whose number is there already from the same `source` is left out and listed. Customers are added unless they're there already (see `POST /api/customers/import`), and so are addresses. Orders are numbered from the oldest. With `check`, nothing is saved and the answer says what would happen. At most 1000 orders and 10 MB.
+         */
+        post: operations["orders_import_orders"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/invites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The invites your shop sent that wait for an answer
+         * @description Only the shop's owner sees these. One runs out at `expires_at`, two weeks after it was sent.
+         */
+        get: operations["orders_invites"];
+        put?: never;
+        /**
+         * Invite another login into your shop, as staff or a viewer
+         * @description By their username. They join only when they accept it, under `/orders/shop/invites`; asking again sends a fresh invite with the new role. 404 for no such login, 400 for yourself or someone already in your shop.
+         */
+        post: operations["orders_invite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/invites/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Take back an invite your shop sent */
+        delete: operations["orders_cancel_invite"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/orders/invoice": {
         parameters: {
             query?: never;
@@ -1985,6 +2440,80 @@ export interface paths {
         get: operations["orders_get_invoice_settings"];
         /** Change what your invoices and quotes carry */
         put: operations["orders_put_invoice_settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/item-suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Items you sold before, newest first, once each with the last price */
+        get: operations["orders_item_suggestions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Who your shop is shared with
+         * @description Only the shop's owner sees this.
+         */
+        get: operations["orders_members"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/members/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Take someone out of your shop: they're back in their own */
+        delete: operations["orders_remove_member"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/parcels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set what orders are sent in and weigh
+         * @description All or none. The orders keep their `version`.
+         */
+        put: operations["orders_set_parcels"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2009,6 +2538,123 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/orders/payments.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A period's payments and refunds as CSV
+         * @description The payments and refunds dated in the period, oldest first, with the fee each cost and what was left after it. A refund's amount is below zero. Voided ones are left out. Nothing is converted: each row says its currency.
+         */
+        get: operations["orders_payments_csv"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/pirate-ship.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Orders as a file Pirate Ship reads
+         * @description Each order's address, package and weight, to upload at Pirate Ship and buy the labels there. Every order needs an address.
+         */
+        get: operations["orders_pirate_ship_csv"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/print-suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Finished prints that look made for open orders
+         * @description Each finished print of a model an open order still needs, not counted toward an order yet nor marked not for one, with the order items counting it would count toward: its queue entry's first, then the others due first.
+         */
+        get: operations["orders_print_suggestions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/print-suggestions/{print_id}/count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Count a print toward the orders it's suggested for
+         * @description Counts it toward every order item of its suggestion at once, and gives what it counted. 404 when it has no suggestion; 409 when it was counted meanwhile.
+         */
+        post: operations["orders_count_suggested"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/print-suggestions/{print_id}/not-for-order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Say a print isn't for an order
+         * @description Stops suggesting it, or with `false`, suggests it again.
+         */
+        put: operations["orders_not_for_order"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/quote-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether customers can be sent links to their quotes */
+        get: operations["orders_quote_links_enabled"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/orders/settings": {
         parameters: {
             query?: never;
@@ -2027,6 +2673,215 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/orders/shop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The shop you work in, and your role in it
+         * @description Your own, unless you accepted an invite into another: then `role` is `staff` (works its orders, customers and payments) or `viewer` (looks only), and every Shop route works in that shop.
+         */
+        get: operations["orders_shop"];
+        put?: never;
+        post?: never;
+        /**
+         * Leave the shop you work in: you're back in your own
+         * @description 400 when it's your own shop.
+         */
+        delete: operations["orders_leave_shop"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/shop/invites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The invites into other shops sent to you
+         * @description Each waits for your answer, and runs out at `expires_at`, two weeks after it was sent.
+         */
+        get: operations["orders_invitations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/shop/invites/{owner_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Say no to an invite into a shop */
+        delete: operations["orders_decline_invite"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/shop/invites/{owner_id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept an invite: from now on you work in that shop
+         * @description Your own shop's data stays, untouched, until you leave. 400 when you work in another shop, share your own, or its owner now works in another; 404 when there's no such invite, or it ran out.
+         */
+        post: operations["orders_accept_invite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/tax": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether the shop works tax out from saved rates, and its tax ID */
+        get: operations["orders_get_tax_settings"];
+        /** Turn working out tax on or off, and set the shop's tax country and ID */
+        put: operations["orders_put_tax_settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/tax-rates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The shop's tax rates, archived ones too, with their parts */
+        get: operations["orders_tax_rates"];
+        put?: never;
+        /** Keep a tax rate, in one to eight parts */
+        post: operations["orders_add_tax_rate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/tax-rates/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change a tax rate; orders that used it keep their own copy */
+        put: operations["orders_update_tax_rate"];
+        post?: never;
+        /** Delete a tax rate no order has used; archive one that has */
+        delete: operations["orders_remove_tax_rate"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/tax-rates/{id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Archive a tax rate, so new orders don't offer it */
+        post: operations["orders_archive_tax_rate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/tax-rates/{id}/unarchive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bring back an archived tax rate */
+        post: operations["orders_unarchive_tax_rate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/tax-report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A period's sales and tax, by currency
+         * @description Sales count on the day they were ordered, credit notes on their own day. Quotes and cancelled orders are left out. Each currency has its own table, and nothing is converted. Added up from the rates and choices you entered: a report, not a tax return.
+         */
+        get: operations["orders_tax_report"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/totals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview an order's totals
+         * @description Takes an order as `POST /api/orders` and `PUT /api/orders/{id}` do, and answers what it would come to: its tax worked out as it would be saved, and, while tax is on, the saved rate its address and delivery suggest. Saves nothing. With `order_id`, the order being changed, whose own copy of its rate it uses.
+         */
+        post: operations["orders_order_totals"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/orders/{id}": {
         parameters: {
             query?: never;
@@ -2039,8 +2894,139 @@ export interface paths {
         /** Change an order and its items */
         put: operations["orders_update"];
         post?: never;
-        /** Delete an order */
-        delete: operations["orders_remove"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Archive an order that's a quote, shipped, completed or cancelled, hiding it from the lists */
+        post: operations["orders_archive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/costs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set what an order cost besides its prints: postage, packaging, your time */
+        put: operations["orders_set_costs"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/credits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take some of an order back on a credit note
+         * @description Items (how many of each) and the shipping, an amount, or tax alone, with its tax worked out from the order's copied rate (estimated when the order's tax was typed). The credit's money is paid back as a refund in the same step unless `refund` is false. The order's total stays as invoiced: `net_total` is what it comes to now.
+         */
+        post: operations["orders_add_credit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/customer-details": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Put the customer's current details on an order past Quote, in place of the ones it kept */
+        post: operations["orders_refresh_details"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The invoice and quote PDFs given out for an order, newest first
+         * @description A copy of each PDF emailed (with who it went to) or downloaded, as the browser made it.
+         */
+        get: operations["orders_list_documents"];
+        put?: never;
+        /**
+         * Keep a copy of an invoice or quote PDF that was downloaded
+         * @description The PDF in base64, at most 5 MB. An invoice, or a quote for an order still at Quote. Noted in the order's history. Emailing one keeps it by itself.
+         */
+        post: operations["orders_keep_document"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/documents/{document_id}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download a kept invoice or quote PDF */
+        get: operations["orders_document_file"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/duplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Copy an order into a new quote
+         * @description The new order is a Quote with the same customer, addresses, source, items (with their models, filaments, plates, notes and Taxed boxes), discount, shipping, delivery, carrier, notes and tax choice. A saved rate is used as it is now, or the order's own copy when the rate is archived; an archived address is left out. Payments, prints, credit notes, dates, tracking and the order's numbers aren't copied. Its history notes the order it came from.
+         */
+        post: operations["orders_duplicate_order"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2056,10 +3042,47 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Email an order's invoice or quote to a customer
+         * Email a customer an order's invoice or quote, or how it's getting on
          * @description Sent with the mail server under Settings › Email, from its address with your business name, replies going to your reply-to address. 503 with the reason when it can't be sent. Noted in the order's history. A member sends only to the order's customer's saved address, at most 20 an hour (429 past that), and only with Orders turned on.
          */
         post: operations["orders_email_invoice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/filament": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The filament an order still needs, and whether there's enough
+         * @description Worked out from what its items' models take when sliced, for the pieces not printed yet, beside what's on hand and what the shop's other confirmed and printing orders need. No spool is set aside. Empty once the order is past Printing.
+         */
+        get: operations["orders_order_filament"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** An order's history: every change to it and its payments, newest first */
+        get: operations["orders_history"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2117,6 +3140,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/orders/{id}/items/{item_id}/prints/{print_id}/stock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Keep what's left over of a print as stock of the item's product */
+        post: operations["orders_keep_leftover"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/items/{item_id}/stock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Take pieces of an item from its product's stock */
+        post: operations["orders_use_stock"];
+        /** Put back all an item took from stock */
+        delete: operations["orders_return_stock"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/orders/{id}/payments": {
         parameters: {
             query?: never;
@@ -2134,7 +3192,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/orders/{id}/payments/{payment_id}": {
+    "/api/orders/{id}/payments/{payment_id}/fee": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set what was kept of a payment, such as by a card processor */
+        put: operations["orders_set_payment_fee"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/payments/{payment_id}/void": {
         parameters: {
             query?: never;
             header?: never;
@@ -2143,9 +3218,33 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post?: never;
-        /** Delete a payment from an order */
-        delete: operations["orders_remove_payment"];
+        /** Void a payment or refund: it stays on the order, but no longer counts */
+        post: operations["orders_void_payment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/quote-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a link for a quote's customer to look at it and accept it
+         * @description In place of the link it had. It works until the quote's last day (a year at most), or for 30 days, and only while the quote says what it says now. The token is shown only here. 409 when the order isn't at `version` any more.
+         */
+        post: operations["orders_add_quote_link"];
+        /**
+         * Cancel the link a quote's customer has
+         * @description Nobody can open it any more. What a customer accepted stays on the order.
+         */
+        delete: operations["orders_cancel_quote_link"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2163,6 +3262,59 @@ export interface paths {
         /** Move an order to another status, with a note */
         post: operations["orders_set_status"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/unarchive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bring an archived order back to the lists */
+        post: operations["orders_unarchive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/packages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The boxes and mailers you send orders in */
+        get: operations["orders_packages"];
+        put?: never;
+        /** Add a package size */
+        post: operations["orders_add_package"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/packages/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change a package size */
+        put: operations["orders_update_package"];
+        post?: never;
+        /** Delete a package size; orders sent in it keep their weight */
+        delete: operations["orders_remove_package"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2295,6 +3447,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/printer-discovery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Find the printers that announce themselves on the local network, and those on the Rollcall Connectors' lists
+         * @description Listens for 6 seconds for Bambu Lab printers' announcements and for Klipper (Moonraker), OctoPrint and PrusaLink over mDNS, then answers. One search runs at a time, a listen or a scan. For admins, and for others while an admin has local network addresses on for everyone. Rollcall in a container on its own network hears nothing: scan an address range instead. After those come the printers on the list of each Rollcall Connector that is connected, each with its `connector`: no Rollcall Connector is asked to look, the list is what it has sent. They are for the accounts that may connect a printer through a Rollcall Connector, which elsewhere than on a hosted Rollcall are the same accounts. A paired Rollcall Connector that shows no printer is named in `notes`, with what to do: it isn't connected, or its list is empty. A hosted Rollcall doesn't listen: once a Rollcall Connector is paired it answers at once, with the Rollcall Connectors' lists only, for admins and members.
+         */
+        get: operations["printer_discovery_listen"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/printer-discovery/scan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Find printers by scanning a range of local network addresses
+         * @description Asks each address on the ports printers use (8883, and 990 to check a Bambu Lab printer, 7125, 80 and 5000) what it is, for 20 seconds at most. One search runs at a time, a listen or a scan. The same accounts may use it as may listen.
+         */
+        post: operations["printer_discovery_scan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/printers": {
         parameters: {
             query?: never;
@@ -2339,11 +3531,34 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Set up or change a printer's connection */
+        /**
+         * Set up or change a printer's connection
+         * @description Every save says how the printer is reached, in `connector_id`, which must be there. A Rollcall Connector's id: through that one. It connects to the printer on its own network, so the address is one of that network and isn't held to where your account may connect from Rollcall. Who may: admins; members too on a hosted Rollcall, and elsewhere while an admin has local network addresses on for everyone; a view-only account never. `null`: Rollcall connects to the printer itself, also when the connection went through a Rollcall Connector before; a hosted Rollcall saves no such connection. A save that leaves `connector_id` out is refused. Changing only the Rollcall Connector keeps the saved secret and the certificate a Bambu Lab printer is trusted by; another kind or address forgets both, and another serial number the certificate. A save that moves the connection between a Rollcall Connector and Rollcall itself, either way, forgets the saved secret, also at the same address: send `secret` with it, or get the `400` of a new connection without one. A connection whose Rollcall Connector was removed counts as going through one. A connection whose Rollcall Connector was removed (`connector_removed`) is off and names no Rollcall Connector. For it `connector_id: null` alone is what it was left with, not a choice: to turn it on, name a Rollcall Connector, or send `connector_id: null` with `direct: true` for Rollcall to connect to the printer itself. Either clears `connector_removed`. A save that leaves it off needs neither. An account that may no longer use a Rollcall Connector can still turn its connection through one off: a save that names the Rollcall Connector the connection has, with `enabled: false` and nothing else changed, is not held to who may use a Rollcall Connector.
+         */
         put: operations["printer_connections_save"];
         post?: never;
         /** Remove a printer's connection */
         delete: operations["printer_connections_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/printers/{id}/connection/trust-certificate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Trust a Bambu Lab printer's new certificate
+         * @description Rollcall keeps the certificate a Bambu Lab printer showed when it first connected, and refuses the printer when it shows another: the connection's `new_certificate`. Send that value here to trust it, after a reset of the printer or a swap of its mainboard. A printer put in its place gets its own serial number and access code in the connection instead, which forgets the old certificate. The printer's owner may, and an admin for any printer.
+         */
+        post: operations["printer_connections_trust_certificate"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2600,6 +3815,97 @@ export interface paths {
         put?: never;
         /** Undo one of a print's filaments: the weight goes back on the spool */
         post: operations["prints_undo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The shop's products by name, archived ones too */
+        get: operations["products_list"];
+        put?: never;
+        /** Add a product, with one to 100 options */
+        post: operations["products_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/products/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One product */
+        get: operations["products_show"];
+        /** Change a product and its options */
+        put: operations["products_update"];
+        post?: never;
+        /** Delete a product no order has; archive one that was sold */
+        delete: operations["products_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/products/{id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Archive a product, so new orders don't offer it */
+        post: operations["products_archive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/products/{id}/options/{option_id}/stock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set how many of an option are in stock
+         * @description Pieces added this way have no print, so an order that takes them has no cost for them.
+         */
+        put: operations["products_set_stock"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/products/{id}/unarchive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bring back an archived product */
+        post: operations["products_unarchive"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3583,6 +4889,15 @@ export interface components {
             details: components["schemas"]["AboutDetails"] | null;
             docs_url: string;
             /**
+             * @description Whether this Rollcall is hosted (`ROLLCALL_HOSTED`). A hosted one
+             *     connects only to internet addresses, to no printer itself, and
+             *     doesn't look for printers, so the pages leave those out. Rollcall's
+             *     own pages read this from the sign-in status (`AuthStatus.hosted`),
+             *     which they have before anyone signs in; it is here for other
+             *     clients of the API.
+             */
+            hosted: boolean;
+            /**
              * @description The Docker image tags builds of this channel are published under.
              *     One image carries several, so which one was pulled can't be known.
              */
@@ -3606,6 +4921,11 @@ export interface components {
             software: components["schemas"]["Component"][];
             /** Format: date-time */
             started_at: string | null;
+        };
+        AcceptQuote: {
+            /** @description The customer's name, as they type it. */
+            name: string;
+            token: string;
         };
         /**
          * @description What the signed-in account may do with a spool or location.
@@ -3644,8 +4964,16 @@ export interface components {
         };
         /** @description One of a customer's addresses. */
         Address: {
+            /** @description What their invoices are addressed to by default, chosen the same way. */
+            bills_default: boolean;
             city: string | null;
+            /** @description The country as typed, or its name. */
             country: string | null;
+            /**
+             * @description The country's two-letter code (ISO 3166), such as US or GB; null for
+             *     one typed before codes, or not known.
+             */
+            country_code: string | null;
             /** Format: uuid */
             customer_id: string;
             /** Format: uuid */
@@ -3659,8 +4987,18 @@ export interface components {
             recipient: string | null;
             /** @description State, province or region. */
             region: string | null;
+            /**
+             * @description Where the customer's orders ship by default: one of their addresses,
+             *     the oldest until another is chosen.
+             */
+            ships_default: boolean;
         };
         AdminSettings: {
+            /**
+             * @description Whether a shop can send a customer a link to look at their quote and
+             *     accept it, without signing in.
+             */
+            customer_links: boolean;
             /**
              * @description Whether non-admins may point notifications and printer connections
              *     at local network addresses. Admins always can.
@@ -3822,6 +5160,12 @@ export interface components {
         };
         /** @description What the login page needs before anyone is signed in. */
         AuthStatus: {
+            /**
+             * @description Whether this Rollcall is hosted (`ROLLCALL_HOSTED`), so the pages
+             *     leave out what a hosted one can't do. None unless an account is
+             *     signed in: nobody else is told.
+             */
+            hosted: boolean | null;
             registration_enabled: boolean;
             /**
              * @description Creating the first account asks for the setup code Rollcall wrote
@@ -4126,11 +5470,56 @@ export interface components {
             name: string;
             version: string;
         };
+        /** @description The Rollcall Connector a printer's connection goes through. */
+        ConnectionConnector: {
+            /** Format: uuid */
+            id: string;
+            /** @description The Rollcall Connector's name in Rollcall. */
+            name: string;
+        };
         /**
          * @description How Rollcall reaches a printer.
          * @enum {string}
          */
         ConnectionKind: "bambu" | "moonraker" | "prusalink" | "octoprint";
+        /**
+         * @description A Rollcall Connector: a small program on someone's own network that connects
+         *     out to Rollcall, so Rollcall can reach the printers there through it. It
+         *     belongs to the whole Rollcall, not to one account. Its key is never sent
+         *     back.
+         */
+        Connector: {
+            /** @description Whether it is connected right now. */
+            connected: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: date-time
+             * @description When it last connected or was heard from. None: never.
+             */
+            last_seen_at: string | null;
+            name: string;
+            /** @description False while it waits for its pairing code to be entered. */
+            paired: boolean;
+            /**
+             * @description What the Rollcall Connector runs on, as it said the last time it
+             *     connected. None until it has connected.
+             */
+            platform: string | null;
+            /**
+             * Format: int32
+             * @description The version of the tunnel's protocol it spoke the last time it
+             *     connected.
+             */
+            protocol: number | null;
+            /**
+             * @description The Rollcall Connector's own version, as it said the last time it
+             *     connected.
+             */
+            version: string | null;
+        };
         /** @description `POST /api/account/tokens`. */
         CreateApiToken: {
             /**
@@ -4207,6 +5596,75 @@ export interface components {
             password: string;
             username: string;
         };
+        /**
+         * @description A credit note: some of an order taken back, with its tax. Amounts are
+         *     positive.
+         */
+        Credit: {
+            /**
+             * Format: double
+             * @description What of the prices and shipping comes back (tax inside it, when
+             *     prices include tax).
+             */
+            charged: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date */
+            credited_on: string;
+            /** Format: uuid */
+            id: string;
+            items: components["schemas"]["CreditItem"][];
+            /**
+             * Format: double
+             * @description What the customer gets back: charged, with tax on top when it was
+             *     added.
+             */
+            money: number;
+            note: string | null;
+            /**
+             * Format: int32
+             * @description Its number in the shop's count of credit notes: CN-1, CN-2.
+             */
+            number: number;
+            reason: string | null;
+            /**
+             * Format: uuid
+             * @description The refund that paid it back; null when it wasn't.
+             */
+            refund_id: string | null;
+            /**
+             * Format: double
+             * @description Of charged and tax, what was for shipping.
+             */
+            shipping: number;
+            /** Format: double */
+            shipping_tax: number;
+            /** Format: double */
+            tax: number;
+            /** @description Whether its tax is an estimate (an order whose tax was typed). */
+            tax_estimated: boolean;
+            /** @description Its tax by the order's rate's parts. */
+            taxes: components["schemas"]["CreditTax"][];
+        };
+        /** @description How many of an item came back on a credit note. */
+        CreditItem: {
+            /** Format: double */
+            charged: number;
+            /** Format: uuid */
+            item_id: string;
+            /** Format: int32 */
+            quantity: number;
+            /** Format: double */
+            tax: number;
+        };
+        /** @description A part of a credit note's tax. */
+        CreditTax: {
+            name: string;
+            /** Format: double */
+            rate: number;
+            /** Format: double */
+            tax_amount: number;
+        };
         /** @description The prices paid in one currency. */
         CurrencyPrices: {
             /**
@@ -4228,6 +5686,20 @@ export interface components {
              * @description Lowest price per kilo.
              */
             lowest: number;
+        };
+        CurrencyTaxReport: {
+            /** @description Orders worth a second look before filing. */
+            checks: components["schemas"]["TaxCheck"][];
+            currency: string;
+            /** @description One line per order and per credit note, for the CSV. */
+            lines: components["schemas"]["TaxReportLine"][];
+            /** @description Sales whose tax a marketplace collected, by marketplace. */
+            marketplaces: components["schemas"]["MarketplaceSales"][];
+            /** @description The shop's own taxed sales by place and rate. */
+            places: components["schemas"]["TaxByPlace"][];
+            summary: components["schemas"]["TaxSummary"];
+            /** @description Sales with no tax, by why. */
+            untaxed: components["schemas"]["UntaxedSales"][];
         };
         /** @description A field an account adds to its spools. */
         CustomField: {
@@ -4253,32 +5725,247 @@ export interface components {
         Customer: {
             /** @description Where to ship to: Home, Work and so on, oldest first. */
             addresses: components["schemas"]["Address"][];
+            /**
+             * Format: date-time
+             * @description When they were archived, which leaves them out of the lists; null
+             *     if they aren't.
+             */
+            archived_at: string | null;
+            /** @description A business's name; null for a person. */
+            company: string | null;
             /** Format: date-time */
             created_at: string;
             email: string | null;
             /** Format: uuid */
             id: string;
+            kind: components["schemas"]["CustomerKind"];
+            /**
+             * Format: date
+             * @description The day of their latest order, leaving out quotes and cancelled
+             *     orders; null with none.
+             */
+            last_ordered_on: string | null;
+            /**
+             * @description A person's name; for a business, who to deal with there (the
+             *     business's name again when there's no one in particular).
+             */
             name: string;
             notes: string | null;
+            /**
+             * Format: int64
+             * @description Orders being worked on: confirmed and not yet shipped or completed.
+             */
+            open_orders: number;
             /**
              * Format: int64
              * @description Their orders, quotes and cancelled ones included.
              */
             order_count: number;
+            /**
+             * @description What is left to pay on those orders, by currency. Each order counts
+             *     on its own, so one paid too much doesn't lower this.
+             */
+            owed: {
+                [key: string]: number;
+            };
+            /** @description What was paid on those orders, less refunds, by currency. */
+            paid: {
+                [key: string]: number;
+            };
+            /**
+             * Format: int32
+             * @description How many days they have to pay an invoice; null for your usual.
+             */
+            payment_days: number | null;
             phone: string | null;
             /**
              * @description What their orders came to, by currency, leaving out quotes and
-             *     cancelled orders.
+             *     cancelled orders: ordered, whether or not it was paid.
              */
             spent: {
                 [key: string]: number;
             };
+            /** @description Words of your own to group them by, in alphabetical order. */
+            tags: string[];
+            /** @description Whether they pay tax, and their tax ID. */
+            tax: components["schemas"]["CustomerTax"];
+        };
+        /**
+         * @description `GET /api/customers/{id}/export`: everything kept about a customer, to
+         *     give them when they ask.
+         */
+        CustomerData: {
+            customer: components["schemas"]["Customer"];
+            /** Format: date-time */
+            exported_at: string;
+            /** @description What happened to them and their orders, newest first. */
+            history: components["schemas"]["HistoryEntry"][];
+            /**
+             * @description Their orders in full: items, payments and prints, oldest first. What
+             *     they cost you, and made you, is left out.
+             */
+            orders: components["schemas"]["Order"][];
+        };
+        /**
+         * @description Who an order is for: the customer's name, email, phone and the address
+         *     it ships to.
+         */
+        CustomerDetails: {
+            address: components["schemas"]["ShipTo"] | null;
+            billing: components["schemas"]["ShipTo"] | null;
+            /** @description The business, for one; the invoice leads with it. */
+            company: string | null;
+            /**
+             * Format: date-time
+             * @description When they were copied onto the order; null while they follow the
+             *     customer (a quote).
+             */
+            copied_at: string | null;
+            email: string | null;
+            name: string | null;
+            phone: string | null;
+            /** @description Their tax ID (EIN, VAT or GST number), for the invoice. */
+            tax_id: string | null;
+        };
+        /**
+         * @description Whether a customer is a person or a business.
+         * @enum {string}
+         */
+        CustomerKind: "person" | "business";
+        /** @description A customer who may be the same person. */
+        CustomerMatch: {
+            customer: components["schemas"]["Customer"];
+            /** @description What's the same: `email`, `phone` or `name`, strongest first. */
+            on: string[];
+        };
+        /**
+         * @description A quote as its customer sees it: what its PDF says, and nothing the shop
+         *     keeps to itself.
+         */
+        CustomerQuote: {
+            currency: string;
+            customer_name: string | null;
+            /**
+             * Format: double
+             * @description What it asks for before the work starts, if anything.
+             */
+            deposit: number | null;
+            /** Format: double */
+            discount: number;
+            items: components["schemas"]["CustomerQuoteItem"][];
+            note: string | null;
+            /** Format: int32 */
+            number: number;
+            /** Format: date */
+            ordered_on: string;
+            /** Format: double */
+            shipping: number;
+            /** Format: double */
+            subtotal: number;
+            /**
+             * Format: double
+             * @description Tax added to the prices, and tax already inside them.
+             */
+            tax: number;
+            /** Format: double */
+            tax_included: number;
+            /** Format: double */
+            total: number;
+            /** Format: date */
+            valid_until: string | null;
+        };
+        /** @description A line of the quote, as its customer sees it. */
+        CustomerQuoteItem: {
+            description: string;
+            /** @description The filament it's printed in, if chosen. */
+            filament: string | null;
+            /** Format: int32 */
+            quantity: number;
+            /** Format: double */
+            unit_price: number;
+        };
+        /** @description What a customer's link opens. */
+        CustomerQuoteView: {
+            /** Format: date-time */
+            accepted_at: string | null;
+            accepted_name: string | null;
+            /** @description The rest only while it can be accepted, or once it was. */
+            business_details: string | null;
+            business_name: string | null;
+            has_pdf: boolean;
+            logo: string | null;
+            quote: components["schemas"]["CustomerQuote"] | null;
+            state: components["schemas"]["QuoteLinkState"];
+        };
+        /** @description A customer's tax: whether they pay it, an exemption, and their tax ID. */
+        CustomerTax: {
+            /** @description The certificate's number. */
+            exempt_certificate?: string | null;
+            exempt_reason?: components["schemas"]["ExemptReason"] | null;
+            /** @description The state or region the exemption is for; null for anywhere. */
+            exempt_region?: string | null;
+            /**
+             * Format: date
+             * @description The last day it counts; null if it doesn't end.
+             */
+            exempt_until?: string | null;
+            status?: components["schemas"]["CustomerTaxStatus"];
+            /** @description Their EIN, VAT or GST number. A reverse-charge customer needs one. */
+            tax_id?: string | null;
+        };
+        /**
+         * @description Whether a customer pays tax.
+         * @enum {string}
+         */
+        CustomerTaxStatus: "taxable" | "exempt" | "reverse_charge";
+        /** @description What an import of customers did, or with `check` would do. */
+        CustomersImported: {
+            /** @description How many were added. */
+            created: number;
+            /** @description The ones left out because they're there already. */
+            skipped: components["schemas"]["SkippedCustomer"][];
         };
         /**
          * @description How an order reaches its customer.
          * @enum {string}
          */
         DeliveryMethod: "ship" | "pickup" | "delivery";
+        /**
+         * @description The deposit an order asks for before work starts. It's asked for, never
+         *     enforced: an unpaid one stops nothing.
+         */
+        Deposit: {
+            /**
+             * Format: double
+             * @description What it comes to, at most what the order does.
+             */
+            amount: number;
+            /**
+             * Format: double
+             * @description What's left of it to pay: 0 once the payments cover it, and on a
+             *     cancelled order.
+             */
+            due: number;
+            /**
+             * Format: double
+             * @description The amount it is, when it's an amount.
+             */
+            fixed: number | null;
+            /**
+             * Format: double
+             * @description The percent of the order it is, when it's a percent.
+             */
+            pct: number | null;
+        };
+        /** @description What a search for printers found. */
+        DiscoveryResult: {
+            /**
+             * @description What to know about the search, each a sentence to show: a port that
+             *     couldn't be listened on, or a scan that ran out of time.
+             */
+            notes: string[];
+            printers: components["schemas"]["FoundPrinter"][];
+        };
         /** @description A dryer, with what is drying in it. */
         Dryer: {
             /** @description The sessions running in it, by slot. */
@@ -4375,10 +6062,17 @@ export interface components {
             size_bytes: number;
         };
         /**
-         * @description `POST /api/orders/{id}/email`: an order's invoice or quote, emailed to a
-         *     customer, with the invoice as a PDF file the browser made.
+         * @description `POST /api/orders/{id}/email`: an email about an order to its customer,
+         *     such as its invoice or quote, as a PDF file the browser made.
          */
         EmailInvoice: {
+            /**
+             * @description What it's about; the invoice or quote unless given. A reminder is
+             *     for an order with something left to pay, `shipped` for one that has
+             *     shipped and `pickup` for one that's ready for pickup. The last two
+             *     aren't for orders from Etsy, which tells its buyers itself.
+             */
+            kind?: components["schemas"]["EmailKind"];
             /**
              * @description The invoice as a PDF, in base64, at most 5 MB. Left out, the email
              *     goes without it.
@@ -4391,6 +6085,11 @@ export interface components {
             text: string;
             to: string;
         };
+        /**
+         * @description What an email to a customer is about, which the order's history says.
+         * @enum {string}
+         */
+        EmailKind: "invoice" | "reminder" | "shipped" | "pickup";
         /** @description A piece of equipment or an accessory, with its brand and printer names. */
         Equipment: {
             acquired_from: string | null;
@@ -4479,6 +6178,17 @@ export interface components {
             auto_sync: boolean;
             /** @description Whether Rollcall is signed in to your shop. */
             connected: boolean;
+            /**
+             * Format: double
+             * @description The same for each item sold, in the order's currency.
+             */
+            fee_item: number;
+            /**
+             * Format: double
+             * @description What Etsy keeps of each new order besides the card processing fee,
+             *     which is read from Etsy: a percent of it before tax.
+             */
+            fee_pct: number;
             /** @description Whether the app's shared secret is saved. */
             has_secret: boolean;
             /** @description The app's keystring (its API key), once saved. */
@@ -4564,6 +6274,11 @@ export interface components {
             /** @description Every currency with a rate, A to Z. EUR needs none. */
             rates: components["schemas"]["ExchangeRate"][];
         };
+        /**
+         * @description Why a customer is exempt.
+         * @enum {string}
+         */
+        ExemptReason: "resale" | "nonprofit" | "government" | "other";
         FacetCount: {
             /** Format: int64 */
             count: number;
@@ -4657,6 +6372,33 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
+        /** @description A filament an order still needs, in grams. */
+        FilamentNeed: {
+            color_hex: string | null;
+            /** Format: uuid */
+            filament_id: string;
+            name: string;
+            /**
+             * Format: double
+             * @description For the pieces still to print.
+             */
+            needed_g: number;
+            /**
+             * Format: double
+             * @description On the shop's spools not used up.
+             */
+            on_hand_g: number;
+            /**
+             * Format: double
+             * @description What the shop's other confirmed and printing orders still need.
+             */
+            other_orders_g: number;
+            /**
+             * Format: double
+             * @description How much more all of them need than there is, or 0.
+             */
+            short_g: number;
+        };
         /** @description `GET /api/filaments/{id}/prices`. */
         FilamentPrices: {
             /** @description By currency code. */
@@ -4728,12 +6470,78 @@ export interface components {
          * @enum {string}
          */
         Finish: "matte" | "glossy" | "silk" | "translucent" | "sparkle" | "glow" | "marble" | "wood" | "carbon";
+        /**
+         * @description A printer found, to fill in a connection with: on the network Rollcall
+         *     is on, or on a Rollcall Connector's list.
+         */
+        FoundPrinter: {
+            connector: components["schemas"]["ConnectionConnector"] | null;
+            /**
+             * @description What goes in the connection's address: an IP address, with the port when
+             *     it isn't the one this kind of printer usually has. With a `connector`, an
+             *     address on the Rollcall Connector's network, which may be a name.
+             */
+            host: string;
+            kind: components["schemas"]["ConnectionKind"];
+            model: string | null;
+            /** @description What the printer calls itself, when it says. */
+            name: string | null;
+            /** @description The serial number, for a Bambu Lab printer that announced it. */
+            serial: string | null;
+            /**
+             * @description One of your printers already has a connection to it: one at this
+             *     address that goes the same way (through this `connector`, or from
+             *     Rollcall itself), or for a Bambu Lab printer one with this serial
+             *     number.
+             */
+            set_up: boolean;
+        };
         /** @description What `GET /api/health` answers. */
         Health: {
             /** @description Only when the database isn't answering. */
             error?: components["schemas"]["ApiErrorDetail"];
             /** @description `ok` or `unavailable`. */
             status: string;
+        };
+        /** @description A heater's temperature and where it is set to. */
+        Heater: {
+            /** Format: double */
+            current_c: number;
+            /**
+             * Format: double
+             * @description None while the heater is off.
+             */
+            target_c: number | null;
+        };
+        /**
+         * @description One change in the Shop's history: who made it (an account, or `via`
+         *     what, such as Etsy), when, and each field changed as `[before, after]`.
+         */
+        HistoryEntry: {
+            /**
+             * @description `created`, `changed`, `status`, `deleted`, `emailed`, `reminded`, `told_shipped`, `told_pickup`, `print_linked`,
+             *     `print_unlinked`, `printed_by_hand`, `stock_kept`, `stock_used` or
+             *     `stock_returned`.
+             */
+            action: string;
+            /** Format: uuid */
+            actor_id: string | null;
+            actor_name: string | null;
+            /** Format: date-time */
+            at: string;
+            changes: {
+                [key: string]: unknown[];
+            };
+            /** @description `order`, `payment` or `customer`. */
+            entity: string;
+            /** Format: uuid */
+            entity_id: string;
+            /**
+             * Format: uuid
+             * @description The order it was about; null for a change to the customer itself.
+             */
+            order_id: string | null;
+            via: string | null;
         };
         /**
          * @description Cost totals added up in one currency. Each is by currency: your default
@@ -4791,6 +6599,76 @@ export interface components {
             /** Format: double */
             temperature_c: number | null;
         };
+        /** @description `POST /api/customers/import`: many customers at once. */
+        ImportCustomers: {
+            /** @description Only say what would happen: nothing is saved. */
+            check?: boolean;
+            /** @description At most 5000, each as when adding one. */
+            customers: components["schemas"]["NewCustomer"][];
+        };
+        /** @description One item of an order to import. */
+        ImportItem: {
+            description: string;
+            /** Format: int32 */
+            quantity?: number;
+            /**
+             * @description One of your products' SKUs also gives the item that product's model,
+             *     filament and plates.
+             */
+            sku?: string | null;
+            /**
+             * Format: double
+             * @description The price of one.
+             */
+            unit_price?: number;
+        };
+        /** @description One order to import. */
+        ImportOrder: {
+            carrier?: string | null;
+            /** @description Your default currency unless given. */
+            currency?: string | null;
+            customer?: components["schemas"]["NewCustomer"] | null;
+            /** Format: double */
+            discount?: number;
+            /** @description At least one. */
+            items: components["schemas"]["ImportItem"][];
+            notes?: string | null;
+            /** @description Its number where it came from. */
+            number?: string | null;
+            /**
+             * Format: date
+             * @description The day it was placed; today in UTC unless given.
+             */
+            ordered_on?: string | null;
+            /** @description True records a payment of all of it. */
+            paid?: boolean;
+            /**
+             * Format: date
+             * @description The day it was paid; the day it was placed unless given.
+             */
+            paid_on?: string | null;
+            /** Format: double */
+            shipping?: number;
+            status?: components["schemas"]["OrderStatus"] | null;
+            /**
+             * Format: double
+             * @description Added on top of the prices.
+             */
+            tax?: number;
+            tracking?: string | null;
+        };
+        /** @description `POST /api/orders/import`: many orders at once, from one place. */
+        ImportOrders: {
+            /** @description Only say what would happen: nothing is saved. */
+            check?: boolean;
+            /** @description At most 1000. */
+            orders: components["schemas"]["ImportOrder"][];
+            /**
+             * @description Where they came from, such as Shopify. An order with the same number
+             *     from the same place is never added twice.
+             */
+            source: string;
+        };
         /**
          * @description `GET /api/admin/integrations`: the mail server and MQTT broker, without
          *     their passwords.
@@ -4837,6 +6715,11 @@ export interface components {
             smtp_username: string | null;
         };
         InventoryStats: {
+            /**
+             * @description The same spools and weight by material, in the order of its code.
+             *     A material with nothing in stock isn't in it.
+             */
+            by_material: components["schemas"]["MaterialStock"][];
             /** Format: int64 */
             low_stock_count: number;
             /** Format: double */
@@ -4892,18 +6775,31 @@ export interface components {
         };
         /**
          * @description `GET`, `PUT /api/orders/email`: how invoices and quotes are emailed to
-         *     customers. In the subject and message, `{number}`, `{customer}`,
-         *     `{business}`, `{total}` and `{balance}` are filled in when one is written.
+         *     customers. In the subjects and messages, `{number}`, `{order}`,
+         *     `{customer}`, `{business}`, `{total}`, `{due}`, `{deposit}`, `{pay_by}`,
+         *     `{carrier}` and `{tracking}` are filled in when one is written.
          */
         InvoiceEmailSettings: {
             /** @description The message above the invoice. */
             message?: string | null;
+            /** @description The message that says an order is ready to pick up. */
+            pickup_message?: string | null;
+            /** @description The subject of the email that says an order is ready to pick up. */
+            pickup_subject?: string | null;
+            /** @description The message a payment reminder starts with. */
+            reminder_message?: string | null;
+            /** @description The subject a payment reminder starts with. */
+            reminder_subject?: string | null;
             /** @description Where customers' replies go, such as your own address. */
             reply_to?: string | null;
             /** @description The address emails are sent from, set by an admin (read only). */
             sent_from?: string | null;
             /** @description The server has a mail server to send with (read only). */
             server_ready?: boolean;
+            /** @description The message that says an order has shipped. */
+            shipped_message?: string | null;
+            /** @description The subject of the email that says an order has shipped. */
+            shipped_subject?: string | null;
             /** @description The subject an email starts with. */
             subject?: string | null;
         };
@@ -4923,6 +6819,32 @@ export interface components {
              *     note of its own.
              */
             note?: string | null;
+            /**
+             * Format: int32
+             * @description How many days a customer has to pay, 0 to 365, unless they have
+             *     their own. Null leaves the date off your invoices.
+             */
+            payment_days?: number | null;
+        };
+        /** @description An item sold before, to suggest for a new one. */
+        ItemSuggestion: {
+            description: string;
+            /**
+             * Format: double
+             * @description Its price the last time.
+             */
+            unit_price: number;
+        };
+        /** @description One item's share in `POST /api/orders/totals`, in the order sent. */
+        ItemTotals: {
+            /**
+             * Format: double
+             * @description Its share of the discount and of the tax, when worked out.
+             */
+            discount_share: number | null;
+            /** Format: double */
+            tax_amount: number | null;
+            taxable: boolean;
         };
         /** @description A background job, as the API gives it. */
         Job: {
@@ -4956,6 +6878,11 @@ export interface components {
             total: number;
             /** Format: date-time */
             updated_at: string;
+        };
+        /** @description `POST /api/orders/{id}/documents`. */
+        KeepDocument: {
+            /** @description The PDF, in base64, at most 5 MB. */
+            pdf: string;
         };
         /**
          * @description An empty spool weight from the built-in spoolz list (public domain, from
@@ -5216,6 +7143,15 @@ export interface components {
              */
             rust_log: boolean;
         };
+        /** @description A link just made. */
+        MadeQuoteLink: {
+            order: components["schemas"]["Order"];
+            /**
+             * @description The link's secret: the customer's address is `/quote#` and this. It
+             *     isn't kept, so it can't be shown again.
+             */
+            token: string;
+        };
         /** @description `POST /api/maintenance/tasks/{id}/done`. */
         MaintenanceDone: {
             /**
@@ -5302,6 +7238,18 @@ export interface components {
              */
             pieces: number;
         };
+        MarketplaceSales: {
+            /** Format: int32 */
+            orders: number;
+            /** Format: double */
+            sales: number;
+            source: string;
+            /**
+             * Format: double
+             * @description What it says it collected. Keep its own report too.
+             */
+            tax: number;
+        };
         Material: {
             code: string;
             /** Format: int32 */
@@ -5378,9 +7326,45 @@ export interface components {
             grams_per_day: number;
             material_code: string;
         };
+        /** @description The spools in stock of one material, and what is left on them. */
+        MaterialStock: {
+            /** @description The material's code, such as `PLA+`. */
+            material: string;
+            /** Format: double */
+            remaining_g: number;
+            /**
+             * Format: double
+             * @description Of `remaining_g`, what is on those spools.
+             */
+            shared_remaining_g: number;
+            /**
+             * Format: int64
+             * @description Of `spools`, the ones that are someone else's, in a location shared
+             *     with you.
+             */
+            shared_spools: number;
+            /**
+             * Format: int64
+             * @description Spools in stock, each roll of an entry counted.
+             */
+            spools: number;
+        };
         McpSettings: {
             /** @description Assistants may change things, not just look. */
             write: boolean;
+        };
+        /**
+         * @description A member's role in a shop they were added to.
+         * @enum {string}
+         */
+        MemberRole: "staff" | "viewer";
+        /** @description `POST /api/customers/{id}/merge`. */
+        MergeCustomer: {
+            /**
+             * Format: uuid
+             * @description The customer merged in, and then removed.
+             */
+            from: string;
         };
         MergeSpools: {
             spool_ids: string[];
@@ -5525,25 +7509,126 @@ export interface components {
         MultiColor: "coextruded" | "gradient";
         /** @description `POST /api/customers/{id}/addresses`, `PUT .../addresses/{address_id}`. */
         NewAddress: {
+            /** @description The same, for the address invoices are addressed to. */
+            bills_default?: boolean | null;
             city?: string | null;
             country?: string | null;
+            /**
+             * @description Two letters, such as US. Left out, a change keeps the one it had;
+             *     empty clears it.
+             */
+            country_code?: string | null;
             label: string;
             line1: string;
             line2?: string | null;
             postal_code?: string | null;
             recipient?: string | null;
             region?: string | null;
+            /**
+             * @description True makes it the address orders ship to by default, and the
+             *     customer's other addresses no longer are; false unmarks it. Left out,
+             *     it stays as it was.
+             */
+            ships_default?: boolean | null;
         };
         /** @description A new token, with its secret. The secret is only ever returned here. */
         NewApiToken: components["schemas"]["ApiToken"] & {
             secret: string;
         };
+        /** @description A Rollcall Connector to add. */
+        NewConnector: {
+            /** @description What to call it, like where it runs: 200 characters at most. */
+            name: string;
+        };
+        /**
+         * @description `POST /api/orders/{id}/credits`: one kind of credit at a time: `items`
+         *     and `shipping`, an `amount`, or `tax_only`.
+         */
+        NewCredit: {
+            /**
+             * Format: double
+             * @description Money back for no item in particular, tax included, split over what
+             *     is left of the order.
+             */
+            amount?: number | null;
+            /**
+             * Format: date
+             * @description Today in UTC unless given.
+             */
+            credited_on?: string | null;
+            /** @description Items coming back, and how many of each. */
+            items?: components["schemas"]["NewCreditItem"][];
+            /** @description The refund's method. */
+            method?: string | null;
+            note?: string | null;
+            reason?: string | null;
+            /** @description Pay it back as a refund (at most what was paid). True unless sent. */
+            refund?: boolean;
+            /** @description Whether the shipping comes back too (what is left of it). */
+            shipping?: boolean;
+            /**
+             * Format: double
+             * @description For an order whose tax was typed: how much of the credit is tax.
+             *     Left out, its share of the order's tax, marked as an estimate.
+             */
+            tax?: number | null;
+            /**
+             * Format: double
+             * @description Only tax back, as for a certificate that came late.
+             */
+            tax_only?: number | null;
+        };
+        /** @description An item coming back on a credit note. */
+        NewCreditItem: {
+            /** Format: uuid */
+            item_id: string;
+            /** Format: int32 */
+            quantity: number;
+        };
         /** @description `POST /api/customers`, `PUT /api/customers/{id}`. */
         NewCustomer: {
+            /**
+             * @description Only when adding a customer: their addresses, saved with them, or
+             *     nothing at all if one is wrong. Left alone when changing one; an
+             *     address is changed on its own.
+             */
+            addresses?: components["schemas"]["NewAddress"][];
+            /** @description A business's name, needed for one; a person's is ignored. */
+            company?: string | null;
             email?: string | null;
+            kind?: components["schemas"]["CustomerKind"] | null;
+            /**
+             * @description For a business, who to deal with there; left empty, the business's
+             *     name.
+             */
             name: string;
             notes?: string | null;
+            /**
+             * Format: int32
+             * @description How many days they have to pay an invoice, 0 to 365. Left out, a
+             *     change keeps it; null is your usual.
+             */
+            payment_days?: number | null;
             phone?: string | null;
+            /**
+             * @description Their tags, at most 20 of up to 40 characters, each once whatever
+             *     its case. Left out, a change keeps the tags they have.
+             */
+            tags?: string[] | null;
+            tax?: components["schemas"]["CustomerTax"] | null;
+        };
+        /** @description A deposit to ask for: one of the two. */
+        NewDeposit: {
+            /**
+             * Format: double
+             * @description An amount, above 0.
+             */
+            fixed?: number | null;
+            /**
+             * Format: double
+             * @description A percent of what the order comes to, above 0 and at most 100.
+             */
+            pct?: number | null;
         };
         /** @description `POST /api/dryers` and `PUT /api/dryers/{id}`. */
         NewDryer: {
@@ -5674,12 +7759,19 @@ export interface components {
              * @description One of the customer's addresses.
              */
             address_id?: string | null;
+            /**
+             * Format: uuid
+             * @description Another of them that its invoice is addressed to; null, or left out,
+             *     bills the one it ships to.
+             */
+            billing_address_id?: string | null;
             carrier?: string | null;
             /** @description Your default currency unless given. */
             currency?: string | null;
             /** Format: uuid */
             customer_id?: string | null;
             delivery_method?: components["schemas"]["DeliveryMethod"] | null;
+            deposit?: components["schemas"]["NewDeposit"] | null;
             /** Format: double */
             discount?: number;
             /** Format: date */
@@ -5689,6 +7781,12 @@ export interface components {
             invoice_note?: string | null;
             items?: components["schemas"]["NewOrderLine"][];
             notes?: string | null;
+            /**
+             * Format: date
+             * @description The day it was placed. Left out, a new order has today in UTC and
+             *     one already saved keeps its own.
+             */
+            ordered_on?: string | null;
             /**
              * @description True records a payment of what is still owed, dated `paid_on`. Leave
              *     it out (or false) to change nothing: payments are added and deleted
@@ -5701,13 +7799,37 @@ export interface components {
              *     in UTC unless given.
              */
             paid_on?: string | null;
+            /**
+             * Format: date
+             * @description When it's to be paid by. Left out, one already saved keeps its own;
+             *     null takes it away. An order getting its invoice number without one
+             *     gets it from the days its customer, or else your shop, gives to pay.
+             */
+            payment_due_on?: string | null;
             /** Format: double */
             shipping?: number;
             source?: string | null;
             status?: components["schemas"]["OrderStatus"] | null;
-            /** Format: double */
-            tax?: number;
+            /**
+             * Format: double
+             * @description Tax added on top, typed. Left out, a new order has none and a saved
+             *     one keeps its own (see `tax_details`).
+             */
+            tax?: number | null;
+            tax_details?: components["schemas"]["TaxChoice"] | null;
             tracking?: string | null;
+            /**
+             * Format: date
+             * @description The last day its prices hold as a quote. Left out, one already saved
+             *     keeps its own; null takes it away.
+             */
+            valid_until?: string | null;
+            /**
+             * Format: int32
+             * @description The order's `version` this was made from. A `PUT` is refused with
+             *     409 when the order has changed since; left out, it isn't checked.
+             */
+            version?: number | null;
         };
         /**
          * @description An order's line, as sent. With the `id` of one of the order's items it
@@ -5728,15 +7850,74 @@ export interface components {
              *     item has 1 and one already saved keeps its own.
              */
             plates?: number | null;
+            /**
+             * Format: uuid
+             * @description The product option it's sold from. Nothing else is filled in from it.
+             *     Left out, one already saved keeps its own; null takes it away.
+             */
+            product_option_id?: string | null;
             /** Format: int32 */
             quantity?: number;
+            /**
+             * @description True sells its listing's next orders from the same product option,
+             *     for a saved item whose `from_listing` is true; false forgets that.
+             *     Left out, nothing changes.
+             */
+            remember_product?: boolean | null;
+            /**
+             * @description Your own code for it, up to 100 characters. Left out, one already
+             *     saved keeps its own; empty takes it away.
+             */
+            sku?: string | null;
+            /**
+             * @description Whether a worked-out tax covers it. Left out, a new item is taxed and
+             *     one already saved keeps its own.
+             */
+            taxable?: boolean | null;
             /** Format: double */
             unit_price?: number;
+        };
+        /** @description `POST /api/packages`, `PUT /api/packages/{id}`. */
+        NewPackage: {
+            /** Format: double */
+            height_in?: number | null;
+            /** Format: double */
+            length_in: number;
+            name: string;
+            /** Format: double */
+            weight_oz?: number;
+            /** Format: double */
+            width_in: number;
+        };
+        /** @description What one order is sent in. Each left out is cleared. */
+        NewParcel: {
+            /** Format: uuid */
+            order_id: string;
+            /** Format: uuid */
+            package_id?: string | null;
+            /**
+             * Format: double
+             * @description With everything in it, in ounces.
+             */
+            weight_oz?: number | null;
+        };
+        /** @description `PUT /api/orders/parcels`. */
+        NewParcels: {
+            /** @description At most 500. */
+            parcels: components["schemas"]["NewParcel"][];
         };
         /** @description `POST /api/orders/{id}/payments`. */
         NewPayment: {
             /** Format: double */
             amount: number;
+            /**
+             * Format: double
+             * @description What was kept of it. Left out, it's worked out from the payment
+             *     method of that name. A refund has none.
+             */
+            fee?: number | null;
+            /** @description A payment unless it says `refund`. */
+            kind?: components["schemas"]["PaymentKind"];
             method?: string | null;
             note?: string | null;
             /**
@@ -5749,6 +7930,15 @@ export interface components {
         /** @description `POST /api/payment-methods`, `PUT /api/payment-methods/{id}`. */
         NewPaymentMethod: {
             details?: string | null;
+            /** Format: double */
+            fee_flat?: number | null;
+            /**
+             * Format: double
+             * @description Left out, a saved method keeps its own.
+             */
+            fee_pct?: number | null;
+            /** @description Left out, a saved method keeps its own; empty takes it off. */
+            link?: string | null;
             name: string;
             on_invoices?: boolean;
             recommended?: boolean;
@@ -5789,6 +7979,64 @@ export interface components {
             /** Format: int32 */
             power_w?: number | null;
         };
+        /** @description `POST /api/products`, `PUT /api/products/{id}`. */
+        NewProduct: {
+            /**
+             * @description Left out, a new product's is your default, and a saved one keeps its
+             *     own.
+             */
+            currency?: string | null;
+            /**
+             * Format: double
+             * @description The minutes of your time one piece takes, such as 2.5. A new order
+             *     starts from them.
+             */
+            labor_minutes?: number | null;
+            /** Format: uuid */
+            model_id?: string | null;
+            name: string;
+            notes?: string | null;
+            /**
+             * @description One to 100. On a saved product, one with its `id` keeps it, and one
+             *     left out is deleted.
+             */
+            options: components["schemas"]["NewProductOption"][];
+            /**
+             * Format: double
+             * @description What packing one piece costs you. A new order starts from it.
+             */
+            packaging?: number | null;
+            /**
+             * Format: int32
+             * @description More than 1 only when a piece is printed on one plate.
+             */
+            pieces_per_plate?: number;
+            /** Format: int32 */
+            plates?: number;
+            /**
+             * Format: int32
+             * @description The version these changes were made from: refused with 409 if the
+             *     product changed since. Left out, it's saved whatever happened.
+             */
+            version?: number | null;
+            /**
+             * Format: double
+             * @description What one piece weighs, in ounces.
+             */
+            weight_oz?: number | null;
+        };
+        NewProductOption: {
+            /** Format: uuid */
+            filament_id?: string | null;
+            /** Format: uuid */
+            id?: string | null;
+            /** @description Needed when there's more than one, each different. */
+            name?: string | null;
+            /** Format: double */
+            price: number;
+            quantity_prices?: components["schemas"]["QuantityPrice"][];
+            sku?: string | null;
+        };
         /** @description `POST /api/projects` and `PUT /api/projects/{id}`. */
         NewProject: {
             archived?: boolean;
@@ -5802,13 +8050,36 @@ export interface components {
              * @description 1 to 1000; 1 when not given.
              */
             copies?: number | null;
+            /**
+             * @description The order items it prints for, each of the entry's model. With
+             *     these and no `copies`, the copies are their pieces over
+             *     `pieces_each`, rounded up.
+             */
+            for_items?: components["schemas"]["QueueItemPieces"][];
             /** Format: uuid */
             model_id: string;
             note?: string | null;
+            /**
+             * Format: int32
+             * @description How many pieces one copy makes. Left out, as many as the model's
+             *     latest print with its pieces set made, or 1.
+             */
+            pieces_each?: number | null;
             /** Format: int32 */
             plate?: number | null;
             /** Format: uuid */
             printer_id?: string | null;
+        };
+        /** @description `POST /api/orders/{id}/quote-link`. */
+        NewQuoteLink: {
+            /** @description The quote's PDF in base64, at most 5 MB: the one the customer sees. */
+            pdf: string;
+            /**
+             * Format: int32
+             * @description The order's `version` the PDF was made from: refused if the order
+             *     changed since.
+             */
+            version: number;
         };
         /** @description `POST /api/reusable-spools` and `PUT /api/reusable-spools/{id}` (admins). */
         NewReusableSpool: {
@@ -5816,12 +8087,36 @@ export interface components {
             /** Format: double */
             weight_g: number;
         };
+        /** @description `POST /api/orders/invites`. */
+        NewShopMember: {
+            role: components["schemas"]["MemberRole"];
+            username: string;
+        };
         /**
          * @description A new Spoolman token, with its secret, which is part of the address
          *     the printer is given. The secret is only ever returned here.
          */
         NewSpoolmanToken: components["schemas"]["SpoolmanToken"] & {
             secret: string;
+        };
+        /** @description `POST /api/orders/tax-rates`, `PUT /api/orders/tax-rates/{id}`. */
+        NewTaxRate: {
+            /**
+             * Format: date
+             * @description Left out, a new rate is checked today (UTC) and a changed one keeps
+             *     its day.
+             */
+            checked_on?: string | null;
+            country?: string | null;
+            is_home?: boolean;
+            label: string;
+            name: string;
+            parts: components["schemas"]["TaxRatePart"][];
+            postal_prefixes?: string[];
+            prices_include?: boolean;
+            region?: string | null;
+            round_each?: boolean;
+            shipping_taxed?: boolean;
         };
         /**
          * @description `POST /api/users`: an account an admin adds. A member unless `role`
@@ -5844,6 +8139,18 @@ export interface components {
             published_at: string | null;
             /** @description The changes on GitHub. */
             url: string;
+        };
+        /** @description `PUT /api/orders/print-suggestions/{print_id}/not-for-order`. */
+        NotForOrder: {
+            not_for_order: boolean;
+        };
+        /** @description `POST /api/customers/{id}/not-same`. */
+        NotSameCustomer: {
+            /**
+             * Format: uuid
+             * @description The customer they aren't.
+             */
+            other: string;
         };
         /** @description A place notifications go. `token` is never sent back. */
         NotificationChannel: {
@@ -5906,10 +8213,27 @@ export interface components {
              */
             amount_paid: number;
             /**
+             * Format: date-time
+             * @description When it was archived, which hides it from the lists; null if it isn't.
+             */
+            archived_at: string | null;
+            /**
              * Format: double
-             * @description total - amount_paid: what is still owed (below 0 when overpaid).
+             * @description net_total - amount_paid: what is still owed (below 0 when overpaid).
              */
             balance: number;
+            /**
+             * Format: double
+             * @description The total without its tax, added or included.
+             */
+            before_tax: number;
+            billing_address: components["schemas"]["Address"] | null;
+            /**
+             * Format: uuid
+             * @description The customer's address its invoice is addressed to, when not the one
+             *     it ships to; null bills `address`.
+             */
+            billing_address_id: string | null;
             carrier: string | null;
             /**
              * Format: double
@@ -5917,20 +8241,49 @@ export interface components {
              *     order's currency; None until a print is linked.
              */
             cost: number | null;
+            /** @description What else it cost, such as packaging. */
+            costs: components["schemas"]["OrderCost"][];
+            /**
+             * @description Whether `costs` and the time still follow the products of its items:
+             *     worked out again when those change, until you set them yourself.
+             */
+            costs_from_products: boolean;
             /** Format: date-time */
             created_at: string;
+            /**
+             * Format: double
+             * @description The credits' money added up.
+             */
+            credited: number;
+            /** @description What its credit notes took back, oldest first. */
+            credits: components["schemas"]["Credit"][];
             currency: string;
+            /**
+             * @description Who it's for, as the invoice shows them: the customer as they are
+             *     now on a quote; once it's confirmed, as they were then.
+             */
+            customer_details: components["schemas"]["CustomerDetails"];
             /** Format: uuid */
             customer_id: string | null;
             customer_name: string | null;
             delivery_method: components["schemas"]["DeliveryMethod"];
+            deposit: components["schemas"]["Deposit"] | null;
             /** Format: double */
             discount: number;
-            /** Format: date */
+            /**
+             * Format: date
+             * @description When the work is due.
+             */
             due_date: string | null;
             /** @description Its status changes, oldest first. Only on `GET /api/orders/{id}`. */
             events: components["schemas"]["OrderEvent"][];
             external_ref: string | null;
+            /**
+             * Format: double
+             * @description What its payments cost to take: their fees added up, without the
+             *     voided ones.
+             */
+            fees: number;
             /**
              * Format: double
              * @description The filament (in grams) the linked prints took.
@@ -5940,7 +8293,30 @@ export interface components {
             id: string;
             /** @description Printed at the bottom of its invoice, in place of your usual note. */
             invoice_note: string | null;
+            /**
+             * Format: int32
+             * @description Its invoice's number: the shop's next, given the first time the
+             *     order is past Quote (and not cancelled), and kept. Null for a quote.
+             */
+            invoice_number: number | null;
             items: components["schemas"]["OrderLine"][];
+            /**
+             * Format: double
+             * @description What that time comes to; 0 without a rate.
+             */
+            labor_cost: number;
+            /**
+             * Format: int32
+             * @description The minutes it took you, and what an hour of it counts for.
+             */
+            labor_minutes: number | null;
+            /** Format: double */
+            labor_rate: number | null;
+            /**
+             * Format: double
+             * @description What the order comes to now: total - credited.
+             */
+            net_total: number;
             notes: string | null;
             /**
              * Format: int32
@@ -5948,26 +8324,61 @@ export interface components {
              */
             number: number;
             /**
+             * Format: date
+             * @description The day it was placed, which sales and its invoice go by: an Etsy
+             *     order's receipt day, otherwise the day it was made unless changed.
+             */
+            ordered_on: string;
+            /**
+             * Format: uuid
+             * @description The package size it's sent in, and what it weighs packed, in ounces.
+             *     Set with `PUT /api/orders/parcels`.
+             */
+            package_id: string | null;
+            /**
              * Format: date-time
              * @description When the payments first covered the total; None while something is
              *     owed.
              */
             paid_at: string | null;
-            /** @description What the customer paid toward it, oldest first. */
+            /**
+             * Format: date
+             * @description When it's to be paid by, which its invoice says. Set as the order
+             *     gets its invoice number, when the customer or the shop has a number
+             *     of days to pay.
+             */
+            payment_due_on: string | null;
+            /**
+             * @description What the customer paid toward it and was refunded, oldest first,
+             *     voided ones included.
+             */
             payments: components["schemas"]["Payment"][];
             /**
              * Format: int32
              * @description How many pieces the items ask for, and how many are printed.
              */
             pieces: number;
+            /**
+             * Format: double
+             * @description What sending it cost you. None leaves the shipping charged out of
+             *     `profit`; with one, the shipping counts and this comes off it.
+             */
+            postage: number | null;
             /** Format: int32 */
             printed: number;
             /**
              * Format: double
-             * @description subtotal - discount - cost: what the order makes before shipping
-             *     and tax, which pass through. None without a cost.
+             * @description subtotal - discount - cost - fees - costs - labor_cost: what the
+             *     order makes, without tax. With `postage` set, the shipping charged is
+             *     added and the postage taken off. None without a cost.
              */
             profit: number | null;
+            /**
+             * Format: date-time
+             * @description When its customer accepted the quote through its last link.
+             */
+            quote_accepted_at: string | null;
+            quote_link: components["schemas"]["QuoteLink"] | null;
             /** Format: date-time */
             shipped_at: string | null;
             /**
@@ -5985,6 +8396,14 @@ export interface components {
             subtotal: number;
             /** Format: double */
             tax: number;
+            tax_collected_by: components["schemas"]["TaxCollectedBy"];
+            tax_details: components["schemas"]["OrderTax"] | null;
+            /**
+             * Format: double
+             * @description Tax already inside the prices, so not added to the total.
+             */
+            tax_included: number;
+            tax_mode: components["schemas"]["TaxMode"];
             /**
              * Format: double
              * @description subtotal - discount + shipping + tax.
@@ -5993,6 +8412,76 @@ export interface components {
             tracking: string | null;
             /** Format: date-time */
             updated_at: string;
+            /**
+             * Format: date
+             * @description The last day its prices hold while it's a quote, which the quote
+             *     says. One past it can still be confirmed.
+             */
+            valid_until: string | null;
+            /**
+             * Format: int32
+             * @description Moves on with every change: send it back with a `PUT` to have the
+             *     save refused if the order changed since.
+             */
+            version: number;
+            /** Format: double */
+            weight_oz: number | null;
+        };
+        /** @description What the Orders page's tabs and tiles count, over every order. */
+        OrderBoard: {
+            /**
+             * Format: int64
+             * @description Orders past their due date and not yet with the customer.
+             */
+            late: number;
+            /**
+             * Format: int64
+             * @description Every order, archived ones too.
+             */
+            orders: number;
+            /**
+             * Format: int64
+             * @description Pieces the open orders still need printed.
+             */
+            to_print_pieces: number;
+            views: components["schemas"]["OrderViewCounts"];
+        };
+        /**
+         * @description Something an order cost besides its prints, such as packaging. What
+         *     sending it cost is its `postage`.
+         */
+        OrderCost: {
+            /** Format: double */
+            amount: number;
+            label: string;
+        };
+        /** @description A copy of an invoice or quote PDF given out, emailed or downloaded. */
+        OrderDocument: {
+            /** @description Who gave it out. */
+            actor_name: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** @description Whether it's what a link for the customer shows. */
+            for_link: boolean;
+            /** Format: uuid */
+            id: string;
+            /** @description `invoice`, or `quote` for an order still at Quote. */
+            kind: string;
+            /**
+             * Format: int32
+             * @description The order's number when it was given out.
+             */
+            number: number;
+            /**
+             * @description Who it was emailed to, or null when it was downloaded or put behind a
+             *     link.
+             */
+            sent_to: string | null;
+            /**
+             * Format: int64
+             * @description Its size in bytes.
+             */
+            size: number;
         };
         /** @description One change of an order's status. */
         OrderEvent: {
@@ -6000,6 +8489,17 @@ export interface components {
             created_at: string;
             note: string | null;
             status: components["schemas"]["OrderStatus"];
+        };
+        /** @description `GET /api/orders/{id}/filament`. */
+        OrderFilament: {
+            filaments: components["schemas"]["FilamentNeed"][];
+            /**
+             * @description A model here prints in more filaments than its item's one, and the
+             *     others aren't counted.
+             */
+            more_colors: boolean;
+            /** @description Items left out, and why. */
+            uncounted: components["schemas"]["UncountedItem"][];
         };
         /** @description One filament in an order. */
         OrderItem: {
@@ -6037,14 +8537,35 @@ export interface components {
             color_hex: string | null;
             description: string;
             /**
+             * Format: double
+             * @description Its share of the discount and of the tax, while the order's tax is
+             *     worked out from a rate.
+             */
+            discount_share: number | null;
+            /**
              * Format: uuid
              * @description The filament to print it in, if chosen.
              */
             filament_id: string | null;
             /** @description Brand, material and color, such as "Bambu Lab PLA Jade White". */
             filament_name: string | null;
+            /**
+             * @description Whether it says which Etsy listing it was, so its product can be
+             *     remembered for the listing's next orders.
+             */
+            from_listing: boolean;
+            /**
+             * Format: int32
+             * @description Of `printed`, the pieces it took from stock.
+             */
+            from_stock: number;
             /** Format: uuid */
             id: string;
+            /**
+             * Format: int32
+             * @description Pieces of its product option in stock.
+             */
+            in_stock: number;
             /**
              * Format: uuid
              * @description The model from the library it is, if any.
@@ -6077,8 +8598,27 @@ export interface components {
              */
             printed_by_hand: number;
             prints: components["schemas"]["OrderPrint"][];
+            /** Format: uuid */
+            product_id: string | null;
+            /**
+             * Format: uuid
+             * @description The product option it was sold from, if any, and its product. The
+             *     item keeps its own name, SKU and price.
+             */
+            product_option_id: string | null;
             /** Format: int32 */
             quantity: number;
+            /**
+             * Format: uuid
+             * @description The product option remembered for its listing and options, if any.
+             */
+            remembered_option_id: string | null;
+            /** @description Your own code for it, such as an Etsy listing's SKU. */
+            sku: string | null;
+            /** Format: double */
+            tax_amount: number | null;
+            /** @description Whether a worked-out tax covers it. */
+            taxable: boolean;
             /** Format: double */
             unit_price: number;
         };
@@ -6095,6 +8635,12 @@ export interface components {
              * @description The filament it took, in grams.
              */
             grams: number;
+            /**
+             * Format: int32
+             * @description Pieces it made that are in no order and not in stock, for an item
+             *     sold from a product.
+             */
+            left_over: number;
             name: string;
             /**
              * Format: int32
@@ -6132,8 +8678,185 @@ export interface components {
          * @enum {string}
          */
         OrderStatus: "quote" | "confirmed" | "printing" | "assembling" | "ready" | "pickup" | "delivery" | "shipped" | "completed" | "cancelled";
+        /**
+         * @description An order's own copy of the rate it uses, or why it has no tax. Changing
+         *     or deleting the saved rate changes none of it.
+         */
+        OrderTax: {
+            /**
+             * @description The tax was typed over the one worked out: the order is `manual`,
+             *     and this is kept to go back to.
+             */
+            changed_by_hand: boolean;
+            /** @description Where it was sold to, when the rate was picked. */
+            country: string | null;
+            label: string;
+            name: string;
+            parts: components["schemas"]["OrderTaxPart"][];
+            postal_code: string | null;
+            prices_include: boolean;
+            /**
+             * Format: uuid
+             * @description The saved rate it was copied from, while that's kept.
+             */
+            rate_id: string | null;
+            region: string | null;
+            round_each: boolean;
+            /** @description The shop's tax ID when the tax was set. */
+            seller_tax_id: string | null;
+            /**
+             * Format: double
+             * @description The shipping after its share of the discount, and its tax.
+             */
+            shipping_net: number | null;
+            /** Format: double */
+            shipping_tax: number | null;
+            shipping_taxed: boolean;
+            source: components["schemas"]["TaxRateSource"] | null;
+            /**
+             * Format: double
+             * @description The parts added up.
+             */
+            total_rate: number;
+            untaxed_note: string | null;
+            untaxed_reason: components["schemas"]["UntaxedReason"] | null;
+        };
+        /** @description One part of an order's rate, with what it was worked out on. */
+        OrderTaxPart: {
+            name: string;
+            /** Format: double */
+            rate: number;
+            /** Format: double */
+            tax_amount: number;
+            /** Format: double */
+            taxable_amount: number;
+        };
         OrderText: {
             text: string;
+        };
+        /** @description `POST /api/orders/totals`: what an order would come to. Saves nothing. */
+        OrderTotals: {
+            /** Format: double */
+            before_tax: number;
+            /** Format: double */
+            discount: number;
+            items: components["schemas"]["ItemTotals"][];
+            /** Format: double */
+            shipping: number;
+            /** Format: double */
+            subtotal: number;
+            suggestion: components["schemas"]["TaxSuggestion"] | null;
+            /**
+             * Format: double
+             * @description Tax added on top.
+             */
+            tax: number;
+            tax_details: components["schemas"]["OrderTax"] | null;
+            /**
+             * Format: double
+             * @description Tax already inside the prices.
+             */
+            tax_included: number;
+            tax_mode: components["schemas"]["TaxMode"];
+            /** Format: double */
+            total: number;
+        };
+        /** @description How many orders each tab has. */
+        OrderViewCounts: {
+            /** Format: int64 */
+            all: number;
+            /** Format: int64 */
+            archived: number;
+            /** Format: int64 */
+            cancelled: number;
+            /** Format: int64 */
+            done: number;
+            /** Format: int64 */
+            open: number;
+            /** Format: int64 */
+            printing: number;
+            /** Format: int64 */
+            quotes: number;
+            /** Format: int64 */
+            to_print: number;
+            /** Format: int64 */
+            to_send: number;
+            /** Format: int64 */
+            unpaid: number;
+        };
+        /** @description What an import of orders did, or with `check` would do. */
+        OrdersImported: {
+            /** @description How many orders were added. */
+            created: number;
+            /** @description How many customers were added with them. */
+            new_customers: number;
+            /** @description The orders left out because they're there already. */
+            skipped: components["schemas"]["SkippedOrder"][];
+        };
+        /** @description A box or mailer orders are sent in: inches and ounces. */
+        Package: {
+            /**
+             * Format: double
+             * @description Null for a flat one, such as a mailer.
+             */
+            height_in: number | null;
+            /** Format: uuid */
+            id: string;
+            /** Format: double */
+            length_in: number;
+            name: string;
+            /**
+             * Format: double
+             * @description What it weighs empty.
+             */
+            weight_oz: number;
+            /** Format: double */
+            width_in: number;
+        };
+        /** @description What a Rollcall Connector sends to trade its pairing code for its key. */
+        PairConnector: {
+            /**
+             * @description The pairing code as it was typed: any case, with or without its
+             *     dashes.
+             */
+            code: string;
+            /**
+             * @description What the Rollcall Connector calls itself. Rollcall keeps the name it
+             *     was added with.
+             */
+            name?: string;
+            /** @description What the Rollcall Connector runs on, like `linux-x86_64`. */
+            platform: string;
+            /** @description The Rollcall Connector's own version. */
+            version: string;
+        };
+        /** @description A paired Rollcall Connector's key. It is only ever returned here. */
+        PairedConnector: {
+            /** Format: uuid */
+            connector_id: string;
+            /**
+             * @description The key the Rollcall Connector connects with from now on: `rch_` and 64
+             *     more characters.
+             */
+            key: string;
+        };
+        /**
+         * @description A Rollcall Connector that was just added, with the pairing code to enter in
+         *     it. The code is only ever returned here, and nothing prints it.
+         */
+        PairingCode: {
+            /** @description The code, like `7KQ2-MX9P-4TRD`. It works once. */
+            code: string;
+            /**
+             * Format: date-time
+             * @description When the code stops working.
+             */
+            expires_at: string;
+            /**
+             * Format: uuid
+             * @description The Rollcall Connector that waits for this code.
+             */
+            id: string;
         };
         /**
          * @description The parse result's pre-fill data. Field names match `NewFilament` so the
@@ -6198,24 +8921,56 @@ export interface components {
         ParseUrlRequest: {
             url: string;
         };
-        /** @description Money paid toward an order. */
+        /** @description Money paid toward an order, or a refund of some of it. Always positive. */
         Payment: {
             /** Format: double */
             amount: number;
+            /**
+             * Format: double
+             * @description What was kept of it, such as by a card processor. None when nothing
+             *     says.
+             */
+            fee: number | null;
             /** Format: uuid */
             id: string;
+            kind: components["schemas"]["PaymentKind"];
             /** @description How: the name of one of your payment methods, or any text. */
             method: string | null;
             note: string | null;
             /** Format: date */
             paid_on: string;
+            /**
+             * Format: date-time
+             * @description When it was voided: it stays, but no longer counts.
+             */
+            voided_at: string | null;
+            /** @description Who voided it. */
+            voided_by: string | null;
         };
+        /**
+         * @description Money paid toward an order, or given back.
+         * @enum {string}
+         */
+        PaymentKind: "payment" | "refund";
         /** @description A way you take payment, listed on your invoices. */
         PaymentMethod: {
             /** @description What the customer needs to pay this way, such as a username. */
             details: string | null;
+            /** Format: double */
+            fee_flat: number;
+            /**
+             * Format: double
+             * @description What being paid this way costs you: a percent of the payment, plus a
+             *     fixed amount in the order's currency. Never on an invoice.
+             */
+            fee_pct: number;
             /** Format: uuid */
             id: string;
+            /**
+             * @description Where to pay this way online, an https address. `{amount}` in it
+             *     stands for what's asked for and `{currency}` for the order's currency.
+             */
+            link: string | null;
             /** @description Such as Cash, Venmo or Card. */
             name: string;
             /** @description Listed on invoices and quotes. */
@@ -6615,6 +9370,30 @@ export interface components {
             /** Format: double */
             remaining_weight_g: number;
         };
+        /**
+         * @description A finished print that looks made for open orders: what counting it
+         *     would count, to do with one press.
+         */
+        PrintSuggestion: {
+            /** Format: date-time */
+            finished_at: string | null;
+            /** Format: uuid */
+            model_id: string;
+            /**
+             * @description The order items it would count toward, its queue entry's first,
+             *     then the others due first.
+             */
+            parts: components["schemas"]["SuggestedPart"][];
+            /**
+             * Format: int32
+             * @description The pieces it made: the print's, its queue entry's pieces a copy,
+             *     or 1.
+             */
+            pieces: number;
+            /** Format: uuid */
+            print_id: string;
+            print_name: string;
+        };
         Printer: {
             /**
              * Format: int32
@@ -6662,11 +9441,41 @@ export interface components {
         };
         /** @description `GET /api/printer-connections`. The secret is never sent back. */
         PrinterConnection: {
+            /**
+             * @description The certificate Rollcall trusts for a Bambu Lab printer: the SHA-256
+             *     of its public key, as 64 hex digits. It is learned the first time
+             *     the printer connects. None before that, and for other printers.
+             */
+            certificate: string | null;
+            connector: components["schemas"]["ConnectionConnector"] | null;
+            /**
+             * @description The Rollcall Connector this connection went through was removed, and
+             *     nobody has chosen since how the printer is reached now. The connection is
+             *     off, and a save turns it on again only when it names a Rollcall Connector
+             *     or says `direct: true`.
+             */
+            connector_removed: boolean;
             enabled: boolean;
+            /**
+             * @description While its Rollcall Connector was removed: whether the connection was on
+             *     before. The form uses it to tick Connected.
+             */
+            enabled_before_removal: boolean;
             has_secret: boolean;
+            /**
+             * @description The printer's address. With a `connector`, it is an address on the
+             *     Rollcall Connector's network, as its list has it.
+             */
             host: string;
             kind: components["schemas"]["ConnectionKind"];
             live: components["schemas"]["PrinterLive"];
+            /**
+             * @description A certificate the printer showed that isn't the trusted one, in the
+             *     same form, so the connection was refused. Trust it with
+             *     `POST /api/printers/{id}/connection/trust-certificate`. None when the
+             *     printer shows the trusted one, and for other printers.
+             */
+            new_certificate: string | null;
             /** Format: uuid */
             printer_id: string;
             serial: string | null;
@@ -6686,6 +9495,11 @@ export interface components {
             /** @description The printer's AMS units, where it has them. */
             ams: components["schemas"]["AmsUnit"][];
             /**
+             * @description A print is under way, even while it's paused, waiting on the person
+             *     or being cancelled.
+             */
+            busy: boolean;
+            /**
              * @description What the printer reports as wrong right now. Each is told once
              *     through the `printer_error` notification.
              */
@@ -6696,6 +9510,11 @@ export interface components {
             last_seen_at: string | null;
             /** @description Why it's offline, in plain words. */
             message: string | null;
+            /**
+             * @description The print is under way but stopped: paused, pausing, or waiting on
+             *     the person.
+             */
+            paused: boolean;
             /** @description The printer's own state, like `RUNNING` or `FINISH`. */
             print_state: string | null;
             /**
@@ -6704,6 +9523,8 @@ export interface components {
              */
             progress: number | null;
             state: components["schemas"]["LinkState"];
+            /** @description Temperatures and the print's progress, where the printer reports them. */
+            telemetry: components["schemas"]["PrinterTelemetry"];
             trays: components["schemas"]["Tray"][];
         };
         /** @description The spool in one of a printer's slots. */
@@ -6712,6 +9533,129 @@ export interface components {
             slot: number;
             /** Format: uuid */
             spool_id: string;
+        };
+        /**
+         * @description What a printer reports about itself while it runs. Every part is
+         *     optional: a printer fills in what it knows.
+         */
+        PrinterTelemetry: {
+            /**
+             * Format: int32
+             * @description The slot it is printing from.
+             */
+            active_slot: number | null;
+            /**
+             * Format: int32
+             * @description The tool that is printing, counted from 0.
+             */
+            active_tool: number | null;
+            bed: components["schemas"]["Heater"] | null;
+            chamber: components["schemas"]["Heater"] | null;
+            /**
+             * Format: int64
+             * @description Seconds since the print started.
+             */
+            elapsed_s: number | null;
+            /**
+             * Format: int32
+             * @description The layer it is on, and how many the print has.
+             */
+            layer: number | null;
+            /** Format: int32 */
+            layers: number | null;
+            /** @description The nozzle heaters, one for each tool. */
+            nozzles: components["schemas"]["Heater"][];
+            /**
+             * Format: int64
+             * @description Seconds the printer says are left.
+             */
+            remaining_s: number | null;
+            /** @description The speed setting, like `Sport`, as the printer words it. */
+            speed: string | null;
+        };
+        /** @description What a shop sells: one model, how it's printed, and its options. */
+        Product: {
+            /**
+             * Format: date-time
+             * @description Left out of the lists and pickers.
+             */
+            archived_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** @description What its prices are in, as a three-letter code. */
+            currency: string;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: double
+             * @description The minutes of your time one piece takes.
+             */
+            labor_minutes: number | null;
+            /** Format: uuid */
+            model_id: string | null;
+            model_name: string | null;
+            name: string;
+            notes: string | null;
+            /** @description At least one, in order. */
+            options: components["schemas"]["ProductOption"][];
+            /**
+             * Format: int64
+             * @description The orders with one of its options, quotes and cancelled ones too.
+             *     With any, it's archived rather than deleted.
+             */
+            order_count: number;
+            /**
+             * Format: double
+             * @description What packing one piece costs you, in its currency.
+             */
+            packaging: number | null;
+            /**
+             * Format: int32
+             * @description How many pieces one plate makes.
+             */
+            pieces_per_plate: number;
+            /**
+             * Format: int32
+             * @description How many plates one piece is printed on.
+             */
+            plates: number;
+            /** Format: date-time */
+            updated_at: string;
+            /**
+             * Format: int32
+             * @description One more with each change.
+             */
+            version: number;
+            /**
+             * Format: double
+             * @description What one piece weighs, in ounces.
+             */
+            weight_oz: number | null;
+        };
+        /** @description One way a product is sold, such as a color. */
+        ProductOption: {
+            color_hex: string | null;
+            /** Format: uuid */
+            filament_id: string | null;
+            filament_name: string | null;
+            /** Format: uuid */
+            id: string;
+            /** @description None only on a product with one option. */
+            name: string | null;
+            /**
+             * Format: double
+             * @description For one piece.
+             */
+            price: number;
+            /** @description Prices for more at once, the fewest first. */
+            quantity_prices: components["schemas"]["QuantityPrice"][];
+            /** @description Your own code for it, used once in the shop. */
+            sku: string | null;
+            /**
+             * Format: int32
+             * @description Pieces made and not in an order.
+             */
+            stock: number;
         };
         /** @description A group of prints, to see what one thing took and cost. */
         Project: {
@@ -6747,6 +9691,16 @@ export interface components {
             /** Format: int64 */
             print_count: number;
         };
+        /** @description The price of each piece from so many on, such as 4 each from 10. */
+        QuantityPrice: {
+            /**
+             * Format: int32
+             * @description 2 or more.
+             */
+            from: number;
+            /** Format: double */
+            price: number;
+        };
         /**
          * @description A model waiting in the print queue, with how many copies are wanted and
          *     how many are done.
@@ -6773,6 +9727,8 @@ export interface components {
              * @description Copies you counted by hand, for ones printed before or elsewhere.
              */
             done_by_hand: number;
+            /** @description The order items it prints for, oldest due first. */
+            for_items: components["schemas"]["QueueFor"][];
             /** Format: uuid */
             id: string;
             /** Format: uuid */
@@ -6784,6 +9740,11 @@ export interface components {
              */
             needs: components["schemas"]["QueueNeed"][];
             note: string | null;
+            /**
+             * Format: int32
+             * @description How many pieces one copy makes, such as 14 clips on a plate.
+             */
+            pieces_each: number;
             /**
              * Format: int32
              * @description The plate of its 3MF to print, or None for all of them.
@@ -6801,6 +9762,31 @@ export interface components {
             seconds_each: number | null;
             /** @description `/api/models/{id}/thumbnail`, or None without one. */
             thumbnail_url: string | null;
+        };
+        /** @description An order item a queue entry prints for. */
+        QueueFor: {
+            customer_name: string | null;
+            description: string;
+            /** Format: date */
+            due_date: string | null;
+            /** Format: int32 */
+            number: number;
+            /** Format: uuid */
+            order_id: string;
+            /** Format: uuid */
+            order_item_id: string;
+            /**
+             * Format: int32
+             * @description The pieces of it this entry prints.
+             */
+            pieces: number;
+        };
+        /** @description Pieces of an order item for a queue entry to print. */
+        QueueItemPieces: {
+            /** Format: uuid */
+            order_item_id: string;
+            /** Format: int32 */
+            pieces: number;
         };
         /** @description One filament an entry still needs. */
         QueueNeed: {
@@ -6827,6 +9813,47 @@ export interface components {
         QueueOrder: {
             ids: string[];
         };
+        /**
+         * @description The last link made for an order's customer, as the shop sees it. The link
+         *     itself is shown only once, when it's made.
+         */
+        QuoteLink: {
+            /** Format: date-time */
+            accepted_at: string | null;
+            /** @description The name the customer typed as they accepted. */
+            accepted_name: string | null;
+            /** @description Whether the order says something else now than what was sent. */
+            changed: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: uuid
+             * @description The PDF the customer sees, among the order's documents.
+             */
+            document_id: string | null;
+            /** Format: date-time */
+            expires_at: string;
+            state: components["schemas"]["QuoteLinkState"];
+        };
+        /**
+         * @description Where a quote's link stands.
+         * @enum {string}
+         */
+        QuoteLinkState: "open" | "accepted" | "changed" | "expired" | "closed";
+        /** @description Whether customers can be sent links to their quotes. */
+        QuoteLinksEnabled: {
+            /** @description Off until an admin turns it on, in the server settings. */
+            enabled: boolean;
+            /**
+             * @description Where the links start: `PUBLIC_URL`'s address, like
+             *     `https://rollcall.example.com`. Null when it isn't set.
+             */
+            origin: string | null;
+        };
+        /** @description What a customer's browser sends: the part of the link after the `#`. */
+        QuoteToken: {
+            token: string;
+        };
         ReadLabel: {
             /**
              * @description Up to three photos: the spool's label, its box or bag. The page
@@ -6849,6 +9876,18 @@ export interface components {
             url: string;
             /** @description Its version, without the `v`: `0.2.0`. */
             version: string;
+        };
+        /** @description What removing a Rollcall Connector turned off. */
+        RemovedConnector: {
+            /**
+             * @description The printers whose connections went through the Rollcall Connector. Each
+             *     is turned off, and left without a Rollcall Connector.
+             */
+            disabled: string[];
+        };
+        /** @description A Rollcall Connector's new name. */
+        RenameConnector: {
+            name: string;
         };
         /** @description A filament to buy again. */
         Reorder: {
@@ -6873,13 +9912,19 @@ export interface components {
             /** @description "Bambu Lab PLA Black". */
             name: string;
             /**
+             * Format: double
+             * @description Grams your shop's confirmed and printing orders still need.
+             */
+            promised_g: number;
+            /**
              * @description The same in words: "1 of 2 spools left", "about 9 days left at 32 g
              *     a day".
              */
             reason: string;
             /**
-             * @description Why it's here: `count` (fewer spools than you keep), `days` (runs
-             *     out soon at the pace it's used), or both.
+             * @description Why it's here, one or more of: `count` (fewer spools than you keep),
+             *     `days` (runs out soon at the pace it's used) and `orders` (your
+             *     shop's open orders need more than there is).
              */
             reasons: string[];
             /**
@@ -7000,12 +10045,39 @@ export interface components {
         };
         /** @description `PUT /api/printers/{id}/connection`. */
         SaveConnection: {
+            /**
+             * Format: uuid
+             * @description How the printer is reached, which every save says: the Rollcall Connector
+             *     to connect through (`GET /api/connectors`), or `null` for Rollcall to
+             *     connect to the printer itself, also when the connection went through a
+             *     Rollcall Connector before. A save that leaves it out is refused, so that
+             *     one written before there were Rollcall Connectors can't take one away
+             *     without meaning to.
+             */
+            connector_id: string | null;
+            /**
+             * @description True, with `connector_id: null`: Rollcall connecting to the printer
+             *     itself is what was chosen. Needed only to turn on a connection whose
+             *     Rollcall Connector was removed (`connector_removed`), where
+             *     `connector_id: null` alone would be what the connection was left with,
+             *     not a choice. Anywhere else it changes nothing. Refused together with a
+             *     Rollcall Connector.
+             */
+            direct?: boolean;
             enabled?: boolean;
+            /**
+             * @description The printer's address. With a `connector_id`, an address on the
+             *     Rollcall Connector's network, as its list has it: Rollcall doesn't
+             *     check it against where this account may connect, and never connects
+             *     to it itself.
+             */
             host: string;
             kind: components["schemas"]["ConnectionKind"];
             /**
-             * @description The access code, password or API key. Leave it out to keep the one
-             *     saved before.
+             * @description The access code, password or API key. Leave it out to keep the one saved
+             *     before. That one is kept only while the kind and the address stay the
+             *     same and the connection stays with a Rollcall Connector, or stays without
+             *     one.
              */
             secret?: string | null;
             serial?: string | null;
@@ -7068,6 +10140,17 @@ export interface components {
          */
         SaveEtsy: {
             auto_sync?: boolean;
+            /**
+             * Format: double
+             * @description What it keeps for each item sold. Leave out to keep the saved one.
+             */
+            fee_item?: number | null;
+            /**
+             * Format: double
+             * @description The percent of each new order Etsy keeps besides its card processing
+             *     fee. Leave out to keep the saved one.
+             */
+            fee_pct?: number | null;
             keystring: string;
             /** @description Leave out to keep the saved one. */
             shared_secret?: string | null;
@@ -7211,6 +10294,16 @@ export interface components {
             changed: boolean;
             spool: components["schemas"]["SpoolView"];
         };
+        /** @description The addresses to scan for printers. */
+        ScanRange: {
+            /**
+             * @description A network of 256 addresses or fewer (`192.168.1.0/24`), a first and
+             *     last address in one such network (`192.168.1.20-192.168.1.40`), or
+             *     one address. Local network addresses only: 10.x.x.x, 172.16-31.x.x
+             *     and 192.168.x.x.
+             */
+            range: string;
+        };
         /** @description `GET /api/barcodes/{code}`: what a scanned code is. */
         ScanResult: {
             /**
@@ -7244,14 +10337,60 @@ export interface components {
              */
             now: string;
         };
+        /** @description `PUT /api/orders/{id}/costs`: all of them, in place of what was there. */
+        SetOrderCosts: {
+            /** @description At most 20. */
+            costs?: components["schemas"]["OrderCost"][];
+            /**
+             * Format: int32
+             * @description The minutes it took you; null when it isn't counted.
+             */
+            labor_minutes?: number | null;
+            /**
+             * Format: double
+             * @description What an hour counts for, in the order's currency. Left out, the
+             *     order keeps its own, or takes your usual one when it has none and is
+             *     in your currency.
+             */
+            labor_rate?: number | null;
+            /**
+             * Format: double
+             * @description What sending it cost you; null when it isn't known.
+             */
+            postage?: number | null;
+        };
         /** @description `POST /api/orders/{id}/status`. */
         SetOrderStatus: {
+            /**
+             * @description Only with `shipped`: the carrier it went with. Left out, kept;
+             *     blank, cleared.
+             */
+            carrier?: string | null;
             /** @description Kept with the change in the order's history. */
             note?: string | null;
+            /**
+             * Format: double
+             * @description Only with `shipped`: what its label cost you, in the order's
+             *     currency. An order that has a `postage` keeps the one it has.
+             */
+            postage?: number | null;
             status: components["schemas"]["OrderStatus"];
+            /**
+             * @description Only with `shipped`: its tracking number. Left out, kept; blank,
+             *     cleared.
+             */
+            tracking?: string | null;
         };
         SetPassword: {
             password: string;
+        };
+        /** @description `PUT /api/orders/{id}/payments/{payment_id}/fee`. */
+        SetPaymentFee: {
+            /**
+             * Format: double
+             * @description At most the payment; null when it isn't known.
+             */
+            fee?: number | null;
         };
         SetPrintModel: {
             /** Format: uuid */
@@ -7304,6 +10443,106 @@ export interface components {
              *     printer's.
              */
             location_id?: string | null;
+        };
+        /** @description The lines of an address an order ships to. */
+        ShipTo: {
+            city: string | null;
+            country: string | null;
+            /** @description The country's two-letter code, when the address had one. */
+            country_code: string | null;
+            label: string;
+            line1: string;
+            line2: string | null;
+            postal_code: string | null;
+            recipient: string | null;
+            region: string | null;
+        };
+        /** @description `GET /api/orders/shop`: the shop this login works in. */
+        ShopAccess: {
+            /** Format: uuid */
+            owner_id: string;
+            owner_name: string;
+            role: components["schemas"]["ShopRole"];
+        };
+        /** @description `GET`, `PUT /api/orders/costs`: what the shop's orders cost to begin with. */
+        ShopCosts: {
+            /**
+             * Format: double
+             * @description What an hour of your time counts for, in your currency. None leaves
+             *     your time out.
+             */
+            labor_per_hour?: number | null;
+        };
+        /** @description An invite into someone's shop, for the login it was sent to. */
+        ShopInvitation: {
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description When it runs out, unanswered.
+             */
+            expires_at: string;
+            /** Format: uuid */
+            owner_id: string;
+            owner_name: string;
+            role: components["schemas"]["ShopRole"];
+        };
+        /** @description An invite the shop sent that hasn't been answered yet. */
+        ShopInvite: {
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description When it runs out, unanswered.
+             */
+            expires_at: string;
+            role: components["schemas"]["ShopRole"];
+            /** Format: uuid */
+            user_id: string;
+            username: string;
+        };
+        /** @description Someone the shop is shared with. */
+        ShopMember: {
+            /** Format: date-time */
+            created_at: string;
+            role: components["schemas"]["ShopRole"];
+            /** Format: uuid */
+            user_id: string;
+            username: string;
+        };
+        /**
+         * @description What a login does in a shop: owns it, works it as staff (orders,
+         *     customers, payments), or only looks.
+         * @enum {string}
+         */
+        ShopRole: "owner" | "staff" | "viewer";
+        /** @description One an import left out. */
+        SkippedCustomer: {
+            /**
+             * Format: uuid
+             * @description The customer they are; null for one earlier in the same list.
+             */
+            customer_id: string | null;
+            name: string;
+            /**
+             * @description What is the same: `email`; without an email, `phone` (their name and
+             *     phone); with neither, `name`.
+             */
+            on: string;
+            /** @description Which one in the list, counting from 1. */
+            row: number;
+        };
+        /** @description One an import left out. */
+        SkippedOrder: {
+            /** @description Its number where it came from. */
+            number: string;
+            /**
+             * Format: uuid
+             * @description The order it is here; null for one earlier in the same list.
+             */
+            order_id: string | null;
+            /** @description Which one in the list, counting from 1. */
+            row: number;
         };
         SlicedFilament: {
             color_hex: string | null;
@@ -7704,6 +10943,14 @@ export interface components {
             /** Format: int32 */
             spools_left: number;
         };
+        /**
+         * @description `PUT /api/products/{id}/options/{option_id}/stock`, and how many an
+         *     order's item takes with `POST /api/orders/{id}/items/{item_id}/stock`.
+         */
+        StockPieces: {
+            /** Format: int32 */
+            pieces: number;
+        };
         /** @description `GET /api/storage`: what your uploads take, and the limit if there is one. */
         StorageUse: {
             /** Format: int64 */
@@ -7718,6 +10965,28 @@ export interface components {
             /** Format: int32 */
             temperature_c: number | null;
         };
+        /** @description Pieces of a print to count toward one order item. */
+        SuggestedPart: {
+            customer_name: string | null;
+            description: string;
+            /** Format: uuid */
+            item_id: string;
+            /**
+             * Format: int32
+             * @description Once it's counted: pieces the print made beyond its orders, which
+             *     can be kept as stock of the item's product.
+             */
+            left_over: number;
+            /** Format: int32 */
+            number: number;
+            /** Format: uuid */
+            order_id: string;
+            /**
+             * Format: int32
+             * @description How many of the item, or with several plates to a piece, plates.
+             */
+            pieces: number;
+        };
         /** @description The 409 of `POST /api/spools/{id}/tags`, for the API's description. */
         TagElsewhereAnswer: {
             error: components["schemas"]["ApiErrorDetail"];
@@ -7730,6 +10999,263 @@ export interface components {
             id: string;
             /** @description Brand, product, color and label code: "Bambu Lab PLA Basic · Black (A12)". */
             name: string;
+        };
+        TaxByPlace: {
+            country: string | null;
+            /** @description The rate's label, or "Typed tax" for tax typed on the order. */
+            name: string;
+            /** Format: int32 */
+            orders: number;
+            /**
+             * Format: double
+             * @description The rate in percent; null for typed tax.
+             */
+            rate: number | null;
+            /**
+             * Format: double
+             * @description Tax given back by credit notes in the period.
+             */
+            refunded: number;
+            region: string | null;
+            /** Format: double */
+            tax: number;
+            /**
+             * Format: double
+             * @description What the tax was worked out on.
+             */
+            taxed: number;
+        };
+        TaxCheck: {
+            /** Format: int32 */
+            number: number;
+            /** Format: uuid */
+            order_id: string;
+            why: components["schemas"]["TaxCheckWhy"];
+        };
+        /**
+         * @description Why an order needs a second look.
+         * @enum {string}
+         */
+        TaxCheckWhy: "typed_tax" | "collected_by_unknown" | "untaxed_no_reason" | "no_address" | "cancelled_with_money";
+        /**
+         * @description `tax_details` on `POST /api/orders` and `PUT /api/orders/{id}`: how the
+         *     order's tax is set. Left out, a new order has the `tax` sent (or none),
+         *     and a saved one keeps how its tax was set: one worked out from a rate is
+         *     worked out again from its copy, unless a different `tax` is sent, which
+         *     becomes the order's own typed amount.
+         */
+        TaxChoice: {
+            label?: string | null;
+            mode: components["schemas"]["TaxMode"];
+            /**
+             * @description With `rate`, in place of the rate's own: its name, what invoices call
+             *     it, and its three switches.
+             */
+            name?: string | null;
+            /** @description With `rate`: a rate typed for this order, in one to eight parts. */
+            parts?: components["schemas"]["TaxRatePart"][] | null;
+            prices_include?: boolean | null;
+            /**
+             * Format: uuid
+             * @description With `rate`: a saved rate to copy as it is now. Left out, the order's
+             *     own copy, or the `parts` sent.
+             */
+            rate_id?: string | null;
+            round_each?: boolean | null;
+            shipping_taxed?: boolean | null;
+            untaxed_note?: string | null;
+            untaxed_reason?: components["schemas"]["UntaxedReason"] | null;
+        };
+        /**
+         * @description Who collects an order's tax and pays it over.
+         * @enum {string}
+         */
+        TaxCollectedBy: "seller" | "marketplace" | "unknown";
+        /**
+         * @description How an order's tax is set: typed as one amount, worked out from a rate,
+         *     or none, for a reason.
+         * @enum {string}
+         */
+        TaxMode: "manual" | "rate" | "untaxed";
+        /** @description A tax rate the shop keeps, as `GET /api/orders/tax-rates` lists it. */
+        TaxRate: {
+            /**
+             * Format: date-time
+             * @description Hidden from new orders; still named on the orders that used it.
+             */
+            archived_at: string | null;
+            /**
+             * Format: date
+             * @description The day the rate was last checked with the tax authority.
+             */
+            checked_on: string | null;
+            /**
+             * @description Where it's suggested for an address: a country's two-letter code,
+             *     a region (a state or province), and postcode beginnings. A rate
+             *     with none of them is only picked by hand.
+             */
+            country: string | null;
+            /** Format: uuid */
+            id: string;
+            /** @description For orders collected from the shop. */
+            is_home: boolean;
+            /** @description What customers see on an invoice: Sales tax, VAT, GST. */
+            label: string;
+            /** @description The shop's own name for it, such as "Austin, TX" or "Craft fair". */
+            name: string;
+            /** @description One to eight, in order. */
+            parts: components["schemas"]["TaxRatePart"][];
+            postal_prefixes: string[];
+            /** @description The prices have the tax in them already, as VAT prices usually do. */
+            prices_include: boolean;
+            region: string | null;
+            /**
+             * @description Each part is a tax of its own, rounded by itself (Canada's GST and
+             *     Quebec's QST). Otherwise the parts are added up and rounded once.
+             */
+            round_each: boolean;
+            /** @description Shipping is taxed along with the items. */
+            shipping_taxed: boolean;
+            /**
+             * Format: double
+             * @description The parts added up.
+             */
+            total: number;
+        };
+        /** @description One part of a tax rate, such as a state's or a city's. */
+        TaxRatePart: {
+            name: string;
+            /**
+             * Format: double
+             * @description A percent, with up to six decimals: 9.975 is 9.975%.
+             */
+            rate: number;
+        };
+        /**
+         * @description Where an order's rate came from.
+         * @enum {string}
+         */
+        TaxRateSource: "saved" | "typed";
+        /**
+         * @description A period's sales and tax, one table per currency with nothing
+         *     converted. Sales count on the day they were ordered, credit notes on
+         *     their own day. Quotes and cancelled orders are left out. A report from
+         *     the rates and choices the shop entered, not a tax return.
+         */
+        TaxReport: {
+            currencies: components["schemas"]["CurrencyTaxReport"][];
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+        };
+        /** @description A sale, or a credit note with its amounts below 0. */
+        TaxReportLine: {
+            collected_by: components["schemas"]["TaxCollectedBy"];
+            country: string | null;
+            /** @description "CN-1" on a credit note's line. */
+            credit_number: string | null;
+            /** Format: date */
+            date: string;
+            /** Format: int32 */
+            invoice_number: number | null;
+            /** @description `sale` or `credit`. */
+            kind: string;
+            /** Format: int32 */
+            number: number;
+            /** Format: uuid */
+            order_id: string;
+            /** Format: double */
+            rate: number | null;
+            region: string | null;
+            /** Format: double */
+            sales: number;
+            /** Format: double */
+            shipping: number;
+            source: string | null;
+            /** Format: double */
+            tax: number;
+            tax_mode: components["schemas"]["TaxMode"];
+            /** @description The rate's label, or why there was no tax. */
+            tax_name: string | null;
+        };
+        /**
+         * @description `GET` and `PUT /api/orders/tax`: whether the shop works tax out from
+         *     saved rates, and what its invoices say about it. Off, an order has the
+         *     one Tax amount typed on it and nothing else.
+         */
+        TaxSettings: {
+            /**
+             * @description The two-letter code of the country the shop is registered in for
+             *     tax, such as US or GB.
+             */
+            country?: string | null;
+            enabled?: boolean;
+            tax_id?: string | null;
+            /** @description What its tax ID is called there, such as "VAT number". */
+            tax_id_label?: string | null;
+        };
+        /**
+         * @description The rate `POST /api/orders/totals` suggests for an order's address and
+         *     delivery, or why it has none.
+         */
+        TaxSuggestion: {
+            /** @description Why there's no suggestion, to show. */
+            message: string | null;
+            rate: components["schemas"]["TaxRate"] | null;
+            /** @description Rates that fit as well as each other, for the seller to pick from. */
+            ties: components["schemas"]["TaxRate"][];
+            untaxed_note: string | null;
+            untaxed_reason: components["schemas"]["UntaxedReason"] | null;
+            /** @description To show with the suggestion, such as an exemption that has ended. */
+            warning: string | null;
+        };
+        /** @description Amounts are before tax and after discount, shipping included. */
+        TaxSummary: {
+            /**
+             * Format: double
+             * @description What credit notes in the period took back, before tax.
+             */
+            credited_sales: number;
+            /**
+             * Format: double
+             * @description Of sales, those whose tax a marketplace collected.
+             */
+            marketplace_sales: number;
+            /**
+             * Format: int32
+             * @description The orders sold in the period.
+             */
+            orders: number;
+            /** Format: double */
+            sales: number;
+            /**
+             * Format: double
+             * @description Of sales, the shipping.
+             */
+            shipping: number;
+            /** Format: double */
+            tax_collected: number;
+            /**
+             * Format: double
+             * @description The tax credit notes in the period gave back.
+             */
+            tax_refunded: number;
+            /**
+             * Format: double
+             * @description tax_collected - tax_refunded.
+             */
+            tax_to_pay: number;
+            /**
+             * Format: double
+             * @description The rest: sales the shop collected tax on.
+             */
+            taxed_sales: number;
+            /**
+             * Format: double
+             * @description Of sales, those with no tax.
+             */
+            untaxed_sales: number;
         };
         /** @description `POST /api/admin/integrations/test-email`. */
         TestEmail: {
@@ -7792,6 +11318,14 @@ export interface components {
              */
             unit: number | null;
         };
+        /** @description `POST /api/printers/{id}/connection/trust-certificate`. */
+        TrustCertificate: {
+            /**
+             * @description The connection's `new_certificate`, as it was read. It is trusted
+             *     only if the printer hasn't shown yet another one since.
+             */
+            certificate: string;
+        };
         /**
          * @description Your tested settings for a filament, on one printer or (with no
          *     `printer_id`) on any printer, and for one nozzle size or (with no
@@ -7841,8 +11375,39 @@ export interface components {
             /** Format: date-time */
             verified_at: string | null;
         };
+        /** @description An item whose filament can't be worked out. */
+        UncountedItem: {
+            description: string;
+            /** Format: uuid */
+            order_item_id: string;
+            reason: components["schemas"]["UncountedReason"];
+        };
+        /**
+         * @description Why an order's item isn't in the filament the order needs.
+         * @enum {string}
+         */
+        UncountedReason: "no_model" | "not_sliced" | "no_filament";
+        /**
+         * @description Why an order has no tax.
+         * @enum {string}
+         */
+        UntaxedReason: "resale" | "exempt_buyer" | "not_registered_there" | "not_registered" | "export" | "eu_business" | "reverse_charge" | "other";
+        UntaxedSales: {
+            /** @description The orders' notes, such as a certificate number. */
+            notes: string[];
+            /** Format: int32 */
+            orders: number;
+            /**
+             * @description An untaxed reason, or `not_said` for an order with no tax and no
+             *     reason.
+             */
+            reason: string;
+            /** Format: double */
+            sales: number;
+        };
         /** @description `PUT /api/admin/settings`: the settings to change; the rest stay. */
         UpdateAdminSettings: {
+            customer_links?: boolean | null;
             local_network_for_all?: boolean | null;
             registration_enabled?: boolean | null;
             /**
@@ -7903,7 +11468,14 @@ export interface components {
             copies: number;
             /** Format: int32 */
             done_by_hand?: number;
+            /** @description Left out, kept; sent, they replace the entry's. */
+            for_items?: components["schemas"]["QueueItemPieces"][] | null;
             note?: string | null;
+            /**
+             * Format: int32
+             * @description Left out, kept.
+             */
+            pieces_each?: number | null;
             /** Format: int32 */
             plate?: number | null;
             /** Format: uuid */
@@ -9372,6 +12944,236 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    rollcall_connectors_pair: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PairConnector"];
+            };
+        };
+        responses: {
+            /** @description The Rollcall Connector's key. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairedConnector"];
+                };
+            };
+            /** @description The code is wrong, was used, or has run out. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Too many wrong codes from this address. `Retry-After` says how long to wait. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    rollcall_connectors_tunnel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The WebSocket is open. */
+            101: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not a WebSocket request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No key, or not the key of a paired Rollcall Connector. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Too many wrong keys from this address (a right key is never held up by them), or this Rollcall Connector connects too often: more than 10 times a minute, or with 2 connections open that haven't said hello. `Retry-After` says how long to wait. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    rollcall_connectors_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Connector"][];
+                };
+            };
+            /** @description A view-only account, a member while only admins may use a Rollcall Connector, or then an admin's API token without full access. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    rollcall_connectors_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewConnector"];
+            };
+        };
+        responses: {
+            /** @description The Rollcall Connector's id and its pairing code. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairingCode"];
+                };
+            };
+            /** @description No name, or one of more than 200 characters. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    rollcall_connectors_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemovedConnector"];
+                };
+            };
+            /** @description No such Rollcall Connector. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    rollcall_connectors_rename: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenameConnector"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Connector"];
+                };
+            };
+            /** @description No name, or one of more than 200 characters. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such Rollcall Connector. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     custom_fields_list: {
         parameters: {
             query?: never;
@@ -9466,6 +13268,81 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    customer_links_look: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuoteToken"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerQuoteView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    customer_links_accept: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcceptQuote"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerQuoteView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    customer_links_pdf: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuoteToken"];
+            };
+        };
+        responses: {
+            /** @description The PDF */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": unknown;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     orders_customers: {
         parameters: {
             query?: never;
@@ -9507,6 +13384,79 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Customer"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_customers_csv: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A CSV file, one row per customer, archived ones too. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_import_customers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportCustomers"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomersImported"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_customer_matches: {
+        parameters: {
+            query?: {
+                name?: string;
+                email?: string;
+                phone?: string;
+                /** @description A customer to leave out: the one being changed. */
+                except?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerMatch"][];
                 };
             };
             default: components["responses"]["Error"];
@@ -9645,6 +13595,180 @@ export interface operations {
             path: {
                 id: string;
                 address_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Customer"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_archive_customer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Customer"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_erase_customer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Erased, with their orders kept */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Customer"];
+                };
+            };
+            /** @description Deleted: they had no orders */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_customer_data: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerData"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_customer_history: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryEntry"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_merge_customer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergeCustomer"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Customer"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_not_same_customer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotSameCustomer"];
+            };
+        };
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_unarchive_customer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
             };
             cookie?: never;
         };
@@ -11858,6 +15982,16 @@ export interface operations {
                 customer_id?: string;
                 /** @description Words in the number, customer, items, source or its number there. */
                 q?: string;
+                /** @description Only the orders of one tab of the Orders page. */
+                view?: "to_print" | "printing" | "to_send" | "unpaid" | "quotes" | "done" | "cancelled" | "all" | "archived" | "open";
+                /** @description `number` when left out. */
+                sort?: "due" | "newest" | "number" | "customer";
+                /**
+                 * @description How many a page holds, at most 500. Left out with no cursor, every
+                 *     order that matches.
+                 */
+                limit?: number;
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -11868,6 +16002,10 @@ export interface operations {
             /** @description OK. */
             200: {
                 headers: {
+                    /** @description The `cursor` for the next page. Absent on the last page. */
+                    "X-Next-Cursor"?: string;
+                    /** @description How many there are in all, where the list counts them. */
+                    "X-Total-Count"?: number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -11897,6 +16035,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Order"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_board: {
+        parameters: {
+            query?: {
+                /** @description Only this customer's orders. */
+                customer_id?: string;
+                /** @description Today where you are, to tell what's late; in UTC when left out. */
+                today?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderBoard"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_get_shop_costs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopCosts"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_put_shop_costs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShopCosts"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopCosts"];
                 };
             };
             default: components["responses"]["Error"];
@@ -12084,6 +16294,122 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    orders_orders_csv: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A CSV file, one row per item. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_import_orders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportOrders"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrdersImported"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_invites: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopInvite"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_invite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewShopMember"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopInvite"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_cancel_invite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     orders_get_invoice_settings: {
         parameters: {
             query?: never;
@@ -12130,6 +16456,92 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    orders_item_suggestions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemSuggestion"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_members: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopMember"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_remove_member: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_set_parcels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewParcels"];
+            };
+        };
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     filaments_parse_order: {
         parameters: {
             query?: never;
@@ -12150,6 +16562,144 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OrderItems"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_payments_csv: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A CSV file, one row per payment or refund. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_pirate_ship_csv: {
+        parameters: {
+            query: {
+                /** @description The orders' ids, with commas between; at most 500. */
+                ids: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A CSV file, one row per order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_print_suggestions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrintSuggestion"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_count_suggested: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                print_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrintSuggestion"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_not_for_order: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                print_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotForOrder"];
+            };
+        };
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_quote_links_enabled: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuoteLinksEnabled"];
                 };
             };
             default: components["responses"]["Error"];
@@ -12196,6 +16746,355 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OrderSettings"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_shop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopAccess"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_leave_shop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_invitations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopInvitation"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_decline_invite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                owner_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_accept_invite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                owner_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopAccess"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_get_tax_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaxSettings"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_put_tax_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaxSettings"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaxSettings"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_tax_rates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaxRate"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_add_tax_rate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewTaxRate"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaxRate"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_update_tax_rate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewTaxRate"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaxRate"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_remove_tax_rate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An order has used it */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_archive_tax_rate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaxRate"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_unarchive_tax_rate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaxRate"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_tax_report: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaxReport"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_order_totals: {
+        parameters: {
+            query?: {
+                order_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewOrder"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderTotals"];
                 };
             };
             default: components["responses"]["Error"];
@@ -12251,7 +17150,7 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
-    orders_remove: {
+    orders_archive: {
         parameters: {
             query?: never;
             header?: never;
@@ -12262,12 +17161,188 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Done; nothing to send back. */
-            204: {
+            /** @description OK. */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_set_costs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetOrderCosts"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_add_credit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewCredit"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_refresh_details: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_list_documents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderDocument"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_keep_document: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KeepDocument"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderDocument"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_document_file: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The PDF */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": unknown;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_duplicate_order: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
             };
             default: components["responses"]["Error"];
         };
@@ -12294,6 +17369,52 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Order"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_order_filament: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderFilament"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_history: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryEntry"][];
                 };
             };
             default: components["responses"]["Error"];
@@ -12380,6 +17501,104 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    orders_keep_leftover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                item_id: string;
+                print_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            /** @description Nothing is left over */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_use_stock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StockPieces"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            /** @description Fewer are in stock */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_return_stock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            /** @description It took nothing */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     orders_add_payment: {
         parameters: {
             query?: never;
@@ -12407,13 +17626,91 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
-    orders_remove_payment: {
+    orders_set_payment_fee: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 id: string;
                 payment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetPaymentFee"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_void_payment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                payment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_add_quote_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewQuoteLink"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MadeQuoteLink"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_cancel_quote_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
             };
             cookie?: never;
         };
@@ -12454,6 +17751,123 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Order"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_unarchive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_packages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Package"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_add_package: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewPackage"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Package"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_update_package: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewPackage"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Package"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_remove_package: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };
@@ -12771,6 +18185,115 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    printer_discovery_listen: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscoveryResult"];
+                };
+            };
+            /** @description A view-only account, an API token that only reads, or not an admin while local network addresses are off for non-admins. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description On a hosted Rollcall that has no paired Rollcall Connector: there is nowhere to find a printer. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Another search for printers is running, a listen or a scan. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    printer_discovery_scan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScanRange"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscoveryResult"];
+                };
+            };
+            /** @description The range isn't one, isn't on a local network, or is more than a /24. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description A view-only account, an API token that only reads, or not an admin while local network addresses are off for non-admins. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description On a hosted Rollcall, which scans nothing: no Rollcall Connector is asked to scan either. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Another search for printers is running, a listen or a scan. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     printers_printers: {
         parameters: {
             query?: never;
@@ -12889,6 +18412,24 @@ export interface operations {
                     "application/json": components["schemas"]["PrinterConnection"];
                 };
             };
+            /** @description Something in the connection isn't right; `connector_id` is left out; a Rollcall Connector is named together with `direct: true`; the Rollcall Connector named isn't there (any more) or isn't paired yet; the connection's Rollcall Connector was removed and the save turns it on without naming a Rollcall Connector or saying `direct: true`; or this Rollcall is hosted and `connector_id` is `null`: there printers connect through a Rollcall Connector. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The address is one your account may not connect to from Rollcall. A member while only admins may use a Rollcall Connector gets 403 for a save with a Rollcall Connector, unless it only turns the connection off; a view-only account can't save at all. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
             default: components["responses"]["Error"];
         };
     };
@@ -12909,6 +18450,69 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    printer_connections_trust_certificate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrustCertificate"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrinterConnection"];
+                };
+            };
+            /** @description On a hosted Rollcall, for a connection that names no Rollcall Connector: Rollcall connects to no printer itself there. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description A view-only account, or an API token that only reads. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such printer, one that isn't yours while you aren't an admin, or one with no connection. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The certificate named isn't the one the printer was last refused for: it showed another since, or the trusted one again. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
             };
             default: components["responses"]["Error"];
         };
@@ -13122,6 +18726,16 @@ export interface operations {
                 project_id?: string;
                 /** @description Only the prints of this model. */
                 model_id?: string;
+                /**
+                 * @description Only prints done on one of these printers; comma-separated ids.
+                 *     With `no_printer`, a print on any of them or on none matches.
+                 */
+                printer_id?: string;
+                /**
+                 * @description Only prints with no printer: logged by hand, from a G-code file, or
+                 *     on a printer since removed.
+                 */
+                no_printer?: boolean;
                 /**
                  * @description How many to return: 50 unless given, at most 500. For the ones
                  *     after those, send the answer's `X-Next-Cursor` back as `cursor`.
@@ -13454,6 +19068,218 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Print"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    products_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Product"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    products_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewProduct"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Product"];
+                };
+            };
+            /** @description Another product has one of its SKUs */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    products_show: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Product"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    products_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewProduct"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Product"];
+                };
+            };
+            /** @description It changed since `version`, or another product has one of its SKUs */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    products_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An order has it */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    products_archive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Product"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    products_set_stock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                option_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StockPieces"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Product"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    products_unarchive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Product"];
                 };
             };
             default: components["responses"]["Error"];

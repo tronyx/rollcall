@@ -1,6 +1,6 @@
 //! Notifications: tells you, through ntfy, a webhook, email or Home
 //! Assistant, when a spool runs low, a print needs a spool picked, or an open
-//! spool is due for drying. Each is told once; when it clears it can be
+//! spool is due for drying, and about the shop's orders. Each is told once; when it clears it can be
 //! told again. It counts as told once a channel has taken it, so an outage
 //! holds it back instead of losing it. Also runs the Home Assistant MQTT
 //! sensors (`homeassistant`).
@@ -31,6 +31,7 @@ use crate::{
     repo::{
         connections,
         notifications::{self, Channel},
+        orders,
     },
 };
 use chrono::{DateTime, Utc};
@@ -101,6 +102,8 @@ const TOPICS: &[&str] = &[
     // Backups, made by hand (`/api/admin/backups`) or by the schedule.
     "admin",
     "backups",
+    // Orders and their payments, and what Etsy brings in.
+    "orders",
 ];
 
 /// What's true now for an account.
@@ -137,6 +140,8 @@ struct Work {
     due: bool,
     /// Accounts something changed for.
     users: HashSet<Uuid>,
+    /// Accounts that changed an order: everyone in their shop is told.
+    shops: HashSet<Uuid>,
 }
 
 pub struct Notifier {
@@ -196,7 +201,11 @@ impl Notifier {
                     if attempt.previous().len() >= 10 {
                         attempt.error("too many redirects")
                     } else if crate::net::is_private_literal(attempt.url()) {
-                        attempt.error("redirect to a local network address")
+                        attempt.error(if crate::net::hosted() {
+                            crate::net::HOSTED_ONLY
+                        } else {
+                            "redirect to a local network address"
+                        })
                     } else {
                         attempt.follow()
                     }
@@ -248,6 +257,7 @@ impl Notifier {
                 ready.notify_one();
             };
             let mut dirty: HashSet<Uuid> = HashSet::new();
+            let mut shops: HashSet<Uuid> = HashSet::new();
             let mut flush: Option<Instant> = None;
             let mut sweep = tokio::time::interval(SWEEP);
             let mut retry = tokio::time::interval(REST);
@@ -260,6 +270,9 @@ impl Notifier {
                     change = rx.recv() => match change {
                         Ok(c) if TOPICS.contains(&c.topic.as_str()) => {
                             dirty.extend(c.users.iter().copied());
+                            if c.topic == "orders" {
+                                shops.extend(c.users.iter().copied());
+                            }
                             flush.get_or_insert(Instant::now() + SETTLE);
                         }
                         Ok(_) => {}
@@ -269,7 +282,11 @@ impl Notifier {
                     _ = tokio::time::sleep_until(flush.unwrap_or_else(Instant::now)), if flush.is_some() => {
                         flush = None;
                         let users = std::mem::take(&mut dirty);
-                        note(&|w| w.users.extend(users.iter().copied()));
+                        let sellers = std::mem::take(&mut shops);
+                        note(&|w| {
+                            w.users.extend(users.iter().copied());
+                            w.shops.extend(sellers.iter().copied());
+                        });
                     }
                 }
             }
@@ -297,6 +314,7 @@ impl Notifier {
                 everyone,
                 due,
                 mut users,
+                shops,
             } = work
                 .lock()
                 .map(|mut w| std::mem::take(&mut *w))
@@ -310,6 +328,12 @@ impl Notifier {
                 users.extend(self.rested());
                 users.extend(self.come_due());
                 users.extend(self.printers_changed().await);
+            }
+            for user in shops {
+                match orders::shop_people(&self.pool, user).await {
+                    Ok(people) => users.extend(people),
+                    Err(e) => tracing::warn!("notifications: {e}"),
+                }
             }
             for user in users {
                 if let Err(e) = self.scan(user).await {
@@ -380,8 +404,9 @@ impl Notifier {
 
     /// The accounts with a printer that went out of reach, has been away
     /// long enough to tell, came back, or reports an error, since the last
-    /// look.
-    async fn printers_changed(&self) -> HashSet<Uuid> {
+    /// look. Public for tests.
+    #[doc(hidden)]
+    pub async fn printers_changed(&self) -> HashSet<Uuid> {
         let Some(printers) = self.printers.get() else {
             return HashSet::new();
         };
@@ -392,6 +417,12 @@ impl Notifier {
                 return HashSet::new();
             }
         };
+        // A hosted Rollcall follows only the printers that go through a
+        // connector, so only those go away or come back (see
+        // `current::printers`).
+        if crate::net::hosted() {
+            rows.retain(|r| r.connector_id.is_some());
+        }
         rows.sort_by_key(|r| r.printer_id);
         let mut looks: HashMap<Uuid, std::collections::hash_map::DefaultHasher> = HashMap::new();
         for r in rows {

@@ -1,0 +1,88 @@
+[package]
+name = "rollcall-connector"
+version = "0.10.0"
+edition = "2024"
+rust-version = "1.94"
+description = "Rollcall Connector: reaches the printers on your own network for a Rollcall somewhere else"
+license = "AGPL-3.0-or-later"
+homepage = "https://rollcallapp.dev"
+repository = "https://github.com/tronyx/rollcall"
+publish = false
+
+[lib]
+name = "rollcall_connector"
+
+[[bin]]
+name = "rollcall-connector"
+path = "src/main.rs"
+
+# Every version here is the one in ../Cargo.toml, so the workspace's lock
+# holds one of each.
+[dependencies]
+# The tunnel's frames, printer discovery and what an address is. Without
+# "openapi": the connector describes no API.
+rollcall-link = { path = "../link" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4", "serde"] }
+thiserror = "2"
+url = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+tokio = { version = "1", features = ["macros", "rt", "net", "io-util", "time", "sync", "signal"] }
+# Stopping the tunnel from outside it (CancellationToken).
+tokio-util = "0.7"
+futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
+
+# TLS to Rollcall: the usual certificate authorities, and a certificate the
+# customer gives. TLS 1.3 only, but the features are the ones the rest of
+# the workspace builds rustls with.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+webpki-roots = "1"
+# Whether a certificate the customer gave is an authority's or a server's
+# own, and the dates it is valid between. Already in the tree through
+# `rollcall-link`.
+x509-parser = "0.18"
+# The tunnel's WebSocket. No TLS of its own: it is given a stream that
+# already is one.
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+# `Retry-After` written as a date. Already in the tree through hyper.
+httpdate = "1"
+# The pairing request.
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+
+# The connector's own page: HTTPS on 8443, with a certificate it makes itself
+# (ECDSA P-256), a password and the built page's files.
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json"] }
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio", "service"] }
+tower = { version = "0.5", features = ["util"] }
+# Telling when a response's body has all been handed over.
+http-body = "1"
+# The page's socket: IPv6 and IPv4 together. Already in the tree through
+# `rollcall-link`.
+socket2 = { version = "0.6", features = ["all"] }
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }
+argon2 = { version = "0.5", features = ["std"] }
+rand_core = { version = "0.6", features = ["getrandom"] }
+# The certificate's fingerprint, the setup code's hash and the page's
+# inline-script hashes.
+sha2 = "0.11"
+mime_guess = "2"
+regex = "1"
+# Times in the page's API (RFC 3339), and when a suggestion was last seen.
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
+
+[features]
+# Rollcall's own API tests only: a tunnel and a pairing request without TLS,
+# and printers on this machine. A release build with it fails to compile
+# (src/lib.rs), and the program (src/main.rs) uses nothing it adds.
+test-plain = []
+
+[dev-dependencies]
+# A paused clock.
+tokio = { version = "1", features = ["test-util", "rt-multi-thread"] }
+# Checking that nothing of the connector's is connected to it. Already in the
+# tree through the libraries that log with it.
+log = "0.4"

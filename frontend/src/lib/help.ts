@@ -5,10 +5,16 @@
 // one is a heading in docs/.
 
 import { DOCS_SITE } from '#lib/util/changelog.ts';
+import { HOSTED_ONLY } from '#lib/util/hosted.ts';
 
 export interface HelpEntry {
 	/** One to three short sentences: what it is, what to enter, any catch. */
 	text: string;
+	/**
+	 * What it says instead on a hosted Rollcall, which connects only to
+	 * internet addresses: for a text that suggests a local one.
+	 */
+	hosted?: string;
 	/** The docs section, as `page/#anchor`, from https://docs.rollcallapp.dev/. */
 	doc?: string;
 }
@@ -43,6 +49,7 @@ export const HELP = {
 	// Settings › AI
 	'ai.url': {
 		text: 'The model server’s address as Rollcall’s server reaches it, not as your browser does, such as http://192.168.1.50:11434, or http://ollama:11434 when both run in the same Compose file.',
+		hosted: `The model server’s address as Rollcall’s server reaches it, not as your browser does, such as https://ai.example.com. ${HOSTED_ONLY}`,
 		doc: 'local-ai/#-connect-rollcall'
 	},
 	'ai.key': {
@@ -63,6 +70,7 @@ export const HELP = {
 	// Settings › Email and Home Assistant
 	'email.security': {
 		text: 'STARTTLS (port 587) or TLS (port 465), as your mail provider says. None sends mail and the password unencrypted: only for a relay on this machine or your own network.',
+		hosted: `STARTTLS (port 587) or TLS (port 465), as your mail provider says. None sends mail and the password unencrypted across the internet. ${HOSTED_ONLY}`,
 		doc: 'settings/#-settings'
 	},
 	'email.from': {
@@ -71,6 +79,7 @@ export const HELP = {
 	},
 	'mqtt.tls': {
 		text: 'Off suits a broker on the same machine or a network you trust. Pick On for a broker that offers TLS, usually on port 8883. Without checking the certificate, someone on the network could pose as the broker.',
+		hosted: `Pick On for a broker that offers TLS, usually on port 8883. Without checking the certificate, someone in between could pose as the broker. ${HOSTED_ONLY}`,
 		doc: 'notifications/#-home-assistant-sensors'
 	},
 	'mqtt.prefix': {
@@ -113,6 +122,7 @@ export const HELP = {
 	},
 	'remote.address': {
 		text: 'The S3-compatible storage’s address, such as https://s3.eu-central-1.amazonaws.com or http://nas.lan:9000 for MinIO. An address on your own network is fine.',
+		hosted: `The S3-compatible storage’s address, such as https://s3.eu-central-1.amazonaws.com. ${HOSTED_ONLY}`,
 		doc: 'docker/#-a-copy-somewhere-else'
 	},
 	'remote.region': {
@@ -132,6 +142,10 @@ export const HELP = {
 	'spoolman.name': {
 		text: 'Only a label for your list, such as the printer’s or phone’s name. It isn’t an address: Rollcall never connects to the printer or app for this.',
 		doc: 'printers/#setting-it-up'
+	},
+
+	'connectors.name': {
+		text: 'Only a label for your list, such as where the Rollcall Connector runs: Garage, or Workshop PC. You can change it later.'
 	},
 
 	// Settings › Your account and Accounts
@@ -189,6 +203,18 @@ export const HELP = {
 		text: 'What paying this way adds: a percent of what’s due, a fixed amount, or both. Invoices and quotes show the total with it for each method.',
 		doc: 'orders/#payment-methods'
 	},
+	'payments.link': {
+		text: 'A web address where customers can pay you, such as your PayPal.Me page. Invoices and quotes show it with a QR code. {amount} in it becomes what’s due, with any surcharge, and {currency} its currency. Rollcall doesn’t see these payments: record them on the order yourself.',
+		doc: 'orders/#payment-methods'
+	},
+	'payments.fee': {
+		text: 'What being paid this way costs you, such as a card processor’s fee: a percent of the payment, a fixed amount, or both. New payments start from it, and it comes off the order’s profit. It never shows on an invoice.',
+		doc: 'orders/#payment-methods'
+	},
+	'etsy.fees': {
+		text: 'Etsy says the card processing fee of an order, but not the rest: a percent of the items, gift wrap and shipping before tax, and an amount for each item sold. Look yours up in Etsy’s fee policy. New orders use them; the ones already here keep their fees.',
+		doc: 'orders/#-etsy'
+	},
 	'etsy.keystring': {
 		text: 'The keystring and shared secret of the Etsy app you made for your shop at etsy.com/developers. Add Rollcall’s callback URL to the app first.',
 		doc: 'orders/#-etsy'
@@ -223,6 +249,10 @@ export const HELP = {
 		text: 'The 8-character LAN access code on the printer’s network (WLAN) screen. With a secret key, which a new install makes, it’s kept encrypted and a backup brings it back on a server with the same key. It isn’t sent to a new address: enter it again then.',
 		doc: 'prints/#-straight-from-a-bambu-lab-printer'
 	},
+	'conn.certificate': {
+		text: 'Rollcall keeps the certificate a Bambu Lab printer first showed, and refuses it when it shows another. Trust a new one only after a reset or a mainboard swap. For another printer, enter its serial number and access code. The key shown starts the SHA-256 of its public key.',
+		doc: 'prints/#-bambu-lab-certificates'
+	},
 	'conn.prusa.user': {
 		text: 'The PrusaLink user name from the printer’s Settings › Network › PrusaLink, usually maker. For an older PrusaLink with an API key, leave it empty and put the key in Password.',
 		doc: 'prints/#-straight-from-a-prusa-printer'
@@ -246,6 +276,21 @@ export const HELP = {
 	'conn.octoprint.key': {
 		text: 'An application key from OctoPrint’s Settings › Application Keys: enter a name such as Rollcall and choose Generate. With a secret key, which a new install makes, it’s kept encrypted and a backup brings it back on a server with the same key.',
 		doc: 'prints/#-straight-from-octoprint'
+	},
+	'conn.find': {
+		text: 'Rollcall listens for about 6 seconds for printers on your network, and adds those on the lists of connected Rollcall Connectors. Picking one fills in its address, how it is reached and a Bambu Lab printer’s serial number. You still enter its code, password or key.',
+		hosted:
+			'Shows the printers on the lists of your connected Rollcall Connectors. Picking one fills in its kind, address, Rollcall Connector and a Bambu Lab printer’s serial number. You still enter the access code, password or API key, and nothing is saved until you save.',
+		doc: 'prints/#-finding-printers'
+	},
+	'conn.through': {
+		text: 'Directly: Rollcall connects to the printer itself, so the printer must be on Rollcall’s network. A Rollcall Connector: a small program on the printer’s own network connects to it for Rollcall, and the printer must be on its list. Add one in Settings › Apps and printers.',
+		hosted:
+			'The Rollcall Connector that connects to the printer for Rollcall: a small program on the printer’s own network. The printer must be on its list. An admin adds one in Settings › Apps and printers.'
+	},
+	'conn.find.range': {
+		text: 'The addresses to try, for printers Rollcall can’t hear, as in Docker without host networking. A network no larger than a /24 (192.168.1.0/24), a first and last address (192.168.1.20-192.168.1.40) or one address. Local network addresses only.',
+		doc: 'prints/#-finding-printers'
 	},
 	'conn.enabled': {
 		text: 'While it’s ticked, Rollcall follows the printer and logs each print when it ends. Untick it to pause that and keep the settings.',
@@ -365,9 +410,52 @@ export const HELP = {
 	},
 
 	// Orders and pricing
+	'order.product': {
+		text: 'Fills in the item from a product: its name, price, SKU, filament, model and plates. The price follows the product’s quantity prices until you type your own. Changing the product later leaves the order as it is.',
+		doc: 'orders/#-products'
+	},
+	'order.remember': {
+		text: 'New Etsy orders of this listing, in the same options, get this product by themselves. Not needed when the listing has the product’s SKU on Etsy. The name and price stay Etsy’s. Untick it to forget.',
+		doc: 'orders/#-etsy'
+	},
+	'order.valid_until': {
+		text: "The last day this quote's prices hold. The quote says it, and your orders list points out a quote past it. You can still confirm one."
+	},
+	'order.pay_by': {
+		text: 'When the customer is to pay by, which the invoice says while something is owed. An order gets it as it’s confirmed, from the customer’s own days to pay or else your usual ones in Settings › Shop. Due is when your work is due, and only you see it.',
+		doc: 'orders/#-an-order'
+	},
+	'order.sku': {
+		text: 'Your own code for what you sold, such as the SKU of an Etsy listing. The search on the Orders page finds it, and it shows on the packing slip.',
+		doc: 'orders/#-an-order'
+	},
+	'product.options': {
+		text: 'The ways you sell it, such as its colors or sizes. Each has its own SKU, filament and price. With only one, its name can stay empty.',
+		doc: 'orders/#-products'
+	},
+	'product.stock': {
+		text: "Pieces made and not in an order yet. What's left over of a print goes here from an order's page, and an order that takes some pays their share of the print. Correct the count here: pieces you add have no cost.",
+		doc: 'orders/#leftover-pieces'
+	},
+	'product.quantityPrices': {
+		text: 'A lower price for each piece when someone buys more of the same option, such as 10 each from 10 pieces.',
+		doc: 'orders/#-products'
+	},
+	'product.pieces': {
+		text: 'How many of it one plate makes, such as 6 dragons at once.',
+		doc: 'orders/#-products'
+	},
 	'order.plates': {
 		text: 'How many plates one piece is printed on. Each print counted toward the item is then one plate, and a piece is printed once all its plates are.',
 		doc: 'orders/#-whats-printed'
+	},
+	'order.countPrint': {
+		text: 'Counts a print toward this item, with how many of it the print made. What the print took and cost goes toward the order.',
+		doc: 'orders/#-whats-printed'
+	},
+	'order.deposit': {
+		text: 'What you ask for before you start, as a percent of the order or an amount. The quote and its email ask for it, and the order is marked until it’s paid. You can still start work without it.',
+		doc: 'orders/#-an-order'
 	},
 	'order.discount': {
 		text: 'Taken off the items, in the order’s currency. It can be as much as the whole order, shipping and tax included.',

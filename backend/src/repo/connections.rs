@@ -1,7 +1,7 @@
 //! Printer connections and the spool in each printer slot.
 
 use crate::{
-    db::{Db, now, q, upsert},
+    db::{Db, for_update, now, q, upsert},
     error::{AppError, AppResult},
     models::{ConnectionKind, PrinterSlot, SaveConnection, SpoolStatus, trim_opt},
     repo::spools,
@@ -20,6 +20,23 @@ pub struct Stored {
     pub username: Option<String>,
     pub secret: Option<String>,
     pub enabled: bool,
+    /// A Bambu Lab printer's key as first seen: the lower-case hex SHA-256
+    /// of its certificate's public key. None until a connection learns it.
+    pub cert_pin: Option<String>,
+    /// Another key the printer's address showed since, which was refused.
+    pub cert_seen: Option<String>,
+    /// The connector the connection goes through. None: Rollcall connects to
+    /// the printer itself.
+    #[sqlx(rename = "helper_id")]
+    pub connector_id: Option<Uuid>,
+    /// The connector it went through was removed, and no save has said since
+    /// how the printer is reached now. It is off, and stays off until one
+    /// does.
+    #[sqlx(rename = "helper_removed")]
+    pub connector_removed: bool,
+    /// While it has lost its connector: whether it was on when the connector was
+    /// removed. False otherwise.
+    pub enabled_before_removal: bool,
 }
 
 impl Stored {
@@ -38,8 +55,39 @@ impl Stored {
     }
 }
 
+/// What saving says of a connector that isn't there, or that hasn't been
+/// paired: it was removed, perhaps while the form that names it was open.
+pub const NO_CONNECTOR: &str =
+    "That Rollcall Connector isn't in Rollcall. Choose another one for this printer.";
+
+/// What saving says when it isn't said how the printer is reached.
+pub const NO_WAY: &str = "Choose a Rollcall Connector, or none.";
+
+/// What saving says of a printer whose connector was removed, when the save
+/// turns it on without saying how it is reached now.
+pub const CHOOSE_A_WAY: &str = "This printer's Rollcall Connector was removed. Choose how \
+                                Rollcall reaches it before you turn it on: through a Rollcall \
+                                Connector, or directly.";
+
+/// What saving says when it names a connector and says `direct` too.
+pub const BOTH_WAYS: &str = "Choose a Rollcall Connector or a direct connection, not both.";
+
+/// The way a save names, when it names one properly: `Some(connector)`
+/// through that connector, `None` from Rollcall itself. Refused when the save
+/// doesn't say ([`NO_WAY`]), or says both ([`BOTH_WAYS`]).
+pub fn way(input: &SaveConnection) -> AppResult<Option<Uuid>> {
+    let Some(connector_id) = input.connector_id else {
+        return Err(AppError::BadRequest(NO_WAY.into()));
+    };
+    if connector_id.is_some() && input.direct {
+        return Err(AppError::BadRequest(BOTH_WAYS.into()));
+    }
+    Ok(connector_id)
+}
+
 const COLUMNS: &str = "c.printer_id, p.owner_id, c.kind, c.host, c.serial, c.username, \
-                       c.secret, c.enabled";
+                       c.secret, c.enabled, c.cert_pin, c.cert_seen, c.helper_id, \
+                       c.helper_removed, c.enabled_before_removal";
 
 pub async fn list(pool: &Db, me: Uuid) -> AppResult<Vec<Stored>> {
     let rows: Vec<Stored> = pool
@@ -78,7 +126,20 @@ pub async fn enabled(pool: &Db) -> AppResult<Vec<Stored>> {
     Ok(rows.into_iter().map(Stored::opened).collect())
 }
 
-async fn own_printer(pool: &Db, me: Uuid, printer_id: Uuid) -> AppResult<()> {
+/// A 404 unless there is such a printer, whoever's it is.
+pub async fn a_printer(pool: &Db, printer_id: Uuid) -> AppResult<()> {
+    let ok: bool = pool
+        .scalar(q("SELECT EXISTS (SELECT 1 FROM printers WHERE id = $1)").bind(printer_id))
+        .await?;
+    if ok {
+        Ok(())
+    } else {
+        Err(AppError::NotFound("printer"))
+    }
+}
+
+/// A 404, as for a printer there isn't, unless `printer_id` is `me`'s.
+pub async fn own_printer(pool: &Db, me: Uuid, printer_id: Uuid) -> AppResult<()> {
     let ok: bool = pool
         .scalar(
             q("SELECT EXISTS (SELECT 1 FROM printers WHERE id = $1 AND owner_id = $2)")
@@ -93,7 +154,30 @@ async fn own_printer(pool: &Db, me: Uuid, printer_id: Uuid) -> AppResult<()> {
     }
 }
 
+/// Saves `me`'s printer's connection. Every save says how the printer is
+/// reached: through the connector `input.connector_id` names, or, with `null`,
+/// from Rollcall itself. One that doesn't say is refused ([`NO_WAY`]).
+/// Nothing is left as it was stored, so a connection that a connector's
+/// removal turned off is never turned on again by a save that didn't
+/// choose its way anew, and no save takes a connector away without saying
+/// so. A connector that isn't there, or isn't paired, is refused
+/// ([`NO_CONNECTOR`]) and nothing is saved. The saved secret stays with the
+/// printer from one connector to another, as its certificate does. It
+/// doesn't cross between a connector and Rollcall itself: see `same_side`.
+///
+/// A connection that lost its connector (`connector_removed`) names none, like
+/// one that never had one, so for it "no connector" is what it was left with
+/// and not yet a choice. It is turned on only by a save that names a
+/// connector, or that says `direct` with no connector ([`CHOOSE_A_WAY`]). Such
+/// a save is the choice, and the connection is one like any other after
+/// it. A save that leaves it off may leave the choice for later. Whether
+/// it was on when the connector went (`enabled_before_removal`) is kept until
+/// the choice, and forgotten with it.
 pub async fn save(pool: &Db, me: Uuid, printer_id: Uuid, input: SaveConnection) -> AppResult<()> {
+    let connector_id = way(&input)?;
+    // Whether this save says how the printer is reached, beyond repeating
+    // what a connection without a connector has anyway.
+    let chosen = connector_id.is_some() || input.direct;
     own_printer(pool, me, printer_id).await?;
     let host = input.host.trim().to_string();
     if host.is_empty() || host.contains(['/', ' ']) {
@@ -111,7 +195,34 @@ pub async fn save(pool: &Db, me: Uuid, printer_id: Uuid, input: SaveConnection) 
     let same_printer = existing
         .as_ref()
         .is_some_and(|e| e.kind() == Some(input.kind) && e.host.trim().eq_ignore_ascii_case(&host));
-    let keeps_secret = same_printer && existing.as_ref().is_some_and(Stored::has_secret);
+    // It was also entered for one side: a connector's network, or Rollcall's
+    // own. The same address can be another machine from the other side, so
+    // a save that crosses between a connector and Rollcall itself, either
+    // way, forgets the secret unless it brings one. Another connector is the
+    // same side. A connection that lost its connector names none but was a
+    // connector's, and still is, after a save that leaves it off, until a way
+    // is chosen: Rollcall connects to none of those itself.
+    let was_through_connector = existing
+        .as_ref()
+        .is_some_and(|e| e.connector_id.is_some() || e.connector_removed);
+    let through_connector = connector_id.is_some()
+        || (!chosen && existing.as_ref().is_some_and(|e| e.connector_removed));
+    let same_side = existing.is_some() && was_through_connector == through_connector;
+    let keeps_secret =
+        same_printer && same_side && existing.as_ref().is_some_and(Stored::has_secret);
+    // The pinned key belongs to one printer too, and that is its serial number
+    // as well: another printer at the same address has another key. The serial
+    // is compared as written. The statement below asks again of the row as it
+    // is when written: a connection may have learned a key for another address
+    // since `existing` was read, and that key must not stay with this one. The
+    // two key columns are set first there, as MySQL reads columns set earlier
+    // in the same statement. The connector is only the way to the printer, not
+    // the printer: another connector, or none, keeps the key, so changing the
+    // way there is no way to have another key learned. The secret's side is
+    // asked again of the row too, before the connector's columns are set. What
+    // was remembered of a connection that lost its connector (whether it was
+    // on) goes with the choice of a way.
+    let keeps_pin = same_printer && existing.as_ref().is_some_and(|e| e.serial == serial);
     // As it is stored: encrypted when `SECRET_KEY` is set.
     let secret = crate::secrets::seal_opt(secret);
     match input.kind {
@@ -146,13 +257,56 @@ pub async fn save(pool: &Db, me: Uuid, printer_id: Uuid, input: SaveConnection) 
             }
         }
     }
+    // The connector is looked at and the connection written in one step. The
+    // connector's row is held meanwhile, as removing a connector holds it: a
+    // removal waits for this save and then turns its connection off, or
+    // this save waits for the removal and then finds no connector.
+    let mut tx = pool.begin_write().await?;
+    if let Some(connector) = connector_id {
+        let paired: Option<Uuid> = tx
+            .scalar_opt(
+                q(format!(
+                    "SELECT id FROM helpers WHERE id = $1 AND key_hash IS NOT NULL{}",
+                    for_update(tx.backend())
+                ))
+                .bind(connector),
+            )
+            .await?;
+        if paired.is_none() {
+            return Err(AppError::BadRequest(NO_CONNECTOR.into()));
+        }
+    }
+    // Read as the row is written, and held: a connector's removal that came
+    // after `existing` was read has either marked the row by now, or waits
+    // for this save and marks it then.
+    let lost_connector: bool = tx
+        .scalar_opt(
+            q(format!(
+                "SELECT helper_removed FROM printer_connections WHERE printer_id = $1{}",
+                for_update(tx.backend())
+            ))
+            .bind(printer_id),
+        )
+        .await?
+        .unwrap_or(false);
+    if lost_connector && !chosen && input.enabled {
+        return Err(AppError::BadRequest(CHOOSE_A_WAY.into()));
+    }
     if existing.is_some() {
-        pool.run(
+        tx.run(
             q(r#"
             UPDATE printer_connections
-            SET kind = $2, host = $3, serial = $4, username = $5,
-                secret = CASE WHEN $9 THEN COALESCE($6, secret) ELSE $6 END,
-                enabled = $7, updated_at = $8
+            SET cert_pin = CASE WHEN $10 AND kind = $2 AND lower(trim(host)) = lower($3)
+                                     AND COALESCE(serial, '') = COALESCE($4, '')
+                                THEN cert_pin ELSE NULL END,
+                cert_seen = CASE WHEN $10 AND kind = $2 AND lower(trim(host)) = lower($3)
+                                      AND COALESCE(serial, '') = COALESCE($4, '')
+                                 THEN cert_seen ELSE NULL END,
+                kind = $2, host = $3, serial = $4, username = $5,
+                secret = CASE WHEN $9 AND (helper_id IS NOT NULL OR helper_removed) = $13
+                              THEN COALESCE($6, secret) ELSE $6 END,
+                enabled = $7, updated_at = $8, helper_id = $11, helper_removed = $12,
+                enabled_before_removal = $12 AND enabled_before_removal
             WHERE printer_id = $1
             "#)
             .bind(printer_id)
@@ -163,15 +317,20 @@ pub async fn save(pool: &Db, me: Uuid, printer_id: Uuid, input: SaveConnection) 
             .bind(&secret)
             .bind(input.enabled)
             .bind(now())
-            .bind(same_printer),
+            .bind(same_printer && same_side)
+            .bind(keeps_pin)
+            .bind(connector_id)
+            .bind(lost_connector && !chosen)
+            .bind(connector_id.is_some() || (lost_connector && !chosen)),
         )
         .await?;
     } else {
-        pool.run(
+        tx.run(
             q(r#"
             INSERT INTO printer_connections
-                (printer_id, kind, host, serial, username, secret, enabled, job_logged, updated_at)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, false, $8)
+                (printer_id, kind, host, serial, username, secret, enabled, job_logged, updated_at,
+                 helper_id)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, false, $8, $9)
             "#)
             .bind(printer_id)
             .bind(input.kind.as_str())
@@ -180,11 +339,107 @@ pub async fn save(pool: &Db, me: Uuid, printer_id: Uuid, input: SaveConnection) 
             .bind(&username)
             .bind(&secret)
             .bind(input.enabled)
-            .bind(now()),
+            .bind(now())
+            .bind(connector_id),
         )
         .await?;
     }
+    tx.commit().await?;
     Ok(())
+}
+
+/// The key the printer's connections are held to, once one has learned it.
+pub async fn cert_pin(pool: &Db, printer_id: Uuid) -> AppResult<Option<String>> {
+    let pin: Option<Option<String>> = pool
+        .scalar_opt(
+            q("SELECT cert_pin FROM printer_connections WHERE printer_id = $1").bind(printer_id),
+        )
+        .await?;
+    Ok(pin.flatten())
+}
+
+/// Keeps the key a printer showed on its first connection. Only the first:
+/// a pin that is there is never written over, and nothing is kept for an
+/// address or a serial number the connection has since changed from: at the
+/// same address, another serial number is another printer, with another key.
+/// True when it was kept.
+pub async fn learn_pin(
+    pool: &Db,
+    printer_id: Uuid,
+    host: &str,
+    serial: &str,
+    pin: &str,
+) -> AppResult<bool> {
+    let changed = pool
+        .run(
+            q(r#"
+            UPDATE printer_connections SET cert_pin = $3, cert_seen = NULL
+            WHERE printer_id = $1 AND host = $2 AND kind = 'bambu' AND cert_pin IS NULL
+              AND COALESCE(serial, '') = $4
+            "#)
+            .bind(printer_id)
+            .bind(host)
+            .bind(pin)
+            .bind(serial),
+        )
+        .await?;
+    Ok(changed > 0)
+}
+
+/// Notes a key that was refused because it isn't the pin, for the printer's
+/// owner to look at. A connection that is refused tries again and again, so
+/// this writes only when the key isn't the one already noted. True when it
+/// wrote.
+pub async fn note_refused(pool: &Db, printer_id: Uuid, host: &str, seen: &str) -> AppResult<bool> {
+    let changed = pool
+        .run(
+            q(r#"
+            UPDATE printer_connections SET cert_seen = $3
+            WHERE printer_id = $1 AND host = $2 AND kind = 'bambu'
+              AND cert_pin IS NOT NULL AND cert_pin <> $3
+              AND (cert_seen IS NULL OR cert_seen <> $3)
+            "#)
+            .bind(printer_id)
+            .bind(host)
+            .bind(seen),
+        )
+        .await?;
+    Ok(changed > 0)
+}
+
+/// Forgets the refused key: a connection has opened under the pin, so the
+/// printer at this address is the one known again, and the other key isn't
+/// left for its owner to trust later.
+pub async fn clear_seen(pool: &Db, printer_id: Uuid, host: &str) -> AppResult<()> {
+    pool.run(
+        q(r#"
+        UPDATE printer_connections SET cert_seen = NULL
+        WHERE printer_id = $1 AND host = $2 AND cert_seen IS NOT NULL
+        "#)
+        .bind(printer_id)
+        .bind(host),
+    )
+    .await?;
+    Ok(())
+}
+
+/// Makes the refused key the pin, if `seen` is still the key on record: the
+/// printer may have shown yet another one since its owner looked. True when
+/// the pin changed.
+pub async fn trust_seen(pool: &Db, printer_id: Uuid, seen: &str) -> AppResult<bool> {
+    // `cert_pin` is set first, as MySQL reads columns set earlier in the
+    // same statement.
+    let changed = pool
+        .run(
+            q(r#"
+            UPDATE printer_connections SET cert_pin = cert_seen, cert_seen = NULL
+            WHERE printer_id = $1 AND kind = 'bambu' AND cert_seen = $2
+            "#)
+            .bind(printer_id)
+            .bind(seen),
+        )
+        .await?;
+    Ok(changed > 0)
 }
 
 pub async fn delete(pool: &Db, me: Uuid, printer_id: Uuid) -> AppResult<()> {

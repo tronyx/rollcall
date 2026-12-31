@@ -4,9 +4,11 @@
 	import type { Dryer, Printer, PrinterConnection, Spool, Tray } from '#lib/api/types.ts';
 	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
 	import WallDryer from '#lib/components/wall/WallDryer.svelte';
+	import { hosting } from '#lib/state/hosting.svelte.ts';
 	import { onLiveChange } from '#lib/state/live.ts';
 	import { serverNow, useServerClock } from '#lib/state/serverClock.ts';
 	import { grams } from '#lib/util/format.ts';
+	import { HOSTED_PRINTERS } from '#lib/util/hosted.ts';
 	import { activity, slotTrays } from '#lib/util/printerSlots.ts';
 	import { spoolLabel } from '#lib/util/prints.ts';
 	import { onMount } from 'svelte';
@@ -180,12 +182,16 @@
 	{:else if !shown.length}
 		<div class="mx-auto max-w-md text-center {dryers.length ? 'py-6' : 'py-16'}">
 			<p class="text-lg font-medium">No connected printers yet.</p>
-			<p class="mt-2 text-slate-400" data-write>
-				Connect a Bambu Lab, Klipper or Prusa printer on the
-				<a href={resolve('/equipment')} class="tap-pad font-semibold text-accent-400">
-					Printers page
-				</a>, and its slots show here.
-			</p>
+			{#if hosting.hosted}
+				<p class="mt-2 text-slate-400">{HOSTED_PRINTERS}</p>
+			{:else}
+				<p class="mt-2 text-slate-400" data-write>
+					Connect a Bambu Lab, Klipper or Prusa printer on the
+					<a href={resolve('/equipment')} class="tap-pad font-semibold text-accent-400">
+						Printers page
+					</a>, and its slots show here.
+				</p>
+			{/if}
 		</div>
 	{:else}
 		<div class="grid gap-4 {shown.length > 1 ? 'xl:grid-cols-2' : ''}">

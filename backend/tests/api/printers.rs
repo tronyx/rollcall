@@ -1,9 +1,10 @@
 //! Printer connections other than Bambu Lab: Klipper (Moonraker over HTTP and its WebSocket), PrusaLink, OctoPrint, and a nozzle per tool.
 
 use super::*;
+use rollcall::net::Reach;
 
 /// A Moonraker that serves a print history the test changes as it goes.
-mod sim_moonraker {
+pub(crate) mod sim_moonraker {
     use axum::{
         Json, Router,
         extract::{Path, State},
@@ -134,7 +135,9 @@ async fn prints_from_a_klipper_printer() {
         &app,
         Method::PUT,
         &format!("/printers/{printer_id}/connection"),
-        Some(json!({"kind": "moonraker", "host": "127.0.0.1", "enabled": false})),
+        Some(
+            json!({"connector_id": null, "kind": "moonraker", "host": "127.0.0.1", "enabled": false}),
+        ),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -165,7 +168,7 @@ async fn prints_from_a_klipper_printer() {
         base: moonraker::base_url(&format!("127.0.0.1:{port}")),
         api_key: Some(key.into()),
         every: std::time::Duration::from_millis(50),
-        public_only: false,
+        dial: Reach::Anywhere.into(),
     };
 
     // A wrong key is turned away, in words the person can act on.
@@ -175,7 +178,7 @@ async fn prints_from_a_klipper_printer() {
     // name: the address is checked as the client connects.
     let refused = moonraker::Client::new(moonraker::Target {
         base: moonraker::base_url(&format!("localhost:{port}")),
-        public_only: true,
+        dial: Reach::Public.into(),
         ..target("nope")
     })
     .status()
@@ -370,66 +373,81 @@ async fn prints_from_a_klipper_printer() {
         async move { call(&app, Method::PUT, &path, Some(body)).await }
     };
     let (_, body) = save(
-        json!({"kind": "moonraker", "host": "voron.local", "secret": "k",
+        json!({"connector_id": null, "kind": "moonraker", "host": "voron.local", "secret": "k",
         "enabled": false}),
     )
     .await;
     assert_eq!(body["has_secret"], true);
-    let (_, body) =
-        save(json!({"kind": "moonraker", "host": "voron.local", "enabled": false})).await;
+    let (_, body) = save(
+        json!({"connector_id": null, "kind": "moonraker", "host": "voron.local", "enabled": false}),
+    )
+    .await;
     assert_eq!(body["has_secret"], true);
-    let (status, _) = save(json!({"kind": "bambu", "host": "10.0.0.2", "serial": "01S",
-        "enabled": false}))
+    let (status, _) = save(
+        json!({"connector_id": null, "kind": "bambu", "host": "10.0.0.2", "serial": "01S",
+        "enabled": false}),
+    )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    let (_, body) = save(json!({"kind": "bambu", "host": "10.0.0.2", "serial": "01S",
-        "secret": "12345678", "enabled": false}))
+    let (_, body) = save(
+        json!({"connector_id": null, "kind": "bambu", "host": "10.0.0.2", "serial": "01S",
+        "secret": "12345678", "enabled": false}),
+    )
     .await;
     assert_eq!(body["kind"], "bambu");
-    let (_, body) =
-        save(json!({"kind": "moonraker", "host": "voron.local", "enabled": false})).await;
+    let (_, body) = save(
+        json!({"connector_id": null, "kind": "moonraker", "host": "voron.local", "enabled": false}),
+    )
+    .await;
     assert_eq!(body["has_secret"], false);
 
     // Nor is it sent to a new address: changing the address drops the key
     // unless it is entered again with it.
     let (_, body) = save(
-        json!({"kind": "moonraker", "host": "voron.local", "secret": "k",
+        json!({"connector_id": null, "kind": "moonraker", "host": "voron.local", "secret": "k",
         "enabled": false}),
     )
     .await;
     assert_eq!(body["has_secret"], true);
-    let (_, body) =
-        save(json!({"kind": "moonraker", "host": " VORON.local ", "enabled": false})).await;
+    let (_, body) = save(
+        json!({"connector_id": null, "kind": "moonraker", "host": " VORON.local ", "enabled": false}),
+    )
+    .await;
     assert_eq!(
         body["has_secret"], true,
         "the same address, written differently"
     );
     let (_, body) =
-        save(json!({"kind": "moonraker", "host": "elsewhere.example", "enabled": false})).await;
+        save(json!({"connector_id": null, "kind": "moonraker", "host": "elsewhere.example", "enabled": false})).await;
     assert_eq!(body["host"], "elsewhere.example");
     assert_eq!(body["has_secret"], false, "{body}");
     let (_, body) = save(
-        json!({"kind": "moonraker", "host": "voron.local:7125", "secret": "k2",
+        json!({"connector_id": null, "kind": "moonraker", "host": "voron.local:7125", "secret": "k2",
         "enabled": false}),
     )
     .await;
     assert_eq!(body["has_secret"], true);
     // A printer that needs its secret says so when the address changes.
     let (_, body) = save(
-        json!({"kind": "prusalink", "host": "mk4.local", "secret": "pw",
+        json!({"connector_id": null, "kind": "prusalink", "host": "mk4.local", "secret": "pw",
         "enabled": false}),
     )
     .await;
     assert_eq!(body["has_secret"], true);
-    let (status, body) =
-        save(json!({"kind": "prusalink", "host": "10.0.0.9", "enabled": false})).await;
+    let (status, body) = save(
+        json!({"connector_id": null, "kind": "prusalink", "host": "10.0.0.9", "enabled": false}),
+    )
+    .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
-    let (_, body) = save(json!({"kind": "prusalink", "host": "mk4.local", "enabled": false})).await;
+    let (_, body) = save(
+        json!({"connector_id": null, "kind": "prusalink", "host": "mk4.local", "enabled": false}),
+    )
+    .await;
     assert_eq!(body["has_secret"], true, "refused, so nothing changed");
 }
 
 /// A Prusa printer's PrusaLink, behind HTTP Digest sign-in.
-mod sim_prusalink {
+pub(crate) mod sim_prusalink {
     use axum::{
         Json, Router,
         extract::State,
@@ -484,6 +502,9 @@ mod sim_prusalink {
                     header::WWW_AUTHENTICATE,
                     r#"Digest realm="Printer API", nonce="4f5e", qop="auth", algorithm=MD5"#,
                 )],
+                // A page about signing in, far longer than Rollcall reads:
+                // it is still coming when the signed-in request is made.
+                "Unauthorized\n".repeat(96 * 1024),
             )
                 .into_response()
         })
@@ -594,7 +615,7 @@ async fn prints_from_a_prusa_printer() {
         &app,
         Method::PUT,
         &path,
-        Some(json!({"kind": "prusalink", "host": "127.0.0.1", "username": "maker"})),
+        Some(json!({"connector_id": null, "kind": "prusalink", "host": "127.0.0.1", "username": "maker"})),
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
@@ -603,7 +624,7 @@ async fn prints_from_a_prusa_printer() {
         Method::PUT,
         &path,
         Some(
-            json!({"kind": "prusalink", "host": "127.0.0.1", "username": "maker",
+            json!({"connector_id": null, "kind": "prusalink", "host": "127.0.0.1", "username": "maker",
             "secret": "pw", "enabled": false}),
         ),
     )
@@ -627,7 +648,7 @@ async fn prints_from_a_prusa_printer() {
         username: Some("maker".into()),
         secret: Some(pass.into()),
         every: std::time::Duration::from_millis(50),
-        public_only: false,
+        dial: Reach::Anywhere.into(),
     };
     let wrong = prusalink::Client::new(target("nope")).status().await;
     assert!(matches!(wrong, Err(http::Error::Denied)), "{wrong:?}");
@@ -740,7 +761,7 @@ async fn prints_from_a_prusa_printer() {
     task.abort();
 }
 
-mod sim_octoprint {
+pub(crate) mod sim_octoprint {
     use axum::{
         Json, Router,
         extract::State,
@@ -858,7 +879,9 @@ async fn prints_from_octoprint() {
         &app,
         Method::PUT,
         &connection,
-        Some(json!({"kind": "octoprint", "host": "127.0.0.1", "enabled": false})),
+        Some(
+            json!({"connector_id": null, "kind": "octoprint", "host": "127.0.0.1", "enabled": false}),
+        ),
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
@@ -874,7 +897,7 @@ async fn prints_from_octoprint() {
         Method::PUT,
         &connection,
         Some(
-            json!({"kind": "octoprint", "host": "127.0.0.1", "secret": "octo-key",
+            json!({"connector_id": null, "kind": "octoprint", "host": "127.0.0.1", "secret": "octo-key",
                     "enabled": false}),
         ),
     )
@@ -902,7 +925,7 @@ async fn prints_from_octoprint() {
         base: http::base_url(&format!("127.0.0.1:{port}"), None),
         api_key: key.into(),
         every: std::time::Duration::from_millis(40),
-        public_only: false,
+        dial: Reach::Anywhere.into(),
     };
     // A wrong key is turned away, and an owner who may not reach the local
     // network doesn't get through by name.
@@ -910,7 +933,7 @@ async fn prints_from_octoprint() {
     assert!(matches!(wrong, Err(http::Error::Denied)), "{wrong:?}");
     let refused = octoprint::Client::new(octoprint::Target {
         base: http::base_url(&format!("localhost:{port}"), None),
-        public_only: true,
+        dial: Reach::Public.into(),
         ..target("octo-key")
     })
     .job()
@@ -1132,7 +1155,7 @@ async fn prints_from_octoprint() {
 /// A Moonraker with a WebSocket, written by hand: the HTTP API Rollcall
 /// reads the history from, and `/websocket` with the JSON-RPC calls it
 /// makes there.
-mod sim_moonraker_ws {
+pub(crate) mod sim_moonraker_ws {
     use serde_json::{Value, json};
     use std::sync::{
         Arc, Mutex,
@@ -1389,7 +1412,7 @@ async fn klipper_over_the_websocket() {
         Method::PUT,
         &connection,
         Some(
-            json!({"kind": "moonraker", "host": "127.0.0.1", "secret": "secret-key",
+            json!({"connector_id": null, "kind": "moonraker", "host": "127.0.0.1", "secret": "secret-key",
                     "enabled": false}),
         ),
     )
@@ -1402,7 +1425,7 @@ async fn klipper_over_the_websocket() {
         base: moonraker::base_url(&format!("127.0.0.1:{port}")),
         api_key: Some("secret-key".into()),
         every: std::time::Duration::from_millis(50),
-        public_only: false,
+        dial: Reach::Anywhere.into(),
     };
     let live = Arc::new(tokio::sync::RwLock::new(rollcall::models::Live::default()));
     let task = tokio::spawn(rollcall::connect::follow_moonraker(
@@ -1766,7 +1789,7 @@ async fn an_octoprint_error_is_told_once() {
         Method::PUT,
         &format!("/printers/{pid}/connection"),
         Some(
-            json!({ "kind": "octoprint", "host": "192.0.2.1", "secret": "octo-key",
+            json!({ "connector_id": null, "kind": "octoprint", "host": "192.0.2.1", "secret": "octo-key",
                      "enabled": true }),
         ),
     )
@@ -1911,7 +1934,9 @@ async fn prints_from_a_snapmaker_u1() {
         &app,
         Method::PUT,
         &format!("/printers/{printer_id}/connection"),
-        Some(json!({"kind": "moonraker", "host": "127.0.0.1", "enabled": false})),
+        Some(
+            json!({"connector_id": null, "kind": "moonraker", "host": "127.0.0.1", "enabled": false}),
+        ),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -1937,7 +1962,7 @@ async fn prints_from_a_snapmaker_u1() {
             base: moonraker::base_url(&format!("127.0.0.1:{port}")),
             api_key: None,
             every: std::time::Duration::from_millis(50),
-            public_only: false,
+            dial: Reach::Anywhere.into(),
         },
         live.clone(),
     ));

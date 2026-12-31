@@ -1,5 +1,6 @@
 import { api } from '#lib/api/client.ts';
-import type { AppSettings } from '#lib/api/types.ts';
+import type { AppSettings, ShopAccess } from '#lib/api/types.ts';
+import { canWrite } from '#lib/state/session.svelte.ts';
 import { DEFAULT_QUICK, quickAmounts } from '#lib/util/deduct.ts';
 
 /**
@@ -16,13 +17,26 @@ export const prefs = $state<{
 	shareFilaments: boolean;
 	/** After how many months a spool not checked is flagged; null for never. */
 	stocktakeMonths: number | null;
+	/** The shop this login works in: its own, or one it was added to. */
+	shop: ShopAccess | null;
 }>({
 	quick: [...DEFAULT_QUICK],
 	orders: false,
 	ordersKnown: false,
 	shareFilaments: true,
-	stocktakeMonths: 6
+	stocktakeMonths: 6,
+	shop: null
 });
+
+/** Whether this login may change the shop's orders, customers and payments. */
+export function canWorkShop(): boolean {
+	return canWrite() && prefs.shop?.role !== 'viewer';
+}
+
+/** Whether this login owns the shop it works in, and so sets it up. */
+export function ownsShop(): boolean {
+	return !prefs.shop || prefs.shop.role === 'owner';
+}
 
 /** Takes them from settings that were just loaded or saved. */
 export function applyPrefs(s: AppSettings) {
@@ -41,6 +55,7 @@ export async function loadPrefs() {
 	try {
 		prefs.orders = (await api.orderSettings()).enabled;
 		prefs.ordersKnown = true;
+		prefs.shop = await api.orderShop();
 	} catch {
 		// The menu keeps what it had.
 	}

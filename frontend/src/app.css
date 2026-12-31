@@ -291,6 +291,11 @@ input[type='date']::-webkit-date-and-time-value {
 	@apply bg-accent-700 text-white ring-accent-700 hover:text-white;
 }
 
+/* A word of your own on something, such as a customer's tag. */
+@utility tag-chip {
+	@apply rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700 dark:bg-white/10 dark:text-slate-200;
+}
+
 /* A text button in the accent color, such as Edit or "+ Add photos". */
 @utility link-action {
 	@apply text-sm font-semibold text-accent-700 dark:text-accent-400;

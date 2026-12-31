@@ -3,8 +3,16 @@
 
 	let {
 		title = "This page isn't here",
+		href = resolve('/'),
+		back = 'Back to your spools',
 		children
-	}: { title?: string; children?: import('svelte').Snippet } = $props();
+	}: {
+		title?: string;
+		/** Where the button goes, and what it says. */
+		href?: string;
+		back?: string;
+		children?: import('svelte').Snippet;
+	} = $props();
 </script>
 
 <!-- A link that leads nowhere: say so plainly, with the way back. -->
@@ -17,5 +25,5 @@
 			The link may be old or mistyped.
 		{/if}
 	</p>
-	<a href={resolve('/')} class="btn-primary mt-4 inline-block shadow-sm"> Back to your spools </a>
+	<a {href} class="btn-primary mt-4 inline-block shadow-sm">{back}</a>
 </div>

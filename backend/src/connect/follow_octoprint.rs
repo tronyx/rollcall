@@ -5,6 +5,7 @@
 //! logged without grams, to be entered on the Prints page.
 
 use super::{
+    dial::Dial,
     http,
     log::{announce, job_done, log_on_tools, retried},
     octoprint::{self, ToolUse},
@@ -15,7 +16,6 @@ use crate::{
     events::Events,
     gcode::{SlicedPrint, SlotUsage},
     models::{LinkState, Live},
-    net::Reach,
     repo::{connections, connections::Stored, prints},
 };
 use rust_decimal::Decimal;
@@ -23,22 +23,24 @@ use std::{convert::Infallible, sync::Arc, time::Duration};
 use tokio::sync::RwLock;
 use uuid::Uuid;
 
-/// `reach`: how far the owner may connect. Short of an admin's, every
-/// connection checks where it goes.
+/// `dial`: how the printer's connections are opened. Directly, that is as
+/// far as the owner may connect: short of an admin's reach, every
+/// connection checks where it goes. Through a connector, all of them are the
+/// connector's.
 pub(super) async fn run(
     pool: Db,
     events: Events,
     row: Stored,
     live: Arc<RwLock<Live>>,
-    reach: Reach,
+    dial: Dial,
 ) {
     let target = octoprint::Target {
         base: http::base_url(&row.host, None),
         api_key: row.secret.clone().unwrap_or_default(),
         every: Duration::from_secs(5),
-        public_only: reach == Reach::Public,
+        dial,
     };
-    let client = octoprint::Client::with_http(target.clone(), http::client_within(reach));
+    let client = octoprint::Client::new(target.clone());
     follow_with(
         pool,
         events,
@@ -66,6 +68,7 @@ fn reason(host: &str, e: &http::Error) -> String {
              and port are right (OctoPrint by itself listens on port 5000)."
         ),
         http::Error::Other(e) => format!("Lost the connection to OctoPrint: {e}"),
+        http::Error::Connector { shown } => (*shown).into(),
     }
 }
 
@@ -167,7 +170,7 @@ impl Link for OctoPrint {
         }
         loop {
             let job = client.job().await?;
-            let printer = client.printer_state().await?;
+            let printer = client.printer().await?;
             let mut ended = None;
             if job.busy() {
                 let path = job.path.clone().unwrap_or_default();
@@ -215,12 +218,7 @@ impl Link for OctoPrint {
             {
                 let mut l = live.write().await;
                 l.state = LinkState::Online;
-                octoprint::live(
-                    &mut l,
-                    &job,
-                    printer.as_deref(),
-                    http::tool_trays(tools, None),
-                );
+                octoprint::live(&mut l, &job, &printer, http::tool_trays(tools, None));
                 l.last_seen_at = Some(chrono::Utc::now());
             }
             if let Some((prev, done)) = ended {

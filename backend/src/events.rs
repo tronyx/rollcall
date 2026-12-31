@@ -121,7 +121,7 @@ fn ends_shares(topic: &str) -> bool {
 }
 
 /// The id a tab sent, if it looks like one.
-fn client_id(headers: &HeaderMap) -> Option<String> {
+pub(crate) fn client_id(headers: &HeaderMap) -> Option<String> {
     let id = headers.get(CLIENT_HEADER)?.to_str().ok()?;
     let ok = !id.is_empty()
         && id.len() <= 64

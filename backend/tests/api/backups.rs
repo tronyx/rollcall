@@ -179,6 +179,27 @@ async fn backup_and_restore() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{tagged}");
+    // An invoice PDF kept on an order.
+    let (_, order) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(json!({ "items": [{ "description": "Vase", "unit_price": 12 }] })),
+    )
+    .await;
+    let order_id = order["id"].as_str().unwrap().to_string();
+    let (status, doc) = call(
+        &app,
+        Method::POST,
+        &format!("/orders/{order_id}/documents"),
+        Some(json!({ "pdf": "JVBERi0xLjQKJSVFT0YK" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{doc}");
+    let doc_file = format!(
+        "/orders/{order_id}/documents/{}/file",
+        doc["id"].as_str().unwrap()
+    );
 
     let before = snapshot(&app).await;
 
@@ -199,6 +220,8 @@ async fn backup_and_restore() {
     )
     .await;
     assert_ne!(snapshot(&app).await, before);
+    std::fs::remove_dir_all(uploads.join("documents")).unwrap();
+    assert_eq!(get_bytes(&app, &doc_file).await.0, StatusCode::NOT_FOUND);
 
     // Restore from the list.
     let (status, r) = call(
@@ -210,7 +233,8 @@ async fn backup_and_restore() {
     .await;
     assert_eq!(status, StatusCode::OK, "{r}");
     assert_eq!(r["spools"], 2);
-    assert_eq!(r["photos"], 1);
+    // The photo and the invoice PDF.
+    assert_eq!(r["photos"], 2);
     assert_eq!(snapshot(&app).await, before);
     let photo_file = format!("/photos/{}/file", photo["id"].as_str().unwrap());
     let req = Request::builder()
@@ -223,6 +247,9 @@ async fn backup_and_restore() {
         &resp.into_body().collect().await.unwrap().to_bytes()[..],
         png
     );
+    let (status, _, pdf) = get_bytes(&app, &doc_file).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(pdf.starts_with(b"%PDF-"));
 
     // New weight events get new ids after a restore.
     let (status, w) = call(
@@ -347,6 +374,202 @@ async fn an_older_backup_brings_its_nfc_tag() {
     std::fs::remove_dir_all(backups).ok();
 }
 
+/// A backup from before customer_sources, with each Etsy buyer's id on
+/// their customer, comes back with the id in customer_sources, so their
+/// next Etsy order still finds them.
+#[tokio::test]
+async fn an_older_backup_keeps_its_etsy_buyers() {
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    let backups = test_upload_dir();
+    st.backups = Arc::new(backups.clone());
+    st.uploads = Arc::new(test_upload_dir());
+    let app = signed_in(st).await;
+    let (_, c) = call(
+        &app,
+        Method::POST,
+        "/customers",
+        Some(json!({ "name": "Robin" })),
+    )
+    .await;
+    let id = c["id"].as_str().unwrap().to_string();
+    let (status, file) = call(&app, Method::POST, "/admin/backups", None).await;
+    assert_eq!(status, StatusCode::CREATED, "{file}");
+    let zip = std::fs::read(backups.join(file["name"].as_str().unwrap())).unwrap();
+
+    // As an older version made it: no customer_sources, the id on the row.
+    let files: Vec<_> = unzip(&zip)
+        .into_iter()
+        .filter(|(n, _)| n != "manifest.json")
+        .map(|(n, d)| {
+            if n != "rollcall.json" {
+                return (n, d);
+            }
+            let mut data: Value = serde_json::from_slice(&d).unwrap();
+            let tables = data["tables"].as_object_mut().unwrap();
+            tables.remove("customer_sources");
+            tables.remove("customer_not_same");
+            for c in tables["customers"].as_array_mut().unwrap() {
+                c["etsy_buyer_id"] = json!("42");
+            }
+            (n, data.to_string().into_bytes())
+        })
+        .collect();
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/admin/restore")
+        .header("content-type", "application/zip")
+        .body(Body::from(rezip(&files)))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let status = resp.status();
+    let body = resp.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    let found: Vec<(String, uuid::Uuid)> = pool
+        .all(rollcall::db::q(
+            "SELECT external_id, customer_id FROM customer_sources WHERE source = 'etsy'",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(found, vec![("42".to_string(), id.parse().unwrap())]);
+    std::fs::remove_dir_all(backups).ok();
+}
+
+/// A backup from before default addresses comes back with each customer's
+/// oldest address as their default, and no country code.
+#[tokio::test]
+async fn an_older_backup_brings_default_addresses() {
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    let backups = test_upload_dir();
+    st.backups = Arc::new(backups.clone());
+    st.uploads = Arc::new(test_upload_dir());
+    let app = signed_in(st).await;
+    let (_, c) = call(
+        &app,
+        Method::POST,
+        "/customers",
+        Some(json!({
+            "name": "Robin",
+            "addresses": [
+                { "label": "Home", "line1": "4 High St", "country_code": "GB" },
+                { "label": "Work", "line1": "9 Dock Rd", "ships_default": true }
+            ]
+        })),
+    )
+    .await;
+    let id = c["id"].as_str().unwrap().to_string();
+    let (status, file) = call(&app, Method::POST, "/admin/backups", None).await;
+    assert_eq!(status, StatusCode::CREATED, "{file}");
+    let zip = std::fs::read(backups.join(file["name"].as_str().unwrap())).unwrap();
+
+    // As an older version made it: no default or code columns.
+    let files: Vec<_> = unzip(&zip)
+        .into_iter()
+        .filter(|(n, _)| n != "manifest.json")
+        .map(|(n, d)| {
+            if n != "rollcall.json" {
+                return (n, d);
+            }
+            let mut data: Value = serde_json::from_slice(&d).unwrap();
+            for a in data["tables"]["customer_addresses"].as_array_mut().unwrap() {
+                let a = a.as_object_mut().unwrap();
+                a.remove("ships_default");
+                a.remove("bills_default");
+                a.remove("country_code");
+            }
+            (n, data.to_string().into_bytes())
+        })
+        .collect();
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/admin/restore")
+        .header("content-type", "application/zip")
+        .body(Body::from(rezip(&files)))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let status = resp.status();
+    let body = resp.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    let (_, c) = call(&app, Method::GET, &format!("/customers/{id}"), None).await;
+    assert_eq!(c["addresses"][0]["label"], "Home", "{c}");
+    assert_eq!(c["addresses"][0]["ships_default"], true);
+    assert_eq!(c["addresses"][0]["bills_default"], true);
+    assert_eq!(c["addresses"][1]["ships_default"], false);
+    assert!(c["addresses"][0]["country_code"].is_null());
+    std::fs::remove_dir_all(backups).ok();
+}
+
+/// A backup from before items had a SKU has an Etsy item's in its notes: it
+/// moves out of them. A note of your own that starts the same way stays.
+#[tokio::test]
+async fn an_older_backup_moves_etsy_skus_out_of_the_notes() {
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    let backups = test_upload_dir();
+    st.backups = Arc::new(backups.clone());
+    st.uploads = Arc::new(test_upload_dir());
+    let app = signed_in(st).await;
+    for (source, number) in [("Etsy", json!("9001")), ("Market", json!(null))] {
+        let (status, o) = call(
+            &app,
+            Method::POST,
+            "/orders",
+            Some(json!({ "source": source, "external_ref": number, "items": [
+                { "description": "Dragon", "notes": "SKU DRG-1" },
+                { "description": "Stand", "notes": "Black please" }
+            ] })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{o}");
+    }
+    let (status, file) = call(&app, Method::POST, "/admin/backups", None).await;
+    assert_eq!(status, StatusCode::CREATED, "{file}");
+    let zip = std::fs::read(backups.join(file["name"].as_str().unwrap())).unwrap();
+    let files: Vec<_> = unzip(&zip)
+        .into_iter()
+        .filter(|(n, _)| n != "manifest.json")
+        .map(|(n, d)| {
+            if n != "rollcall.json" {
+                return (n, d);
+            }
+            let mut data: Value = serde_json::from_slice(&d).unwrap();
+            for i in data["tables"]["order_items"].as_array_mut().unwrap() {
+                let i = i.as_object_mut().unwrap();
+                i.remove("sku");
+                i.remove("source_item");
+            }
+            (n, data.to_string().into_bytes())
+        })
+        .collect();
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/admin/restore")
+        .header("content-type", "application/zip")
+        .body(Body::from(rezip(&files)))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let (_, list) = call(&app, Method::GET, "/orders", None).await;
+    let of = |source: &str| {
+        list.as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["source"] == source)
+            .unwrap()["items"]
+            .clone()
+    };
+    let etsy = of("Etsy");
+    assert_eq!(etsy[0]["sku"], "DRG-1", "{etsy}");
+    assert_eq!(etsy[0]["notes"], Value::Null);
+    assert_eq!(etsy[1]["sku"], Value::Null);
+    assert_eq!(etsy[1]["notes"], "Black please");
+    let mine = of("Market");
+    assert_eq!(mine[0]["sku"], Value::Null, "{mine}");
+    assert_eq!(mine[0]["notes"], "SKU DRG-1");
+    std::fs::remove_dir_all(backups).ok();
+}
+
 /// A backup from before orders had a delivery method comes back with its
 /// orders shipping, except one waiting for pickup or with Pickup as its
 /// carrier: read whole, or streamed as a backup from 0.8 is.
@@ -401,12 +624,15 @@ async fn older_backup_delivery(streamed: bool) {
                     }
                 }
                 assert_ne!(out, text);
-                assert!(!out.contains("delivery_method"));
+                // The order's history names it too, inside its own text.
+                assert!(!out.contains("\"delivery_method\":"));
                 return (n, out.into_bytes());
             }
             let mut data: Value = serde_json::from_slice(&d).unwrap();
+            // Nor the day it was ordered.
             for o in data["tables"]["orders"].as_array_mut().unwrap() {
                 o.as_object_mut().unwrap().remove("delivery_method");
+                o.as_object_mut().unwrap().remove("ordered_on");
             }
             (n, data.to_string().into_bytes())
         })
@@ -425,6 +651,9 @@ async fn older_backup_delivery(streamed: bool) {
     for id in &ids {
         let (_, o) = call(&app, Method::GET, &format!("/orders/{id}"), None).await;
         got.push(o["delivery_method"].clone());
+        // It comes back ordered the day it was made.
+        let made = o["created_at"].as_str().unwrap();
+        assert_eq!(o["ordered_on"], made[..10], "{o}");
     }
     assert_eq!(
         got,
@@ -491,6 +720,64 @@ async fn an_older_backup_brings_its_channel_address() {
     assert_eq!(
         channels[0]["url"], "https://discord.example/api/webhooks/2/y",
         "{channels}"
+    );
+    std::fs::remove_dir_all(backups).ok();
+}
+
+/// A backup from before Rollcall remembered whether a connection was on
+/// when its connector was removed has no such column: it restores as "wasn't
+/// on", so the form opens with Connected unticked.
+#[tokio::test]
+async fn an_older_backup_remembers_no_connection_as_on() {
+    use rollcall::db::q;
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    let backups = test_upload_dir();
+    st.backups = Arc::new(backups.clone());
+    st.uploads = Arc::new(test_upload_dir());
+    let app = signed_in(st).await;
+    let (_, printer) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({"name": "Voron"})),
+    )
+    .await;
+    let id: uuid::Uuid = printer["id"].as_str().unwrap().parse().unwrap();
+    let body = json!({"connector_id": null, "kind": "moonraker", "host": "voron.lan",
+                      "enabled": false});
+    let uri = format!("/printers/{id}/connection");
+    let (status, saved) = call(&app, Method::PUT, &uri, Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    // As a connector's removal leaves a connection that was on.
+    pool.run(
+        q("UPDATE printer_connections SET helper_removed = $2, \
+           enabled_before_removal = $2 WHERE printer_id = $1")
+        .bind(id)
+        .bind(true),
+    )
+    .await
+    .unwrap();
+    let (status, file) = call(&app, Method::POST, "/admin/backups", None).await;
+    assert_eq!(status, StatusCode::CREATED, "{file}");
+    let zip = std::fs::read(backups.join(file["name"].as_str().unwrap())).unwrap();
+
+    // Made the way an older version made it: without the column.
+    let files = edit_data(&zip, |text| {
+        assert!(text.contains(r#""enabled_before_removal":true"#), "{text}");
+        text.replace(r#","enabled_before_removal":true"#, "")
+            .replace(r#""enabled_before_removal":true,"#, "")
+    });
+    let (status, answer) = restore_upload(&app, &files).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let c = rollcall::repo::connections::get(&pool, id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (c.connector_removed, c.enabled_before_removal),
+        (true, false),
+        "{c:?}"
     );
     std::fs::remove_dir_all(backups).ok();
 }
@@ -567,6 +854,74 @@ async fn a_streamed_backup_brings_its_channel_address() {
         channels[0]["url"], "https://discord.example/api/webhooks/2/y",
         "{channels}"
     );
+    std::fs::remove_dir_all(backups).ok();
+}
+
+/// A backup from a develop build that had Stripe payment links and a
+/// WooCommerce store, with their keys among the saved secrets, restores
+/// without them.
+#[tokio::test]
+async fn a_backup_with_removed_connections_restores_without_them() {
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    let backups = test_upload_dir();
+    st.backups = Arc::new(backups.clone());
+    st.uploads = Arc::new(test_upload_dir());
+    let app = signed_in(st).await;
+    let (status, c) = call(
+        &app,
+        Method::POST,
+        "/customers",
+        Some(json!({ "name": "Robin" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{c}");
+    let (status, o) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(json!({ "customer_id": c["id"], "items": [{ "description": "Dragon", "quantity": 1, "unit_price": 5 }] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{o}");
+    let zip = backup_zip(&app, &backups).await;
+    let owner = uuid::Uuid::now_v7();
+    let files = edit_data(&zip, |text| {
+        assert!(text.contains(r#""orders":[{"#));
+        let text = text.replacen(
+            r#""orders":[{"#,
+            r#""orders":[{"store_ref":"shop.example.com/1","#,
+            1,
+        );
+        let text = text.replacen(
+            r#""customers":["#,
+            &format!(
+                r#""stripe_accounts":[{{"owner_id":"{owner}","key_ending":"abcd","live":false,"created_at":"2026-12-30T12:00:00Z"}}],"stripe_links":[{{"id":"{owner}","amount":"5.00","state":"open"}}],"woo_accounts":[{{"owner_id":"{owner}","store_url":"https://shop.example.com","consumer_key":"ck_x","auto_sync":true,"created_at":"2026-12-30T12:00:00Z"}}],"customers":["#
+            ),
+            1,
+        );
+        let secret = format!(
+            r#"{{"table":"stripe_accounts","column":"secret_key","row":"{owner}","value":"made-up"}},{{"table":"woo_accounts","column":"consumer_secret","row":"{owner}","value":"made-up"}}"#
+        );
+        let mut data: Value = serde_json::from_str(&text).unwrap();
+        assert!(data["tables"]["stripe_links"].is_array());
+        // Added as text, so the tables stay in the order they go back in.
+        let had = data["secrets"].take();
+        match had.as_array().map(Vec::len) {
+            None => format!(r#"{},"secrets":[{secret}]}}"#, &text[..text.len() - 1]),
+            Some(0) => text.replacen(r#""secrets":[]"#, &format!(r#""secrets":[{secret}]"#), 1),
+            Some(_) => text.replacen(r#""secrets":["#, &format!(r#""secrets":[{secret},"#), 1),
+        }
+    });
+    let edited = &files.iter().find(|(n, _)| n == "rollcall.json").unwrap().1;
+    assert!(String::from_utf8_lossy(edited).contains("made-up"));
+    let (status, body) = restore_upload(&app, &files).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (_, customers) = call(&app, Method::GET, "/customers", None).await;
+    assert_eq!(customers[0]["name"], "Robin", "{customers}");
+    let path = format!("/orders/{}", o["id"].as_str().unwrap());
+    let (status, back) = call(&app, Method::GET, &path, None).await;
+    assert_eq!((status, &back["total"]), (StatusCode::OK, &o["total"]));
     std::fs::remove_dir_all(backups).ok();
 }
 
@@ -2565,5 +2920,312 @@ async fn exchange_rates_are_backed_up_and_older_backups_keep_them() {
         .map(|x| x["currency"].as_str().unwrap())
         .collect();
     assert_eq!(kept, ["GBP", "USD"], "{r}");
+    std::fs::remove_dir_all(backups).ok();
+}
+
+/// An amount in a backup, which keeps decimals as text.
+fn amount(v: &Value) -> Option<f64> {
+    v.as_f64().or_else(|| v.as_str()?.parse().ok())
+}
+
+/// A backup's data as JSON: its `tables`, keyed by table.
+fn tables_of(zip: &[u8]) -> Value {
+    let (_, d) = unzip(zip)
+        .into_iter()
+        .find(|(n, _)| n == "rollcall.json")
+        .unwrap();
+    serde_json::from_slice::<Value>(&d).unwrap()["tables"].clone()
+}
+
+/// Makes a backup: the zip's bytes.
+async fn backup_zip(app: &Router, backups: &std::path::Path) -> Vec<u8> {
+    let (status, file) = call(app, Method::POST, "/admin/backups", None).await;
+    assert_eq!(status, StatusCode::CREATED, "{file}");
+    std::fs::read(backups.join(file["name"].as_str().unwrap())).unwrap()
+}
+
+/// Saved tax rates, an order's copy of one, and the tax on its items come
+/// back from a backup as they were.
+#[tokio::test]
+async fn tax_is_backed_up_and_restored() {
+    use rollcall::db::q;
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    let backups = test_upload_dir();
+    st.backups = Arc::new(backups.clone());
+    st.uploads = Arc::new(test_upload_dir());
+    let app = signed_in(st).await;
+    let (status, order) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(
+            json!({ "items": [{ "description": "Clip", "quantity": 3, "unit_price": 12 }],
+                     "discount": 3.6, "shipping": 3.95 }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{order}");
+    let oid: uuid::Uuid = order["id"].as_str().unwrap().parse().unwrap();
+
+    // A new order's tax is typed, by the seller, with its items taxable.
+    let before = tables_of(&backup_zip(&app, &backups).await);
+    let o = &before["orders"][0];
+    assert_eq!(o["tax_mode"], "manual", "{o}");
+    assert_eq!(o["tax_collected_by"], "seller", "{o}");
+    assert_eq!(amount(&o["tax_included"]), Some(0.0), "{o}");
+    assert_eq!(before["order_items"][0]["taxable"], true);
+    assert_eq!(before["tax_rates"], json!([]));
+
+    // A saved rate in two parts, and the order worked out with a copy of it.
+    let (rate, part1, part2, line) = (
+        uuid::Uuid::now_v7(),
+        uuid::Uuid::now_v7(),
+        uuid::Uuid::now_v7(),
+        uuid::Uuid::now_v7(),
+    );
+    let now = rollcall::db::now();
+    let day = now.date_naive();
+    pool.run(
+        q(
+            "INSERT INTO tax_rates (id, owner_id, name, label, country, region, postal_prefixes, \
+           is_home, prices_include, shipping_taxed, round_each, checked_on, sort_order, \
+           created_at, updated_at) \
+           SELECT $1, owner_id, 'UK VAT', 'VAT', 'GB', NULL, 'BS1, BS2', $2, $2, $2, $3, $4, 0, \
+           $5, $5 FROM orders WHERE id = $6",
+        )
+        .bind(rate)
+        .bind(true)
+        .bind(false)
+        .bind(day)
+        .bind(now)
+        .bind(oid),
+    )
+    .await
+    .unwrap();
+    for (id, name, pct, n) in [(part1, "Standard", "17.5", 0), (part2, "Extra", "2.5", 1)] {
+        pool.run(
+            q(
+                "INSERT INTO tax_rate_parts (id, tax_rate_id, name, rate, sort_order) \
+               VALUES ($1, $2, $3, $4, $5)",
+            )
+            .bind(id)
+            .bind(rate)
+            .bind(name)
+            .bind(pct.parse::<rust_decimal::Decimal>().unwrap())
+            .bind(n),
+        )
+        .await
+        .unwrap();
+    }
+    pool.run(
+        q(
+            "INSERT INTO order_tax (order_id, tax_rate_id, name, label, rate_source, \
+           prices_include, shipping_taxed, round_each, country, postal_code, shipping_net, \
+           shipping_tax, customer_tax_id, seller_tax_id, changed_by_hand, calculation_version, \
+           created_at, updated_at) \
+           VALUES ($1, $2, 'UK VAT', 'VAT', 'saved', $3, $3, $4, 'GB', 'BS1 4DJ', $5, $6, \
+           'GB123', 'GB999', $4, 1, $7, $7)",
+        )
+        .bind(oid)
+        .bind(rate)
+        .bind(true)
+        .bind(false)
+        .bind("3.95".parse::<rust_decimal::Decimal>().unwrap())
+        .bind("0.66".parse::<rust_decimal::Decimal>().unwrap())
+        .bind(now),
+    )
+    .await
+    .unwrap();
+    pool.run(
+        q(
+            "INSERT INTO order_taxes (id, order_id, name, rate, taxable_amount, tax_amount, \
+           sort_order) VALUES ($1, $2, 'VAT', $3, $4, $5, 0)",
+        )
+        .bind(line)
+        .bind(oid)
+        .bind("20".parse::<rust_decimal::Decimal>().unwrap())
+        .bind("36.35".parse::<rust_decimal::Decimal>().unwrap())
+        .bind("6.06".parse::<rust_decimal::Decimal>().unwrap()),
+    )
+    .await
+    .unwrap();
+    pool.run(
+        q("UPDATE orders SET tax_mode = 'rate', tax_included = $2, \
+           tax_collected_by = 'marketplace' WHERE id = $1")
+        .bind(oid)
+        .bind("6.06".parse::<rust_decimal::Decimal>().unwrap()),
+    )
+    .await
+    .unwrap();
+    pool.run(
+        q(
+            "UPDATE order_items SET taxable = $2, discount_share = $3, tax_amount = $4 \
+           WHERE order_id = $1",
+        )
+        .bind(oid)
+        .bind(false)
+        .bind("3.60".parse::<rust_decimal::Decimal>().unwrap())
+        .bind("5.40".parse::<rust_decimal::Decimal>().unwrap()),
+    )
+    .await
+    .unwrap();
+    pool.run(
+        q(
+            "UPDATE user_settings SET tax_enabled = $1, tax_country = 'GB', \
+           tax_id_label = 'VAT number', tax_id = 'GB999'",
+        )
+        .bind(true),
+    )
+    .await
+    .unwrap();
+
+    let zip = backup_zip(&app, &backups).await;
+    let saved = tables_of(&zip);
+    assert_eq!(
+        saved["tax_rate_parts"].as_array().unwrap().len(),
+        2,
+        "{saved}"
+    );
+
+    // Changed after the backup, then restored.
+    pool.run(q("DELETE FROM tax_rate_parts")).await.unwrap();
+    pool.run(q("UPDATE orders SET tax_mode = 'manual'"))
+        .await
+        .unwrap();
+    let files = edit_data(&zip, |text| text);
+    let (status, answer) = restore_upload(&app, &files).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+
+    let back = tables_of(&backup_zip(&app, &backups).await);
+    for table in [
+        "tax_rates",
+        "tax_rate_parts",
+        "order_tax",
+        "order_taxes",
+        "orders",
+        "order_items",
+        "user_settings",
+    ] {
+        assert_same(&saved[table], &back[table]);
+    }
+    assert_eq!(back["orders"][0]["tax_mode"], "rate");
+    assert_eq!(back["order_tax"][0]["seller_tax_id"], "GB999");
+    std::fs::remove_dir_all(backups).ok();
+}
+
+/// Products come back from a backup with their options and quantity prices.
+#[tokio::test]
+async fn products_are_backed_up_and_restored() {
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    let backups = test_upload_dir();
+    st.backups = Arc::new(backups.clone());
+    st.uploads = Arc::new(test_upload_dir());
+    let app = signed_in(st).await;
+    let (status, p) = call(
+        &app,
+        Method::POST,
+        "/products",
+        Some(
+            json!({ "name": "Dragon", "pieces_per_plate": 6, "notes": "Wash it", "options": [
+            { "name": "Blue", "sku": "DRG-1", "price": 12.5,
+              "quantity_prices": [{ "from": 10, "price": 10 }] },
+            { "name": "Red", "price": 13 }
+        ] }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{p}");
+    let path = format!("/products/{}", p["id"].as_str().unwrap());
+    let zip = backup_zip(&app, &backups).await;
+    let (status, _) = call(&app, Method::DELETE, &path, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let files = edit_data(&zip, |text| text);
+    let (status, answer) = restore_upload(&app, &files).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let (_, back) = call(&app, Method::GET, &path, None).await;
+    assert_eq!(back["options"], p["options"]);
+    assert_eq!(back["notes"], "Wash it");
+    assert_eq!(back["pieces_per_plate"], 6);
+    std::fs::remove_dir_all(backups).ok();
+}
+
+/// A backup from before tax rates: its orders' tax stays as it was typed,
+/// collected by the seller, with every item taxable, and tax stays off.
+#[tokio::test]
+async fn an_older_backup_keeps_its_typed_tax() {
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    let backups = test_upload_dir();
+    st.backups = Arc::new(backups.clone());
+    st.uploads = Arc::new(test_upload_dir());
+    let app = signed_in(st).await;
+    let (status, order) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(
+            json!({ "items": [{ "description": "Sign", "quantity": 1, "unit_price": 30 }],
+                     "tax": 2.4 }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{order}");
+    let id = order["id"].as_str().unwrap().to_string();
+    let zip = backup_zip(&app, &backups).await;
+
+    // As an older version made it: none of the tax tables or columns.
+    let files: Vec<_> = unzip(&zip)
+        .into_iter()
+        .filter(|(n, _)| n != "manifest.json")
+        .map(|(n, d)| {
+            if n != "rollcall.json" {
+                return (n, d);
+            }
+            let mut data: Value = serde_json::from_slice(&d).unwrap();
+            let tables = data["tables"].as_object_mut().unwrap();
+            for t in ["tax_rates", "tax_rate_parts", "order_tax", "order_taxes"] {
+                assert!(tables.remove(t).is_some(), "{t}");
+            }
+            for (t, cols) in [
+                (
+                    "orders",
+                    &["tax_included", "tax_mode", "tax_collected_by"][..],
+                ),
+                (
+                    "order_items",
+                    &["taxable", "discount_share", "tax_amount"][..],
+                ),
+                (
+                    "user_settings",
+                    &["tax_enabled", "tax_country", "tax_id_label", "tax_id"][..],
+                ),
+            ] {
+                for row in tables[t].as_array_mut().unwrap() {
+                    for c in cols {
+                        assert!(row.as_object_mut().unwrap().remove(*c).is_some(), "{t}.{c}");
+                    }
+                }
+            }
+            (n, data.to_string().into_bytes())
+        })
+        .collect();
+    let (status, answer) = restore_upload(&app, &files).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+
+    let (_, o) = call(&app, Method::GET, &format!("/orders/{id}"), None).await;
+    assert_eq!(
+        (o["tax"].as_f64(), o["total"].as_f64()),
+        (Some(2.4), Some(32.4)),
+        "{o}"
+    );
+    let back = tables_of(&backup_zip(&app, &backups).await);
+    let row = &back["orders"][0];
+    assert_eq!(row["tax_mode"], "manual", "{row}");
+    assert_eq!(row["tax_collected_by"], "seller", "{row}");
+    assert_eq!(amount(&row["tax_included"]), Some(0.0), "{row}");
+    assert_eq!(back["order_items"][0]["taxable"], true);
+    assert_eq!(back["user_settings"][0]["tax_enabled"], false);
     std::fs::remove_dir_all(backups).ok();
 }

@@ -177,6 +177,19 @@ pub async fn restore_opts(
     // The restored humidity readings aren't thinned as far as this
     // server's were: the next clean-up goes through all of them.
     crate::repo::retention::forget_thinning(&mut tx).await?;
+    // A connector that was waiting to be paired came back without its code,
+    // which a backup doesn't hold, so it could never be paired: it goes.
+    // (Not in `write_plan` either, for the same reason as the shelves.)
+    crate::repo::connectors::sweep_unpaired_in(&mut tx, crate::db::now()).await?;
+    // A connector removed since the backup was made comes back with its key,
+    // which was revoked, perhaps because it leaked. The keys of removed
+    // connectors are remembered apart from the backup, which a restore leaves
+    // as they are: each such connector is removed again, and is paired anew.
+    // (The tunnels are all closed once this is saved.)
+    let dropped = crate::repo::connectors::drop_removed_in(&mut tx).await?;
+    if dropped > 0 {
+        tracing::info!("restore: left out {dropped} Rollcall Connectors that were removed");
+    }
 
     // The photo files go in before the commit, so the rows never name a file
     // that isn't there. If the commit fails, the startup cleanup removes them.
@@ -322,7 +335,8 @@ impl Plan {
         }
     }
 
-    /// The photos (`photos/…`) and model files (`models/…`) the rows name.
+    /// The photos (`photos/…`), model files (`models/…`) and invoice PDFs
+    /// (`documents/…`) the rows name.
     pub fn files(&self) -> Vec<String> {
         match self {
             Self::Stream(s) => s.files.clone(),
@@ -334,6 +348,7 @@ impl Plan {
                 .filter_map(|r| r.get("file_name")?.as_str())
                 .map(|n| format!("photos/{n}"))
                 .chain(super::model_files(d))
+                .chain(super::document_files(d))
                 .collect(),
         }
     }
@@ -425,12 +440,20 @@ fn older_channel_urls(data: &mut Data) {
 }
 
 /// Tables that older versions backed up and this one no longer has (phone
-/// scanning). A backup that has them restores without them.
-pub(super) const RETIRED: &[&str] = &["barcodes"];
+/// scanning, Stripe payment links, a WooCommerce store). A backup that has
+/// them restores without them.
+pub(super) const RETIRED: &[&str] = &[
+    "barcodes",
+    "stripe_accounts",
+    "stripe_links",
+    "woo_accounts",
+];
 
 /// Columns that older versions backed up and this one keeps elsewhere: a
-/// spool's one NFC tag, now a row of `spool_tags` (see [`older_tags`]).
-pub(super) const RETIRED_COLUMNS: &[(&str, &str)] = &[("spools", "nfc_uid")];
+/// spool's one NFC tag, now a row of `spool_tags` (see [`older_tags`]). Or
+/// has no use for: which WooCommerce order one was.
+pub(super) const RETIRED_COLUMNS: &[(&str, &str)] =
+    &[("spools", "nfc_uid"), ("orders", "store_ref")];
 
 /// The `spool_tags` rows of a backup from before spools could have several
 /// NFC tags, from each spool's `nfc_uid`. As when the database itself was
@@ -840,6 +863,79 @@ async fn finish_tables(tx: &mut Tx, has_roles: bool, has_delivery: bool) -> Resu
     if !has_delivery {
         older_delivery(tx).await?;
     }
+    // A backup from before orders had the day they were ordered: the day
+    // they were made, in UTC, as the database migration gives it.
+    let made_on = match tx.backend() {
+        Backend::Sqlite => "substr(created_at, 1, 10)",
+        Backend::Postgres => "(created_at AT TIME ZONE 'UTC')::date",
+        Backend::MySql => "DATE(created_at)",
+    };
+    tx.run(q(format!(
+        "UPDATE orders SET ordered_on = {made_on} WHERE ordered_on IS NULL"
+    )))
+    .await
+    .context("dating older orders")?;
+    // A backup from before refunds: every payment is a payment.
+    tx.run(q(
+        "UPDATE order_payments SET kind = 'payment' WHERE kind IS NULL",
+    ))
+    .await
+    .context("marking older payments")?;
+    // A backup from before tax rates: every order's tax stays as it was
+    // typed, collected by the seller, every item taxable, and tax is off,
+    // as the database migration gives them.
+    for (sql, what) in [
+        (
+            "UPDATE orders SET tax_included = 0, tax_mode = 'manual', \
+             tax_collected_by = 'seller' WHERE tax_mode IS NULL",
+            "keeping older orders' typed tax",
+        ),
+        (
+            "UPDATE order_items SET taxable = TRUE WHERE taxable IS NULL",
+            "making older items taxable",
+        ),
+        (
+            "UPDATE user_settings SET tax_enabled = FALSE WHERE tax_enabled IS NULL",
+            "leaving tax off for older settings",
+        ),
+        // From before items had a SKU, when an Etsy item's was in its notes.
+        (
+            "UPDATE order_items SET sku = trim(substr(notes, 5)), notes = NULL \
+             WHERE sku IS NULL AND notes LIKE 'SKU %' AND length(notes) <= 104 \
+             AND order_id IN (SELECT id FROM orders \
+             WHERE source = 'Etsy' AND external_ref IS NOT NULL)",
+            "moving older Etsy items' SKUs out of their notes",
+        ),
+        // From before the importer said who collected an Etsy order's tax,
+        // as the database migration marks them.
+        (
+            "UPDATE orders SET tax_collected_by = CASE \
+             WHEN upper(trim((SELECT a.country_code FROM customer_addresses a \
+             WHERE a.id = orders.address_id))) = 'US' THEN 'marketplace' \
+             ELSE 'unknown' END \
+             WHERE source = 'Etsy' AND external_ref IS NOT NULL AND tax > 0 \
+             AND tax_collected_by = 'seller'",
+            "saying who collected older Etsy orders' tax",
+        ),
+    ] {
+        tx.run(q(sql)).await.context(what)?;
+    }
+    // A backup from before invoice numbers: orders past Quote get theirs.
+    crate::repo::orders::number_missing(tx)
+        .await
+        .context("numbering older invoices")?;
+    // A backup from before customer_sources keeps each Etsy buyer's id on
+    // their customer: it moves to customer_sources (one already there is
+    // left as it is, so a newer backup is unchanged).
+    let backend = tx.backend();
+    tx.run(q(crate::db::insert_ignore(
+        backend,
+        "INSERT INTO customer_sources (owner_id, source, external_id, customer_id) \
+         SELECT owner_id, 'etsy', etsy_buyer_id, id FROM customers \
+         WHERE etsy_buyer_id IS NOT NULL",
+    )))
+    .await
+    .context("keeping older Etsy buyers")?;
     Ok(())
 }
 
@@ -874,6 +970,8 @@ fn extract_photos(path: &Path, uploads: &Path, unlocked: &Unlocked) -> Result<us
             (uploads.to_path_buf(), n.to_string())
         } else if let Some(n) = full.strip_prefix("models/") {
             (uploads.join("models"), n.to_string())
+        } else if let Some(n) = full.strip_prefix("documents/") {
+            (uploads.join(super::DOCUMENTS), n.to_string())
         } else {
             continue;
         };

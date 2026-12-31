@@ -8,6 +8,9 @@ import type {
 	EtsyStatus,
 	SaveEtsy,
 	EtsySync,
+	MadeQuoteLink,
+	CustomerQuoteView,
+	QuoteLinksEnabled,
 	AiSettings,
 	AiStatus,
 	LabelPhoto,
@@ -41,7 +44,10 @@ import type {
 	Credentials,
 	Registration,
 	NewApiToken,
+	Connector,
 	NewSpoolmanToken,
+	PairingCode,
+	RemovedConnector,
 	NewUser,
 	Role,
 	User,
@@ -59,6 +65,10 @@ import type {
 	Location,
 	LocationShare,
 	ShareAccess,
+	ShopAccess,
+	ShopInvitation,
+	ShopInvite,
+	ShopMember,
 	Material,
 	MaterialDefaults,
 	NewMaterial,
@@ -70,6 +80,8 @@ import type {
 	NewLocations,
 	NewPrinter,
 	SaveConnection,
+	DiscoveryResult,
+	ScanRange,
 	Photo,
 	Print,
 	NotificationChannel,
@@ -85,17 +97,41 @@ import type {
 	Project,
 	NewProject,
 	Customer,
+	CustomerMatch,
+	CustomersImported,
+	ImportOrder,
+	OrdersImported,
 	NewCustomer,
+	NewProduct,
+	Product,
 	NewAddress,
+	NewCredit,
+	TaxReport,
 	NewPayment,
+	NewPackage,
+	NewParcel,
 	NewPaymentMethod,
+	SetOrderCosts,
+	ShopCosts,
+	NewTaxRate,
+	OrderTotals,
+	TaxRate,
+	TaxSettings,
 	InvoiceSettings,
+	Package,
 	PaymentMethod,
+	HistoryEntry,
+	NewShopMember,
 	Order,
+	OrderDocument,
+	OrderFilament,
+	ItemSuggestion,
+	OrderBoard,
 	OrderFilter,
 	OrderStatus,
 	NewOrder,
 	PlannedFilament,
+	PrintSuggestion,
 	QueueEntry,
 	NewQueueEntry,
 	UpdateQueueEntry,
@@ -203,6 +239,12 @@ export interface RequestOptions {
 	 * model). The slow notice says this in place of "taking longer than usual".
 	 */
 	waitingFor?: string;
+	/**
+	 * Milliseconds before it shows as slow, in place of `SLOW_AFTER_MS`, for
+	 * work that is known to take longer than that, like listening for printers.
+	 * Keep it under `timeout`, or the request ends before it ever shows as slow.
+	 */
+	slowAfter?: number;
 }
 
 /** Whether an error is a request that was cancelled on purpose, which is nothing to show. */
@@ -297,7 +339,8 @@ async function attempt(
 	write: boolean,
 	timeout: number,
 	outer: AbortSignal | undefined,
-	waitingFor?: string
+	waitingFor?: string,
+	slowAfter: number = SLOW_AFTER_MS
 ): Promise<Attempt> {
 	if (outer?.aborted) return { failed: 'aborted' };
 	const controller = new AbortController();
@@ -327,7 +370,7 @@ async function attempt(
 	const slowTimer = setTimeout(() => {
 		entry.slow = true;
 		tellWatchers();
-	}, SLOW_AFTER_MS);
+	}, slowAfter);
 	try {
 		const res = await fetch(url, { ...init, signal: controller.signal });
 		const text = res.status === 204 ? '' : await res.text().catch(() => null);
@@ -424,7 +467,8 @@ async function answered<T>(
 			write,
 			timeout,
 			opts.signal,
-			opts.waitingFor
+			opts.waitingFor,
+			opts.slowAfter
 		);
 		if ('res' in a) ({ res, text } = a);
 		else if (a.failed === 'retry' && tries < MAX_TRIES) continue;
@@ -541,6 +585,19 @@ export function toQuery(params: object): string {
 
 /** For calls that are slow by nature. */
 const SLOW: RequestOptions = { timeout: SLOW_TIMEOUT_MS };
+const FINDING_WAIT = 'Rollcall is still looking for printers on your network.';
+/** For listening for printers, which takes 6 seconds: slow only well past that. */
+const LISTENING: RequestOptions = {
+	timeout: SLOW_TIMEOUT_MS,
+	waitingFor: FINDING_WAIT,
+	slowAfter: 10_000
+};
+/** For scanning a range for printers, which can take 20 seconds. */
+const SCANNING: RequestOptions = {
+	timeout: SLOW_TIMEOUT_MS,
+	waitingFor: FINDING_WAIT,
+	slowAfter: 25_000
+};
 /** For calls that wait on the AI model, which can take a while to start. */
 const AI: RequestOptions = {
 	timeout: SLOW_TIMEOUT_MS,
@@ -586,6 +643,14 @@ export const api = {
 			...(days > 0 ? { expires_in_days: days } : {})
 		}),
 	deleteSpoolmanToken: (id: string) => request<void>('DELETE', `/account/spoolman-tokens/${id}`),
+	/** The connectors: refused (403) for an account that may not connect a printer through one. */
+	connectors: () => request<Connector[]>('GET', '/connectors'),
+	/** Admins only. The answer has the pairing code, which is never sent again. */
+	createConnector: (name: string) => request<PairingCode>('POST', '/connectors', { name }),
+	renameConnector: (id: string, name: string) =>
+		request<Connector>('PATCH', `/connectors/${id}`, { name }),
+	/** Turns off every printer connection that went through it; `disabled` names the printers. */
+	deleteConnector: (id: string) => request<RemovedConnector>('DELETE', `/connectors/${id}`),
 	users: () => request<User[]>('GET', '/users'),
 	addUser: (body: NewUser) => request<User>('POST', '/users', body),
 	setRole: (id: string, role: Role) => request<User>('PUT', `/users/${id}`, { role }),
@@ -709,6 +774,13 @@ export const api = {
 	importSpools: (file: Blob) => request<{ created: number }>('POST', '/spools/import', file),
 	/** Where the browser downloads your spools as CSV. */
 	spoolsCsvUrl: () => serverUrl('/api/spools/export.csv'),
+	customersCsvUrl: () => serverUrl('/api/customers/export.csv'),
+	/** Where the browser downloads a period's orders, or its payments, as CSV. */
+	ordersCsvUrl: (from: string, to: string) =>
+		serverUrl(`/api/orders/export.csv?from=${from}&to=${to}`),
+	paymentsCsvUrl: (from: string, to: string) =>
+		serverUrl(`/api/orders/payments.csv?from=${from}&to=${to}`),
+	customerDataUrl: (id: string) => serverUrl(`/api/customers/${id}/export`),
 	hueforgeCsvUrl: () => serverUrl('/api/filaments/hueforge.csv'),
 	updateSpool: (id: string, body: UpdateSpool) => request<Spool>('PUT', `/spools/${id}`, body),
 	/** Sets custom field values by field id; null clears one. */
@@ -827,6 +899,17 @@ export const api = {
 		request<PrinterConnection>('PUT', `/printers/${printerId}/connection`, body, SLOW),
 	deleteConnection: (printerId: string) =>
 		request<void>('DELETE', `/printers/${printerId}/connection`),
+	/** Trusts the certificate a Bambu Lab printer shows now: the connection's `new_certificate`. */
+	trustCertificate: (printerId: string, certificate: string) =>
+		request<PrinterConnection>('POST', `/printers/${printerId}/connection/trust-certificate`, {
+			certificate
+		}),
+	/** Listens for printers that announce themselves on the network, for about 6 seconds. */
+	findPrinters: (signal?: AbortSignal) =>
+		request<DiscoveryResult>('GET', '/printer-discovery', undefined, { ...LISTENING, signal }),
+	/** Tries each address of a range for a printer, for up to 20 seconds. */
+	scanForPrinters: (body: ScanRange, signal?: AbortSignal) =>
+		request<DiscoveryResult>('POST', '/printer-discovery/scan', body, { ...SCANNING, signal }),
 	setPrinterSlot: (printerId: string, slot: number, spoolId: string | null) =>
 		request<PrinterSlot[]>('PUT', `/printers/${printerId}/slots/${slot}`, { spool_id: spoolId }),
 	equipment: (filter: EquipmentFilter = {}) =>
@@ -912,6 +995,10 @@ export const api = {
 			pending?: boolean;
 			project_id?: string;
 			model_id?: string;
+			/** Printer ids, comma-separated. */
+			printer_id?: string;
+			/** Prints on no printer; with `printer_id`, a print on either matches. */
+			no_printer?: boolean;
 			limit?: number;
 			cursor?: string;
 		} = {},
@@ -987,15 +1074,58 @@ export const api = {
 		request<Print>('PUT', `/prints/${printId}/model`, { model_id: modelId }),
 	/** Whether Orders is turned on for this account. */
 	orderSettings: () => request<{ enabled: boolean }>('GET', '/orders/settings'),
+	orderShop: () => request<ShopAccess>('GET', '/orders/shop'),
+	/** Leaves the shop this login was invited into: it's back in its own. */
+	leaveShop: () => request<void>('DELETE', '/orders/shop'),
+	/** The invites into other shops sent to this login. */
+	shopInvitations: () => request<ShopInvitation[]>('GET', '/orders/shop/invites'),
+	acceptShopInvite: (ownerId: string) =>
+		request<ShopAccess>('POST', `/orders/shop/invites/${ownerId}/accept`),
+	declineShopInvite: (ownerId: string) =>
+		request<void>('DELETE', `/orders/shop/invites/${ownerId}`),
+	shopMembers: () => request<ShopMember[]>('GET', '/orders/members'),
+	removeShopMember: (userId: string) => request<void>('DELETE', `/orders/members/${userId}`),
+	/** The invites this shop sent that wait for an answer. */
+	shopInvites: () => request<ShopInvite[]>('GET', '/orders/invites'),
+	inviteToShop: (body: NewShopMember) => request<ShopInvite>('POST', '/orders/invites', body),
+	cancelShopInvite: (userId: string) => request<void>('DELETE', `/orders/invites/${userId}`),
 	setOrderSettings: (enabled: boolean) =>
 		request<{ enabled: boolean }>('PUT', '/orders/settings', { enabled }),
+	/** Every order that matches, highest number first unless sorted. */
 	orders: (filter: OrderFilter = {}) => request<Order[]>('GET', `/orders${toQuery(filter)}`),
+	/** One page of orders; `total` counts every order that matches. */
+	ordersPage: (filter: OrderFilter) => paged<Order>(`/orders${toQuery(filter)}`),
+	/** How many orders each tab has, are late, and the pieces still to print. */
+	orderBoard: (filter: { customer_id?: string | null; today?: string }) =>
+		request<OrderBoard>('GET', `/orders/board${toQuery(filter)}`),
+	/** Items sold before, newest first, once each with the last price. */
+	itemSuggestions: () => request<ItemSuggestion[]>('GET', '/orders/item-suggestions'),
 	order: (id: string) => request<Order>('GET', `/orders/${id}`),
+	/** Adds many at once; with `check`, only says what would happen. */
+	importOrders: (source: string, orders: ImportOrder[], check: boolean) =>
+		request<OrdersImported>('POST', '/orders/import', { source, orders, check }),
 	createOrder: (body: NewOrder) => request<Order>('POST', '/orders', body),
 	updateOrder: (id: string, body: NewOrder) => request<Order>('PUT', `/orders/${id}`, body),
-	deleteOrder: (id: string) => request<void>('DELETE', `/orders/${id}`),
+	/** What an order would come to, its tax worked out, saving nothing. */
+	orderTotals: (body: NewOrder, orderId?: string | null) =>
+		request<OrderTotals>(
+			'POST',
+			orderId ? `/orders/totals?order_id=${encodeURIComponent(orderId)}` : '/orders/totals',
+			body
+		),
+	archiveOrder: (id: string) => request<Order>('POST', `/orders/${id}/archive`),
+	unarchiveOrder: (id: string) => request<Order>('POST', `/orders/${id}/unarchive`),
 	setOrderStatus: (id: string, status: OrderStatus, note?: string | null) =>
 		request<Order>('POST', `/orders/${id}/status`, { status, note: note || null }),
+	/** Marks an order shipped with its carrier and tracking number, and what
+	 * its label cost, which it keeps unless it has a postage already. */
+	shipOrder: (id: string, carrier: string, tracking: string, postage?: number) =>
+		request<Order>('POST', `/orders/${id}/status`, {
+			status: 'shipped',
+			carrier,
+			tracking,
+			postage
+		}),
 	linkOrderPrint: (id: string, itemId: string, printId: string, pieces: number) =>
 		request<Order>('POST', `/orders/${id}/items/${itemId}/prints`, {
 			print_id: printId,
@@ -1003,12 +1133,59 @@ export const api = {
 		}),
 	unlinkOrderPrint: (id: string, itemId: string, printId: string) =>
 		request<Order>('DELETE', `/orders/${id}/items/${itemId}/prints/${printId}`),
+	/** Keeps what's left over of a print as stock of the item's product. */
+	keepLeftover: (id: string, itemId: string, printId: string) =>
+		request<Order>('POST', `/orders/${id}/items/${itemId}/prints/${printId}/stock`),
+	useStock: (id: string, itemId: string, pieces: number) =>
+		request<Order>('POST', `/orders/${id}/items/${itemId}/stock`, { pieces }),
+	returnStock: (id: string, itemId: string) =>
+		request<Order>('DELETE', `/orders/${id}/items/${itemId}/stock`),
+	/** Finished prints that look made for open orders. */
+	printSuggestions: () => request<PrintSuggestion[]>('GET', '/orders/print-suggestions'),
+	/** Counts a print toward the orders it's suggested for; gives what it counted. */
+	countSuggested: (printId: string) =>
+		request<PrintSuggestion>('POST', `/orders/print-suggestions/${printId}/count`),
+	setNotForOrder: (printId: string, notForOrder: boolean) =>
+		request<void>('PUT', `/orders/print-suggestions/${printId}/not-for-order`, {
+			not_for_order: notForOrder
+		}),
+	products: () => request<Product[]>('GET', '/products'),
+	product: (id: string) => request<Product>('GET', `/products/${id}`),
+	createProduct: (body: NewProduct) => request<Product>('POST', '/products', body),
+	updateProduct: (id: string, body: NewProduct) => request<Product>('PUT', `/products/${id}`, body),
+	archiveProduct: (id: string) => request<Product>('POST', `/products/${id}/archive`),
+	unarchiveProduct: (id: string) => request<Product>('POST', `/products/${id}/unarchive`),
+	setOptionStock: (id: string, optionId: string, pieces: number) =>
+		request<Product>('PUT', `/products/${id}/options/${optionId}/stock`, { pieces }),
+	deleteProduct: (id: string) => request<void>('DELETE', `/products/${id}`),
 	customers: () => request<Customer[]>('GET', '/customers'),
 	customer: (id: string) => request<Customer>('GET', `/customers/${id}`),
+	/** Customers who may be the one described: the same email, phone or name. */
+	customerMatches: (q: { name?: string; email?: string; phone?: string; except?: string }) =>
+		request<CustomerMatch[]>(
+			'GET',
+			`/customers/matches?${new URLSearchParams(
+				Object.entries(q).filter((e): e is [string, string] => !!e[1])
+			)}`
+		),
+	/** Adds many at once; with `check`, only says what would happen. */
+	importCustomers: (customers: NewCustomer[], check: boolean) =>
+		request<CustomersImported>('POST', '/customers/import', { customers, check }),
 	createCustomer: (body: NewCustomer) => request<Customer>('POST', '/customers', body),
 	updateCustomer: (id: string, body: NewCustomer) =>
 		request<Customer>('PUT', `/customers/${id}`, body),
+	archiveCustomer: (id: string) => request<Customer>('POST', `/customers/${id}/archive`),
+	unarchiveCustomer: (id: string) => request<Customer>('POST', `/customers/${id}/unarchive`),
 	deleteCustomer: (id: string) => request<void>('DELETE', `/customers/${id}`),
+	/** The customer, kept with their orders; nothing when they had none. */
+	eraseCustomer: async (id: string) =>
+		(await request<Customer | undefined>('POST', `/customers/${id}/erase`)) ?? null,
+	/** Merges `from` into `id`, and removes `from`; it can't be undone. */
+	mergeCustomer: (id: string, from: string) =>
+		request<Customer>('POST', `/customers/${id}/merge`, { from }),
+	/** Says the two aren't the same person. */
+	notSameCustomer: (id: string, other: string) =>
+		request<void>('POST', `/customers/${id}/not-same`, { other }),
 	addAddress: (customerId: string, body: NewAddress) =>
 		request<Customer>('POST', `/customers/${customerId}/addresses`, body),
 	updateAddress: (customerId: string, id: string, body: NewAddress) =>
@@ -1019,8 +1196,28 @@ export const api = {
 		request<Order>('PUT', `/orders/${id}/items/${itemId}/printed`, { pieces }),
 	addPayment: (id: string, body: NewPayment) =>
 		request<Order>('POST', `/orders/${id}/payments`, body),
-	deletePayment: (id: string, paymentId: string) =>
-		request<Order>('DELETE', `/orders/${id}/payments/${paymentId}`),
+	taxReport: (from: string, to: string) =>
+		request<TaxReport>('GET', `/orders/tax-report?from=${from}&to=${to}`),
+	addCredit: (id: string, body: NewCredit) => request<Order>('POST', `/orders/${id}/credits`, body),
+	/** A new Quote with the order's customer, items and tax choice. */
+	duplicateOrder: (id: string) => request<Order>('POST', `/orders/${id}/duplicate`),
+	voidPayment: (id: string, paymentId: string) =>
+		request<Order>('POST', `/orders/${id}/payments/${paymentId}/void`),
+	/** What was kept of a payment; null when it isn't known. */
+	setPaymentFee: (id: string, paymentId: string, fee: number | null) =>
+		request<Order>('PUT', `/orders/${id}/payments/${paymentId}/fee`, { fee }),
+	/** All of what an order cost besides its prints, in place of what was there. */
+	setOrderCosts: (id: string, body: SetOrderCosts) =>
+		request<Order>('PUT', `/orders/${id}/costs`, body),
+	shopCosts: () => request<ShopCosts>('GET', '/orders/costs'),
+	setShopCosts: (body: ShopCosts) => request<ShopCosts>('PUT', '/orders/costs', body),
+	refreshCustomerDetails: (id: string) => request<Order>('POST', `/orders/${id}/customer-details`),
+	orderFilament: (id: string) => request<OrderFilament>('GET', `/orders/${id}/filament`),
+	orderHistory: (id: string) => request<HistoryEntry[]>('GET', `/orders/${id}/history`),
+	customerHistory: (id: string) => request<HistoryEntry[]>('GET', `/customers/${id}/history`),
+	orderDocuments: (id: string) => request<OrderDocument[]>('GET', `/orders/${id}/documents`),
+	keepDocument: (id: string, pdf: string) =>
+		request<OrderDocument>('POST', `/orders/${id}/documents`, { pdf }),
 	invoiceSettings: () => request<InvoiceSettings>('GET', '/orders/invoice'),
 	setInvoiceSettings: (body: InvoiceSettings) =>
 		request<InvoiceSettings>('PUT', '/orders/invoice', body),
@@ -1035,14 +1232,51 @@ export const api = {
 	etsyCallback: (code: string, state: string) =>
 		request<EtsyStatus>('POST', '/orders/etsy/callback', { code, state }),
 	etsySync: () => request<EtsySync>('POST', '/orders/etsy/sync'),
+	/** Whether an admin lets shops send customers links to their quotes. */
+	quoteLinks: () => request<QuoteLinksEnabled>('GET', '/orders/quote-links'),
+	/** Makes the link for a quote's customer. Its token is only in this answer. */
+	makeQuoteLink: (id: string, version: number, pdf: string) =>
+		request<MadeQuoteLink>('POST', `/orders/${id}/quote-link`, { version, pdf }, SLOW),
+	cancelQuoteLink: (id: string) => request<Order>('DELETE', `/orders/${id}/quote-link`),
+	/** What a customer's link opens: the token is all the sign-in there is. */
+	customerQuote: (token: string) =>
+		request<CustomerQuoteView>('POST', '/customer/quote', { token }),
+	acceptQuote: (token: string, name: string) =>
+		request<CustomerQuoteView>('POST', '/customer/quote/accept', { token, name }),
+	customerQuotePdf: async (token: string): Promise<Blob> => {
+		const res = await fetch(serverUrl('/api/customer/quote/pdf'), {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ token })
+		});
+		if (!res.ok) throw new ApiError(res.status, 'pdf', 'The PDF couldn’t be downloaded.');
+		return res.blob();
+	},
 	emailInvoice: (id: string, body: EmailInvoice) =>
 		request<Order>('POST', `/orders/${id}/email`, body, SLOW),
+	packages: () => request<Package[]>('GET', '/packages'),
+	addPackage: (body: NewPackage) => request<Package>('POST', '/packages', body),
+	updatePackage: (id: string, body: NewPackage) => request<Package>('PUT', `/packages/${id}`, body),
+	deletePackage: (id: string) => request<void>('DELETE', `/packages/${id}`),
+	/** What orders are sent in and weigh, all saved or none. */
+	setParcels: (parcels: NewParcel[]) => request<void>('PUT', '/orders/parcels', { parcels }),
+	/** Where the browser downloads orders as a file for Pirate Ship. */
+	pirateShipUrl: (ids: string[]) => serverUrl(`/api/orders/pirate-ship.csv?ids=${ids.join(',')}`),
 	paymentMethods: () => request<PaymentMethod[]>('GET', '/payment-methods'),
 	addPaymentMethod: (body: NewPaymentMethod) =>
 		request<PaymentMethod>('POST', '/payment-methods', body),
 	updatePaymentMethod: (id: string, body: NewPaymentMethod) =>
 		request<PaymentMethod>('PUT', `/payment-methods/${id}`, body),
 	deletePaymentMethod: (id: string) => request<void>('DELETE', `/payment-methods/${id}`),
+	taxSettings: () => request<TaxSettings>('GET', '/orders/tax'),
+	setTaxSettings: (body: TaxSettings) => request<TaxSettings>('PUT', '/orders/tax', body),
+	taxRates: () => request<TaxRate[]>('GET', '/orders/tax-rates'),
+	addTaxRate: (body: NewTaxRate) => request<TaxRate>('POST', '/orders/tax-rates', body),
+	updateTaxRate: (id: string, body: NewTaxRate) =>
+		request<TaxRate>('PUT', `/orders/tax-rates/${id}`, body),
+	deleteTaxRate: (id: string) => request<void>('DELETE', `/orders/tax-rates/${id}`),
+	archiveTaxRate: (id: string) => request<TaxRate>('POST', `/orders/tax-rates/${id}/archive`),
+	unarchiveTaxRate: (id: string) => request<TaxRate>('POST', `/orders/tax-rates/${id}/unarchive`),
 	projects: () => request<Project[]>('GET', '/projects'),
 	createProject: (body: NewProject) => request<Project>('POST', '/projects', body),
 	updateProject: (id: string, body: NewProject) => request<Project>('PUT', `/projects/${id}`, body),

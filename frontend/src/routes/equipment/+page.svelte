@@ -22,6 +22,7 @@
 		Wear
 	} from '#lib/api/types.ts';
 	import PrinterConnection from '#lib/components/PrinterConnection.svelte';
+	import PrinterStage from '#lib/components/printer/PrinterStage.svelte';
 	import EquipmentForm from '#lib/components/EquipmentForm.svelte';
 	import Modal from '#lib/components/Modal.svelte';
 	import PhotosSection from '#lib/components/PhotosSection.svelte';
@@ -31,8 +32,8 @@
 	import WearSection from '#lib/components/WearSection.svelte';
 	import { lookups } from '#lib/state/lookups.svelte.ts';
 	import { onLiveChange } from '#lib/state/live.ts';
-	import { activity } from '#lib/util/printerSlots.ts';
 	import { dueByPrinter } from '#lib/util/maintenance.ts';
+	import { cardMode } from '#lib/util/printerLive.ts';
 	import {
 		addressFilter,
 		filterEquipment,
@@ -152,25 +153,12 @@
 	// they are read when one is picked, not for every visit to the page.
 	let spoolsAsked = false;
 	$effect(() => {
-		if (!(selectedPrinter || selectedDryer) || spoolsAsked) return;
+		if (!(detailsPrinter || selectedDryer) || spoolsAsked) return;
 		spoolsAsked = true;
 		api
 			.spools()
 			.then((sp) => (spools = sp))
 			.catch(() => (spoolsAsked = false));
-	});
-
-	// What connected printers are doing changes by itself: check now and then.
-	onMount(() => {
-		const timer = setInterval(async () => {
-			if (document.hidden || connections.length === 0) return;
-			try {
-				connections = await api.printerConnections();
-			} catch {
-				// Try again next time.
-			}
-		}, 10_000);
-		return () => clearInterval(timer);
 	});
 
 	// Spools going in and out of a dryer elsewhere, or a dryer changed in another tab.
@@ -198,28 +186,29 @@
 		}
 	}
 
-	const linked = $derived(
-		Object.fromEntries(
-			connections.filter((c) => c.enabled).map((c) => [c.printer_id, c.live.state])
-		)
+	// The printer whose details are open, in their own dialog.
+	let detailsId = $state<string | null>(null);
+	const detailsPrinter = $derived(printers.find((p) => p.id === detailsId) ?? null);
+	const detailsConnection = $derived(connections.find((c) => c.printer_id === detailsId) ?? null);
+	// A turned-off connection shows as no connection, as on the cards.
+	const detailsLive = $derived(detailsConnection?.enabled ? detailsConnection : null);
+
+	// What connected printers are doing changes by itself: check now and then,
+	// more often while the one whose details are open is printing.
+	const pollMs = $derived(
+		['printing', 'paused'].includes(cardMode(detailsLive?.live ?? null)) ? 5_000 : 10_000
 	);
-	// Connected printers that are printing now, with the percent done.
-	const printing = $derived(
-		Object.fromEntries(
-			connections
-				.filter(
-					(c) =>
-						c.enabled &&
-						c.live.state === 'online' &&
-						activity(c.live).printing &&
-						!activity(c.live).paused
-				)
-				.map((c) => [c.printer_id, c.live.progress])
-		)
-	);
-	const selectedConnection = $derived(
-		connections.find((c) => c.printer_id === filter.printer) ?? null
-	);
+	$effect(() => {
+		const timer = setInterval(async () => {
+			if (document.hidden || connections.length === 0) return;
+			try {
+				connections = await api.printerConnections();
+			} catch {
+				// Try again next time.
+			}
+		}, pollMs);
+		return () => clearInterval(timer);
+	});
 
 	// A spool loaded by hand: the printer lists it, and an entry of several
 	// gave one of its spools an entry of its own.
@@ -328,40 +317,52 @@
 			{itemCounts}
 			{fitted}
 			{nozzleFrom}
-			{linked}
-			{printing}
+			{connections}
 			{maintenanceDue}
+			ondetails={(id) => (detailsId = id)}
 			onchange={reloadItems}
 		/>
 	</section>
+	<Modal
+		open={detailsPrinter != null}
+		title="Printer details"
+		width="6xl"
+		onclose={() => (detailsId = null)}
+	>
+		{#if detailsPrinter}
+			<div class="space-y-4">
+				<section class="card">
+					<PrinterStage printer={detailsPrinter} connection={detailsLive} {spools} />
+				</section>
+				<section class="card" data-write-all>
+					<PrinterConnection
+						printer={detailsPrinter}
+						connection={detailsConnection}
+						{spools}
+						onchange={(c) => connectionChanged(detailsPrinter.id, c)}
+						onslots={printerSlotsChanged}
+					/>
+				</section>
+				<section class="card">
+					{#key detailsPrinter.id}
+						<MaintenanceSection
+							printer={detailsPrinter}
+							tasks={maintenance.filter((t) => t.printer_id === detailsPrinter.id)}
+							reload={wearChanges}
+							onchanged={(list) =>
+								(maintenance = [
+									...maintenance.filter((t) => t.printer_id !== detailsPrinter.id),
+									...list
+								])}
+						/>
+					{/key}
+				</section>
+			</div>
+		{/if}
+	</Modal>
 	<section class="card mb-6">
 		<Dryers bind:dryers bind:selected={selectedDryer} {spools} onchange={dryingChanged} />
 	</section>
-	{#if selectedPrinter}
-		<section class="card mb-6" data-write-all>
-			<PrinterConnection
-				printer={selectedPrinter}
-				connection={selectedConnection}
-				{spools}
-				onchange={(c) => connectionChanged(selectedPrinter.id, c)}
-				onslots={printerSlotsChanged}
-			/>
-		</section>
-		<section class="card mb-6">
-			{#key selectedPrinter.id}
-				<MaintenanceSection
-					printer={selectedPrinter}
-					tasks={maintenance.filter((t) => t.printer_id === selectedPrinter.id)}
-					reload={wearChanges}
-					onchanged={(list) =>
-						(maintenance = [
-							...maintenance.filter((t) => t.printer_id !== selectedPrinter.id),
-							...list
-						])}
-				/>
-			{/key}
-		</section>
-	{/if}
 {/if}
 
 <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -405,7 +406,7 @@
 		{:else}
 			<p class="font-medium">No equipment yet.</p>
 			<p class="mt-1 text-sm text-slate-500 dark:text-slate-400" data-write>
-				Add nozzles, AMS units, dryers, build plates, tools and spares to keep track of them.
+				Add nozzles, AMS units, build plates, tools and spares to keep track of them.
 			</p>
 		{/if}
 	</div>

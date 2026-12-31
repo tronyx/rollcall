@@ -3,6 +3,8 @@ import { render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HELP } from '#lib/help.ts';
+import { hosting } from '#lib/state/hosting.svelte.ts';
+import { HOSTED_ONLY } from '#lib/util/hosted.ts';
 import Help from './Help.svelte';
 
 const bubbleOf = (button: HTMLElement) =>
@@ -21,6 +23,35 @@ describe('Help', () => {
 		expect(button.getAttribute('type')).toBe('button');
 		expect(button.getAttribute('aria-expanded')).toBe('false');
 		expect(bubbleOf(button).hidden).toBe(true);
+	});
+
+	it('says internet addresses only on a hosted Rollcall, where a field takes an address', () => {
+		try {
+			hosting.hosted = true;
+			for (const id of ['ai.url', 'email.security', 'mqtt.tls', 'remote.address'] as const) {
+				const { unmount } = render(Help, { id });
+				const text = bubbleOf(screen.getByRole('button', { name: `Help: ${id}` })).textContent!;
+				expect(text, id).toContain(HOSTED_ONLY);
+				expect(text, id).not.toMatch(
+					/192\.168|ollama|nas\.lan|own network|same machine|this machine/
+				);
+				unmount();
+			}
+			// A help with nothing to say about it is as ever.
+			render(Help, { id: 'printer.power' });
+			expect(
+				bubbleOf(screen.getByRole('button', { name: 'Help: printer.power' })).textContent
+			).toContain(HELP['printer.power'].text);
+		} finally {
+			hosting.hosted = false;
+		}
+	});
+
+	it('keeps the usual text for those fields when not hosted', () => {
+		render(Help, { id: 'remote.address' });
+		const text = bubbleOf(screen.getByRole('button', { name: 'Help: remote.address' })).textContent;
+		expect(text).toContain(HELP['remote.address'].text);
+		expect(text).not.toContain(HOSTED_ONLY);
 	});
 
 	it('falls back to the help id for its name', () => {

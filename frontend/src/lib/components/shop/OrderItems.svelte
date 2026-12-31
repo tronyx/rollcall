@@ -9,22 +9,52 @@
 
 <script lang="ts">
 	// An order's items, as the form edits them: what, how many, the price,
-	// and the filament and model each is printed from.
-	import { api } from '#lib/api/client.ts';
-	import type { LibraryModel, NewOrder, Order, OrderLine } from '#lib/api/types.ts';
+	// and the filament and model each is printed from. Under a saved item is
+	// what's printed of it, which saves by itself.
+	import { api, ApiError } from '#lib/api/client.ts';
+	import type {
+		LibraryModel,
+		NewOrder,
+		Order,
+		OrderLine,
+		Print,
+		PrintSuggestion,
+		Product
+	} from '#lib/api/types.ts';
 	import Help from '#lib/components/Help.svelte';
+	import Notice from '#lib/components/Notice.svelte';
 	import { money } from '#lib/util/format.ts';
 	import { slicedPlates } from '#lib/util/orders.ts';
+	import {
+		fillItem,
+		productBody,
+		productChoices,
+		productFromItem,
+		productPrice,
+		quantityChanged
+	} from '#lib/util/products.ts';
+	import OrderItemPrinted, { type StockChange } from './OrderItemPrinted.svelte';
+	import PrintSuggestionNote from './PrintSuggestionNote.svelte';
+	import ProductPicker from './ProductPicker.svelte';
 
 	let {
 		draft = $bindable(),
 		order,
 		filaments,
 		models,
+		products = [],
+		onproduct,
 		past,
 		busy,
 		write,
-		onprinted
+		prints,
+		suggestions = [],
+		onprinted,
+		onstock,
+		onlink,
+		onunlink,
+		onsuggested = () => {},
+		taxOn = false
 	}: {
 		/** The order's form. */
 		draft: NewOrder;
@@ -32,12 +62,28 @@
 		order: Order | null;
 		filaments: Filament[];
 		models: LibraryModel[];
+		/** What the shop sells, for an item to be sold from. */
+		products?: Product[];
+		/** An item was saved as this new product. */
+		onproduct: (p: Product) => void;
 		/** Items sold before, offered while typing an item's name. */
 		past: { description: string; unit_price: number }[];
 		busy: boolean;
 		write: boolean;
-		/** A saved item was ticked printed, or not: how many of it are now. */
+		/** Your recent prints, to count toward an item. */
+		prints: Print[];
+		/** Finished prints that look made for this order. */
+		suggestions?: PrintSuggestion[];
+		/** How many of a saved item are printed now, by hand. */
 		onprinted: (item: OrderLine, printed: number) => void;
+		onstock: (itemId: string, what: StockChange) => void;
+		/** Counts a print toward an item; true when it went through. */
+		onlink: (itemId: string, printId: string, pieces: number) => Promise<boolean>;
+		onunlink: (itemId: string, printId: string) => void;
+		/** After a suggestion is counted, marked or undone. */
+		onsuggested?: () => void;
+		/** Tax is worked out: each item can be left out of it. */
+		taxOn?: boolean;
 	} = $props();
 
 	const uid = $props.id();
@@ -48,6 +94,51 @@
 		if (!item || Number(item.unit_price) > 0) return;
 		const hit = past.find((p) => p.description === item.description.trim());
 		if (hit) item.unit_price = hit.unit_price;
+	}
+
+	// Archived products only for the items that have one already.
+	const choices = $derived(
+		productChoices(
+			products,
+			new Set((draft.items ?? []).map((i) => i.product_option_id).filter((x) => x != null))
+		)
+	);
+	const choiceOf = (id: string | null | undefined) => choices.find((c) => c.id === id);
+
+	function pickProduct(i: number, id: string | null) {
+		const item = draft.items?.[i];
+		if (!item) return;
+		const to = choiceOf(id);
+		if (to) fillItem(item, to, choiceOf(item.product_option_id), draft.currency);
+		// The item stays as it is, no longer the product's.
+		else {
+			item.product_option_id = null;
+			item.remember_product = undefined;
+		}
+	}
+
+	// The item being saved as a product, and why one was refused.
+	let making = $state<number | null>(null);
+	let refused = $state<{ at: number; why: string } | null>(null);
+
+	/** Makes a product of an item, and sells the item from it. */
+	async function saveAsProduct(i: number) {
+		const item = draft.items?.[i];
+		if (!item) return;
+		making = i;
+		refused = null;
+		try {
+			const made = await api.createProduct(productBody(productFromItem(item, draft.currency)));
+			onproduct(made);
+			item.product_option_id = made.options[0].id;
+		} catch (e) {
+			refused = {
+				at: i,
+				why: e instanceof ApiError ? e.message : 'Could not save the product.'
+			};
+		} finally {
+			making = null;
+		}
 	}
 
 	function addItem() {
@@ -76,6 +167,13 @@
 <fieldset class="card" disabled={!write}>
 	<legend class="sr-only">Items</legend>
 	<h2 class="mb-2 font-semibold">Items</h2>
+	{#if order && suggestions.length}
+		<div class="mb-4 space-y-2" role="group" aria-label="Prints to count">
+			{#each suggestions as s (s.print_id)}
+				<PrintSuggestionNote suggestion={s} {write} showPrint onchange={onsuggested} />
+			{/each}
+		</div>
+	{/if}
 	<datalist id="past-items">
 		{#each past as p (p.description)}
 			<option value={p.description}>
@@ -86,7 +184,43 @@
 	<ul class="space-y-3">
 		{#each draft.items ?? [] as item, i (i)}
 			{@const saved = order?.items.find((x) => x.id === item.id)}
+			{@const choice = choiceOf(item.product_option_id)}
+			{@const usual = productPrice(item, choice, draft.currency)}
 			<li class="rounded-lg p-3 ring-1 ring-slate-200 dark:ring-line-strong">
+				{#if choices.length}
+					<div class="mb-2">
+						<span class="flex items-center gap-1">
+							<span class="field-label">Product</span>
+							<Help id="order.product" label="Product" />
+						</span>
+						<ProductPicker
+							{choices}
+							value={item.product_option_id}
+							onpick={(id) => pickProduct(i, id)}
+							disabled={!write}
+							class="mt-1 w-full"
+						/>
+						{#if saved?.from_listing && item.product_option_id}
+							{@const kept = saved.remembered_option_id === item.product_option_id}
+							<span class="mt-1.5 flex items-center gap-1">
+								<label class="flex items-center gap-2 text-sm">
+									<input
+										type="checkbox"
+										class="size-4 shrink-0 rounded accent-accent-600"
+										checked={item.remember_product ?? kept}
+										onchange={(e) => {
+											// As it was, there's nothing to save.
+											const on = e.currentTarget.checked;
+											item.remember_product = on === kept ? undefined : on;
+										}}
+									/>
+									Use it for this listing's next orders
+								</label>
+								<Help id="order.remember" label="Use it for this listing's next orders" />
+							</span>
+						{/if}
+					</div>
+				{/if}
 				<div class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_5rem_7rem_auto] sm:items-end">
 					<label class="block">
 						<span class="field-label">What</span>
@@ -105,7 +239,9 @@
 							type="number"
 							min="1"
 							step="1"
-							bind:value={item.quantity}
+							bind:value={
+								() => item.quantity, (n) => quantityChanged(item, n ?? null, choice, draft.currency)
+							}
 							class="field mt-1 w-full"
 						/>
 					</label>
@@ -128,6 +264,15 @@
 						Remove
 					</button>
 				</div>
+				<!-- Agreed prices of orders past Quote aren't questioned. -->
+				{#if write && usual !== null && usual !== Number(item.unit_price) && (!saved || order?.status === 'quote')}
+					<p class="mt-1 text-xs text-slate-600 dark:text-slate-400">
+						The product's price is {money(usual, draft.currency || 'USD')} each.
+						<button type="button" class="link-action" onclick={() => (item.unit_price = usual)}>
+							Use it
+						</button>
+					</p>
+				{/if}
 				<div class="mt-2 grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_5rem] sm:items-end">
 					<label class="block">
 						<span class="field-label">Filament</span>
@@ -169,24 +314,61 @@
 						/>
 					</div>
 				</div>
-				{#if saved}
-					<label class="mt-2 flex w-fit items-center gap-2 text-sm">
-						<input
-							type="checkbox"
-							class="size-4 accent-emerald-600"
-							checked={saved.printed >= saved.quantity}
-							disabled={busy}
-							onchange={(e) => onprinted(saved, e.currentTarget.checked ? saved.quantity : 0)}
-						/>
-						<span class="font-medium">Printed</span>
-						<span
-							class="tabular-nums {saved.printed >= saved.quantity
-								? 'text-emerald-700 dark:text-emerald-400'
-								: 'text-slate-500 dark:text-slate-400'}"
-						>
-							{Math.min(saved.printed, saved.quantity)} of {saved.quantity}
+				<div class="mt-2 flex flex-wrap items-end gap-x-4 gap-y-2">
+					<div class="w-full sm:w-48">
+						<span class="flex items-center gap-1">
+							<label for="{uid}-order-sku-{i}" class="field-label">SKU</label>
+							<Help id="order.sku" label="SKU" />
 						</span>
-					</label>
+						<input
+							id="{uid}-order-sku-{i}"
+							bind:value={item.sku}
+							maxlength="100"
+							autocomplete="off"
+							spellcheck="false"
+							placeholder="DRG-BLUE"
+							class="field mt-1 w-full"
+						/>
+					</div>
+					{#if taxOn}
+						<label class="flex w-fit items-center gap-2 pb-2.5 text-sm">
+							<input
+								type="checkbox"
+								class="size-4 rounded accent-accent-600"
+								checked={item.taxable !== false}
+								onchange={(e) => (item.taxable = e.currentTarget.checked)}
+							/>
+							<span class="font-medium">Taxed</span>
+						</label>
+					{/if}
+					{#if write && !item.product_option_id && item.description.trim()}
+						<button
+							type="button"
+							class="link-action pb-2.5 text-sm sm:ml-auto"
+							disabled={making !== null}
+							onclick={() => saveAsProduct(i)}
+						>
+							Save as product
+						</button>
+					{/if}
+				</div>
+				{#if refused?.at === i}
+					<div class="mt-2"><Notice kind="error">{refused.why}</Notice></div>
+				{/if}
+				{#if saved}
+					{#key saved.id}
+						<OrderItemPrinted
+							item={saved}
+							{prints}
+							{busy}
+							{write}
+							{onprinted}
+							{onlink}
+							{onunlink}
+							takes={['confirmed', 'printing', 'assembling'].includes(order?.status ?? '')}
+							{onstock}
+						/>
+					{/key}
 				{/if}
 			</li>
 		{/each}

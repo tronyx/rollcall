@@ -1468,7 +1468,7 @@ async fn a_spool_in_a_printer_rollcall_follows_isnt_counted_twice() {
         &app,
         Method::PUT,
         &format!("/printers/{printer_id}/connection"),
-        Some(json!({ "kind": "moonraker", "host": "127.0.0.1", "enabled": false })),
+        Some(json!({ "connector_id": null, "kind": "moonraker", "host": "127.0.0.1", "enabled": false })),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -1708,6 +1708,7 @@ async fn served_under_spoolman_with_the_base_path() {
         base_path: "/rollcall".into(),
         public_url: None,
         update_check: false,
+        hosted: false,
         exchange_rates_url: rollcall::repo::rates::DEFAULT_URL.into(),
         frame_ancestors: rollcall::config::DEFAULT_FRAME_ANCESTORS.into(),
         scraper: ScraperConfig::default(),
@@ -1776,7 +1777,7 @@ async fn the_websocket_stays_open_and_answers() {
     for path in [format!("/{t}/api/v1/spool"), format!("/{t}/api/v1/")] {
         let mut ws = within(
             "opening",
-            Socket::open(Reach::Anywhere, "127.0.0.1", port, &path),
+            Socket::open(&Reach::Anywhere.into(), "127.0.0.1", port, &path),
         )
         .await
         .unwrap_or_else(|e| panic!("{path}: {e}"));
@@ -1790,7 +1791,7 @@ async fn the_websocket_stays_open_and_answers() {
     match within(
         "opening with a wrong token",
         Socket::open(
-            Reach::Anywhere,
+            &Reach::Anywhere.into(),
             "127.0.0.1",
             port,
             "/rcsm_nope/api/v1/spool",
@@ -1829,7 +1830,7 @@ async fn moonraker_and_the_u1_firmware_as_they_call() {
     let mut ws = within(
         "opening",
         rollcall::connect::ws::Socket::open(
-            rollcall::net::Reach::Anywhere,
+            &rollcall::net::Reach::Anywhere.into(),
             "127.0.0.1",
             port,
             &format!("/{t}/api/v1/spool"),

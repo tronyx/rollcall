@@ -575,10 +575,7 @@ async fn shared_spool_counts_in_my_dryer() {
     let mine = add_spool(&bob, "Red").await;
     let (status, got) = dry(&bob, json!({ "spool_ids": [mine], "dryer_id": dryer })).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{got}");
-    assert_eq!(
-        got["error"]["message"],
-        "Sunlu S4 has 0 free slots for 1 spool."
-    );
+    assert_eq!(got["error"]["message"], "Sunlu S4 has no free slot.");
 }
 
 /// A spool set to another status while drying ends its session as

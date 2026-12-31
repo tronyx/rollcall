@@ -58,9 +58,14 @@ pub const NOT_BACKED_UP: &[(&str, &str)] = &[
     ("etsy_accounts", "shared_secret"),
     ("etsy_accounts", "access_token"),
     ("etsy_accounts", "refresh_token"),
+    // An order's version only tells pages apart: a restore starts it at 1.
+    ("orders", "version"),
     // When the Etsy orders were last read, and how it went.
     ("etsy_accounts", "synced_at"),
     ("etsy_accounts", "last_error"),
+    // The secret of a customer's link: a restore must not make one work that
+    // was cancelled after the backup. What was accepted stays.
+    ("quote_links", "token_hash"),
     // How a channel's last message went.
     ("notification_channels", "last_sent_at"),
     ("notification_channels", "last_error"),
@@ -69,6 +74,14 @@ pub const NOT_BACKED_UP: &[(&str, &str)] = &[
     ("printer_connections", "job_logged"),
     ("printer_connections", "job_started_at"),
     ("printer_connections", "job_trays"),
+    // A connector's pairing code, good for ten minutes. A connector that was
+    // still waiting to be paired has nothing else, and a restore drops it.
+    ("helpers", "code_hash"),
+    ("helpers", "code_expires_at"),
+    // The keys of connectors that were removed. A restore keeps this table
+    // and drops any connector in the backup whose key is on it, so a backup
+    // made before a removal can't make a revoked key work again.
+    ("removed_helper_keys", "*"),
 ];
 
 /// The tables a backup holds, parents before children. Sessions are left
@@ -111,6 +124,23 @@ pub const TABLES: &[Table] = &[
             ("last_used_at", Kind::Time),
             ("client", Kind::Text),
             ("expires_at", Kind::Time),
+        ],
+    },
+    // Before `printer_connections`, which points at it. The key is kept as
+    // its SHA-256, like the tokens above, so a paired connector still connects
+    // after a restore.
+    Table {
+        name: "helpers",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("name", Kind::Text),
+            ("key_hash", Kind::Bytes),
+            ("platform", Kind::Text),
+            ("version", Kind::Text),
+            ("protocol", Kind::I32),
+            ("created_by", Kind::Uuid),
+            ("created_at", Kind::Time),
+            ("last_seen_at", Kind::Time),
         ],
     },
     Table {
@@ -161,6 +191,7 @@ pub const TABLES: &[Table] = &[
             ("updated_at", Kind::Time),
             ("registration_enabled", Kind::Bool),
             ("local_network_for_all", Kind::Bool),
+            ("customer_links", Kind::Bool),
             ("storage_quota_mb", Kind::I32),
             ("backup_enabled", Kind::Bool),
             ("backup_interval_hours", Kind::I32),
@@ -222,8 +253,20 @@ pub const TABLES: &[Table] = &[
             ("invoice_reply_to", Kind::Text),
             ("invoice_email_subject", Kind::Text),
             ("invoice_email_message", Kind::Text),
+            ("invoice_payment_days", Kind::I32),
+            ("invoice_reminder_subject", Kind::Text),
+            ("invoice_reminder_message", Kind::Text),
+            ("shipped_email_subject", Kind::Text),
+            ("shipped_email_message", Kind::Text),
+            ("pickup_email_subject", Kind::Text),
+            ("pickup_email_message", Kind::Text),
+            ("labor_per_hour", Kind::Dec),
             ("share_filaments", Kind::Bool),
             ("stocktake_flag_months", Kind::I32),
+            ("tax_enabled", Kind::Bool),
+            ("tax_country", Kind::Text),
+            ("tax_id_label", Kind::Text),
+            ("tax_id", Kind::Text),
         ],
     },
     Table {
@@ -664,6 +707,7 @@ pub const TABLES: &[Table] = &[
             ("skipped_grams", Kind::Dec),
             ("skipped_at", Kind::I32),
             ("printing_on", Kind::Uuid),
+            ("not_for_order", Kind::Bool),
         ],
     },
     Table {
@@ -748,6 +792,7 @@ pub const TABLES: &[Table] = &[
             ("printer_id", Kind::Uuid),
             ("position", Kind::I32),
             ("done_by_hand", Kind::I32),
+            ("pieces_each", Kind::I32),
             ("note", Kind::Text),
             ("created_at", Kind::Time),
             ("updated_at", Kind::Time),
@@ -764,7 +809,12 @@ pub const TABLES: &[Table] = &[
         ],
     },
     // A printer's connection, but not its access code, password or API
-    // key, which stays out of backups like the AI key.
+    // key, which stays out of backups like the AI key. The key a Bambu Lab
+    // printer is held to is in: it's the hash of a public key, no secret,
+    // and a restore that forgot it would trust whatever answers next. That
+    // it lost its connector is in too: a restore that forgot it would let the
+    // connection be turned on again as a direct one, unchosen. Whether it
+    // was on before goes with that.
     Table {
         name: "printer_connections",
         columns: &[
@@ -775,6 +825,11 @@ pub const TABLES: &[Table] = &[
             ("username", Kind::Text),
             ("enabled", Kind::Bool),
             ("updated_at", Kind::Time),
+            ("cert_pin", Kind::Text),
+            ("cert_seen", Kind::Text),
+            ("helper_id", Kind::Uuid),
+            ("helper_removed", Kind::Bool),
+            ("enabled_before_removal", Kind::Bool),
         ],
     },
     Table {
@@ -856,6 +911,80 @@ pub const TABLES: &[Table] = &[
             ("auto_sync", Kind::Bool),
             ("synced_until", Kind::Time),
             ("created_at", Kind::Time),
+            ("fee_pct", Kind::Dec),
+            ("fee_item", Kind::Dec),
+        ],
+    },
+    // The Etsy receipts whose orders were deleted, so they don't come in
+    // again. Older backups have none: a restore leaves the table empty.
+    Table {
+        name: "etsy_deleted_receipts",
+        columns: &[
+            ("owner_id", Kind::Uuid),
+            ("receipt_id", Kind::Text),
+            ("deleted_at", Kind::Time),
+        ],
+    },
+    // Who each shop is shared with.
+    Table {
+        name: "shop_members",
+        columns: &[
+            ("user_id", Kind::Uuid),
+            ("owner_id", Kind::Uuid),
+            ("role", Kind::Text),
+            ("created_at", Kind::Time),
+        ],
+    },
+    // The invites into each shop that wait for an answer. Older backups
+    // have none: a restore leaves the table empty.
+    Table {
+        name: "shop_invites",
+        columns: &[
+            ("owner_id", Kind::Uuid),
+            ("user_id", Kind::Uuid),
+            ("role", Kind::Text),
+            ("created_at", Kind::Time),
+        ],
+    },
+    // How many order numbers each shop has given out. Older backups have
+    // none: new orders then number on from the highest one.
+    Table {
+        name: "order_numbers",
+        columns: &[
+            ("owner_id", Kind::Uuid),
+            ("last_number", Kind::I32),
+            ("last_invoice", Kind::I32),
+            ("last_credit", Kind::I32),
+        ],
+    },
+    // The Shop's history of changes to orders and payments. Older backups
+    // have none: a restore leaves it empty.
+    Table {
+        name: "shop_history",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("owner_id", Kind::Uuid),
+            ("actor_id", Kind::Uuid),
+            ("via", Kind::Text),
+            ("at", Kind::Time),
+            ("entity", Kind::Text),
+            ("entity_id", Kind::Uuid),
+            ("order_id", Kind::Uuid),
+            ("action", Kind::Text),
+            ("changes", Kind::Text),
+        ],
+    },
+    Table {
+        name: "packages",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("owner_id", Kind::Uuid),
+            ("name", Kind::Text),
+            ("length_in", Kind::Dec),
+            ("width_in", Kind::Dec),
+            ("height_in", Kind::Dec),
+            ("weight_oz", Kind::Dec),
+            ("created_at", Kind::Time),
         ],
     },
     Table {
@@ -871,6 +1000,9 @@ pub const TABLES: &[Table] = &[
             ("on_invoices", Kind::Bool),
             ("sort_order", Kind::I32),
             ("created_at", Kind::Time),
+            ("fee_pct", Kind::Dec),
+            ("fee_flat", Kind::Dec),
+            ("link", Kind::Text),
         ],
     },
     Table {
@@ -886,6 +1018,16 @@ pub const TABLES: &[Table] = &[
             ("created_at", Kind::Time),
             ("updated_at", Kind::Time),
             ("etsy_buyer_id", Kind::Text),
+            ("archived_at", Kind::Time),
+            ("kind", Kind::Text),
+            ("company", Kind::Text),
+            ("tax_status", Kind::Text),
+            ("exempt_reason", Kind::Text),
+            ("exempt_region", Kind::Text),
+            ("exempt_certificate", Kind::Text),
+            ("exempt_until", Kind::Date),
+            ("tax_id", Kind::Text),
+            ("payment_days", Kind::I32),
         ],
     },
     Table {
@@ -902,6 +1044,119 @@ pub const TABLES: &[Table] = &[
             ("postal_code", Kind::Text),
             ("country", Kind::Text),
             ("created_at", Kind::Time),
+            ("archived_at", Kind::Time),
+            ("country_code", Kind::Text),
+            ("ships_default", Kind::Bool),
+            ("bills_default", Kind::Bool),
+        ],
+    },
+    Table {
+        name: "customer_sources",
+        columns: &[
+            ("owner_id", Kind::Uuid),
+            ("source", Kind::Text),
+            ("external_id", Kind::Text),
+            ("customer_id", Kind::Uuid),
+        ],
+    },
+    Table {
+        name: "customer_tags",
+        columns: &[
+            ("owner_id", Kind::Uuid),
+            ("customer_id", Kind::Uuid),
+            ("tag", Kind::Text),
+        ],
+    },
+    Table {
+        name: "customer_not_same",
+        columns: &[
+            ("owner_id", Kind::Uuid),
+            ("a", Kind::Uuid),
+            ("b", Kind::Uuid),
+        ],
+    },
+    // What a shop sells, with its options and their quantity prices.
+    Table {
+        name: "products",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("owner_id", Kind::Uuid),
+            ("name", Kind::Text),
+            ("model_id", Kind::Uuid),
+            ("plates", Kind::I32),
+            ("pieces_per_plate", Kind::I32),
+            ("currency", Kind::Text),
+            ("notes", Kind::Text),
+            ("version", Kind::I32),
+            ("archived_at", Kind::Time),
+            ("created_at", Kind::Time),
+            ("updated_at", Kind::Time),
+            ("packaging", Kind::Dec),
+            ("labor_minutes", Kind::Dec),
+            ("weight_oz", Kind::Dec),
+        ],
+    },
+    Table {
+        name: "product_options",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("owner_id", Kind::Uuid),
+            ("product_id", Kind::Uuid),
+            ("sort_order", Kind::I32),
+            ("name", Kind::Text),
+            ("sku", Kind::Text),
+            ("sku_key", Kind::Text),
+            ("filament_id", Kind::Uuid),
+            ("price", Kind::Dec),
+        ],
+    },
+    Table {
+        name: "product_prices",
+        columns: &[
+            ("option_id", Kind::Uuid),
+            ("from_quantity", Kind::I32),
+            ("price", Kind::Dec),
+        ],
+    },
+    Table {
+        name: "product_sources",
+        columns: &[
+            ("owner_id", Kind::Uuid),
+            ("source_item", Kind::Text),
+            ("option_id", Kind::Uuid),
+        ],
+    },
+    // A shop's saved tax rates and their parts, before the orders whose
+    // copies point at them.
+    Table {
+        name: "tax_rates",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("owner_id", Kind::Uuid),
+            ("name", Kind::Text),
+            ("label", Kind::Text),
+            ("country", Kind::Text),
+            ("region", Kind::Text),
+            ("postal_prefixes", Kind::Text),
+            ("is_home", Kind::Bool),
+            ("prices_include", Kind::Bool),
+            ("shipping_taxed", Kind::Bool),
+            ("round_each", Kind::Bool),
+            ("checked_on", Kind::Date),
+            ("sort_order", Kind::I32),
+            ("archived_at", Kind::Time),
+            ("created_at", Kind::Time),
+            ("updated_at", Kind::Time),
+        ],
+    },
+    Table {
+        name: "tax_rate_parts",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("tax_rate_id", Kind::Uuid),
+            ("name", Kind::Text),
+            ("rate", Kind::Dec),
+            ("sort_order", Kind::I32),
         ],
     },
     Table {
@@ -910,6 +1165,7 @@ pub const TABLES: &[Table] = &[
             ("id", Kind::Uuid),
             ("owner_id", Kind::Uuid),
             ("number", Kind::I32),
+            ("invoice_number", Kind::I32),
             ("customer_id", Kind::Uuid),
             ("status", Kind::Text),
             ("source", Kind::Text),
@@ -929,6 +1185,36 @@ pub const TABLES: &[Table] = &[
             ("address_id", Kind::Uuid),
             ("invoice_note", Kind::Text),
             ("delivery_method", Kind::Text),
+            ("etsy_state", Kind::Text),
+            ("ordered_on", Kind::Date),
+            ("archived_at", Kind::Time),
+            ("customer_details", Kind::Text),
+            ("billing_address_id", Kind::Uuid),
+            ("tax_included", Kind::Dec),
+            ("tax_mode", Kind::Text),
+            ("tax_collected_by", Kind::Text),
+            ("postage", Kind::Dec),
+            ("labor_minutes", Kind::I32),
+            ("labor_rate", Kind::Dec),
+            ("costs_from_products", Kind::Bool),
+            ("etsy_fee_rest", Kind::Dec),
+            ("etsy_fee", Kind::Dec),
+            ("payment_due_on", Kind::Date),
+            ("valid_until", Kind::Date),
+            ("deposit_pct", Kind::Dec),
+            ("deposit_fixed", Kind::Dec),
+            ("package_id", Kind::Uuid),
+            ("weight_oz", Kind::Dec),
+        ],
+    },
+    Table {
+        name: "order_costs",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("order_id", Kind::Uuid),
+            ("sort_order", Kind::I32),
+            ("label", Kind::Text),
+            ("amount", Kind::Dec),
         ],
     },
     Table {
@@ -941,6 +1227,10 @@ pub const TABLES: &[Table] = &[
             ("paid_on", Kind::Date),
             ("note", Kind::Text),
             ("created_at", Kind::Time),
+            ("kind", Kind::Text),
+            ("voided_at", Kind::Time),
+            ("voided_by", Kind::Uuid),
+            ("fee", Kind::Dec),
         ],
     },
     Table {
@@ -957,12 +1247,163 @@ pub const TABLES: &[Table] = &[
             ("notes", Kind::Text),
             ("printed_by_hand", Kind::I32),
             ("plates", Kind::I32),
+            ("taxable", Kind::Bool),
+            ("discount_share", Kind::Dec),
+            ("tax_amount", Kind::Dec),
+            ("sku", Kind::Text),
+            ("source_item", Kind::Text),
+            ("product_option_id", Kind::Uuid),
+        ],
+    },
+    // An order's copy of the tax rate it uses, and of the rate's parts.
+    Table {
+        name: "order_tax",
+        columns: &[
+            ("order_id", Kind::Uuid),
+            ("tax_rate_id", Kind::Uuid),
+            ("name", Kind::Text),
+            ("label", Kind::Text),
+            ("rate_source", Kind::Text),
+            ("rate_fetched_at", Kind::Time),
+            ("prices_include", Kind::Bool),
+            ("shipping_taxed", Kind::Bool),
+            ("round_each", Kind::Bool),
+            ("country", Kind::Text),
+            ("region", Kind::Text),
+            ("postal_code", Kind::Text),
+            ("shipping_net", Kind::Dec),
+            ("shipping_tax", Kind::Dec),
+            ("untaxed_reason", Kind::Text),
+            ("untaxed_note", Kind::Text),
+            ("exempt_certificate", Kind::Text),
+            ("customer_tax_id", Kind::Text),
+            ("seller_tax_id", Kind::Text),
+            ("changed_by_hand", Kind::Bool),
+            ("calculation_version", Kind::I32),
+            ("created_at", Kind::Time),
+            ("updated_at", Kind::Time),
+        ],
+    },
+    Table {
+        name: "order_taxes",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("order_id", Kind::Uuid),
+            ("name", Kind::Text),
+            ("rate", Kind::Dec),
+            ("taxable_amount", Kind::Dec),
+            ("tax_amount", Kind::Dec),
+            ("sort_order", Kind::I32),
+        ],
+    },
+    // Credit notes: some of an order taken back, the items on each, and
+    // their tax by the rate's parts. Older backups have none.
+    Table {
+        name: "order_credits",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("owner_id", Kind::Uuid),
+            ("order_id", Kind::Uuid),
+            ("number", Kind::I32),
+            ("credited_on", Kind::Date),
+            ("charged", Kind::Dec),
+            ("tax", Kind::Dec),
+            ("money", Kind::Dec),
+            ("shipping", Kind::Dec),
+            ("shipping_tax", Kind::Dec),
+            ("tax_estimated", Kind::Bool),
+            ("reason", Kind::Text),
+            ("note", Kind::Text),
+            ("refund_id", Kind::Uuid),
+            ("created_at", Kind::Time),
+        ],
+    },
+    Table {
+        name: "order_credit_items",
+        columns: &[
+            ("credit_id", Kind::Uuid),
+            ("item_id", Kind::Uuid),
+            ("quantity", Kind::I32),
+            ("charged", Kind::Dec),
+            ("tax", Kind::Dec),
+        ],
+    },
+    Table {
+        name: "order_credit_taxes",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("credit_id", Kind::Uuid),
+            ("name", Kind::Text),
+            ("rate", Kind::Dec),
+            ("tax_amount", Kind::Dec),
+            ("sort_order", Kind::I32),
+        ],
+    },
+    // Which order items a queue entry prints for, and how many pieces of
+    // each.
+    Table {
+        name: "print_queue_items",
+        columns: &[
+            ("queue_id", Kind::Uuid),
+            ("order_item_id", Kind::Uuid),
+            ("pieces", Kind::I32),
+        ],
+    },
+    // The invoice and quote PDFs given out: the files go in the backup's
+    // documents/ folder.
+    Table {
+        name: "order_documents",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("order_id", Kind::Uuid),
+            ("kind", Kind::Text),
+            ("number", Kind::I32),
+            ("file_name", Kind::Text),
+            ("size", Kind::I64),
+            ("sent_to", Kind::Text),
+            ("actor_id", Kind::Uuid),
+            ("created_at", Kind::Time),
+        ],
+    },
+    Table {
+        name: "quote_links",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("order_id", Kind::Uuid),
+            ("document_id", Kind::Uuid),
+            ("shown", Kind::Text),
+            ("created_at", Kind::Time),
+            ("expires_at", Kind::Time),
+            ("cancelled_at", Kind::Time),
+            ("accepted_at", Kind::Time),
+            ("accepted_name", Kind::Text),
         ],
     },
     Table {
         name: "order_item_prints",
         columns: &[
             ("item_id", Kind::Uuid),
+            ("print_id", Kind::Uuid),
+            ("pieces", Kind::I32),
+        ],
+    },
+    Table {
+        name: "product_stock",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("option_id", Kind::Uuid),
+            ("print_id", Kind::Uuid),
+            ("pieces", Kind::I32),
+            ("discarded", Kind::I32),
+            ("created_at", Kind::Time),
+        ],
+    },
+    Table {
+        name: "order_item_stock",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("item_id", Kind::Uuid),
+            ("option_id", Kind::Uuid),
             ("print_id", Kind::Uuid),
             ("pieces", Kind::I32),
         ],

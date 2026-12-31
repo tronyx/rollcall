@@ -382,6 +382,28 @@ describe('slow requests', () => {
 		expect(seen).toEqual({ reads: 0, writes: 0 });
 	});
 
+	it('waits as long as a request says before counting it as slow', async () => {
+		vi.stubGlobal('fetch', hanging());
+		// Listening for printers takes 6 seconds by itself: that isn't slow.
+		const listen = failure(api.findPrinters());
+		await vi.advanceTimersByTimeAsync(10_000 - 1);
+		expect(seen).toEqual({ reads: 0, writes: 0 });
+		await vi.advanceTimersByTimeAsync(1);
+		expect(seen.reads).toBe(1);
+		stopWaiting();
+		await listen;
+		expect(seen).toEqual({ reads: 0, writes: 0 });
+
+		// A scan can take 20 seconds.
+		const scan = failure(api.scanForPrinters({ range: '192.168.1.0/24' }));
+		await vi.advanceTimersByTimeAsync(25_000 - 1);
+		expect(seen).toEqual({ reads: 0, writes: 0 });
+		await vi.advanceTimersByTimeAsync(1);
+		expect(seen.writes).toBe(1);
+		stopWaiting();
+		await scan;
+	});
+
 	it('is not slow when the answer comes quickly', async () => {
 		vi.stubGlobal('fetch', answering(json([])));
 		await api.spools();

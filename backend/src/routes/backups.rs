@@ -417,6 +417,10 @@ impl RestoreQuery {
 /// The backup may pick another AI step and other log files, and has its
 /// own printers and MQTT broker.
 async fn after_restore(s: &AppState) -> AppResult<()> {
+    // The connectors and their keys are the backup's now. Every tunnel is
+    // closed, before anything below can fail: a connector whose key is still
+    // good connects again, and one whose key is gone can't.
+    s.connectors.close_all();
     crate::secrets::migrate_and_log(&s.pool).await;
     crate::repo::ai::apply(&s.pool, &s.scraper).await?;
     s.logging.load(&s.pool).await;

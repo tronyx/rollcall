@@ -75,23 +75,48 @@ describe('what the printer is doing', () => {
 		state: 'online',
 		message: null,
 		print_state: null,
+		busy: false,
+		paused: false,
 		job: null,
 		progress: null,
 		trays: [],
 		ams: [],
 		faults: [],
 		last_seen_at: null,
+		telemetry: {
+			nozzles: [],
+			active_tool: null,
+			bed: null,
+			chamber: null,
+			layer: null,
+			layers: null,
+			elapsed_s: null,
+			remaining_s: null,
+			speed: null,
+			active_slot: null
+		},
 		...over
 	});
 
 	it('reads OctoPrint as it words its states', () => {
-		expect(activity(live({ print_state: 'Printing', job: 'whistle', progress: 23 })).text).toBe(
-			'Printing whistle, 23%'
-		);
+		expect(
+			activity(live({ print_state: 'Printing', busy: true, job: 'whistle', progress: 23 })).text
+		).toBe('Printing whistle, 23%');
 		expect(activity(live({ print_state: 'Operational', job: 'whistle' })).text).toBe('Idle');
 	});
 
 	it('says when OctoPrint has no printer to talk to', () => {
 		expect(activity(live({ print_state: 'Offline' })).text).toBe('OctoPrint has no printer');
+	});
+
+	it('goes by what the server says, not the state name', () => {
+		const sd = activity(
+			live({ print_state: 'Printing from SD', busy: true, job: 'whistle', progress: 40 })
+		);
+		expect(sd).toEqual({ printing: true, paused: false, text: 'Printing whistle, 40%' });
+		const waiting = activity(live({ print_state: 'ATTENTION', busy: true, paused: true }));
+		expect(waiting).toEqual({ printing: true, paused: true, text: 'Paused' });
+		expect(activity(live({ print_state: 'RUNNING', job: 'whistle' })).printing).toBe(false);
+		expect(activity(live({ busy: true, progress: 5 })).text).toBe('Printing, 5%');
 	});
 });

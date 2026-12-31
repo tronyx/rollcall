@@ -5,10 +5,17 @@ import type {
 	NewOrder,
 	Order,
 	OrderLine,
+	OrderSort,
 	OrderStatus,
-	PaymentMethod
+	OrderView,
+	PaymentMethod,
+	TaxChoice,
+	UntaxedReason
 } from '#lib/api/types.ts';
-import { money } from '#lib/util/format.ts';
+import { countryName } from '#lib/util/countries.ts';
+import { localToday, money } from '#lib/util/format.ts';
+
+export { localToday };
 
 /** The statuses in the order an order goes through them. */
 export const STATUSES: { value: OrderStatus; label: string; badge: string }[] = [
@@ -87,31 +94,31 @@ export const OPEN_STATUSES: OrderStatus[] = [
 	'delivery'
 ];
 
-/** The tabs of the Orders page, each a set of statuses. */
-export const VIEWS: { id: string; label: string; statuses: OrderStatus[] }[] = [
-	{
-		id: 'open',
-		label: 'Open',
-		statuses: OPEN_STATUSES
-	},
-	{ id: 'quotes', label: 'Quotes', statuses: ['quote'] },
-	{ id: 'done', label: 'Shipped and done', statuses: ['shipped', 'completed'] },
-	{ id: 'cancelled', label: 'Cancelled', statuses: ['cancelled'] },
-	{ id: 'all', label: 'All', statuses: [] }
+/** The tabs of the Orders page; the server decides which orders each has
+ * (`OrderView`). */
+export const VIEWS: { id: OrderView; label: string }[] = [
+	{ id: 'to_print', label: 'To print' },
+	{ id: 'printing', label: 'Printing' },
+	{ id: 'to_send', label: 'To send' },
+	{ id: 'unpaid', label: 'Unpaid' },
+	{ id: 'quotes', label: 'Quotes' },
+	{ id: 'done', label: 'Shipped and done' },
+	{ id: 'cancelled', label: 'Cancelled' },
+	{ id: 'all', label: 'All' },
+	// Archived orders show only here.
+	{ id: 'archived', label: 'Archived' }
 ];
 
-/**
- * Whether an order belongs on a tab. One still owed money stays Open
- * whatever its status, until it's paid; quotes and cancelled orders
- * aren't owed anything, so they keep their own tabs.
- */
-export function inView(o: Pick<Order, 'status' | 'balance'>, view: string): boolean {
-	const unpaid = o.balance > 0 && o.status !== 'quote' && o.status !== 'cancelled';
-	if (view === 'open' && unpaid) return true;
-	if (view === 'done' && unpaid) return false;
-	const statuses = VIEWS.find((v) => v.id === view)?.statuses ?? [];
-	return !statuses.length || statuses.includes(o.status);
-}
+/** The tab the Orders page opens on. */
+export const FIRST_VIEW: OrderView = 'to_print';
+
+/** The orders' sort choices; the first is the default. */
+export const SORTS: { id: OrderSort; label: string }[] = [
+	{ id: 'due', label: 'Due first' },
+	{ id: 'newest', label: 'Newest' },
+	{ id: 'number', label: 'Number' },
+	{ id: 'customer', label: 'Customer' }
+];
 
 /**
  * The next step for an order, as a button: confirm a quote, start
@@ -158,6 +165,69 @@ export function otherStep(o: Pick<Order, 'status'>): { status: OrderStatus; labe
 	return o.status === 'printing' ? { status: 'assembling', label: 'Start Assembling' } : null;
 }
 
+/** Every piece of it is printed, and there is something to print. */
+export function allPrinted(o: Pick<Order, 'pieces' | 'printed'>): boolean {
+	return o.pieces > 0 && o.printed >= o.pieces;
+}
+
+/**
+ * The next step to offer on the order's page: as `nextStep`, but a
+ * confirmed order that is all printed goes straight to Ready.
+ */
+export function nextAction(
+	o: Pick<Order, 'status' | 'delivery_method' | 'pieces' | 'printed'>
+): ReturnType<typeof nextStep> {
+	return nextStep(o.status === 'confirmed' && allPrinted(o) ? { ...o, status: 'printing' } : o);
+}
+
+/** The other way on, offered beside `nextAction`. */
+export function otherAction(
+	o: Pick<Order, 'status' | 'pieces' | 'printed'>
+): ReturnType<typeof otherStep> {
+	return otherStep(o.status === 'confirmed' && allPrinted(o) ? { status: 'printing' } : o);
+}
+
+export interface OrderStep {
+	status: OrderStatus;
+	label: string;
+	at: 'done' | 'now' | 'next';
+}
+
+/**
+ * The steps an order goes through, and which it's at. Quote and Assembling
+ * are steps only while it's at them; a cancelled order has none.
+ */
+export function orderSteps(o: Pick<Order, 'status' | 'delivery_method'>): OrderStep[] {
+	if (o.status === 'cancelled') return [];
+	// How it leaves: where it is now, else how it's to be delivered.
+	const leaves: OrderStatus =
+		o.status === 'shipped' || o.status === 'pickup' || o.status === 'delivery'
+			? o.status
+			: o.delivery_method === 'ship'
+				? 'shipped'
+				: o.delivery_method;
+	const path: OrderStatus[] = [
+		...(o.status === 'quote' ? (['quote'] as const) : []),
+		'confirmed',
+		'printing',
+		...(o.status === 'assembling' ? (['assembling'] as const) : []),
+		'ready',
+		leaves,
+		'completed'
+	];
+	const now = path.indexOf(o.status);
+	return path.map((status, n) => ({
+		status,
+		label: statusOf(status).label,
+		at: n < now || o.status === 'completed' ? 'done' : n === now ? 'now' : 'next'
+	}));
+}
+
+/** The payments and refunds an invoice lists: those not voided. */
+export function paymentsOn(o: Pick<Order, 'payments'>): Order['payments'] {
+	return o.payments.filter((p) => !p.voided_at);
+}
+
 /** "#12". */
 export function orderName(o: Pick<Order, 'number'>): string {
 	return `#${o.number}`;
@@ -173,8 +243,42 @@ export function overdue(o: Pick<Order, 'due_date' | 'status'>, today = new Date(
 		!['confirmed', 'printing', 'assembling', 'ready', 'delivery'].includes(o.status)
 	)
 		return false;
-	const t = today.toISOString().slice(0, 10);
-	return o.due_date < t;
+	// Today on this browser's calendar: in UTC, late in the evening in
+	// the Americas is already tomorrow.
+	return o.due_date < localToday(today);
+}
+
+/** Whether something is still to pay on it after the date to pay it by. */
+export function paymentLate(
+	o: Pick<Order, 'payment_due_on' | 'balance' | 'status'>,
+	today = new Date()
+): boolean {
+	return (
+		!!o.payment_due_on &&
+		o.balance > 0 &&
+		o.status !== 'quote' &&
+		o.status !== 'cancelled' &&
+		o.payment_due_on < localToday(today)
+	);
+}
+
+/** Whether a quote is past the last day its prices hold. */
+export function quoteExpired(
+	o: Pick<Order, 'valid_until' | 'status'>,
+	today = new Date()
+): boolean {
+	return o.status === 'quote' && !!o.valid_until && o.valid_until < localToday(today);
+}
+
+/** Whether a quote's customer accepted it, and it's yours to confirm. */
+export function quoteAccepted(o: Pick<Order, 'quote_accepted_at' | 'status'>): boolean {
+	return o.status === 'quote' && !!o.quote_accepted_at;
+}
+
+/** What a deposit comes to on an order of `total`, before it's saved. */
+export function depositOn(d: NewOrder['deposit'], total: number): number {
+	const asked = d?.pct != null ? Math.round(total * d.pct) / 100 : (d?.fixed ?? 0);
+	return Math.max(0, Math.min(asked, total));
 }
 
 /** An empty order to fill in. */
@@ -182,6 +286,7 @@ export function blankOrder(currency: string): NewOrder {
 	return {
 		customer_id: null,
 		address_id: null,
+		billing_address_id: null,
 		status: 'quote',
 		source: '',
 		external_ref: '',
@@ -189,7 +294,11 @@ export function blankOrder(currency: string): NewOrder {
 		discount: 0,
 		shipping: 0,
 		tax: 0,
+		ordered_on: localToday(),
 		due_date: null,
+		payment_due_on: null,
+		valid_until: null,
+		deposit: null,
 		delivery_method: 'ship',
 		carrier: '',
 		tracking: '',
@@ -204,6 +313,7 @@ export function toDraft(o: Order): NewOrder {
 	return {
 		customer_id: o.customer_id,
 		address_id: o.address_id,
+		billing_address_id: o.billing_address_id ?? null,
 		status: o.status,
 		source: o.source ?? '',
 		external_ref: o.external_ref ?? '',
@@ -211,24 +321,77 @@ export function toDraft(o: Order): NewOrder {
 		discount: o.discount,
 		shipping: o.shipping,
 		tax: o.tax,
+		tax_details: taxChoiceOf(o),
+		ordered_on: o.ordered_on,
 		due_date: o.due_date,
+		payment_due_on: o.payment_due_on ?? null,
+		valid_until: o.valid_until ?? null,
+		deposit: !o.deposit
+			? null
+			: o.deposit.pct != null
+				? { pct: o.deposit.pct }
+				: { fixed: o.deposit.fixed },
 		delivery_method: o.delivery_method,
 		carrier: o.carrier ?? '',
 		tracking: o.tracking ?? '',
 		notes: o.notes ?? '',
 		invoice_note: o.invoice_note ?? '',
+		// The order this was made from: a save is refused if it's changed since.
+		version: o.version,
 		items: o.items.map((i) => ({
 			id: i.id,
 			description: i.description,
+			sku: i.sku ?? '',
+			product_option_id: i.product_option_id ?? null,
 			model_id: i.model_id,
 			filament_id: i.filament_id,
 			quantity: i.quantity,
 			plates: i.plates,
 			unit_price: i.unit_price,
-			notes: i.notes ?? ''
+			notes: i.notes ?? '',
+			taxable: i.taxable
 		}))
 	};
 }
+
+/**
+ * How a saved order's form sets its tax: worked out again from the order's
+ * own copy of its rate, no tax for the reason it has, or (null) the typed
+ * amount, as before tax was turned on.
+ */
+export function taxChoiceOf(o: Pick<Order, 'tax_mode' | 'tax_details'>): TaxChoice | null {
+	if (o.tax_mode === 'rate') return { mode: 'rate' };
+	if (o.tax_mode === 'untaxed')
+		return {
+			mode: 'untaxed',
+			untaxed_reason: o.tax_details?.untaxed_reason ?? null,
+			untaxed_note: o.tax_details?.untaxed_note ?? null
+		};
+	return null;
+}
+
+/** Whether the form's tax is worked out on the server rather than typed. */
+export function taxWorkedOut(d: NewOrder): boolean {
+	const mode = d.tax_details?.mode;
+	return mode === 'rate' || mode === 'untaxed';
+}
+
+/** A rate as a list names it: "Austin, TX · 8.25%". */
+export function rateText(r: { name: string; total: number }): string {
+	return `${r.name} · ${+Number(r.total).toFixed(6)}%`;
+}
+
+/** Why an order has no tax, as the form offers them. */
+export const UNTAXED_REASONS: { value: UntaxedReason; label: string }[] = [
+	{ value: 'resale', label: 'Bought to resell' },
+	{ value: 'exempt_buyer', label: 'Charity, school or government' },
+	{ value: 'not_registered_there', label: "Sent where I'm not registered for tax" },
+	{ value: 'not_registered', label: "I'm not registered for tax" },
+	{ value: 'export', label: 'Export' },
+	{ value: 'eu_business', label: 'Business in another EU country' },
+	{ value: 'reverse_charge', label: 'Reverse charge' },
+	{ value: 'other', label: 'Other (say why)' }
+];
 
 /** The items' prices added up, then the discount, shipping and tax: as the server works it out. */
 export function totals(d: NewOrder): { subtotal: number; total: number } {
@@ -245,18 +408,27 @@ export function totals(d: NewOrder): { subtotal: number; total: number } {
 
 /** Whether the discount is more than the whole order, shipping and tax included: the server refuses it. */
 export function discountTooBig(d: NewOrder): boolean {
+	// Worked out, the tax isn't known here: the discount is at most the
+	// items and shipping.
+	if (taxWorkedOut(d)) return totals({ ...d, tax: 0 }).total < 0;
 	return totals(d).total < 0;
 }
 
 /** An address as it goes on a label: who it's for, the street, then town, region and code. */
 export function addressLines(
-	a: Pick<Address, 'recipient' | 'line1' | 'line2' | 'city' | 'region' | 'postal_code' | 'country'>,
+	a: Pick<
+		Address,
+		'recipient' | 'line1' | 'line2' | 'city' | 'region' | 'postal_code' | 'country'
+	> & {
+		country_code?: string | null;
+	},
 	name?: string | null
 ): string[] {
+	const country = a.country || (a.country_code ? countryName(a.country_code) : '');
 	const town = [a.city, [a.region, a.postal_code].filter(Boolean).join(' ')]
 		.filter(Boolean)
 		.join(', ');
-	return [a.recipient || name || '', a.line1, a.line2 ?? '', town, a.country ?? ''].filter(
+	return [a.recipient || name || '', a.line1, a.line2 ?? '', town, country].filter(
 		(l) => l.trim() !== ''
 	);
 }
@@ -271,14 +443,9 @@ export function blankAddress(): NewAddress {
 		city: '',
 		region: '',
 		postal_code: '',
-		country: ''
+		country: '',
+		country_code: ''
 	};
-}
-
-/** Today as "2026-12-10", in this browser's time zone. */
-export function localToday(now = new Date()): string {
-	const p = (n: number) => String(n).padStart(2, '0');
-	return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
 }
 
 /** What paying `amount` this way adds, to the cent; 0 without a surcharge. */
@@ -302,6 +469,29 @@ export function surchargeText(
 	return parts.length ? `${parts.join(' + ')} surcharge` : '';
 }
 
+/** What being paid this way costs the seller, as "2.9% + $0.30 fee". */
+export function feeText(m: Pick<PaymentMethod, 'fee_pct' | 'fee_flat'>, currency: string): string {
+	const parts: string[] = [];
+	if (Number(m.fee_pct)) parts.push(`${Number(m.fee_pct)}%`);
+	if (Number(m.fee_flat)) parts.push(money(Number(m.fee_flat), currency));
+	return parts.length ? `${parts.join(' + ')} fee` : '';
+}
+
+/** The fee the server gives a payment made by the method of this name, or
+ * null when it has none. */
+export function usualFee(methods: PaymentMethod[], name: string, amount: number): number | null {
+	const n = name.trim().toLowerCase();
+	const m = methods.find((x) => x.name.toLowerCase() === n);
+	if (!m || !(amount > 0)) return null;
+	const fee = (amount * (Number(m.fee_pct) || 0)) / 100 + (Number(m.fee_flat) || 0);
+	return Math.min(amount, Math.round(fee * 100 + 1e-7) / 100) || null;
+}
+
+/** A number typed in a form, or null when it's empty. */
+export function typedNumber(v: number | string | null | undefined): number | null {
+	return v === '' || v === null || v === undefined ? null : Number(v);
+}
+
 /**
  * What an item is called, for counting alike items together: lower case,
  * single spaces, and the last word without a plural "s", so "Dice towers"
@@ -318,22 +508,6 @@ export function itemKey(description: string): string {
 				? last.slice(0, -1)
 				: last;
 	return [...words, one].join(' ');
-}
-
-/** Items sold before, newest first, once each: for suggestions on a new item. */
-export function pastItems(orders: Order[]): { description: string; unit_price: number }[] {
-	const seen = new Set<string>();
-	const out: { description: string; unit_price: number }[] = [];
-	const newest = [...orders].sort((a, b) => b.created_at.localeCompare(a.created_at));
-	for (const o of newest) {
-		for (const i of o.items) {
-			const k = itemKey(i.description);
-			if (!k || seen.has(k)) continue;
-			seen.add(k);
-			out.push({ description: i.description.trim(), unit_price: i.unit_price });
-		}
-	}
-	return out;
 }
 
 /**

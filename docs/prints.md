@@ -37,6 +37,41 @@ Select **Prints** in the bar at the top to see them.
 
 ![The Prints page: Queue at the top, each print folded to one line with its colors, date, printer, time, grams, cost and order, one marked Mixed lots, a slice waiting to be printed, and one print open with its spool](images/prints.png)
 
+### 🔎 Finding printers
+
+You don't have to look up a printer's address. On **Printers and equipment**, choose **View details** on the printer's card, then **+ Connect this printer**. The form starts with **Find printers**.
+
+![The connection form with Find printers and Scan an address range above a list of four printers found: three with a Use this printer button and one marked Already added](images/find-printers.png)
+
+**Find printers** listens on your network for 6 seconds, then lists the printers it heard:
+
+- **Bambu Lab** printers announce themselves every few seconds, on UDP ports 2021 and 1990, with their address, name, model and serial number.
+- **Klipper, OctoPrint and Prusa** printers answer over mDNS: Moonraker when `moonraker.conf` has a `[zeroconf]` section, OctoPrint through its bundled Discovery plugin, and PrusaLink in the printer's own firmware.
+
+**Use this printer** fills in the kind of printer, its address and, for a Bambu Lab printer, its serial number. That is all it does. You still enter the access code, password or API key, and nothing is saved until you choose **Connect**. A printer you already connected shows **Already added**.
+
+Once you have a [Rollcall Connector](#-printers-through-a-rollcall-connector), **Find printers** also lists the printers on the list of each Rollcall Connector that is connected, after the ones Rollcall hears itself, each with its Rollcall Connector's name. **Use this printer** then fills in the Rollcall Connector too. A Rollcall Connector that shows no printers is named with what to do: start it when it isn't connected, or add printers to its list when that is empty.
+
+When a printer isn't listed, choose **Scan an address range** and enter the addresses to try:
+
+- a network, as `192.168.1.0/24`. A `/24` is the largest, and scans 254 addresses.
+- a first and a last address in the same `/24`, as `192.168.1.20-192.168.1.40`.
+- one address, as `192.168.1.50`.
+
+Rollcall asks each address what it is on the printer ports only (8883 and 990 for Bambu Lab, 7125, 80 and 5000), 64 checks at a time (one check is one port of one address), and stops after 20 seconds at most with what it found by then.
+
+Things to know:
+
+- Admins can look for printers. Members can while an admin has [local network addresses](accounts.md#-accounts-and-signing-in) on for everyone, the same rule as for typing in a printer's address; a Member who can't sees why in place of the button. View-only accounts and API tokens that only read can't.
+- Only addresses on a home or office network count: `10.x.x.x`, `172.16.x.x` to `172.31.x.x` and `192.168.x.x`. A printer at any other address isn't listed (when a Bambu Lab printer announces one, Rollcall uses the address the announcement came from instead), and a range outside them is refused before anything is sent.
+- Rollcall in Docker on the default bridge network hears no announcements, so **Find printers** lists nothing there. Scan an address range, or [run the container on the host's network](docker.md#-finding-printers-from-a-container).
+- Rollcall looks once at a time. A second search while one runs is told to try again in a few seconds.
+- A Klipper printer whose Moonraker asks for sign-in may not be recognized by a scan. **Find printers** still lists it when Moonraker announces itself.
+- Rollcall talks to Klipper, OctoPrint and Prusa printers over plain HTTP only. One that announces itself on port 443, as OctoPrint behind an HTTPS proxy does, is listed as `address:443`, and Rollcall can't connect to it there. Type the address and port where it answers over plain HTTP instead, such as `192.168.1.80:5000`.
+- Nothing on the network proves which device is the printer, so one serial number at two addresses shows as two entries. Pick the address you know.
+- A found printer is only an address to fill in. Rollcall connects when you save the form, with the code, password or key you enter.
+- [A hosted Rollcall](configuration.md#-a-hosted-rollcall) doesn't look for printers and doesn't connect to them itself, since its server isn't on your network. Once it has a [Rollcall Connector](#-printers-through-a-rollcall-connector), **Find printers** there shows the Rollcall Connectors' lists, and nothing is scanned. While it has none, the connection form isn't shown, and the printer's card says where an admin adds a Rollcall Connector.
+
 ### 🔌 Straight from a Bambu Lab printer
 
 Rollcall follows the printer the way Bambu Studio does on your network: over the printer's local MQTT connection, with its LAN access code. When a print ends, Rollcall tries to download the print's file from the printer to read how many grams of each filament it used. A print you stop or that fails partway takes its share: one stopped at 40% takes 40% of its filament.
@@ -48,7 +83,7 @@ When the printer doesn't share the file, the slice from the slicer script gives 
 **Set up the [slicer script](#set-up-the-slicer-script-once) too.** Most Bambu Lab printers don't share the print's file: one printing from internal storage (such as the X2D and P3C) never does, and neither does a print started from MakerWorld or the printer's screen. Without the script, those prints are logged with no grams, and you enter them by hand. With it, the slice the script sent waits until the printer reports the print, and then takes its grams.
 
 1. On the printer's screen, find its **IP address** and **access code** in the network (WLAN) settings, and its **serial number** in the device settings.
-2. On **Printers and equipment**, add the printer, select it, and choose **+ Connect this printer**. Pick **Bambu Lab**, enter the three and choose **Connect**. The card shows when it's connected and what the printer is doing.
+2. On **Printers and equipment**, add the printer, choose **View details** on its card, then **+ Connect this printer**. Pick **Bambu Lab**, enter the three and choose **Connect**. [Find printers](#-finding-printers) can fill in the address and serial number for you. The card shows when it's connected and what the printer is doing.
 3. Under **Spools in the printer**, pick the spool in each AMS slot and the external spool holder. Change it when you swap a spool.
 
 Bambu Lab spools have an RFID tag that the AMS reads, and Rollcall uses it so you pick each one only once. A slot with a tag shows **RFID: pick once**. When you pick the spool for it, Rollcall links the tag to that spool (**Matched by RFID**). From then on, loading that spool into any AMS slot, on any of your printers, puts it there by itself:
@@ -79,10 +114,43 @@ Things to know:
 
 - Rollcall must be on the same network as the printer, and reach it on ports 8883 (MQTT) and 990 (FTPS). In Docker, the default bridge network can reach your LAN.
 - Bambu Lab limits third-party access on newer firmware. If Rollcall can't connect, turn on **LAN Only** mode and **Developer Mode** on the printer. Developer Mode disconnects the printer from Bambu's cloud, so Bambu Handy and cloud printing stop working.
-- The connection is encrypted, but Rollcall doesn't check the printer's certificate, which Bambu Lab signs itself. The access code keeps others out.
+- The connection is encrypted. Rollcall remembers the printer's certificate key the first time it connects, as it comes, and from then on refuses a printer that shows another key. So set the printer up on a network you trust: see [Bambu Lab certificates](#-bambu-lab-certificates).
 - Rollcall only logs a print it saw start. If Rollcall restarts during a print, it still logs it when the print ends.
 - The access code is one of Rollcall's [saved passwords and tokens](configuration.md#-saved-passwords-and-tokens): kept encrypted, and in backups that way, so a restore on a server with the same key brings it back. Without that key, or with encryption turned off, enter it again after restoring. Enter it again too when you change the printer's address: a saved code is never sent to a new address.
 - The script and the connection work together: the script's slice waits, and the printer's report prints it (or replaces it, when the printer shared its own file), so nothing is logged twice. Only a script line with `--printed` logs the print at once, and then the printer logs it again; leave `--printed` out for a connected printer.
+
+### 🔐 Bambu Lab certificates
+
+A Bambu Lab printer shows a certificate when Rollcall connects, which holds the printer's public key, and it proves that it has the private half of that key. Rollcall remembers the key the first time it connects, once the printer has proved it holds it. Every time after, on both the MQTT port (8883) and the file server (990), Rollcall checks that the printer still has the same key. It does so while the encrypted connection is being set up, before it sends the serial number or the access code. From then on, a device that shows another key gets neither.
+
+The first connection is trusted as it comes. Rollcall can't tell then whether the device is your printer: it remembers the key of the one that answers at the address you entered, and sends it the access code. So set up a printer on a network you trust. To be sure, [compare the key yourself](#compare-the-key-with-the-printer).
+
+The same goes for a printer you connected before this version: Rollcall remembers its key the next time it connects, as it comes. There is nothing to set up, but let that first connection happen on a network you trust.
+
+When the printer shows a different key, Rollcall stops following it. On **Printers and equipment**, the printer's connection then says **The printer's certificate has changed**, with the first characters of the key Rollcall trusts (**Trusted key**) and of the one the printer shows now (**New key**), and the **Trust the new certificate** button. If only the file server shows another key, the print is still logged, but its file isn't read, so it waits for its grams as when the printer doesn't share the file. The printer's connection says so.
+
+- Trust the new key when you know why it changed. A printer may show a new key after a reset to factory settings or a swap of its mainboard. Choose **Trust the new certificate**, then **Yes, trust it**. Rollcall trusts the key shown there and no other. If the printer shows yet another key in the meantime, Rollcall asks you to look again.
+- Don't trust it when nothing changed on the printer. Another device on your network may be answering at the printer's address, to read the access code. Check that the address is still the printer's (its screen shows it), and look at what else is on the network. Rollcall keeps refusing the new key until you trust it, and sends it no access code.
+- When you replaced the printer with another one, trusting isn't enough: the new printer has its own serial number and access code. Enter those in the connection, and Rollcall remembers the new printer's key on the next connection.
+
+The printer's owner can trust a new key, and so can an admin through the [API](api.md). A view-only account can't, and neither can a read-only API token.
+
+#### Compare the key with the printer
+
+The key Rollcall shows, as in **Certificate key: 3fa9 c21e 80b4 7d56…**, is the first 16 characters of the SHA-256 hash of the printer's public key, in groups of four. A hash is a short fingerprint of the key: two different keys don't give the same one. To read the key from the printer yourself, run this with the printer's address, in a terminal on Linux or macOS, or in Git Bash on Windows. Don't run it in PowerShell or the Windows command prompt: it fails there, or prints a wrong hash.
+
+```text
+openssl s_client -connect 192.168.1.50:8883 </dev/null 2>/dev/null | openssl x509 -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256
+```
+
+It prints a label that ends in `=` and then the hash, without spaces, as in `SHA2-256(stdin)= 3fa9c21e80b47d56…`. The label differs between versions of OpenSSL, so go by the hash after the `=`: compare its first 16 characters with the key Rollcall shows. To compare the whole key, read it from the [API](api.md): `GET /api/printer-connections` gives all 64 characters, as `certificate` for the key Rollcall trusts and `new_certificate` for one it refused. Run the command from a computer on the same network as the printer, at a time you trust that network.
+
+Things to know:
+
+- Rollcall forgets the key when you change the printer's kind, address or serial number. The next connection is a first one again: Rollcall remembers the key of whatever answers, with no warning. Changing only the access code keeps the key.
+- Rollcall remembers the key, not the whole certificate. A printer that renews its certificate and keeps its key goes on as before.
+- The key is kept in backups, and so is a new key Rollcall refused that you hadn't trusted yet. A restore brings back the keys as the backup had them. So a printer that was reset since the backup, and whose new key you trusted, shows as changed again: trust its key again. Restoring a backup made before this version forgets the keys, and Rollcall remembers them again on the next connection, as it does the first time.
+- Only Bambu Lab connections are checked this way. Klipper, Prusa and OctoPrint connections are not.
 
 ### 🔌 Straight from a Klipper printer
 
@@ -92,8 +160,8 @@ When the G-code defines its objects (OrcaSlicer, PrusaSlicer and SuperSlicer do 
 
 This connection has been tested against a simulated printer but not yet on a real one. If a print isn't logged or its grams look wrong, please [open an issue](https://github.com/tronyx/rollcall/issues) with what the printer's card and the log say.
 
-1. On **Printers and equipment**, add the printer, select it, and choose **+ Connect this printer**.
-2. Pick **Klipper (Moonraker), Snapmaker U1** and enter the address you open Mainsail or Fluidd at, like `192.168.1.60` or `voron.local`. Rollcall uses Moonraker's port, 7125, unless you add another: `voron.local:80` goes through Mainsail's or Fluidd's web server instead.
+1. On **Printers and equipment**, add the printer, choose **View details** on its card, then **+ Connect this printer**.
+2. Pick **Klipper (Moonraker), Snapmaker U1** and enter the address you open Mainsail or Fluidd at, like `192.168.1.60` or `voron.local`. [Find printers](#-finding-printers) can fill in the address for you. Rollcall uses Moonraker's port, 7125, unless you add another: `voron.local:80` goes through Mainsail's or Fluidd's web server instead.
 3. If Moonraker asks for an API key, copy it from the Mainsail or Fluidd settings (or open `http://<printer>:7125/access/api_key` from a trusted computer). Leave it empty if Rollcall's address is in `trusted_clients` under `[authorization]` in `moonraker.conf`. Choose **Connect**.
 4. Under **Spools in the printer**, pick the spool on each tool. A printer with one extruder has one, **Extruder**. With a toolchanger or a filament changer, slicer filament 1 is tool T0, filament 2 is T1, and so on, as the `T` commands number them.
 
@@ -139,8 +207,8 @@ This is meant for the MK4, MK3.9, CORE One, XL and MINI with PrusaLink turned on
 This connection has been tested against a simulated printer but not yet on a real one. If a print isn't logged or its grams look wrong, please [open an issue](https://github.com/tronyx/rollcall/issues) with what the printer's card and the log say.
 
 1. On the printer, open **Settings › Network › PrusaLink**, turn it on, and note the **IP address**, the **user name** (usually `maker`) and the **password**.
-2. On **Printers and equipment**, add the printer, select it, and choose **+ Connect this printer**.
-3. Pick **Prusa (PrusaLink)**, enter the three and choose **Connect**. For an older PrusaLink that uses an API key, leave the user name empty and enter the key as the password.
+2. On **Printers and equipment**, add the printer, choose **View details** on its card, then **+ Connect this printer**.
+3. Pick **Prusa (PrusaLink)**, enter the three and choose **Connect**. For an older PrusaLink that uses an API key, leave the user name empty and enter the key as the password. [Find printers](#-finding-printers) can fill in the address for you.
 4. Under **Spools in the printer**, pick the spool on each tool. A printer with one extruder has one, **Extruder**. With an MMU or on an XL, slicer filament 1 is tool T0, filament 2 is T1, and so on.
 
 Things to know:
@@ -149,6 +217,9 @@ Things to know:
 - PrusaLink signs in with HTTP Digest over plain HTTP, as the printer's own web page does. Keep the printer on a network you trust.
 - The password is one of Rollcall's [saved passwords and tokens](configuration.md#-saved-passwords-and-tokens): kept encrypted, and in backups that way, so a restore on a server with the same key brings it back. Without that key, or with encryption turned off, enter it again after restoring.
 - With the slicer script set up too, leave `--printed` out of its line, or the print is logged twice.
+- A link the printer hands Rollcall, such as the one to a print's file, must be at the printer's saved address. Rollcall doesn't follow one that leads somewhere else, so a printer can't send its password or API key to another address.
+- When the printer answers with a redirect, Rollcall follows it only on the same host, such as from `http` to `https` or to another port. A redirect to another host is not followed: save the address the printer really is at. The same goes for Klipper and OctoPrint printers.
+- A known limit: a printer that signs in with a user name and password, behind a redirect to another port or to `https`, reads as a wrong password, because the sign-in doesn't go along with the redirect. Save the address and port the printer answers at without a redirect.
 
 ### 🔌 Straight from OctoPrint
 
@@ -157,8 +228,8 @@ Rollcall follows any printer run by OctoPrint. It checks OctoPrint every few sec
 This connection has been tested against a simulated printer but not yet on a real one. If a print isn't logged or its grams look wrong, please [open an issue](https://github.com/tronyx/rollcall/issues) with what the printer's card and the log say.
 
 1. In OctoPrint, open **Settings › Application Keys**, enter a name such as `Rollcall` and choose **Generate**. Copy the key.
-2. On **Printers and equipment**, add the printer, select it, and choose **+ Connect this printer**.
-3. Pick **OctoPrint**, enter the address you open OctoPrint at and the key, and choose **Connect**. Add the port when it isn't 80: OctoPi answers on 80, and OctoPrint started by itself listens on 5000, as in `192.168.1.80:5000`.
+2. On **Printers and equipment**, add the printer, choose **View details** on its card, then **+ Connect this printer**.
+3. Pick **OctoPrint**, enter the address you open OctoPrint at and the key, and choose **Connect**. Add the port when it isn't 80: OctoPi answers on 80, and OctoPrint started by itself listens on 5000, as in `192.168.1.80:5000`. [Find printers](#-finding-printers) can fill in the address for you.
 4. Under **Spools in the printer**, pick the spool on each tool. A printer with one extruder has one, **Extruder**. With more, slicer filament 1 is tool T0, filament 2 is T1, and so on.
 
 Things to know:
@@ -169,6 +240,47 @@ Things to know:
 - Rollcall reads OctoPrint's job and printer state, and nothing else. It never starts, pauses or stops a print.
 - The key is one of Rollcall's [saved passwords and tokens](configuration.md#-saved-passwords-and-tokens): kept encrypted, and in backups that way, so a restore on a server with the same key brings it back. Without that key, or with encryption turned off, enter it again after restoring. Enter it again too when you change the address.
 - With the slicer script set up too, leave `--printed` out of its line, or the print is logged twice.
+
+### 🏠 Printers through a Rollcall Connector
+
+A Rollcall Connector is a small program on your own network. It connects out to Rollcall and keeps that connection open, and Rollcall reaches the printers on that network through it. That is how a Rollcall that isn't on the printers' network follows them: [a hosted Rollcall](configuration.md#-a-hosted-rollcall), or your own server in another place. Rollcall Connectors belong to the whole Rollcall, not to one account.
+
+[Rollcall Connector](connector.md) runs on a computer on the printers' network, in Docker or as an app for Windows. That page has how to run it, pair it and approve its printers.
+
+To pair a Rollcall Connector, as an admin:
+
+1. Open **Settings › Apps and printers**. Under **Rollcall Connectors**, enter a name, such as where it runs, and choose **Add a Rollcall Connector**.
+2. Rollcall shows **Rollcall's address** and a **Pairing code**. Enter both in the Rollcall Connector program. The code works once, for 10 minutes, and isn't shown again. When it runs out, add the Rollcall Connector again for a new one.
+3. The Rollcall Connector trades the code for a key of its own and connects with it. The list shows the Rollcall Connector as **Connected**, with what it runs on, its version and when it was last seen.
+
+Each Rollcall Connector keeps its own list of the printers it serves: the kind of each printer, its address and its ports. You keep that list on the Rollcall Connector. Rollcall reads it and can't add to it or change it.
+
+What Rollcall asks of a Rollcall Connector, and what it can't:
+
+- Rollcall asks a Rollcall Connector to open a connection to a port of an address on its list, and nothing else. It can't ask a Rollcall Connector to scan your network, or to reach any other device. The Rollcall Connector checks every request against its list too.
+- A Bambu Lab printer sends a print's file over a second connection, on a port the printer picks. For that, a Rollcall Connector also connects to ports from 1024 up on the address of a Bambu Lab printer on its list, and only while the connection to that printer's file server (port 990) is open through the same Rollcall Connector: at most two at a time for each such connection, and only within 30 seconds of it opening or of the last one ending.
+- A connection through a Rollcall Connector is never made another way. While the Rollcall Connector isn't connected, or refuses, the printer waits and its card says why; Rollcall doesn't try the printer directly. It is followed again as soon as the Rollcall Connector is back.
+- Rollcall follows no redirect from a printer through a Rollcall Connector. Put the address and port the printer really answers at on the Rollcall Connector's list.
+- One Rollcall Connector carries at most 32 open connections, for all its printers together. A Bambu Lab printer holds one, and two more while a print's file is read. A Klipper printer holds up to two, and a Prusa or OctoPrint printer one at a time.
+- A Rollcall Connector's key opens its own connection to Rollcall and nothing else. It isn't an API token, and Rollcall keeps only its SHA-256.
+
+To connect a printer through a Rollcall Connector, open its connection form. Once there is a Rollcall Connector, the form has a **Connect through** choice: **Directly**, or one of your Rollcall Connectors. With a Rollcall Connector, the kind of printer and its address come from its list, so you choose the printer with [Find printers](#-finding-printers) instead of typing an address. You still enter the access code, password or API key. An address from a Rollcall Connector's list is never used for a direct connection: with **Directly** the address is the one you type. Moving a printer from one Rollcall Connector to another keeps its saved access code, password or API key. Moving it between a Rollcall Connector and **Directly** forgets them, because the same address can be a different device on the other network, so enter it again. Either way, a Bambu Lab printer keeps its [certificate key](#-bambu-lab-certificates).
+
+Who may use Rollcall Connectors:
+
+- Admins add, rename and remove Rollcall Connectors.
+- Admins connect printers through a Rollcall Connector. Members do too on a hosted Rollcall. On your own server, Members do while an admin has [local network addresses](accounts.md#-accounts-and-signing-in) on for everyone, since a Rollcall Connector reaches addresses on a local network. These accounts also see the list of Rollcall Connectors.
+- A view-only account never uses a Rollcall Connector, and isn't shown them.
+- When an account may no longer use a Rollcall Connector, because the setting was turned off or its role changed, its printers that connect through one stop being followed and say so on their cards. A member can still turn such a connection off; turning it on again, or changing it, needs the right. A view-only account changes nothing, and its printers wait until an admin changes its role.
+
+When an admin removes a Rollcall Connector, Rollcall asks first: "Remove this Rollcall Connector? Printers that connect through it are turned off until you choose another way to reach them." The Rollcall Connector's key stops working and its connection is closed at once. Every printer connection that went through it is turned off, and none goes on to connect another way. Such a printer's card says "The Rollcall Connector this printer connected through was removed. Edit the connection to choose how Rollcall reaches the printer.", and its form opens with nothing chosen and asks "How should Rollcall reach this printer?". The form opens with **Connected** as it was before the Rollcall Connector was removed: choose another Rollcall Connector, or **Directly**, and save. Rollcall doesn't turn the connection on before that.
+
+Things to know:
+
+- A Rollcall Connector has one connection to Rollcall: a second one with the same key takes the place of the first. If someone else may have a Rollcall Connector's key, remove it and add it again, which ends the old key.
+- Backups hold the Rollcall Connectors, with the SHA-256 of each key and not the key. After a restore, a Rollcall Connector the backup has connects again by itself. Pairing codes aren't in a backup.
+- Behind a reverse proxy, the proxy has to pass WebSocket upgrades on for `/api/connector/tunnel`: see [reverse proxy](reverse-proxy.md#-what-rollcall-needs-from-the-proxy).
+- What a printer's card says while its Rollcall Connector can't be used is under [a printer that connects through a Rollcall Connector](troubleshooting.md#-a-printer-that-connects-through-a-rollcall-connector-wont-connect).
 
 ### Set up the slicer script once
 
@@ -215,6 +327,7 @@ Untick the box for a one-off, such as a spool you're trying once, so the next pr
 - A print keeps what it used as it was when the filament was taken: which filament (brand, material and color) and what those grams cost at the spool's price then. Changing the spool's price later, renaming the filament or deleting the spool doesn't change a print you already logged; a print whose spool is gone still shows what it was taken from and what it cost. **Undo** clears what was kept, and taking the filament again records it afresh. One thing is filled in later: a print taken from a spool that had no price gets its cost the first time you give that spool a price, and keeps it from then on.
 - Each print folds to one line: its colors, when it printed, the printer, how long it took, the grams, what it cost and its order. Select its name to open it. A print that needs you, because it isn't printed yet or a filament needs a spool, starts open. **Expand all** and **Collapse all** are next to the project list.
 - The Prints page shows the newest 50 prints and loads more as you reach the end of the list, or when you select **Load more**. **Needs a spool** finds every waiting print, however old.
+- **Every printer** next to the project list picks one or more printers, and the list shows only the prints done on them. **No printer** finds the prints logged by hand, added from a G-code file without a printer, or done on a printer you've since removed. It works with **Needs a spool** and the project list, and the count and **Load more** go by it. The printers picked stay in the page's address, so a reload or a bookmark keeps them.
 
 ![A print opened on the Prints page, taken from two Black spools of different lots: a warning names the filament and its lots B2408-11 and B2410-03 and says the color may differ](images/mixed-lots.png)
 
@@ -222,7 +335,7 @@ Untick the box for a one-off, such as a spool you're trying once, so the next pr
 
 Under each print, pick a project for it, or **+ New project…** to start one. Pick a project next to **All** and **Needs a spool** to see only its prints, with what they took and cost; **Rename**, **Archive** and **Delete…** are there too. Deleting a project keeps its prints. Archived projects drop out of the list under each print.
 
-With [Orders](orders.md) on, each print also has an order menu that lists the items of your open orders: confirmed, printing, assembling and ready ones, and ones waiting for pickup or delivery. Pick one to count the print toward it as one piece (the order page changes how many), and **View order** opens it. **Not for an order** stops counting it.
+With [Orders](orders.md) on, each print also has an order menu that lists the items of your open orders: confirmed, printing, assembling and ready ones, and ones waiting for pickup or delivery. Pick one to count the print toward it as one piece (the order page changes how many), and **View order** opens it. **Not for an order** stops counting it. When a finished print looks made for your open orders, Rollcall [offers to count it](orders.md#-whats-printed).
 
 ### 🧩 Pieces on the plate
 
@@ -240,15 +353,15 @@ Rollcall finds the objects on the plate, less any you skipped, from a Bambu Lab 
 
 ### 📋 The print queue
 
-**Queue** at the top of the Prints page lists what to print next, in your order. Add a model there, with how many copies, which plate of its 3MF (or all of them), a printer if it matters, and a note, or with **Add to queue** on the model's page, which adds one copy of every plate. **↑ Up** and **↓ Down** change the order; **Change** and **Remove** do what they say.
+**Queue** at the top of the Prints page lists what to print next, in your order. Add a model there, with how many copies, which plate of its 3MF (or all of them), a printer if it matters, and a note, or with **Add to queue** on the model's page, which adds one copy of every plate. **Pieces a copy**, under **Change**, is how many pieces one copy makes, such as 14 clips on a plate. A new entry takes it from the model's latest print with its pieces set, or 1. **↑ Up** and **↓ Down** change the order; **Change** and **Remove** do what they say.
 
-![The print queue: two entries with their plate, printer, time and filament, one with 2 of 4 done and spools that cover it, one short of filament, and an order's item to queue under For your orders](images/print-queue.png)
+![The print queue: an entry for two orders of a dice tower that spools cover, one short of filament with a note, and two orders of cable clips to queue together under For your orders](images/print-queue.png)
 
 Each print of the model ticks off a copy of the top entry for it that was queued before the print finished, as long as the print didn't fail. Prints are tied to a model by name, as on the model's page. Copies printed before you queued it, or without Rollcall seeing them, go in **Done by hand** under **Change**. **Clear 2 done** (with how many) takes finished entries off.
 
 When the model has a sliced 3MF, each entry shows the filament its remaining copies take, from the slicer's grams, and whether your spools cover it: **Spools cover it**, or **Short of filament** with how many grams short. Spools count when they're of the same material and color family and not empty or archived. Entries higher up take their filament first, so a short entry lower down shows what runs out. The page also adds up the slicer's time estimates for everything left.
 
-With [Orders](orders.md) on, **For your orders** lists open order items of a model that still need pieces and aren't queued; **Queue 3** (with the pieces left) adds them.
+With [Orders](orders.md) on, **For your orders** lists the open order items that still need pieces, by model. **Queue all 8 together** makes one entry for every order of a model, so one run serves them all. **Queue 3** (with the pieces left) makes one for a single item. The copies are worked out from **Pieces a copy**, and an item printed on several plates gets an entry for each plate. Each entry lists the orders it's for and how many pieces each one gets. Pieces already on the queue aren't offered again: an entry for an order covers that order, and an entry for no order covers its model's oldest orders first.
 
 ### ⚡ Power costs
 

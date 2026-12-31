@@ -238,7 +238,7 @@ impl ScraperService {
     pub async fn parse(&self, raw_url: &str, materials: &[String]) -> AppResult<ParseResult> {
         let url = Url::parse(raw_url.trim())
             .map_err(|_| AppError::BadRequest("that doesn't look like a valid URL".into()))?;
-        let target = fetch::validate_target(&url, self.cfg.allow_private_hosts)
+        let target = fetch::validate_target(&url, self.cfg.allows_private_hosts())
             .await
             .map_err(|e| AppError::BadRequest(e.to_string()))?;
 
@@ -453,7 +453,12 @@ impl ScraperService {
                         }
                         Err(e) => {
                             tracing::warn!(error = %format!("{e:#}"), "filling in a label's text failed");
-                            warnings.push(format!("The AI model couldn't fill in the rest: {e:#}"));
+                            warnings.push(if crate::net::is_hosted_refusal(e.as_ref()) {
+                                // The model wasn't asked: its address was refused.
+                                crate::net::HOSTED_ONLY.into()
+                            } else {
+                                format!("The AI model couldn't fill in the rest: {e:#}")
+                            });
                         }
                     }
                 }
@@ -462,6 +467,11 @@ impl ScraperService {
             (_, Some(ai)) => {
                 let read = ai.read_label(&photos, materials).await.map_err(|e| {
                     tracing::warn!(error = %format!("{e:#}"), "reading a label failed");
+                    // The model wasn't asked: a hosted Rollcall refused its
+                    // address, and says only that.
+                    if crate::net::is_hosted_refusal(e.as_ref()) {
+                        return AppError::Unavailable(crate::net::HOSTED_ONLY.into());
+                    }
                     let mut msg = match &*ai {
                         Ai::Claude(_) => format!("Claude couldn't read the photos: {e:#}"),
                         Ai::Local(_) => format!(

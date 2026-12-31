@@ -4,8 +4,12 @@
 //! where it can, which lets a Klipper macro tell it which spool is on a tool
 //! (see [`SET_SPOOL`]).
 
-use super::ws::{Incoming, OpenError, Socket};
-use crate::{logging::mask, net::Reach};
+use super::{
+    dial::Dial,
+    moonraker::Klipper,
+    ws::{Incoming, OpenError, Socket},
+};
+use crate::logging::mask;
 use serde_json::{Value, json};
 use std::{collections::VecDeque, time::Duration};
 
@@ -55,6 +59,31 @@ fn notice(v: &Value) -> Notice {
     }
 }
 
+/// What to ask for: the print's state as it changes, with the objects in its
+/// file and those excluded, the heaters and the speed the printer has, and
+/// on a Snapmaker U1 its toolheads' filament too.
+fn subscription(klipper: &Klipper) -> Value {
+    let mut objects = json!({ "objects": {
+        "print_stats": null,
+        "virtual_sdcard": null,
+        "exclude_object": ["objects", "excluded_objects"],
+    } });
+    for (name, fields) in klipper.telemetry_objects() {
+        objects["objects"][name] = json!(fields);
+    }
+    if klipper.snapmaker {
+        objects["objects"]["print_task_config"] = json!([
+            "filament_type",
+            "filament_vendor",
+            "filament_sub_type",
+            "filament_color_rgba",
+            "filament_exist"
+        ]);
+        objects["objects"]["filament_detect"] = json!(["info"]);
+    }
+    objects
+}
+
 /// An open socket to one Moonraker.
 pub struct Feed {
     socket: Socket,
@@ -68,7 +97,7 @@ pub struct Feed {
 impl Feed {
     /// Opens the socket of the Moonraker at `base` (`http://host:port`),
     /// with a oneshot token when it wants a key, and says who's calling.
-    pub async fn open(reach: Reach, base: &str, token: Option<&str>) -> Result<Self, String> {
+    pub async fn open(dial: &Dial, base: &str, token: Option<&str>) -> Result<Self, String> {
         let url = url::Url::parse(base).map_err(|e| e.to_string())?;
         let host = url.host_str().ok_or("no host in the address")?;
         let port = url.port_or_known_default().unwrap_or(80);
@@ -79,7 +108,7 @@ impl Feed {
             ),
             None => "/websocket".to_string(),
         };
-        let socket = Socket::open(reach, host, port, &path)
+        let socket = Socket::open(dial, host, port, &path)
             .await
             .map_err(|e| match e {
                 OpenError::Refused(status) => {
@@ -176,26 +205,10 @@ impl Feed {
 
     /// Asks to be told when the print's state changes, and returns the
     /// state as it is now. Klipper forgets this when it restarts.
-    /// Asks for the print's state as it changes, with the objects in its
-    /// file and those excluded, and on a Snapmaker U1 (`snapmaker`) for its
-    /// toolheads' filament too.
-    pub async fn subscribe(&mut self, snapmaker: bool) -> Result<Value, String> {
-        let mut objects = json!({ "objects": {
-            "print_stats": null,
-            "virtual_sdcard": null,
-            "exclude_object": ["objects", "excluded_objects"],
-        } });
-        if snapmaker {
-            objects["objects"]["print_task_config"] = json!([
-                "filament_type",
-                "filament_vendor",
-                "filament_sub_type",
-                "filament_color_rgba",
-                "filament_exist"
-            ]);
-            objects["objects"]["filament_detect"] = json!(["info"]);
-        }
-        let result = self.call("printer.objects.subscribe", objects).await??;
+    pub async fn subscribe(&mut self, klipper: &Klipper) -> Result<Value, String> {
+        let result = self
+            .call("printer.objects.subscribe", subscription(klipper))
+            .await??;
         Ok(result.get("status").cloned().unwrap_or(Value::Null))
     }
 
@@ -223,6 +236,35 @@ impl Feed {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn subscribe_asks_for_heaters() {
+        let klipper = Klipper {
+            tools: 2,
+            extruders: 0b11,
+            bed: true,
+            toolhead: true,
+            gcode_move: true,
+            chamber: Some("heater_generic chamber"),
+            ..Default::default()
+        };
+        let o = &subscription(&klipper)["objects"];
+        for name in [
+            "extruder",
+            "extruder1",
+            "heater_bed",
+            "heater_generic chamber",
+        ] {
+            assert_eq!(o[name], json!(["temperature", "target"]), "{name}");
+        }
+        assert_eq!(o["toolhead"], json!(["extruder"]));
+        assert_eq!(o["gcode_move"], json!(["speed_factor"]));
+        assert!(o["print_stats"].is_null() && o.get("print_stats").is_some());
+        // Only what Klipper lists.
+        let o = &subscription(&Klipper::default())["objects"];
+        assert!(o.get("extruder").is_none() && o.get("heater_bed").is_none());
+        assert!(o.get("print_task_config").is_none());
+    }
 
     #[test]
     fn notices_are_told_apart() {

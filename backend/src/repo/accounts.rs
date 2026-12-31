@@ -257,8 +257,13 @@ pub async fn delete_user(pool: &Db, id: Uuid) -> AppResult<()> {
 }
 
 /// Whether non-admins may point notifications and printer connections at
-/// local network addresses (an admin setting, on unless turned off).
+/// local network addresses (an admin setting, on unless turned off). Never
+/// on a hosted Rollcall, whatever is stored: a restore can bring the stored
+/// value in, so the lock is here, where it is read.
 pub async fn local_network_for_all(pool: &Db) -> AppResult<bool> {
+    if crate::net::hosted() {
+        return Ok(false);
+    }
     Ok(pool
         .scalar(q("SELECT local_network_for_all FROM app_settings"))
         .await?)
@@ -277,9 +282,13 @@ pub async fn set_local_network_for_all(pool: &Db, allowed: bool) -> AppResult<bo
 /// How far this account's channels and printer connections may reach:
 /// admins anywhere, everyone else the local network while the admin setting
 /// allows it (never this machine), and public addresses only otherwise or
-/// for an unknown account.
+/// for an unknown account. On a hosted Rollcall, public addresses only for
+/// every account, admins included.
 pub async fn reach(pool: &Db, user_id: Uuid) -> AppResult<crate::net::Reach> {
     use crate::net::Reach;
+    if crate::net::hosted() {
+        return Ok(Reach::Public);
+    }
     let is_admin: Option<bool> = pool
         .scalar_opt(q("SELECT is_admin FROM users WHERE id = $1").bind(user_id))
         .await?;

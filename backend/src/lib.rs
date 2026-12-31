@@ -4,9 +4,12 @@ pub mod about;
 pub mod auth;
 pub mod backup;
 pub mod catalog;
+pub mod channel;
 pub mod config;
 pub mod connect;
+pub mod connectors;
 pub mod db;
+pub mod discover;
 pub mod error;
 pub mod etsy;
 pub mod events;
@@ -30,8 +33,13 @@ pub mod scraper;
 pub mod secrets;
 pub mod site;
 pub mod spoolman;
+pub mod tax;
 pub mod update;
 pub mod web;
+
+/// The tunnel between Rollcall and a home connector, from the `rollcall-link`
+/// crate, which the connector program shares.
+pub use rollcall_link::tunnel;
 
 use db::Db;
 use std::{path::PathBuf, sync::Arc};
@@ -65,4 +73,8 @@ pub struct AppState {
     /// The daily exchange-rates fetch, which Settings › Exchange rates can
     /// run now or wake early.
     pub rates: Arc<repo::rates::Fetcher>,
+    /// Finding printers on the local network, for a printer's connection.
+    pub discovery: Arc<discover::Discovery>,
+    /// The connectors that are connected right now.
+    pub connectors: Arc<connectors::Tunnels>,
 }

@@ -27,8 +27,8 @@ mod tables;
 mod values;
 
 pub(crate) use make::name_order;
+use make::{DOCUMENTS, document_files, model_files, photo_name_ok, prune_but};
 pub use make::{backup_name_ok, create, create_with, list, prune};
-use make::{model_files, photo_name_ok, prune_but};
 use restore::{Plan, check, open_zip, plan, write_plan};
 pub use restore::{RestoreOptions, restore, restore_opts, restore_with};
 pub(crate) use restore::{Unlocked, unlock};

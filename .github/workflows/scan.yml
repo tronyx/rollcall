@@ -3,7 +3,8 @@ name: Scan
 # Rescans the published Docker images for known vulnerabilities midweek,
 # between the Monday rebuilds (see tests.yml), so one found after an image was
 # built shows up without waiting for its next rebuild. GitHub only runs this on
-# the default branch, develop; it scans both images from there.
+# the default branch, develop; it scans both tags of Rollcall's image and of the
+# Rollcall Connector's from there.
 on:
   schedule:
     - cron: "23 6 * * 4"
@@ -14,10 +15,11 @@ permissions:
 
 jobs:
   scan:
-    name: Scan ${{ matrix.tag }} (${{ matrix.arch }})
+    name: Scan ${{ matrix.image }}:${{ matrix.tag }} (${{ matrix.arch }})
     strategy:
       fail-fast: false
       matrix:
+        image: [rollcall, rollcall-connector]
         tag: [develop, latest]
         arch: [amd64, arm64]
     runs-on: ubuntu-latest
@@ -27,34 +29,57 @@ jobs:
     env:
       # The same pin as the docker job in tests.yml; Dependabot can't update it.
       TRIVY: aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
-      IMAGE: docker.io/tronyx/rollcall:${{ matrix.tag }}
+      IMAGE: docker.io/tronyx/${{ matrix.image }}:${{ matrix.tag }}
+      # The category the image's build in tests.yml files its results under.
+      CATEGORY: ${{ matrix.image == 'rollcall-connector' && 'trivy-connector' || 'trivy' }}-${{ matrix.arch }}
     steps:
+      # A tag that was never published, such as the Rollcall Connector's "latest" before
+      # the first release that has it, is skipped with a notice. Only the
+      # registry's "not found" counts: any other error fails the run, so an
+      # outage isn't taken for a pass.
+      - name: Check the image is published
+        id: exists
+        run: |
+          if err=$(docker buildx imagetools inspect "$IMAGE" 2>&1 >/dev/null); then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          elif grep -qiE 'not found|manifest unknown' <<<"$err"; then
+            echo "::notice::$IMAGE isn't published yet; nothing to scan."
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "$err" >&2
+            exit 1
+          fi
       # Only to know the branch's current commit, which the results are filed under.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: steps.exists.outputs.found == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ matrix.tag == 'latest' && 'main' || 'develop' }}
           persist-credentials: false
       - id: commit
+        if: steps.exists.outputs.found == 'true'
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       # As in tests.yml: every vulnerability with a fix listed here, and the
       # results filed in the Security tab, then a critical one fails the run,
       # which emails whoever last changed the schedule above.
       - name: Scan for vulnerabilities
+        if: steps.exists.outputs.found == 'true'
         run: |
           docker run --rm -v "$RUNNER_TEMP:/out" "$TRIVY" image --image-src remote --platform "linux/${{ matrix.arch }}" \
             --scanners vuln --ignore-unfixed --format json --output /out/trivy.json "$IMAGE"
           docker run --rm -v "$RUNNER_TEMP:/out" "$TRIVY" convert --scanners vuln --format table /out/trivy.json
           docker run --rm -v "$RUNNER_TEMP:/out" "$TRIVY" convert --format sarif --output /out/trivy.sarif /out/trivy.json
-      # The same category as the docker job, under the branch and its commit, so
+      # The same category as the image's job, under the branch and its commit, so
       # these results replace the ones from the image's build.
       - name: Upload the scan to the Security tab
-        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        if: steps.exists.outputs.found == 'true'
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: ${{ runner.temp }}/trivy.sarif
-          category: trivy-${{ matrix.arch }}
+          category: ${{ env.CATEGORY }}
           ref: refs/heads/${{ matrix.tag == 'latest' && 'main' || 'develop' }}
           sha: ${{ steps.commit.outputs.sha }}
       - name: Fail on fixable critical vulnerabilities
+        if: steps.exists.outputs.found == 'true'
         run: |
           docker run --rm -v "$RUNNER_TEMP:/out" "$TRIVY" convert --quiet --format table \
             --severity CRITICAL --exit-code 1 /out/trivy.json

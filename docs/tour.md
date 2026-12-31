@@ -77,7 +77,7 @@ More: [the spool page](spools.md#-the-spool-page), [tuned settings](filament-car
 
 Your printers, and for each one its nozzles, AMS units, build plates, tools and spares. Your dryers have their own section after the printers, with what's drying in each slot and how long is left. Connect a Bambu Lab, Klipper (a Snapmaker U1 among them), Prusa or OctoPrint printer here, and Rollcall logs its prints by itself. Print hours and grams are counted for what's on a printer, and a badge says when something is due for replacement. Each printer has its maintenance jobs and their log, and a spare with a **Keep at least** shows **Running low** when you have fewer.
 
-![The printers and equipment page: a printer with 1 task due, the dryers, a notice that 1 item is running low, and a nozzle marked Running low with 1 left, keep 3 and Used one](images/equipment.png)
+![The printers and equipment page: a printer printing at 64% with 1 task due, a second printing at 23%, a third showing its last print finished, the dryers, a notice that 1 item is running low, and a nozzle marked Running low with 1 left, keep 3 and Used one](images/equipment.png)
 
 Klipper printers, the Snapmaker U1, SpoolPainter and SpoolSense can also use Rollcall as their Spoolman server, with an address you make under **Settings › Apps and printers**.
 
@@ -93,7 +93,7 @@ A print that took one filament from spools of different lots is marked **Mixed l
 
 **Queue** at the top lists what to print next, in your order. Prints tick off its copies as they finish, and each entry says whether your spools have the filament for it.
 
-![The print queue: two entries with their plate, printer, time and filament, one with 2 of 4 done and spools that cover it, one short of filament, and an order's item to queue under For your orders](images/print-queue.png)
+![The print queue: an entry for two orders of a dice tower that spools cover, one short of filament with a note, and two orders of cable clips to queue together under For your orders](images/print-queue.png)
 
 ![The Prints page: Queue at the top, each print folded to one line with its colors, date, printer, time, grams, cost and order, one marked Mixed lots, a slice waiting to be printed, and one print open with its spool](images/prints.png)
 
@@ -113,9 +113,9 @@ More: [model library](models.md#-model-library).
 
 ## 🛒 Shop
 
-Off until you turn it on in Settings. Its menu on the left has Orders, Customers, the Sales report and the Price calculator. The orders you sell, with what is printed for each, when it is due, its status and its total. An order's page holds its customer, items and prices, moves it from quote to completed (through **Assembling**, for one printed in parts), goes out by **Ship**, **Pickup** or **Delivery**, counts prints toward it, charges it only its pieces of a plate, and shows what you made. **Invoice** gives a page to print or save as a PDF. **Sales report** shows what you sold and made by month, your best sellers, top customers and where it sold.
+Off until you turn it on in Settings. Its menu on the left has Orders, Customers, Products, the Sales report and the Price calculator. Orders are sorted into tabs by the work they need: to print, printing, to send and unpaid, each order with what is printed, when it is due, its total and a button for its next step. An order's page holds its customer, items and prices, moves it from quote to completed (through **Assembling**, for one printed in parts), goes out by **Ship**, **Pickup** or **Delivery**, counts prints toward it, charges it only its pieces of a plate, takes off fees, postage and your other costs, and shows what you made. **Products** keeps what you sell, with its colors, SKUs, prices and stock, to fill in an order's items. **Invoice** and **Packing slip** give pages to print or save as a PDF, and a quote can go to the customer as a link where they accept it. Orders from Etsy come in by themselves. **Sales report** shows what you sold and made by month, your best sellers, top customers and where it sold, and downloads your orders and payments as CSV files.
 
-![The Orders page: open orders with what is printed, their status and total, among them a shipped order marked Unpaid](images/orders.png)
+![The Orders page on To print: the stage tabs with their counts, search and sort, and confirmed orders due first, each with what is printed, its total, Start Printing and Queue 8](images/orders.png)
 
 More: [orders](orders.md).
 

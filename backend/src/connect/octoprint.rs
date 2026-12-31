@@ -4,8 +4,11 @@
 //! takes as a length and a volume. Rollcall turns that into grams with the
 //! diameter and density of the filament on the tool.
 
-use super::http::{self, Error};
-use crate::models::{Live, Tray};
+use super::{
+    dial::Dial,
+    http::{self, Error, Http},
+};
+use crate::models::{Heater, Live, Telemetry, Tray};
 use rust_decimal::{Decimal, prelude::FromPrimitive};
 use serde_json::Value;
 use std::time::Duration;
@@ -19,8 +22,9 @@ pub struct Target {
     pub api_key: String,
     /// How often to ask what the printer is doing.
     pub every: Duration,
-    /// Refuse local network addresses and redirects.
-    pub public_only: bool,
+    /// How its connections are opened: from Rollcall, as far as the
+    /// printer's owner may connect, or through a connector.
+    pub dial: Dial,
 }
 
 /// The filament one tool takes for the job, by OctoPrint's analysis.
@@ -46,6 +50,10 @@ pub struct Job {
     /// Percent done, 0 to 100.
     pub completion: Option<f64>,
     pub filament: Vec<ToolUse>,
+    /// Seconds the print has run.
+    pub print_time: Option<i64>,
+    /// Seconds OctoPrint thinks are left.
+    pub print_time_left: Option<i64>,
 }
 
 impl Job {
@@ -63,6 +71,11 @@ impl Job {
             ]
             .iter()
             .any(|p| s.starts_with(p))
+    }
+
+    /// The print is under way but paused, or pausing.
+    pub fn paused(&self) -> bool {
+        self.busy() && self.state.to_ascii_lowercase().starts_with("paus")
     }
 
     /// OctoPrint lost the printer, or the printer reported an error.
@@ -117,6 +130,55 @@ impl Job {
                 .filter(|c| c.is_finite())
                 .map(|c| c.clamp(0.0, 100.0)),
             filament,
+            print_time: seconds(&v["progress"]["printTime"]),
+            print_time_left: seconds(&v["progress"]["printTimeLeft"]),
+        }
+    }
+}
+
+/// Whole seconds from a finite, non-negative number.
+fn seconds(v: &Value) -> Option<i64> {
+    v.as_f64()
+        .filter(|f| f.is_finite() && *f >= 0.0)
+        .map(|f| f.round() as i64)
+}
+
+/// A finite number.
+fn number(v: &Value) -> Option<f64> {
+    v.as_f64().filter(|f| f.is_finite())
+}
+
+/// What `/api/printer` says.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PrinterReport {
+    /// The printer's own state, like `Operational` or `Printing`.
+    pub state: Option<String>,
+    pub telemetry: Telemetry,
+}
+
+impl PrinterReport {
+    pub fn from_json(v: &Value) -> Self {
+        let temps = &v["temperature"];
+        let heater = |t: &Value| Some(Heater::new(number(&t["actual"])?, number(&t["target"])));
+        let mut tools: Vec<(i16, Heater)> = temps
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter_map(|(k, t)| {
+                let n: i16 = k.strip_prefix("tool")?.parse().ok()?;
+                Some((n, heater(t)?))
+            })
+            .filter(|(n, _)| (0..=15).contains(n))
+            .collect();
+        tools.sort_by_key(|t| t.0);
+        Self {
+            state: v["state"]["text"].as_str().map(str::to_string),
+            telemetry: Telemetry {
+                nozzles: tools.into_iter().map(|t| t.1).collect(),
+                bed: heater(&temps["bed"]),
+                chamber: heater(&temps["chamber"]),
+                ..Telemetry::default()
+            },
         }
     }
 }
@@ -161,18 +223,16 @@ pub fn grams(
 
 /// Talks to one OctoPrint.
 pub struct Client {
-    http: reqwest::Client,
+    http: Http,
     target: Target,
 }
 
 impl Client {
+    /// Asks the way `target.dial` says: directly, with a client made for
+    /// how far the printer's owner may connect (see `http::client_within`),
+    /// or through a connector.
     pub fn new(target: Target) -> Self {
-        Self::with_http(target.clone(), http::client(target.public_only))
-    }
-
-    /// With a client made for how far the printer's owner may connect
-    /// (see `http::client_within`).
-    pub fn with_http(target: Target, http: reqwest::Client) -> Self {
+        let http = Http::through(&target.dial, &target.base);
         Self { http, target }
     }
 
@@ -181,12 +241,10 @@ impl Client {
         self.target.every
     }
 
-    async fn get(&self, path: &str) -> Result<reqwest::Response, reqwest::Error> {
-        self.http
-            .get(format!("{}{path}", self.target.base))
-            .header("X-Api-Key", &self.target.api_key)
-            .send()
-            .await
+    async fn get(&self, path: &str) -> Result<reqwest::Response, Error> {
+        let url = format!("{}{path}", self.target.base);
+        let headers = [("X-Api-Key", self.target.api_key.as_str())];
+        self.http.get(&url, &headers).await
     }
 
     async fn json(&self, path: &str) -> Result<Value, Error> {
@@ -198,16 +256,16 @@ impl Client {
         Ok(Job::from_json(&self.json("/api/job").await?))
     }
 
-    /// The printer's own state, like `Operational` or `Printing`. `None`
-    /// when OctoPrint runs but isn't connected to the printer, which it
-    /// answers with 409.
-    pub async fn printer_state(&self) -> Result<Option<String>, Error> {
-        let res = self.get("/api/printer?exclude=temperature,sd").await?;
+    /// The printer's own state, like `Operational` or `Printing`, and its
+    /// temperatures. Empty when OctoPrint runs but isn't connected to the
+    /// printer, which it answers with 409.
+    pub async fn printer(&self) -> Result<PrinterReport, Error> {
+        let res = self.get("/api/printer?exclude=sd").await?;
         if res.status().as_u16() == 409 {
-            return Ok(None);
+            return Ok(PrinterReport::default());
         }
         let v = http::json(res.error_for_status()?).await?;
-        Ok(v["state"]["text"].as_str().map(str::to_string))
+        Ok(PrinterReport::from_json(&v))
     }
 
     /// How many extruders the printer profile in use has.
@@ -232,18 +290,26 @@ impl Client {
 }
 
 /// Fills in what the person sees about the printer.
-pub fn live(live: &mut Live, job: &Job, printer: Option<&str>, trays: Vec<Tray>) {
-    live.print_state = Some(match printer {
+pub fn live(live: &mut Live, job: &Job, printer: &PrinterReport, trays: Vec<Tray>) {
+    live.print_state = Some(match printer.state.as_deref() {
         Some(p) if !p.is_empty() => p.to_string(),
         // OctoPrint is up but has no printer on its serial port.
         _ if job.state.is_empty() => "Offline".to_string(),
         _ => job.state.clone(),
     });
+    live.busy = job.busy();
+    live.paused = job.paused();
     if job.path.is_some() {
         live.job = Some(job.name());
     }
     live.progress = job.busy().then(|| job.completion.map(percent)).flatten();
     live.trays = trays;
+    let mut telemetry = printer.telemetry.clone();
+    if job.busy() {
+        telemetry.elapsed_s = job.print_time;
+        telemetry.remaining_s = job.print_time_left;
+    }
+    live.telemetry = telemetry;
 }
 
 #[cfg(test)]
@@ -251,6 +317,28 @@ mod tests {
     use super::*;
     use rust_decimal_macros::dec;
     use serde_json::json;
+
+    /// Every state OctoPrint has for a print under way shows as one, and
+    /// pausing shows as paused.
+    #[test]
+    fn busy_and_paused_from_the_job_state() {
+        let live_of = |state: &str| {
+            let job = Job::from_json(&json!({
+                "job": {"file": {"path": "a.gcode"}},
+                "progress": {"completion": 40.0},
+                "state": state
+            }));
+            let mut l = Live::default();
+            live(&mut l, &job, &PrinterReport::default(), vec![]);
+            (l.busy, l.paused)
+        };
+        assert_eq!(live_of("Printing from SD"), (true, false));
+        assert_eq!(live_of("Pausing"), (true, true));
+        assert_eq!(live_of("Paused"), (true, true));
+        assert_eq!(live_of("Resuming"), (true, false));
+        assert_eq!(live_of("Cancelling"), (true, false));
+        assert_eq!(live_of("Operational"), (false, false));
+    }
 
     #[test]
     fn reads_the_job() {
@@ -303,6 +391,54 @@ mod tests {
             Job::from_json(&json!({"state": "Printing from SD", "job": {"file": {"path": "a.g"}}}))
                 .busy()
         );
+    }
+
+    #[test]
+    fn printer_report_temperatures() {
+        let r = PrinterReport::from_json(&json!({
+            "state": {"text": "Printing"},
+            "temperature": {
+                "tool0": {"actual": 205.1, "target": 205},
+                "bed": {"actual": 60, "target": 60},
+                "chamber": {"actual": null, "target": null}
+            }
+        }));
+        assert_eq!(r.state.as_deref(), Some("Printing"));
+        assert_eq!(r.telemetry.nozzles, [Heater::new(205.1, Some(205.0))]);
+        assert_eq!(r.telemetry.bed, Some(Heater::new(60.0, Some(60.0))));
+        assert_eq!(r.telemetry.chamber, None);
+    }
+
+    #[test]
+    fn job_times_while_printing() {
+        let json = |state: &str| {
+            json!({
+                "job": {"file": {"path": "a.gcode"}},
+                "progress": {"completion": 5.0, "printTime": 300, "printTimeLeft": 6000},
+                "state": state
+            })
+        };
+        let mut l = Live::default();
+        let printer = PrinterReport::default();
+        live(&mut l, &Job::from_json(&json("Printing")), &printer, vec![]);
+        assert_eq!(l.telemetry.elapsed_s, Some(300));
+        assert_eq!(l.telemetry.remaining_s, Some(6000));
+        live(
+            &mut l,
+            &Job::from_json(&json("Operational")),
+            &printer,
+            vec![],
+        );
+        assert_eq!(l.telemetry.elapsed_s, None);
+        assert_eq!(l.telemetry.remaining_s, None);
+    }
+
+    #[test]
+    fn no_printer_on_port() {
+        let mut l = Live::default();
+        live(&mut l, &Job::default(), &PrinterReport::default(), vec![]);
+        assert_eq!(l.print_state.as_deref(), Some("Offline"));
+        assert_eq!(l.telemetry, Telemetry::default());
     }
 
     #[test]

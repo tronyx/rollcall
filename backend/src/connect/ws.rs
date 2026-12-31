@@ -1,13 +1,13 @@
 //! A small WebSocket client (RFC 6455) for a printer's local API: text
 //! messages over a plain connection, which is all Moonraker's `/websocket`
 //! needs. Like the MQTT and FTPS clients next to it, it's written here so
-//! the connection goes through `net::Reach` and nothing is read unbounded.
+//! the connection goes through a `Dial` and nothing is read unbounded.
 
-use crate::net::Reach;
+use super::dial::Dial;
+use crate::tunnel::mux::BoxIo;
 use std::io;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
-    net::TcpStream,
     time::{Duration, timeout},
 };
 
@@ -61,7 +61,7 @@ pub fn accept_for(key: &str) -> String {
 
 /// An open WebSocket.
 pub struct Socket {
-    stream: TcpStream,
+    stream: BoxIo,
     /// What's been read and not used yet.
     buf: Vec<u8>,
     /// A message that's arriving in pieces.
@@ -84,14 +84,14 @@ struct Frame {
 }
 
 impl Socket {
-    /// Opens `ws://host:port{path}` within `reach`.
-    pub async fn open(reach: Reach, host: &str, port: u16, path: &str) -> Result<Self, OpenError> {
+    /// Opens `ws://host:port{path}`, connecting the way `dial` says.
+    pub async fn open(dial: &Dial, host: &str, port: u16, path: &str) -> Result<Self, OpenError> {
         let bad =
             |m: &str| OpenError::Io(io::Error::new(io::ErrorKind::InvalidData, m.to_string()));
-        let mut stream = timeout(Duration::from_secs(10), reach.tcp_connect(host, port))
+        let mut stream = timeout(Duration::from_secs(10), dial.tcp(host, port))
             .await
-            .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "no answer"))??;
-        stream.set_nodelay(true)?;
+            .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "no answer"))?
+            .map_err(io::Error::from)?;
         let key = crate::web::base64(&random::<16>());
         let request = format!(
             "GET {path} HTTP/1.1\r\nHost: {host}:{port}\r\nUpgrade: websocket\r\n\
@@ -283,6 +283,7 @@ impl Socket {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::net::Reach;
 
     #[test]
     fn the_accept_key_matches_the_standard() {
@@ -357,7 +358,7 @@ mod tests {
     #[tokio::test]
     async fn messages_come_whole_and_pings_are_answered() {
         let port = server().await;
-        let mut ws = Socket::open(Reach::Anywhere, "127.0.0.1", port, "/websocket")
+        let mut ws = Socket::open(&Reach::Anywhere.into(), "127.0.0.1", port, "/websocket")
             .await
             .unwrap();
         let text = |s: &str| Incoming::Text(s.to_string());
@@ -384,10 +385,10 @@ mod tests {
                 .await
                 .unwrap();
         });
-        let e = Socket::open(Reach::Anywhere, "127.0.0.1", port, "/websocket").await;
+        let e = Socket::open(&Reach::Anywhere.into(), "127.0.0.1", port, "/websocket").await;
         assert!(matches!(e, Err(OpenError::Refused(404))));
         // And never the machine Rollcall runs on, for a non-admin's printer.
-        let e = Socket::open(Reach::Network, "127.0.0.1", port, "/websocket").await;
+        let e = Socket::open(&Reach::Network.into(), "127.0.0.1", port, "/websocket").await;
         assert!(matches!(e, Err(OpenError::Io(_))));
     }
 }

@@ -24,6 +24,36 @@ describe('safeNext', () => {
 		expect(safeNext('/\\evil.example')).toBe('/');
 		expect(safeNext('javascript:alert(1)')).toBe('/');
 	});
+	it('keeps the query and the hash of a path on this site', () => {
+		expect(safeNext('/spools?status=open&q=pla%20black')).toBe('/spools?status=open&q=pla%20black');
+		expect(safeNext('/models/abc#files')).toBe('/models/abc#files');
+		expect(safeNext('/settings?section=about#top', '/app/')).toBe('/settings?section=about#top');
+	});
+	it('keeps a search or a hash that holds a backslash or a control character', () => {
+		// Only the path decides which site it is: what follows ? or # is the page's own.
+		expect(safeNext('/spools?q=C%3A%5Cparts')).toBe('/spools?q=C%3A%5Cparts');
+		expect(safeNext('/spools?q=a%09b#c%5Cd')).toBe('/spools?q=a%09b#c%5Cd');
+		expect(safeNext('/spools?q=%E0%A4%A')).toBe('/spools?q=%E0%A4%A');
+		expect(safeNext('/models#a\\b')).toBe('/models#a\\b');
+		// The path is still looked at when a search follows it.
+		expect(safeNext('/%09/evil.example/x?q=1')).toBe('/');
+		expect(safeNext('/\t/evil.example#x')).toBe('/');
+		expect(safeNext('/%5Cevil.example?q=1')).toBe('/');
+	});
+	it('refuses what a browser would read as another site', () => {
+		// A tab or a newline is dropped by the browser: "/\t/evil.example" is "//evil.example".
+		expect(safeNext('/\t/evil.example')).toBe('/');
+		expect(safeNext('/\n/evil.example/x')).toBe('/');
+		expect(safeNext('/\r/evil.example')).toBe('/');
+		// The same, still encoded.
+		expect(safeNext('/%09/evil.example/x')).toBe('/');
+		expect(safeNext('/%5Cevil.example')).toBe('/');
+		// A backslash is a slash to a browser, wherever it is.
+		expect(safeNext('/\\evil.example')).toBe('/');
+		expect(safeNext('/a\\b')).toBe('/');
+		expect(safeNext('//evil.example')).toBe('/');
+		expect(safeNext('/\t/evil.example', '/app/')).toBe('/app/');
+	});
 });
 
 describe('mayWrite', () => {

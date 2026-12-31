@@ -1,0 +1,62 @@
+# Builds the Rollcall Connector's image: the connector program (backend/connector)
+# and its page (connector-ui/). Build from the repo root:
+#   docker build -f Dockerfile.connector -t rollcall-connector .
+#
+# The base images are the ones Rollcall's Dockerfile uses, pinned the same
+# way: a digest next to its tag, which Dependabot raises to that tag's newest
+# image every week (see .github/dependabot.yml).
+
+# ---- The connector's page ----
+FROM node:26-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS ui
+WORKDIR /src/connector-ui
+COPY connector-ui/package.json connector-ui/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY connector-ui/ ./
+RUN npm run build
+
+# ---- The connector ----
+FROM rust:1-trixie@sha256:d8efef4176c256ac3b3a94cb964ce570e37906df5a818b4e8a0993a886b5932f AS connector
+# Set by BuildKit; keeps each platform's build folder apart.
+ARG TARGETPLATFORM
+WORKDIR /src/backend
+# All of backend/, since Cargo reads every crate of the workspace, but only
+# the connector is built. No features: "test-plain" (tunnel and pairing without
+# TLS) is for Rollcall's tests only, and tests.yml checks it stays out.
+COPY backend/ ./
+# Cache mounts as in Rollcall's Dockerfile: not part of the image, and CI
+# starts each build empty.
+RUN --mount=type=cache,id=rollcall-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,id=rollcall-connector-target-${TARGETPLATFORM},target=/src/backend/target,sharing=locked \
+    cargo build --release --locked -p rollcall-connector \
+ && cp target/release/rollcall-connector /usr/local/bin/rollcall-connector
+
+# ---- Runtime ----
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
+# The upgrade picks up Debian security fixes released since the base image
+# was published, so each weekly rebuild ships them. Nothing is installed:
+# the connector trusts the certificate authorities built into it
+# (webpki-roots), not the system's.
+RUN apt-get update \
+ && apt-get upgrade -y \
+ && rm -rf /var/lib/apt/lists/* \
+ && useradd --system --uid 10001 --user-group --no-create-home connector \
+ && mkdir -p /data \
+ && chown 10001:10001 /data
+COPY --from=connector /usr/local/bin/rollcall-connector /usr/local/bin/rollcall-connector
+COPY --from=ui /src/connector-ui/build /app/ui
+ENV CONNECTOR_DATA=/data \
+    CONNECTOR_STATIC=/app/ui \
+    CONNECTOR_PORT=8443
+# The connector's state, its key for Rollcall and its page's certificate.
+# Mount a volume here so they outlive the container. A new named volume
+# takes this folder's owner (10001), which the connector needs to write it.
+VOLUME /data
+# Never root: the connector needs no privileges, not even for port 8443.
+USER 10001:10001
+# The connector's page (HTTPS). With `network_mode: host`, as discovery needs,
+# it is this port on the host.
+EXPOSE 8443
+# No health check: the image has no client to ask the page with, and the
+# connector's log says when it can't reach Rollcall.
+HEALTHCHECK NONE
+ENTRYPOINT ["/usr/local/bin/rollcall-connector"]

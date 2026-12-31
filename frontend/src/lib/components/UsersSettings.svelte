@@ -4,6 +4,8 @@
 	import type { Role, User } from '#lib/api/types.ts';
 	import { ROLES } from '#lib/util/auth.ts';
 	import { session } from '#lib/state/session.svelte.ts';
+	import { hosting } from '#lib/state/hosting.svelte.ts';
+	import { HOSTED_LOCAL_OFF } from '#lib/util/hosted.ts';
 	import { dayOf } from '#lib/util/format.ts';
 	import { onMount } from 'svelte';
 	import Help from './Help.svelte';
@@ -12,6 +14,7 @@
 	let users = $state<User[]>([]);
 	let registration = $state(false);
 	let localNetwork = $state(true);
+	let customerLinks = $state(false);
 	// The megabytes each account may upload: empty for no limit.
 	let quota = $state<number | string | null>(null);
 	let savedQuota = $state<number | null>(null);
@@ -45,6 +48,7 @@
 			users = u;
 			registration = s.registration_enabled;
 			localNetwork = s.local_network_for_all;
+			customerLinks = s.customer_links;
 			quota = savedQuota = s.storage_quota_mb;
 			loaded = true;
 		} catch (e) {
@@ -75,6 +79,12 @@
 		run(async () => {
 			localNetwork = (await api.updateAdminSettings({ local_network_for_all: !localNetwork }))
 				.local_network_for_all;
+		}, 'Could not change the setting.');
+
+	const toggleCustomerLinks = () =>
+		run(async () => {
+			customerLinks = (await api.updateAdminSettings({ customer_links: !customerLinks }))
+				.customer_links;
 		}, 'Could not change the setting.');
 
 	/** What the field holds, as megabytes or null for no limit. */
@@ -168,22 +178,44 @@
 		</span>
 	</label>
 
+	{#if hosting.hosted}
+		<p class="mt-3 text-sm text-slate-600 dark:text-slate-300">{HOSTED_LOCAL_OFF}</p>
+	{:else}
+		<label class="mt-3 flex items-start gap-3">
+			<input
+				type="checkbox"
+				checked={localNetwork}
+				disabled={busy}
+				onchange={toggleLocalNetwork}
+				class="mt-1 size-4 accent-accent-600"
+			/>
+			<span>
+				<span class="block text-sm font-medium">
+					Let everyone connect to addresses on the local network
+				</span>
+				<span class="block text-xs text-slate-500 dark:text-slate-400">
+					Printer connections and notifications (ntfy, Home Assistant, Gotify, webhooks) can point
+					at your network. When this is off, only admins can do that; everyone else can use public
+					addresses only.
+				</span>
+			</span>
+		</label>
+	{/if}
+
 	<label class="mt-3 flex items-start gap-3">
 		<input
 			type="checkbox"
-			checked={localNetwork}
+			checked={customerLinks}
 			disabled={busy}
-			onchange={toggleLocalNetwork}
+			onchange={toggleCustomerLinks}
 			class="mt-1 size-4 accent-accent-600"
 		/>
 		<span>
-			<span class="block text-sm font-medium">
-				Let everyone connect to addresses on the local network
-			</span>
+			<span class="block text-sm font-medium">Let shops send customers a link to their quote</span>
 			<span class="block text-xs text-slate-500 dark:text-slate-400">
-				Printer connections and notifications (ntfy, Home Assistant, Gotify, webhooks) can point at
-				your network. When this is off, only admins can do that; everyone else can use public
-				addresses only.
+				Anyone with the link sees that quote and can accept it, without signing in. For customers
+				outside your network, this Rollcall has to be reachable from the internet. Turning this off
+				stops every link at once.
 			</span>
 		</span>
 	</label>

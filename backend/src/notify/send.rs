@@ -109,7 +109,7 @@ impl Notifier {
             }
             "slack" => {
                 // Slack's format; Mattermost and Rocket.Chat take it too.
-                let mut text = format!("*{}*\n{body}", msg.title);
+                let mut text = format!("*{}*\n{}", slack(&msg.title), slack(&body));
                 if let Some(l) = &link {
                     text.push_str(&format!("\n<{l}|Open in Rollcall>"));
                 }
@@ -118,8 +118,8 @@ impl Notifier {
             }
             "discord" => {
                 let mut embed = json!({
-                    "title": msg.title,
-                    "description": body,
+                    "title": discord(&msg.title),
+                    "description": discord(&body),
                     "color": 0xc2410c,
                 });
                 if let Some(l) = &link {
@@ -206,7 +206,11 @@ impl Notifier {
             );
         }
         let res = req.send().await.map_err(|e| {
-            if e.is_timeout() {
+            if crate::net::is_hosted_refusal(&e) {
+                // Refused before anything connected: the reason is all
+                // there is.
+                crate::net::HOSTED_ONLY.to_string()
+            } else if e.is_timeout() {
                 "it didn't answer in time".to_string()
             } else if e.is_connect() {
                 "couldn't connect to it".to_string()
@@ -282,9 +286,42 @@ fn request_note(kind: &str, method: &str, url: &str, body: Option<&[u8]>) -> Str
     format!("{method} {} {sent}", mask::origin(url))
 }
 
+/// Text for Slack, which reads `<…>` as a link or a ping. Names in it can
+/// come from outside, such as an Etsy buyer's.
+fn slack(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+/// Text for Discord, with nothing in it read as markup.
+fn discord(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if "\\*_~`|[]<>".contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_from_outside_are_text_in_a_chat() {
+        assert_eq!(
+            slack("<!channel> A & B\nPat"),
+            "&lt;!channel&gt; A &amp; B\nPat"
+        );
+        assert_eq!(
+            discord("[Open](https://x.example) my_part *2*"),
+            "\\[Open\\](https://x.example) my\\_part \\*2\\*"
+        );
+        assert_eq!(discord("PLA (R-0003), 12.5 g"), "PLA (R-0003), 12.5 g");
+    }
 
     #[test]
     fn a_request_shows_the_host_and_a_masked_body() {

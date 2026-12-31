@@ -3,7 +3,7 @@ use crate::{
     db::{Db, Dec, OptDec, q},
     error::{AppError, AppResult},
     models::{
-        FailureReasonCount, FilamentRecord, HomeCosts, InventoryStats, ModelRecord,
+        FailureReasonCount, FilamentRecord, HomeCosts, InventoryStats, MaterialStock, ModelRecord,
         PrintFailureReason, PrintOutcome, PrintRecord, UsageGroup, UsageMonth, UsageRecords,
         UsageStats, UsageTotals, ValueLeft,
     },
@@ -49,13 +49,35 @@ pub async fn inventory_stats(pool: &Db, me: Uuid) -> AppResult<InventoryStats> {
     );
     let mut stats: InventoryStats = pool.one(q(sql).bind(me)).await?;
 
+    let by_material = format!(
+        r#"
+        SELECT m.code AS material,
+               count(*) AS spools,
+               coalesce(sum(s.remaining_weight_g), 0) AS remaining_g,
+               count(CASE WHEN s.owner_id <> $1 THEN 1 END) AS shared_spools,
+               coalesce(sum(CASE WHEN s.owner_id <> $1
+                                 THEN s.remaining_weight_g END), 0) AS shared_remaining_g
+        FROM spools s
+        JOIN filaments f ON f.id = s.filament_id
+        JOIN materials m ON m.id = f.material_id
+        WHERE {}
+          AND s.status NOT IN ('empty', 'archived')
+        GROUP BY m.code
+        ORDER BY m.code
+        "#,
+        spool_visible("s.owner_id", "s.location_id", "$1")
+    );
+    let mut by_material: Vec<MaterialStock> = pool.all(q(by_material).bind(me)).await?;
+
     // An entry with several spools counts each one left; the ones besides
     // the spool in use are still sealed.
     let several = format!(
         r#"
         SELECT s.remaining_weight_g, s.initial_weight_g, s.spool_count,
-               (s.owner_id <> $1) AS shared
+               (s.owner_id <> $1) AS shared, m.code AS material
         FROM spools s
+        JOIN filaments f ON f.id = s.filament_id
+        JOIN materials m ON m.id = f.material_id
         WHERE {}
           AND s.spool_count > 1
           AND s.status NOT IN ('empty', 'archived')
@@ -73,7 +95,14 @@ pub async fn inventory_stats(pool: &Db, me: Uuid) -> AppResult<InventoryStats> {
         if r.shared {
             stats.shared_spools_in_stock += extra;
         }
+        if let Some(m) = by_material.iter_mut().find(|m| m.material == r.material) {
+            m.spools += extra;
+            if r.shared {
+                m.shared_spools += extra;
+            }
+        }
     }
+    stats.by_material = by_material;
     // What your own filament is worth: the price times the share left.
     let priced: Vec<Priced> = pool
         .all(
@@ -184,6 +213,7 @@ struct Several {
     spool_count: u32,
     /// Someone else's spool, in a location shared with you.
     shared: bool,
+    material: String,
 }
 
 /// Filament one print slot took from a spool, with what's needed to group

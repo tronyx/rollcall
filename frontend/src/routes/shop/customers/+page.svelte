@@ -1,153 +1,118 @@
 <script lang="ts">
-	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
+	// Everyone you sell to, as rows: what they ordered and owe, with tabs,
+	// a search and a sort kept in the address, so Back finds the same list.
+	import ListSkeleton from '#lib/components/ListSkeleton.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import PageTitle from '#lib/components/PageTitle.svelte';
+	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { api, ApiError } from '#lib/api/client.ts';
-	import type { Address, Customer, NewCustomer } from '#lib/api/types.ts';
-	import AddressDialog from '#lib/components/AddressDialog.svelte';
-	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
-	import Modal from '#lib/components/Modal.svelte';
-	import { canWrite } from '#lib/state/session.svelte.ts';
-	import { costs } from '#lib/util/format.ts';
-	import { addressLines } from '#lib/util/orders.ts';
+	import type { Customer } from '#lib/api/types.ts';
+	import CustomerEditDialog from '#lib/components/shop/CustomerEditDialog.svelte';
+	import CustomerImportDialog from '#lib/components/shop/CustomerImportDialog.svelte';
+	import { onLiveChange } from '#lib/state/live.ts';
+	import { canWorkShop } from '#lib/state/prefs.svelte.ts';
+	import { costs, dateOnly } from '#lib/util/format.ts';
+	import {
+		CUSTOMER_SORTS,
+		CUSTOMER_VIEWS,
+		customerMatches,
+		inCustomerView,
+		owes,
+		sortCustomers,
+		type CustomerSort,
+		contactOf,
+		customerName,
+		allTags,
+		hasTag
+	} from '#lib/util/customers.ts';
 	import { onMount } from 'svelte';
+	import { shipsTo } from '#lib/util/addresses.ts';
 
 	let customers = $state<Customer[] | null>(null);
 	let error = $state<string | null>(null);
-	let busy = $state(false);
+	let view = $state<string>('all');
 	let q = $state('');
-
-	/** The customer whose details are showing. */
-	let viewingId = $state<string | null>(null);
-	let viewOpen = $state(false);
-	const viewing = $derived(customers?.find((c) => c.id === viewingId) ?? null);
-	let deleting = $state(false);
-
-	/** The customer being changed, or 'new'. */
-	let editingId = $state<string | null>(null);
-	let editOpen = $state(false);
-	const editing = $derived(customers?.find((c) => c.id === editingId) ?? null);
-	let form = $state<NewCustomer>({ name: '' });
-	let formError = $state<string | null>(null);
-
-	/** The address pop-up, over the edit one (null adds an address). */
-	let addressEditing = $state<Address | null>(null);
-	let addressOpen = $state(false);
-	let deletingAddress = $state<string | null>(null);
+	let sort = $state<CustomerSort>('name');
+	let tag = $state('');
+	let adding = $state(false);
+	let importing = $state(false);
+	let ready = false;
 
 	async function load() {
+		error = null;
 		try {
 			customers = await api.customers();
 		} catch (e) {
 			error = e instanceof ApiError ? e.message : 'Could not load the customers.';
 		}
 	}
-	onMount(load);
 
-	function replaced(c: Customer) {
-		customers = (customers ?? []).map((x) => (x.id === c.id ? c : x));
-	}
-
-	function show(c: Customer) {
-		viewingId = c.id;
-		deleting = false;
-		viewOpen = true;
-	}
-
-	// The customer as the form opened or was last saved.
-	let opened: unknown = null;
-	unsaved(() => editOpen && changed(form, opened), 'the customer');
-
-	function edit(c: Customer | null) {
-		editingId = c?.id ?? 'new';
-		formError = null;
-		deletingAddress = null;
-		form = c
-			? { name: c.name, email: c.email ?? '', phone: c.phone ?? '', notes: c.notes ?? '' }
-			: { name: '', email: '', phone: '', notes: '' };
-		viewOpen = false;
-		editOpen = true;
-		opened = $state.snapshot(form);
-	}
-
-	async function save(e: SubmitEvent) {
-		e.preventDefault();
-		if (!form.name.trim()) return;
-		busy = true;
-		formError = null;
-		try {
-			if (editingId === 'new') {
-				const added = await api.createCustomer(form);
-				opened = $state.snapshot(form);
-				await load();
-				// Stay here, so their addresses can go in next.
-				editingId = added.id;
-			} else if (editingId) {
-				await api.updateCustomer(editingId, form);
-				await load();
-				editOpen = false;
-			}
-		} catch (err) {
-			formError = err instanceof ApiError ? err.message : 'Could not save the customer.';
-		} finally {
-			busy = false;
-		}
-	}
-
-	async function remove(id: string) {
-		busy = true;
-		try {
-			await api.deleteCustomer(id);
-			deleting = false;
-			viewOpen = false;
-			await load();
-		} catch (err) {
-			error = err instanceof ApiError ? err.message : 'Could not delete the customer.';
-		} finally {
-			busy = false;
-		}
-	}
-
-	function openAddress(a: Address | null) {
-		addressEditing = a;
-		addressOpen = true;
-	}
-
-	async function removeAddress(c: Customer, a: Address) {
-		busy = true;
-		try {
-			replaced(await api.deleteAddress(c.id, a.id));
-			deletingAddress = null;
-		} catch (err) {
-			formError = err instanceof ApiError ? err.message : 'Could not delete the address.';
-		} finally {
-			busy = false;
-		}
-	}
-
-	const shown = $derived.by(() => {
-		const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-		return (customers ?? []).filter((c) => {
-			const hay = [
-				c.name,
-				c.email,
-				c.phone,
-				c.notes,
-				...c.addresses.flatMap((a) => [a.label, ...addressLines(a)])
-			]
-				.filter(Boolean)
-				.join(' ')
-				.toLowerCase();
-			return words.every((w) => hay.includes(w));
-		});
+	onMount(() => {
+		const params = new URLSearchParams(location.search);
+		const v = params.get('view');
+		if (CUSTOMER_VIEWS.some((x) => x.id === v)) view = v!;
+		const s = params.get('sort');
+		if (CUSTOMER_SORTS.some((x) => x.id === s)) sort = s as CustomerSort;
+		q = params.get('q') ?? '';
+		tag = params.get('tag') ?? '';
+		ready = true;
+		load();
+		// Etsy brings customers with its orders, so either can change the list.
+		return onLiveChange(['customers', 'orders'], () => load());
 	});
-	const write = $derived(canWrite());
 
-	function ordersHref(c: Customer) {
-		return `${resolve('/shop/orders')}?view=all&customer=${encodeURIComponent(c.name)}`;
+	// The tab, search and sort in the address, left out at their defaults.
+	$effect(() => {
+		const wanted = { view, q: q.trim(), sort, tag };
+		if (!ready) return;
+		const url = new URL(location.href);
+		for (const [k, v] of Object.entries(wanted)) {
+			const plain = (k === 'view' && v === 'all') || (k === 'sort' && v === 'name') || !v;
+			if (plain) url.searchParams.delete(k);
+			else url.searchParams.set(k, v);
+		}
+		if (url.href !== location.href) history.replaceState(history.state, '', url);
+	});
+
+	/** A customer just added: on to their page. */
+	function added(c: Customer) {
+		goto(resolve('/shop/customers/[id]', { id: c.id }));
 	}
-	/** Up to two letters for the circle on a customer's card. */
+
+	const current = $derived((customers ?? []).filter((c) => !c.archived_at));
+	const counts = $derived(
+		Object.fromEntries(
+			CUSTOMER_VIEWS.map((v) => [
+				v.id,
+				(customers ?? []).filter((c) => inCustomerView(c, v.id)).length
+			])
+		)
+	);
+	const shown = $derived(
+		sortCustomers(
+			(customers ?? []).filter(
+				(c) => inCustomerView(c, view) && customerMatches(c, q) && (!tag || hasTag(c, tag))
+			),
+			sort
+		)
+	);
+	/** What everyone still owes, by currency. */
+	const owedAll = $derived.by(() => {
+		const sum: Record<string, number> = {};
+		for (const c of current)
+			for (const [cur, v] of Object.entries(c.owed)) sum[cur] = (sum[cur] ?? 0) + v;
+		return sum;
+	});
+	const openAll = $derived(current.reduce((n, c) => n + c.open_orders, 0));
+	const newLately = $derived.by(() => {
+		const since = Date.now() - 30 * 24 * 3600 * 1000;
+		return current.filter((c) => Date.parse(c.created_at) >= since).length;
+	});
+	const write = $derived(canWorkShop());
+	const tags = $derived(allTags(customers ?? []));
+
+	/** Up to two letters for the circle on a customer's row. */
 	function initials(name: string) {
 		const words = name.trim().split(/\s+/).filter(Boolean);
 		const letters = words.length > 1 ? [words[0], words[words.length - 1]] : words;
@@ -161,257 +126,167 @@
 	function ordersText(c: Customer) {
 		return c.order_count === 1 ? '1 order' : `${c.order_count} orders`;
 	}
+	/** Where they are, from their first address. */
+	function place(c: Customer) {
+		const a = shipsTo(c);
+		return a ? [a.city, a.region].filter(Boolean).join(', ') : '';
+	}
 </script>
 
 <svelte:head><title>Customers · Rollcall</title></svelte:head>
 
 <header class="mb-4 flex flex-wrap items-end justify-between gap-3">
 	<PageTitle eyebrow="Shop" title="Customers" />
-	{#if write}
-		<button type="button" class="btn-primary" onclick={() => edit(null)}> + New customer </button>
-	{/if}
+	<div class="flex flex-wrap gap-2">
+		<!-- Everyone, archived too, whatever the list shows. -->
+		<a href={api.customersCsvUrl()} download class="btn-outline">Download CSV</a>
+		{#if write}
+			<button type="button" class="btn-outline" onclick={() => (importing = true)}>Import</button>
+			<button type="button" class="btn-primary" onclick={() => (adding = true)}>
+				+ New customer
+			</button>
+		{/if}
+	</div>
 </header>
 
-{#if error}<div class="mb-3"><Notice kind="error">{error}</Notice></div>{/if}
-
-{#snippet addressCard(a: Address, c: Customer)}
-	<p class="font-semibold">{a.label}</p>
-	{#each addressLines(a, c.name) as line, n (n)}
-		<p class="whitespace-pre-line text-slate-600 dark:text-slate-300">{line}</p>
-	{/each}
-{/snippet}
-
-{#if !customers}
-	{#if !error}<p class="py-12 text-center text-slate-500 dark:text-slate-400">Loading…</p>{/if}
+{#if error}
+	<Notice kind="error">
+		<p>{error}</p>
+		<button type="button" class="link-action mt-1" onclick={load}>Try again</button>
+	</Notice>
+{:else if !customers}
+	<ListSkeleton rows label="Loading customers…" />
 {:else if !customers.length}
 	<div class="card py-10 text-center">
 		<p class="font-semibold">No customers yet</p>
-		<p class="mt-1 text-sm text-slate-600 dark:text-slate-300" data-write>
-			Add the people you sell to, or add them as you go from a new order.
+		<p class="mt-1 text-sm text-slate-600 dark:text-slate-300">
+			Add the people you sell to, import them from a file, or add them as you go from a new order.
+			Etsy buyers come in with their orders.
 		</p>
+		{#if write}
+			<button type="button" class="btn-primary mt-4" onclick={() => (adding = true)}>
+				+ New customer
+			</button>
+		{/if}
 	</div>
 {:else}
-	<input
-		type="search"
-		bind:value={q}
-		placeholder="Search name, email, address…"
-		aria-label="Search customers"
-		class="field mb-3 w-full"
-	/>
-	<ul class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-		{#each shown as c (c.id)}
-			<li class="min-w-0">
+	<dl class="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+		<div class="stat-tile">
+			<dt class="stat-label">Customers</dt>
+			<dd class="stat-value">{current.length}</dd>
+		</div>
+		<div class="stat-tile">
+			<dt class="stat-label">Owed to you</dt>
+			<dd class="stat-value">{costs(owedAll) || 'Nothing'}</dd>
+		</div>
+		<div class="stat-tile">
+			<dt class="stat-label">Open orders</dt>
+			<dd class="stat-value">{openAll}</dd>
+		</div>
+		<div class="stat-tile">
+			<dt class="stat-label">New, 30 days</dt>
+			<dd class="stat-value">{newLately}</dd>
+		</div>
+	</dl>
+	<div class="mb-3 flex flex-wrap gap-1" role="group" aria-label="Show">
+		{#each CUSTOMER_VIEWS as v (v.id)}
+			<button
+				type="button"
+				aria-pressed={view === v.id}
+				onclick={() => (view = v.id)}
+				class="pill-tab {view === v.id ? 'pill-tab-on' : ''}"
+			>
+				{v.label} <span class="tabular-nums opacity-80">{counts[v.id]}</span>
+			</button>
+		{/each}
+	</div>
+	{#if tags.length}
+		<div class="mb-3 flex flex-wrap items-center gap-1" role="group" aria-label="Tags">
+			{#each tags as t (t.tag)}
+				{@const on = tag.toLowerCase() === t.tag.toLowerCase()}
 				<button
 					type="button"
-					class="card flex h-full w-full flex-col gap-3 text-left transition hover:ring-accent-300 hover:shadow-md motion-safe:hover:-translate-y-0.5 dark:hover:ring-accent-800"
-					onclick={() => show(c)}
+					aria-pressed={on}
+					onclick={() => (tag = on ? '' : t.tag)}
+					class="pill-tab {on ? 'pill-tab-on' : ''}"
 				>
-					<span class="flex w-full min-w-0 items-center gap-3">
+					{t.tag} <span class="tabular-nums opacity-80">{t.count}</span>
+				</button>
+			{/each}
+		</div>
+	{/if}
+	<div class="mb-3 flex flex-wrap items-center gap-2">
+		<input
+			type="search"
+			bind:value={q}
+			placeholder="Search name, email, phone, address…"
+			aria-label="Search customers"
+			data-shortcut="search"
+			class="field min-w-48 flex-1"
+		/>
+		<label class="flex items-center gap-2 text-sm">
+			<span class="text-slate-600 dark:text-slate-300">Sort</span>
+			<select bind:value={sort} aria-label="Sort" class="field">
+				{#each CUSTOMER_SORTS as s (s.id)}<option value={s.id}>{s.label}</option>{/each}
+			</select>
+		</label>
+	</div>
+	<p class="sr-only" aria-live="polite">
+		{shown.length === 1 ? '1 customer' : `${shown.length} customers`}
+	</p>
+	{#if shown.length}
+		<ul class="card divide-y divide-slate-100 p-0 dark:divide-line-soft">
+			{#each shown as c (c.id)}
+				<li>
+					<a
+						href={resolve('/shop/customers/[id]', { id: c.id })}
+						class="flex items-center gap-3 px-4 py-3 hover:bg-slate-50 dark:hover:bg-white/5"
+					>
 						<span
-							class="flex size-11 shrink-0 items-center justify-center rounded-full bg-accent-100 font-mono text-sm font-bold text-accent-800 ring-1 ring-accent-200 dark:bg-accent-950 dark:text-accent-200 dark:ring-accent-900"
+							class="flex size-10 shrink-0 items-center justify-center rounded-full bg-accent-100 font-mono text-sm font-bold text-accent-800 ring-1 ring-accent-200 dark:bg-accent-950 dark:text-accent-200 dark:ring-accent-900"
 							aria-hidden="true"
 						>
-							{initials(c.name)}
+							{initials(customerName(c))}
 						</span>
 						<span class="min-w-0 flex-1">
-							<span class="block truncate text-base font-semibold">{c.name}</span>
-							{#if c.email || c.phone}
-								<span class="block truncate text-sm text-slate-600 dark:text-slate-300">
-									{[c.email, c.phone].filter(Boolean).join(' · ')}
+							<span class="block truncate font-semibold">{customerName(c)}</span>
+							<span class="block truncate text-sm text-slate-600 dark:text-slate-300">
+								{[contactOf(c), c.email, place(c)].filter(Boolean).join(' · ') || ' '}
+							</span>
+							{#if c.tags?.length}
+								<span class="mt-1 flex flex-wrap gap-1">
+									{#each c.tags as t (t)}<span class="tag-chip">{t}</span>{/each}
 								</span>
 							{/if}
 						</span>
-						<span class="text-slate-500 dark:text-slate-400" aria-hidden="true">›</span>
-					</span>
-					<span
-						class="mt-auto flex w-full flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t border-slate-100 pt-3 dark:border-line-soft"
-					>
 						<span
-							class="font-mono text-sm font-semibold text-slate-700 tabular-nums dark:text-slate-200"
+							class="hidden w-24 text-right text-sm text-slate-600 tabular-nums sm:block dark:text-slate-300"
 						>
 							{ordersText(c)}
 						</span>
-						{#if Object.keys(c.spent).length}
-							<span class="font-mono text-lg font-semibold tracking-tight tabular-nums">
-								{costs(c.spent)}
-							</span>
-						{/if}
-					</span>
-				</button>
-			</li>
-		{:else}
-			<li class="card col-span-full py-6 text-center text-sm text-slate-500 dark:text-slate-400">
-				No customer matches that.
-			</li>
-		{/each}
-	</ul>
+						<span
+							class="hidden w-28 text-right text-sm text-slate-600 md:block dark:text-slate-300"
+						>
+							{c.last_ordered_on ? dateOnly(c.last_ordered_on) : ''}
+						</span>
+						<span class="w-32 text-right">
+							<span class="block font-mono font-semibold tabular-nums">{costs(c.spent)}</span>
+							{#if owes(c)}
+								<span class="block text-xs font-semibold text-rose-700 dark:text-rose-400">
+									Owes {costs(c.owed)}
+								</span>
+							{/if}
+						</span>
+					</a>
+				</li>
+			{/each}
+		</ul>
+	{:else}
+		<p class="py-8 text-center text-slate-500 dark:text-slate-400">No customer matches that.</p>
+	{/if}
 {/if}
 
-<Modal bind:open={viewOpen} title={viewing?.name ?? 'Customer'} width="lg">
-	{#if viewing}
-		{@const c = viewing}
-		<dl class="grid gap-3 text-sm">
-			{#if c.email}
-				<div>
-					<dt class="field-label">Email</dt>
-					<dd><a class="link-action" href="mailto:{c.email}">{c.email}</a></dd>
-				</div>
-			{/if}
-			{#if c.phone}
-				<div>
-					<dt class="field-label">Phone</dt>
-					<dd><a class="link-action" href="tel:{c.phone}">{c.phone}</a></dd>
-				</div>
-			{/if}
-			{#if c.notes}
-				<div>
-					<dt class="field-label">Notes</dt>
-					<dd class="whitespace-pre-line">{c.notes}</dd>
-				</div>
-			{/if}
-			<div>
-				<dt class="field-label">Orders</dt>
-				<dd>
-					<a class="link-action" href={ordersHref(c)}>{ordersText(c)}</a>
-					{#if Object.keys(c.spent).length}
-						<span class="text-slate-600 tabular-nums dark:text-slate-300">
-							· {costs(c.spent)} spent
-						</span>
-					{/if}
-				</dd>
-			</div>
-			<div>
-				<dt class="field-label">{c.addresses.length === 1 ? 'Address' : 'Addresses'}</dt>
-				<dd>
-					{#if c.addresses.length}
-						<ul class="mt-1 grid gap-2 sm:grid-cols-2">
-							{#each c.addresses as a (a.id)}
-								<li class="rounded-lg px-3 py-2 ring-1 ring-slate-200 dark:ring-line-strong">
-									{@render addressCard(a, c)}
-								</li>
-							{/each}
-						</ul>
-					{:else}
-						<span class="text-slate-500 dark:text-slate-400">None yet</span>
-					{/if}
-				</dd>
-			</div>
-		</dl>
-		{#if write}
-			<div class="mt-5 flex flex-wrap items-center gap-2">
-				<a class="btn-primary" href="{resolve('/shop/orders/[id]', { id: 'new' })}?customer={c.id}">
-					New order
-				</a>
-				<button type="button" class="btn-outline" onclick={() => edit(c)}>Edit</button>
-				{#if deleting}
-					<ConfirmInline
-						message="Delete {c.name}? Their orders stay."
-						confirm="Delete"
-						{busy}
-						onconfirm={() => remove(c.id)}
-						oncancel={() => (deleting = false)}
-					/>
-				{:else}
-					<button
-						type="button"
-						class="ml-auto font-medium text-red-700 hover:underline dark:text-red-400"
-						onclick={() => (deleting = true)}
-					>
-						Delete
-					</button>
-				{/if}
-			</div>
-		{/if}
-	{/if}
-</Modal>
-
-<Modal
-	bind:open={editOpen}
-	title={editingId === 'new' ? 'New customer' : `Edit ${editing?.name ?? 'customer'}`}
-	width="xl"
->
-	{#if formError}<div class="mb-3"><Notice kind="error">{formError}</Notice></div>{/if}
-	<form onsubmit={save} class="grid gap-3 sm:grid-cols-2">
-		<label class="block">
-			<span class="field-label">Name *</span>
-			<input bind:value={form.name} required class="field mt-1 w-full" />
-		</label>
-		<label class="block">
-			<span class="field-label">Email</span>
-			<input type="email" bind:value={form.email} class="field mt-1 w-full" />
-		</label>
-		<label class="block">
-			<span class="field-label">Phone</span>
-			<input type="tel" bind:value={form.phone} class="field mt-1 w-full" />
-		</label>
-		<label class="block">
-			<span class="field-label">Notes</span>
-			<input bind:value={form.notes} class="field mt-1 w-full" />
-		</label>
-
-		<section class="sm:col-span-2">
-			<h3 class="field-label">Addresses</h3>
-			{#if editing}
-				{@const c = editing}
-				<ul class="mt-1 grid gap-2 text-sm sm:grid-cols-2">
-					{#each c.addresses as a (a.id)}
-						<li class="rounded-lg px-3 py-2 ring-1 ring-slate-200 dark:ring-line-strong">
-							{@render addressCard(a, c)}
-							<div class="mt-1 flex flex-wrap gap-3 text-xs">
-								{#if deletingAddress === a.id}
-									<ConfirmInline
-										message="Delete {a.label}?"
-										confirm="Delete"
-										{busy}
-										onconfirm={() => removeAddress(c, a)}
-										oncancel={() => (deletingAddress = null)}
-									/>
-								{:else}
-									<button type="button" class="link-action text-xs" onclick={() => openAddress(a)}>
-										Edit
-									</button>
-									<button
-										type="button"
-										class="font-medium text-red-700 hover:underline dark:text-red-400"
-										onclick={() => (deletingAddress = a.id)}
-									>
-										Delete
-									</button>
-								{/if}
-							</div>
-						</li>
-					{/each}
-					<li>
-						<button
-							type="button"
-							class="btn-outline h-full min-h-12 w-full text-sm"
-							onclick={() => openAddress(null)}
-						>
-							+ Add address
-						</button>
-					</li>
-				</ul>
-			{:else}
-				<p class="mt-1 text-sm text-slate-500 dark:text-slate-400">
-					Add the customer first, then their addresses.
-				</p>
-			{/if}
-		</section>
-
-		<div class="mt-2 flex gap-2 sm:col-span-2">
-			<button type="submit" class="btn-primary" disabled={busy}>
-				{editingId === 'new' ? 'Add customer' : 'Save'}
-			</button>
-			<button type="button" class="btn-outline" onclick={() => (editOpen = false)}> Cancel </button>
-		</div>
-	</form>
-</Modal>
-
-{#if editing}
-	<AddressDialog
-		bind:open={addressOpen}
-		customer={editing}
-		address={addressEditing}
-		onsaved={(c) => replaced(c)}
-	/>
+{#if write}
+	<CustomerEditDialog bind:open={adding} onsaved={added} />
+	<CustomerImportDialog bind:open={importing} onimported={load} />
 {/if}

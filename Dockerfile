@@ -7,7 +7,7 @@
 # every week (see .github/dependabot.yml).
 
 # ---- Frontend ----
-FROM node:26-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS frontend
+FROM node:26-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS frontend
 WORKDIR /src/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -21,7 +21,7 @@ ENV ROLLCALL_BUILD_BASE=/__rollcall_base__
 RUN npm run build
 
 # ---- Backend ----
-FROM rust:1-trixie@sha256:df62ac7989cb1de3fe91497ed50fdb5148534baafcb75bdabef0a5f7b965f7a2 AS backend
+FROM rust:1-trixie@sha256:d8efef4176c256ac3b3a94cb964ce570e37906df5a818b4e8a0993a886b5932f AS backend
 # Set by BuildKit; keeps each platform's build folder apart.
 ARG TARGETPLATFORM
 WORKDIR /src/backend
@@ -38,7 +38,7 @@ RUN --mount=type=cache,id=rollcall-cargo-registry,target=/usr/local/cargo/regist
     cargo build --release --locked && cp target/release/rollcall /usr/local/bin/rollcall
 
 # ---- Runtime ----
-FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 # The upgrade picks up Debian security fixes released since the base image was
 # published, so each weekly rebuild ships them, whatever the pinned digest.
 RUN apt-get update \

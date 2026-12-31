@@ -10,7 +10,13 @@
 	import { prefs } from '#lib/state/prefs.svelte.ts';
 	import { duration } from '#lib/util/format.ts';
 	import { OPEN_STATUSES, orderName } from '#lib/util/orders.ts';
-	import { moved, needLine, orderLinesToQueue, timeLeft } from '#lib/util/queue.ts';
+	import {
+		moved,
+		needLine,
+		orderLinesToQueue,
+		queueEntriesFor,
+		timeLeft
+	} from '#lib/util/queue.ts';
 	import Help from '#lib/components/Help.svelte';
 	const uid = $props.id();
 
@@ -31,11 +37,36 @@
 
 	// The entry being changed, and its fields.
 	let editing = $state<string | null>(null);
-	let form = $state({ copies: 1, plate: null as number | null, printer: '', note: '', byHand: 0 });
+	let form = $state({
+		copies: 1,
+		plate: null as number | null,
+		printer: '',
+		note: '',
+		byHand: 0,
+		piecesEach: 1
+	});
 
 	const toGo = $derived(queue.filter((e) => e.done < e.copies));
 	const done = $derived(queue.filter((e) => e.done >= e.copies));
 	const fromOrders = $derived(prefs.orders ? orderLinesToQueue(orders, queue) : []);
+	// The order items to queue, model by model, so one run can serve several.
+	const byModel = $derived.by(() => {
+		const groups: { model_id: string; model_name: string | null; lines: typeof fromOrders }[] = [];
+		for (const l of fromOrders) {
+			const g = groups.find((g) => g.model_id === l.model_id);
+			if (g) g.lines.push(l);
+			else groups.push({ model_id: l.model_id, model_name: l.model_name, lines: [l] });
+		}
+		return groups;
+	});
+
+	/** Queues order items of one model as one entry, its copies worked out
+	 * from the pieces a copy makes. */
+	function queueFor(lines: typeof fromOrders) {
+		act(async () => {
+			for (const e of queueEntriesFor(lines)) await api.addToQueue(e);
+		});
+	}
 	const hoursLeft = $derived(
 		toGo.map(timeLeft).reduce<number | null>((a, t) => (t == null ? a : (a ?? 0) + t), null)
 	);
@@ -128,7 +159,8 @@
 			plate: e.plate,
 			printer: e.printer_id ?? '',
 			note: e.note ?? '',
-			byHand: e.done_by_hand
+			byHand: e.done_by_hand,
+			piecesEach: e.pieces_each
 		};
 		opened = $state.snapshot(form);
 	}
@@ -142,7 +174,8 @@
 				plate: Number(form.plate) > 0 ? Math.round(Number(form.plate)) : null,
 				printer_id: form.printer || null,
 				note: form.note.trim() || null,
-				done_by_hand: Math.min(c, Math.max(0, Math.round(Number(form.byHand) || 0)))
+				done_by_hand: Math.min(c, Math.max(0, Math.round(Number(form.byHand) || 0))),
+				pieces_each: Math.min(1000, Math.max(1, Math.round(Number(form.piecesEach) || 1)))
 			});
 			editing = null;
 		});
@@ -286,8 +319,21 @@
 						<p class="text-sm text-slate-600 dark:text-slate-400">
 							{e.plate ? `Plate ${e.plate}` : 'All plates'}{e.printer_name
 								? ` · on ${e.printer_name}`
-								: ''}{e.seconds_each ? ` · ${duration(e.seconds_each)} each` : ''}
+								: ''}{e.seconds_each ? ` · ${duration(e.seconds_each)} each` : ''}{e.pieces_each > 1
+								? ` · ${e.pieces_each} pieces a copy`
+								: ''}
 						</p>
+						{#if e.for_items.length}
+							<p class="text-sm text-slate-700 dark:text-slate-300">
+								For
+								{#each e.for_items as f, k (f.order_item_id)}{k ? ', ' : ''}<a
+										href={resolve('/shop/orders/[id]', { id: f.order_id })}
+										class="hover:underline"
+									>
+										{orderName(f)}
+									</a>{f.customer_name ? ` · ${f.customer_name}` : ''} ({f.pieces}){/each}
+							</p>
+						{/if}
 						{#if e.note}<p class="text-sm text-slate-700 dark:text-slate-300">{e.note}</p>{/if}
 						{#if e.needs.length}
 							<ul class="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-sm">
@@ -381,7 +427,17 @@
 								title="Copies printed before you queued it, or without Rollcall seeing it."
 							/>
 						</div>
-						<label class="sm:col-span-4">
+						<label>
+							<span class="field-label">Pieces a copy</span>
+							<input
+								type="number"
+								min="1"
+								max="1000"
+								class="field mt-1 w-full"
+								bind:value={form.piecesEach}
+							/>
+						</label>
+						<label class="sm:col-span-3">
 							<span class="field-label">Note</span>
 							<input class="field mt-1 w-full" maxlength="500" bind:value={form.note} />
 						</label>
@@ -429,37 +485,50 @@
 	</ol>
 {/if}
 
-{#if fromOrders.length}
+{#if byModel.length}
 	<section class="mt-8">
 		<h2 class="stat-label mb-2">For your orders</h2>
 		<ul class="card divide-y divide-slate-200 dark:divide-line-soft">
-			{#each fromOrders as l (l.line_id)}
-				<li class="flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
-					<span>
-						<a
-							href={resolve('/shop/orders/[id]', { id: l.order_id })}
-							class="font-semibold hover:underline"
-						>
-							{orderName(l)}
-						</a>{l.customer_name ? ` · ${l.customer_name}` : ''}: {l.description}
-						<span class="text-slate-500 dark:text-slate-400">({l.left} to print)</span>
-					</span>
-					<button
-						type="button"
-						data-write
-						class="link-action"
-						disabled={busy}
-						onclick={() =>
-							act(() =>
-								api.addToQueue({
-									model_id: l.model_id,
-									copies: l.left,
-									note: `For ${orderName(l)}`
-								})
-							)}
-					>
-						Queue {l.left}
-					</button>
+			{#each byModel as g (g.model_id)}
+				<li class="p-3 text-sm">
+					{#if g.lines.length > 1}
+						<div class="mb-1 flex flex-wrap items-center justify-between gap-2">
+							<span class="font-semibold">{g.model_name}</span>
+							<button
+								type="button"
+								data-write
+								class="link-action"
+								disabled={busy}
+								onclick={() => queueFor(g.lines)}
+							>
+								Queue all {g.lines.reduce((n, l) => n + l.left, 0)} together
+							</button>
+						</div>
+					{/if}
+					<ul class="space-y-1">
+						{#each g.lines as l (l.line_id)}
+							<li class="flex flex-wrap items-center justify-between gap-2">
+								<span>
+									<a
+										href={resolve('/shop/orders/[id]', { id: l.order_id })}
+										class="font-semibold hover:underline"
+									>
+										{orderName(l)}
+									</a>{l.customer_name ? ` · ${l.customer_name}` : ''}: {l.description}
+									<span class="text-slate-500 dark:text-slate-400">({l.left} to print)</span>
+								</span>
+								<button
+									type="button"
+									data-write
+									class="link-action"
+									disabled={busy}
+									onclick={() => queueFor([l])}
+								>
+									Queue {l.left}
+								</button>
+							</li>
+						{/each}
+					</ul>
 				</li>
 			{/each}
 		</ul>

@@ -53,6 +53,13 @@ describe('the help catalog', () => {
 			expect(e.text.trim(), id).toBe(e.text);
 			expect(e.text.length, id).toBeGreaterThan(20);
 			expect(e.text.length, id).toBeLessThanOrEqual(280);
+			// What it says instead on a hosted Rollcall, if that differs.
+			if (e.hosted !== undefined) {
+				expect(e.hosted.trim(), id).toBe(e.hosted);
+				expect(e.hosted.length, id).toBeGreaterThan(20);
+				expect(e.hosted.length, id).toBeLessThanOrEqual(280);
+				expect(e.hosted, id).not.toBe(e.text);
+			}
 		}
 	});
 

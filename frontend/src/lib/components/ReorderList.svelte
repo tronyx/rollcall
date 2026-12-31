@@ -1,6 +1,7 @@
 <script lang="ts">
 	// The shopping list on the home page: filaments with fewer spools left
-	// than you keep, and filaments that run out soon at the pace they're used.
+	// than you keep, filaments that run out soon at the pace they're used, and
+	// filaments the shop's open orders need more of than there is.
 	import { resolve } from '$app/paths';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { MaterialForecast, Reorder } from '#lib/api/types.ts';

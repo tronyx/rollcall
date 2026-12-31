@@ -58,6 +58,47 @@ pub fn hash_secret(secret: &str) -> Vec<u8> {
     Sha256::digest(secret.as_bytes()).to_vec()
 }
 
+/// A connector's key starts with this. It is no API token and no Spoolman
+/// token: it is kept in the connectors' own table, which nothing that signs a
+/// request in ever reads, so it opens the connector's tunnel and nothing else.
+pub const CONNECTOR_KEY_PREFIX: &str = "rch_";
+
+/// A new key for a connector: the prefix, then 32 random bytes in hex.
+pub fn new_connector_key() -> String {
+    format!("{CONNECTOR_KEY_PREFIX}{}", new_secret())
+}
+
+/// Whether `key` is written like a connector's key. Anything else is never
+/// looked up.
+fn connector_key_shaped(key: &str) -> bool {
+    key.strip_prefix(CONNECTOR_KEY_PREFIX)
+        .is_some_and(|secret| {
+            secret.len() == 64
+                && secret
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        })
+}
+
+/// The paired connector `key` belongs to. None for anything that isn't
+/// written like a connector's key, and for a key no connector has: one that was
+/// never given out, or whose connector was removed. The key is found by its
+/// SHA-256, and the stored hash is compared again in constant time
+/// ([`crate::repo::connectors::by_key`]).
+pub async fn connector_key(
+    pool: &crate::db::Db,
+    key: &str,
+) -> AppResult<Option<crate::models::Connector>> {
+    if !connector_key_shaped(key) {
+        return Ok(None);
+    }
+    crate::repo::connectors::by_key(pool, &hash_secret(key)).await
+}
+
+/// A connector's pairing code and Rollcall's first-account setup code: one
+/// shape, and one hash, shared with the connector ([`rollcall_link::code`]).
+pub use rollcall_link::code::{new_setup_code, pairing_code_hash};
+
 pub fn check_username(username: &str) -> AppResult<String> {
     let u = username.trim();
     let ok = (1..=40).contains(&u.len())
@@ -83,27 +124,6 @@ pub fn check_password(password: &str) -> AppResult<()> {
         )));
     }
     Ok(())
-}
-
-/// Letters and digits that can't be mistaken for one another (no 0, O, 1
-/// or I): 32 of them, so each random byte picks one evenly.
-const SETUP_LETTERS: &[u8; 32] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
-
-/// A code for creating the first account, such as `7KQ2-MX9P-4TRD`: 60
-/// random bits, written to the log at start-up while there is no account,
-/// so only someone who can read the log can claim a new install.
-pub fn new_setup_code() -> String {
-    let mut bytes = [0u8; 12];
-    OsRng.fill_bytes(&mut bytes);
-    let letters: Vec<char> = bytes
-        .iter()
-        .map(|b| char::from(SETUP_LETTERS[usize::from(b % 32)]))
-        .collect();
-    letters
-        .chunks(4)
-        .map(|c| c.iter().collect::<String>())
-        .collect::<Vec<_>>()
-        .join("-")
 }
 
 /// Whether `typed` is the setup code, ignoring case, spaces and dashes.
@@ -398,7 +418,15 @@ impl Rights {
         if self.scope.is_some() {
             return false;
         }
+        // And which shop it looks at: it may accept or turn down an invite
+        // into one, as a viewer there too, and leave it.
+        let shop_invite = path
+            .strip_prefix("/orders/shop/invites/")
+            .is_some_and(|rest| !rest.is_empty());
         (method == Method::PUT && path == "/account/password")
+            || (method == Method::POST && shop_invite && path.ends_with("/accept"))
+            || (method == Method::DELETE && shop_invite && !path.ends_with("/accept"))
+            || (method == Method::DELETE && path == "/orders/shop")
             || (method == Method::POST && path == "/account/tokens")
             || (method == Method::DELETE && path.starts_with("/account/tokens/"))
             || (method == Method::DELETE && path.starts_with("/account/spoolman-tokens/"))
@@ -584,6 +612,32 @@ mod tests {
     }
 
     #[test]
+    fn a_connector_key_has_one_shape() {
+        let key = new_connector_key();
+        assert_eq!(key.len(), 68);
+        assert!(connector_key_shaped(&key));
+        assert_ne!(key, new_connector_key());
+        let secret = &key[4..];
+        for not_one in [
+            secret.to_string(),
+            format!("rc_{secret}"),
+            format!("rcsm_{secret}"),
+            format!("RCH_{secret}"),
+            format!(
+                "rch_{}",
+                secret.to_uppercase().replace(char::is_numeric, "A")
+            ),
+            format!("rch_{}", &secret[1..]),
+            format!("rch_{secret}0"),
+            format!(" rch_{secret}"),
+            format!("rch_{}g", &secret[1..]),
+            String::new(),
+        ] {
+            assert!(!connector_key_shaped(&not_one), "{not_one}");
+        }
+    }
+
+    #[test]
     fn reading_is_for_everyone_and_writing_is_not() {
         for role in [Role::Admin, Role::Member, Role::Viewer] {
             for scope in [
@@ -616,8 +670,26 @@ mod tests {
         assert!(viewer.check(&Method::POST, "/account/tokens").is_ok());
         assert!(viewer.check(&Method::DELETE, "/account/tokens/abc").is_ok());
         assert!(viewer.check(&Method::POST, "/mcp").is_ok());
+        // It answers invites into a shop, and leaves one.
+        assert!(
+            viewer
+                .check(&Method::POST, "/orders/shop/invites/abc/accept")
+                .is_ok()
+        );
+        assert!(
+            viewer
+                .check(&Method::DELETE, "/orders/shop/invites/abc")
+                .is_ok()
+        );
+        assert!(viewer.check(&Method::DELETE, "/orders/shop").is_ok());
         // Nothing that only looks like one of those.
         for (method, path) in [
+            (Method::POST, "/orders/shop/invites/"),
+            (Method::POST, "/orders/shop/invites/abc"),
+            (Method::DELETE, "/orders/shop/invites/"),
+            (Method::DELETE, "/orders/shop/invites/abc/accept"),
+            (Method::POST, "/orders/invites"),
+            (Method::POST, "/orders/shop"),
             (Method::POST, "/account/password"),
             (Method::PUT, "/account/tokens"),
             (Method::DELETE, "/account/tokens"),
@@ -646,6 +718,11 @@ mod tests {
             assert!(r.check(&Method::POST, "/mcp").is_ok());
             assert!(r.check(&Method::PUT, "/account/password").is_err());
             assert!(r.check(&Method::POST, "/account/tokens").is_err());
+            assert!(
+                r.check(&Method::POST, "/orders/shop/invites/abc/accept")
+                    .is_err()
+            );
+            assert!(r.check(&Method::DELETE, "/orders/shop").is_err());
         }
         let read = rights(Role::Member, Some(TokenScope::Read));
         assert!(matches!(

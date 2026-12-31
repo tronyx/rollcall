@@ -205,3 +205,9 @@ export function kwh(v: number): string {
 	const digits = Math.abs(v) < 10 ? 2 : 1;
 	return `${v.toLocaleString('en-US', { maximumFractionDigits: digits })} kWh`;
 }
+
+/** Today as "2026-12-10", in this browser's time zone. */
+export function localToday(now = new Date()): string {
+	const p = (n: number) => String(n).padStart(2, '0');
+	return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
+}

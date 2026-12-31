@@ -6,6 +6,7 @@
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { AuthStatus } from '#lib/api/types.ts';
 	import { session } from '#lib/state/session.svelte.ts';
+	import { askHosting, noteHosting } from '#lib/state/hosting.svelte.ts';
 	import { safeNext } from '#lib/util/auth.ts';
 	import { onMount } from 'svelte';
 
@@ -31,6 +32,7 @@
 		try {
 			status = await api.authStatus();
 			if (status.user) {
+				noteHosting(status);
 				session.user = status.user;
 				await goto(next, { replaceState: true });
 			}
@@ -55,9 +57,26 @@
 		busy = true;
 		try {
 			const body = { username: username.trim(), password };
-			session.user = registering
+			const user = registering
 				? await api.register({ ...body, setup_code: askCode ? setupCode.trim() : null })
 				: await api.login(body);
+			// Whether this Rollcall is hosted is only told to someone signed in,
+			// so it is asked now, before any page shows. If that fails, the
+			// layout asks once someone is signed in.
+			if ((await askHosting()) === 'signed-out') {
+				// The server took the sign-in, and the next request came without it.
+				// A new account exists by now, the first one included: what is
+				// left to do is sign in, not make it again.
+				if (registering && status) {
+					status = { ...status, setup_needed: false, setup_code_needed: false };
+					mode = 'login';
+					confirm = '';
+				}
+				error =
+					"You're signed in, but this browser didn't keep the sign-in. Check that cookies are allowed for this site, and that you're using the address Rollcall is set up for.";
+				return;
+			}
+			session.user = user;
 			await goto(next, { replaceState: true });
 		} catch (err) {
 			error = err instanceof ApiError ? err.message : 'Something went wrong. Try again.';

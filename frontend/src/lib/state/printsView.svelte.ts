@@ -23,6 +23,24 @@ const PAGE = 50;
 /** The most the server gives in one answer. */
 const MOST = 500;
 const NO_SPOOLS: Spool[] = [];
+/** In the printer filter, the prints with no printer: logged by hand or from a file. */
+export const NO_PRINTER = 'none';
+
+/**
+ * The printer filter as the server takes it: the picked printer ids, and
+ * whether the prints on no printer are wanted too.
+ */
+export function printerQuery(printers: string): { printer_id?: string; no_printer?: boolean } {
+	const picked = printers
+		.split(',')
+		.map((v) => v.trim())
+		.filter(Boolean);
+	const ids = picked.filter((v) => v !== NO_PRINTER);
+	return {
+		printer_id: ids.length ? ids.join(',') : undefined,
+		no_printer: picked.includes(NO_PRINTER) || undefined
+	};
+}
 
 /** A print that was printed and still has a filament without a spool. */
 export const waiting = (p: Print) =>
@@ -50,6 +68,8 @@ export class PrintsView {
 	onlyPending = $state(false);
 	/** Only this project's prints; '' for every project. */
 	projectId = $state('');
+	/** Only the prints of these printers, comma-separated, with `NO_PRINTER` for none; '' for every printer. */
+	printers = $state('');
 	/** How many prints still need a spool picked, loaded or not. */
 	pendingCount = $state(0);
 
@@ -94,9 +114,15 @@ export class PrintsView {
 	// replaced is dropped.
 	#loads = 0;
 
-	constructor(start: { onlyPending: boolean; projectId: string }) {
+	constructor(start: { onlyPending: boolean; projectId: string; printers?: string }) {
 		this.onlyPending = start.onlyPending;
 		this.projectId = start.projectId;
+		this.printers = start.printers ?? '';
+	}
+
+	/** The project and printers asked for, as the server takes them. */
+	#filter() {
+		return { project_id: this.projectId || undefined, ...printerQuery(this.printers) };
 	}
 
 	/**
@@ -105,19 +131,19 @@ export class PrintsView {
 	 */
 	async loadPrints(atLeast = PAGE) {
 		const mine = ++this.#loads;
-		const project_id = this.projectId || undefined;
+		const filter = this.#filter();
 		const onlyPending = this.onlyPending;
 		try {
 			const [p, needing] = await Promise.all([
 				api.printsPage({
-					project_id,
+					...filter,
 					pending: onlyPending,
 					limit: Math.min(MOST, Math.max(PAGE, atLeast))
 				}),
 				// The count on the "Needs a spool" tab; the list is worth showing without it.
 				onlyPending
 					? null
-					: api.printsPage({ project_id, pending: true, limit: 1 }).catch(() => null)
+					: api.printsPage({ ...filter, pending: true, limit: 1 }).catch(() => null)
 			]);
 			if (mine !== this.#loads) return;
 			this.prints = p.items;
@@ -145,7 +171,7 @@ export class PrintsView {
 		this.moreError = null;
 		try {
 			const p = await api.printsPage({
-				project_id: this.projectId || undefined,
+				...this.#filter(),
 				pending: this.onlyPending,
 				limit: PAGE,
 				cursor: this.next
@@ -167,7 +193,7 @@ export class PrintsView {
 	refreshPending() {
 		const mine = this.#loads;
 		api
-			.printsPage({ project_id: this.projectId || undefined, pending: true, limit: 1 })
+			.printsPage({ ...this.#filter(), pending: true, limit: 1 })
 			.then((p) => {
 				if (mine === this.#loads && p.total !== null) this.pendingCount = p.total;
 			})
@@ -292,9 +318,10 @@ export class PrintsView {
 		return this.loadPrints(this.prints.length);
 	}
 
-	/** Another project, or the other tab: the list starts over. */
-	show(change: { projectId?: string; onlyPending?: boolean }) {
+	/** Another project, other printers, or the other tab: the list starts over. */
+	show(change: { projectId?: string; printers?: string; onlyPending?: boolean }) {
 		if (change.projectId !== undefined) this.projectId = change.projectId;
+		if (change.printers !== undefined) this.printers = change.printers;
 		if (change.onlyPending !== undefined) this.onlyPending = change.onlyPending;
 		this.loading = true;
 		this.loadPrints();

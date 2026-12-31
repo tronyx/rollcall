@@ -7,34 +7,55 @@
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type {
 		Customer,
+		EmailKind,
 		Filament,
 		LibraryModel,
 		NewOrder,
 		Order,
 		OrderLine,
 		OrderStatus,
+		OrderTotals as Totals,
 		PaymentMethod,
-		Print
+		Print,
+		PrintSuggestion,
+		Product,
+		TaxRate,
+		TaxSettings
 	} from '#lib/api/types.ts';
+	import OrderTaxField from '#lib/components/shop/OrderTaxField.svelte';
 	import AddressDialog from '#lib/components/AddressDialog.svelte';
 	import EmailInvoiceDialog from '#lib/components/EmailInvoiceDialog.svelte';
-	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
+	import OrderCredits from '#lib/components/OrderCredits.svelte';
 	import OrderPayments from '#lib/components/OrderPayments.svelte';
 	import OrderHeader from '#lib/components/shop/OrderHeader.svelte';
 	import OrderItems, { filamentLabel } from '#lib/components/shop/OrderItems.svelte';
-	import OrderPrinted from '#lib/components/shop/OrderPrinted.svelte';
+	import OrderDocuments from '#lib/components/shop/OrderDocuments.svelte';
+	import OrderFilament from '#lib/components/shop/OrderFilament.svelte';
+	import OrderHistory from '#lib/components/shop/OrderHistory.svelte';
+	import QuoteLink from '#lib/components/shop/QuoteLink.svelte';
 	import OrderStatusCard from '#lib/components/shop/OrderStatusCard.svelte';
+	import { costs, dateOnly, localToday } from '#lib/util/format.ts';
+	import CustomerEditDialog from '#lib/components/shop/CustomerEditDialog.svelte';
+	import CustomerPicker from '#lib/components/shop/CustomerPicker.svelte';
+	import { owes } from '#lib/util/customers.ts';
+	import { billsTo, shipsTo } from '#lib/util/addresses.ts';
+	import OrderCosts from '#lib/components/shop/OrderCosts.svelte';
 	import OrderTotals from '#lib/components/shop/OrderTotals.svelte';
-	import { canWrite } from '#lib/state/session.svelte.ts';
+	import type { StockChange } from '#lib/components/shop/OrderItemPrinted.svelte';
+	import { canWorkShop } from '#lib/state/prefs.svelte.ts';
 	import {
+		addressLines,
 		blankOrder,
 		DELIVERY_METHODS,
 		discountTooBig,
+		nextAction,
 		orderName,
-		pastItems,
 		toDraft
 	} from '#lib/util/orders.ts';
 	import { onMount } from 'svelte';
+	import TellCustomer from '#lib/components/shop/TellCustomer.svelte';
+	import { sendAll, type Ready } from '#lib/util/statusEmail.ts';
+	import DepositField from '#lib/components/shop/DepositField.svelte';
 	import Help from '#lib/components/Help.svelte';
 	const uid = $props.id();
 
@@ -43,19 +64,32 @@
 
 	let order = $state<Order | null>(null);
 	let emailing = $state(false);
+	/** What the email is about. */
+	let about = $state<EmailKind>('invoice');
+	/** The tick box to email the customer as the order moves on. */
+	let telling = $state<TellCustomer>();
 	let draft = $state<NewOrder | null>(null);
 	let customers = $state<Customer[]>([]);
 	let filaments = $state<Filament[]>([]);
 	let models = $state<LibraryModel[]>([]);
+	let products = $state<Product[]>([]);
 	let prints = $state<Print[]>([]);
+	// Finished prints that look made for this order, as the page opened:
+	// kept while you count them, so each keeps its undo.
+	let suggestions = $state<PrintSuggestion[]>([]);
 	let methods = $state<PaymentMethod[]>([]);
+	let taxSettings = $state<TaxSettings | null>(null);
+	let taxRates = $state<TaxRate[]>([]);
+	/** What the server works out for the form while tax is on, with a suggested rate. */
+	let preview = $state<Totals | null>(null);
+	let previewing = $state(false);
+	let previewError = $state<string | null>(null);
 	/** Items sold before, offered while typing an item's name. */
 	let past = $state<{ description: string; unit_price: number }[]>([]);
 	let loadError = $state<string | null>(null);
 	let error = $state<string | null>(null);
 	let busy = $state(false);
 	let saved = $state(false);
-	let confirmDelete = $state(false);
 	// A new order's form as it was first shown, to tell whether it's changed.
 	let blank = $state('');
 	// Set while the page moves on by itself (after adding or deleting the
@@ -65,15 +99,22 @@
 	async function load() {
 		loadError = null;
 		try {
-			const [c, f, m, settings] = await Promise.all([
+			const [c, f, m, sold, settings, tax, rates] = await Promise.all([
 				api.customers(),
 				api.filaments(),
 				api.models().catch(() => [] as LibraryModel[]),
-				api.settings()
+				api.products().catch(() => [] as Product[]),
+				api.settings(),
+				// Without them, the order has the one typed Tax box.
+				api.taxSettings().catch(() => null),
+				api.taxRates().catch(() => [] as TaxRate[])
 			]);
+			taxSettings = tax;
+			taxRates = Array.isArray(rates) ? rates : [];
 			customers = c;
 			filaments = [...f].sort((a, b) => filamentLabel(a).localeCompare(filamentLabel(b)));
 			models = m;
+			products = sold;
 			if (id === 'new') {
 				order = null;
 				draft = blankOrder(settings.default_currency);
@@ -81,13 +122,16 @@
 				const chosen = c.find((x) => x.id === customer);
 				if (chosen) {
 					draft.customer_id = chosen.id;
-					draft.address_id = chosen.addresses[0]?.id ?? null;
+					useDefaults(draft, chosen);
 				}
 				blank = key(draft);
 			} else {
 				order = await api.order(id);
 				draft = toDraft(order);
 				prints = await api.prints({ limit: 100 }).catch(() => []);
+				suggestions = (await api.printSuggestions().catch(() => [])).filter((s) =>
+					s.parts.some((p) => p.order_id === id)
+				);
 				methods = await api.paymentMethods().catch(() => []);
 			}
 		} catch (e) {
@@ -98,12 +142,96 @@
 		load();
 		// Only suggestions: the page works without them.
 		api
-			.orders()
-			.then((all) => (past = pastItems(all)))
+			.itemSuggestions()
+			.then((items) => (past = items))
 			.catch(() => {});
 	});
 
+	/**
+	 * An order this page changed by itself (its status, payments, prints):
+	 * the form now goes from that version, so its next save isn't taken
+	 * for one from a page opened before the change.
+	 */
+	function took(o: Order) {
+		order = o;
+		if (draft) draft.version = o.version;
+	}
+
+	// Set when a save is refused because the order changed after the page
+	// opened: Reload shows it as it is now.
+	let stale = $state(false);
+	async function reload() {
+		stale = false;
+		error = null;
+		await load();
+	}
+
+	/** A quote has a day it's valid until. */
+	const quoting = $derived((order?.status ?? draft?.status ?? 'quote') === 'quote');
+
 	const overDiscount = $derived(draft ? discountTooBig(draft) : false);
+
+	/** Tax is worked out: it's on, or this order's tax already was. */
+	const taxOn = $derived(
+		!!taxSettings?.enabled ||
+			(!!order && ((order.tax_mode ?? 'manual') !== 'manual' || !!order.tax_details))
+	);
+
+	// While tax is on, the server works the form's sums out, a moment after
+	// it stops changing; an answer to an older form is dropped.
+	let asked = 0;
+	const previewBody = $derived.by(() => {
+		if (!taxOn || !draft) return null;
+		const body = bodyOf(draft);
+		// An item still being typed is no reason to refuse the sums.
+		body.items = (body.items ?? []).map((i) => ({
+			...i,
+			description: i.description.trim() || 'Item',
+			quantity: Math.max(1, i.quantity ?? 1),
+			plates: Math.min(100, Math.max(1, i.plates ?? 1))
+		}));
+		return JSON.stringify(body);
+	});
+	$effect(() => {
+		const body = previewBody;
+		const mine = ++asked;
+		if (!body) {
+			preview = null;
+			previewing = false;
+			return;
+		}
+		previewing = true;
+		const wait = setTimeout(async () => {
+			try {
+				const got = await api.orderTotals(JSON.parse(body), isNew ? null : id);
+				if (mine !== asked) return;
+				preview = got;
+				previewError = null;
+			} catch (e) {
+				if (mine !== asked) return;
+				preview = null;
+				previewError = e instanceof ApiError ? e.message : 'Could not work out the tax.';
+			} finally {
+				if (mine === asked) previewing = false;
+			}
+		}, 300);
+		return () => clearTimeout(wait);
+	});
+
+	// A new order whose tax nobody has chosen takes the tax suggested for
+	// it: a rate, or none for an exempt customer. It's shown, and can be
+	// changed.
+	$effect(() => {
+		const s = preview?.suggestion;
+		const r = s?.rate;
+		const why = s?.untaxed_reason;
+		if (!isNew || !draft || !(r || why) || draft.tax_details || Number(draft.tax)) return;
+		const untouched = key(draft) === blank;
+		draft.tax_details = why
+			? { mode: 'untaxed', untaxed_reason: why, untaxed_note: s?.untaxed_note ?? null }
+			: { mode: 'rate', rate_id: r!.id };
+		if (untouched) blank = key(draft);
+	});
 
 	/** The form as it's sent: numbers as numbers, blanks as nothing. */
 	function bodyOf(d: NewOrder): NewOrder {
@@ -112,7 +240,11 @@
 			discount: Number(d.discount) || 0,
 			shipping: Number(d.shipping) || 0,
 			tax: Number(d.tax) || 0,
+			ordered_on: d.ordered_on || null,
 			due_date: d.due_date || null,
+			payment_due_on: d.payment_due_on || null,
+			valid_until: d.valid_until || null,
+			deposit: d.deposit ?? null,
 			items: (d.items ?? []).map((i) => ({
 				...i,
 				quantity: Math.round(Number(i.quantity) || 0),
@@ -125,7 +257,7 @@
 	}
 	const key = (d: NewOrder) => JSON.stringify(bodyOf(d));
 
-	// Changes on screen that aren't saved yet. The Printed ticks, payments
+	// Changes on screen that aren't saved yet. What's printed, payments
 	// and status buttons save at once, so only the form counts.
 	const dirty = $derived.by(() => {
 		if (!draft) return false;
@@ -151,6 +283,7 @@
 		}
 		busy = true;
 		error = null;
+		stale = false;
 		saved = false;
 		try {
 			if (isNew) {
@@ -168,6 +301,7 @@
 		} catch (err) {
 			leaving = false;
 			error = err instanceof ApiError ? err.message : 'Could not save the order.';
+			stale = err instanceof ApiError && err.status === 409;
 			return false;
 		} finally {
 			busy = false;
@@ -180,14 +314,36 @@
 	}
 
 	// Email and the invoice show the saved order, so changes are saved first.
-	async function openEmail() {
+	async function openEmail(what: EmailKind = 'invoice') {
 		if (dirty && !(await saveNow())) return;
+		about = what;
 		emailing = true;
 	}
+	/** The invoice or packing slip link was followed: changes are saved first. */
 	async function openInvoice(e: MouseEvent) {
 		if (!dirty || !order) return;
 		e.preventDefault();
-		if (await saveNow()) await goto(resolve('/shop/orders/[id]/invoice', { id: order.id }));
+		const to = (e.currentTarget as HTMLAnchorElement).getAttribute('href');
+		if (to && (await saveNow())) await goto(to);
+	}
+
+	// A new quote from this order: its changes are saved first, so the copy
+	// is what's on screen.
+	async function duplicate() {
+		if (!order) return;
+		if (dirty && !(await saveNow())) return;
+		busy = true;
+		error = null;
+		try {
+			const made = await api.duplicateOrder(order.id);
+			leaving = true;
+			await goto(resolve('/shop/orders/[id]', { id: made.id }));
+		} catch (err) {
+			error = err instanceof ApiError ? err.message : 'Could not duplicate the order.';
+		} finally {
+			leaving = false;
+			busy = false;
+		}
 	}
 
 	unsaved(() => !leaving && dirty && write, 'this order');
@@ -198,14 +354,34 @@
 		if (order) moveTo = order.status;
 	});
 	let note = $state('');
-	async function setStatus(status: OrderStatus, withNote = '') {
+	// A confirmed order keeps who it was for as they were; this puts the
+	// customer's details as they are now on it.
+	async function useCurrentDetails() {
 		if (!order) return;
 		busy = true;
 		error = null;
 		try {
-			order = await api.setOrderStatus(order.id, status, withNote);
+			took(await api.refreshCustomerDetails(order.id));
+		} catch (err) {
+			error = err instanceof ApiError ? err.message : "Could not use the customer's details.";
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function setStatus(status: OrderStatus, withNote = '', emails: Ready[] = []) {
+		if (!order) return;
+		busy = true;
+		error = null;
+		try {
+			took(await api.setOrderStatus(order.id, status, withNote));
 			if (draft) draft.status = order.status;
 			note = '';
+			if (emails.length) {
+				const { orders, problem } = await sendAll(emails);
+				if (orders.length) took(orders[orders.length - 1]);
+				error = problem;
+			}
 		} catch (err) {
 			error = err instanceof ApiError ? err.message : 'Could not change the status.';
 		} finally {
@@ -225,23 +401,18 @@
 	async function ship(e: SubmitEvent) {
 		e.preventDefault();
 		if (!draft) return;
+		const emails = telling?.emails() ?? [];
 		draft.carrier = shipCarrier.trim() || null;
 		draft.tracking = shipTracking.trim() || null;
 		if (dirty && !(await saveNow())) return;
-		await setStatus('shipped');
+		await setStatus('shipped', '', emails);
 		shipping = false;
 	}
 	/** Pieces still to print, for a word before it goes out. */
 	const unprinted = $derived(order ? Math.max(0, order.pieces - order.printed) : 0);
-	/** Every piece is printed but the order isn't marked ready yet. */
-	const allPrinted = $derived(
-		!!order &&
-			order.pieces > 0 &&
-			unprinted === 0 &&
-			(order.status === 'confirmed' || order.status === 'printing')
-	);
 	async function stepOn(status: OrderStatus) {
 		if (status === 'shipped') return startShipping();
+		const emails = status === 'pickup' ? (telling?.emails() ?? []) : [];
 		// The button follows the delivery method on screen, so a changed one
 		// is saved before the order moves on.
 		if ((status === 'pickup' || status === 'delivery') && dirty && !(await saveNow())) return;
@@ -253,31 +424,45 @@
 			)
 		)
 			return;
-		setStatus(status);
+		setStatus(status, '', emails);
 	}
 
-	async function remove() {
+	// Orders are never deleted: one that's done with is archived, which
+	// hides it from the lists until it's unarchived.
+	const archivable = $derived(
+		!!order && ['quote', 'shipped', 'completed', 'cancelled'].includes(order.status)
+	);
+	async function archive(on: boolean) {
 		if (!order) return;
 		busy = true;
+		error = null;
 		try {
-			await api.deleteOrder(order.id);
-			leaving = true;
-			await goto(resolve('/shop/orders'));
+			took(await (on ? api.archiveOrder(order.id) : api.unarchiveOrder(order.id)));
 		} catch (err) {
-			error = err instanceof ApiError ? err.message : 'Could not delete the order.';
+			error = err instanceof ApiError ? err.message : 'Could not archive the order.';
+		} finally {
 			busy = false;
 		}
 	}
 
-	// Where it ships: one of the customer's addresses, the first one when
-	// the customer changes.
+	// Where it ships and where it bills: the customer's defaults when the
+	// customer changes. Billing where it ships is no billing address.
+	function useDefaults(d: NewOrder, c: Customer | null | undefined) {
+		d.address_id = shipsTo(c)?.id ?? null;
+		const bills = billsTo(c)?.id ?? null;
+		d.billing_address_id = bills === d.address_id ? null : bills;
+	}
 	const chosen = $derived(customers.find((c) => c.id === draft?.customer_id) ?? null);
+	const shipTo = $derived(chosen?.addresses.find((a) => a.id === draft?.address_id) ?? null);
 	let lastCustomer: string | null | undefined = undefined;
 	$effect(() => {
 		const c = draft?.customer_id ?? null;
 		if (!draft) return;
 		if (lastCustomer !== undefined && c !== lastCustomer) {
-			draft.address_id = customers.find((x) => x.id === c)?.addresses[0]?.id ?? null;
+			useDefaults(
+				draft,
+				customers.find((x) => x.id === c)
+			);
 		}
 		lastCustomer = c;
 	});
@@ -287,27 +472,20 @@
 		if (draft) draft.address_id = addressId;
 	}
 
-	// A new customer, added from here.
-	let addingCustomer = $state(false);
-	let newName = $state('');
-	let newEmail = $state('');
-	async function addCustomer() {
-		if (!newName.trim() || !draft) return;
-		busy = true;
-		error = null;
-		try {
-			const c = await api.createCustomer({ name: newName, email: newEmail || null });
-			customers = [...customers, c].sort((a, b) => a.name.localeCompare(b.name));
+	// A new customer, added from here: named as typed in the picker.
+	let newCustomerOpen = $state(false);
+	let newCustomerName = $state('');
+	function newCustomer(name: string) {
+		newCustomerName = name;
+		newCustomerOpen = true;
+	}
+	function customerAdded(c: Customer) {
+		customers = [...customers.filter((x) => x.id !== c.id), c].sort((a, b) =>
+			a.name.localeCompare(b.name)
+		);
+		if (draft) {
 			draft.customer_id = c.id;
-			addingCustomer = false;
-			newName = '';
-			newEmail = '';
-			// Straight on to where it ships.
-			addressOpen = true;
-		} catch (err) {
-			error = err instanceof ApiError ? err.message : 'Could not add the customer.';
-		} finally {
-			busy = false;
+			useDefaults(draft, c);
 		}
 	}
 
@@ -320,7 +498,7 @@
 		busy = true;
 		error = null;
 		try {
-			order = await api.markOrderPrinted(order.id, item.id, Math.max(0, want - fromPrints));
+			took(await api.markOrderPrinted(order.id, item.id, Math.max(0, want - fromPrints)));
 		} catch (err) {
 			error = err instanceof ApiError ? err.message : 'Could not mark it printed.';
 		} finally {
@@ -334,7 +512,7 @@
 		busy = true;
 		error = null;
 		try {
-			order = await api.linkOrderPrint(order.id, itemId, printId, pieces);
+			took(await api.linkOrderPrint(order.id, itemId, printId, pieces));
 			return true;
 		} catch (err) {
 			error = err instanceof ApiError ? err.message : 'Could not link the print.';
@@ -347,7 +525,7 @@
 		if (!order) return;
 		busy = true;
 		try {
-			order = await api.unlinkOrderPrint(order.id, itemId, printId);
+			took(await api.unlinkOrderPrint(order.id, itemId, printId));
 		} catch (err) {
 			error = err instanceof ApiError ? err.message : 'Could not unlink the print.';
 		} finally {
@@ -355,8 +533,24 @@
 		}
 	}
 
+	/** Keeps leftovers as stock, takes some for an item, or puts them back. */
+	async function stock(itemId: string, what: StockChange) {
+		if (!order) return;
+		busy = true;
+		error = null;
+		try {
+			if (what === 'return') took(await api.returnStock(order.id, itemId));
+			else if ('keep' in what) took(await api.keepLeftover(order.id, itemId, what.keep));
+			else took(await api.useStock(order.id, itemId, what.take));
+		} catch (err) {
+			error = err instanceof ApiError ? err.message : 'Could not change the stock.';
+		} finally {
+			busy = false;
+		}
+	}
+
 	const hint = 'text-xs text-slate-500 dark:text-slate-400';
-	const write = $derived(canWrite());
+	const write = $derived(canWorkShop());
 </script>
 
 <svelte:head>
@@ -377,12 +571,24 @@
 		{busy}
 		{write}
 		oninvoice={openInvoice}
-		onemail={openEmail}
+		onemail={() => openEmail()}
+		onremind={() => openEmail('reminder')}
+		ontell={() => openEmail(order?.status === 'pickup' ? 'pickup' : 'shipped')}
+		onduplicate={duplicate}
 		onstep={stepOn}
 		onstatus={(s) => setStatus(s)}
 	/>
 
-	{#if error}<div class="mb-3"><Notice kind="error">{error}</Notice></div>{/if}
+	{#if error}
+		<div class="mb-3">
+			<Notice kind="error">
+				{error}
+				{#if stale}
+					<button type="button" class="link-action ml-1" onclick={reload}>Reload</button>
+				{/if}
+			</Notice>
+		</div>
+	{/if}
 	<!-- Gone again if the order stops shipping while it's open. -->
 	{#if shipping && order && draft?.delivery_method === 'ship'}
 		<form class="card mb-4 grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end" onsubmit={ship}>
@@ -398,34 +604,26 @@
 				<button type="submit" class="btn-primary" disabled={busy}>Mark Shipped</button>
 				<button type="button" class="btn-outline" onclick={() => (shipping = false)}>Cancel</button>
 			</div>
+			<div class="sm:col-span-3">
+				<TellCustomer
+					bind:this={telling}
+					kind="shipped"
+					orders={[
+						{ ...order, carrier: shipCarrier.trim() || null, tracking: shipTracking.trim() || null }
+					]}
+				/>
+			</div>
 			{#if unprinted > 0}
 				<p class="text-sm text-amber-800 sm:col-span-3 dark:text-amber-300">
 					{unprinted} of {order.pieces} pieces aren't marked printed yet.
 				</p>
 			{/if}
 		</form>
-	{:else if allPrinted && write}
+	{/if}
+
+	{#if write && order && nextAction(order)?.status === 'pickup'}
 		<div class="mb-4">
-			<Notice kind="info">
-				Everything on this order is printed.
-				<button
-					type="button"
-					class="link-action ml-1 font-semibold"
-					disabled={busy}
-					onclick={() => setStatus('ready')}
-				>
-					Mark It Ready
-				</button>
-				or
-				<button
-					type="button"
-					class="link-action font-semibold"
-					disabled={busy}
-					onclick={() => setStatus('assembling')}
-				>
-					Start Assembling It
-				</button>
-			</Notice>
+			<TellCustomer bind:this={telling} kind="pickup" orders={[order]} />
 		</div>
 	{/if}
 
@@ -462,56 +660,64 @@
 				{/if}
 				<div class="grid gap-3 sm:grid-cols-2">
 					<div>
-						<label class="block">
-							<span class="field-label">Customer</span>
-							<select bind:value={draft.customer_id} class="field mt-1 w-full">
-								<option value={null}>No customer</option>
-								{#each customers as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
-							</select>
-						</label>
-						<!-- Only while making an order: an existing order's customers
-						     and addresses are kept under Customers. -->
-						{#if isNew && !addingCustomer}
+						<span class="field-label">Customer</span>
+						<CustomerPicker
+							{customers}
+							value={draft.customer_id}
+							onpick={(id) => {
+								if (draft) draft.customer_id = id;
+							}}
+							onnew={write ? newCustomer : null}
+							disabled={!write}
+							class="mt-1"
+						/>
+						{#if chosen}
+							<p class="mt-1 text-sm text-slate-600 dark:text-slate-300">
+								{#if chosen.email}<a class="link-action" href="mailto:{chosen.email}">
+										{chosen.email}
+									</a>{/if}{#if chosen.email && chosen.phone}{' · '}{/if}{#if chosen.phone}<a
+										class="link-action"
+										href="tel:{chosen.phone}"
+									>
+										{chosen.phone}
+									</a>{/if}
+							</p>
+							{#if owes(chosen)}
+								<p class="text-sm font-semibold text-rose-700 dark:text-rose-400">
+									Owes {costs(chosen.owed)}
+								</p>
+							{/if}
+							<a
+								class="link-action mt-1 inline-block text-sm"
+								href={resolve('/shop/customers/[id]', { id: chosen.id })}
+							>
+								{chosen.name}'s page ›
+							</a>
+						{:else if write}
 							<button
 								type="button"
 								class="link-action mt-1 text-sm"
-								onclick={() => (addingCustomer = true)}
+								onclick={() => newCustomer('')}
 							>
 								+ New customer
 							</button>
-						{:else if isNew}
-							<div class="mt-2 grid gap-2 rounded-lg bg-slate-50 p-2 dark:bg-slate-800/60">
-								<input
-									bind:value={newName}
-									placeholder="Name"
-									aria-label="New customer's name"
-									class="field"
-								/>
-								<input
-									bind:value={newEmail}
-									type="email"
-									placeholder="Email (optional)"
-									aria-label="New customer's email"
-									class="field"
-								/>
-								<div class="flex gap-2">
+						{/if}
+						{#if order?.customer_details.copied_at && order.customer_details.name}
+							<p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
+								Its invoice keeps {order.customer_details.name}'s details as of {dateOnly(
+									localToday(new Date(order.customer_details.copied_at))
+								)}.
+								{#if write}
 									<button
 										type="button"
-										class="btn-primary"
-										disabled={busy || !newName.trim()}
-										onclick={addCustomer}
+										class="link-action"
+										disabled={busy}
+										onclick={useCurrentDetails}
 									>
-										Add customer
+										Use their current details
 									</button>
-									<button
-										type="button"
-										class="btn-outline"
-										onclick={() => (addingCustomer = false)}
-									>
-										Cancel
-									</button>
-								</div>
-							</div>
+								{/if}
+							</p>
 						{/if}
 					</div>
 					<div>
@@ -532,7 +738,14 @@
 								{/each}
 							</select>
 						</label>
-						{#if chosen && isNew}
+						{#if chosen && shipTo}
+							<div class="mt-1 text-sm text-slate-600 dark:text-slate-300">
+								{#each addressLines(shipTo, chosen.name) as line, n (n)}
+									<p class="whitespace-pre-line">{line}</p>
+								{/each}
+							</div>
+						{/if}
+						{#if chosen && write}
 							<button
 								type="button"
 								class="link-action mt-1 text-sm"
@@ -541,13 +754,56 @@
 								+ New address
 							</button>
 						{/if}
+						{#if chosen && (chosen.addresses.length > 1 || draft.billing_address_id)}
+							<label class="mt-3 block">
+								<span class="field-label">Bill to</span>
+								<select bind:value={draft.billing_address_id} class="field mt-1 w-full">
+									<option value={null}>Same as where it ships</option>
+									{#each chosen.addresses as a (a.id)}
+										<option value={a.id}>
+											{a.label}: {[a.line1, a.city].filter(Boolean).join(', ')}
+										</option>
+									{/each}
+								</select>
+							</label>
+						{/if}
 					</div>
-					<div class="grid gap-3 sm:col-span-2 sm:grid-cols-3">
-						<label class="block">
+					<div class="grid gap-3 sm:col-span-2 sm:grid-cols-2 lg:grid-cols-6">
+						<label class={quoting ? 'block lg:col-span-3' : 'block lg:col-span-2'}>
+							<span class="field-label">Ordered</span>
+							<input type="date" bind:value={draft.ordered_on} required class="field mt-1 w-full" />
+						</label>
+						{#if quoting}
+							<div class="lg:col-span-3">
+								<span class="flex items-center gap-1">
+									<label for="order-valid-until" class="field-label">Valid until</label>
+									<Help id="order.valid_until" label="Valid until" />
+								</span>
+								<input
+									id="order-valid-until"
+									type="date"
+									bind:value={draft.valid_until}
+									class="field mt-1 w-full"
+								/>
+							</div>
+						{/if}
+						<label class={quoting ? 'block lg:col-span-3' : 'block lg:col-span-2'}>
 							<span class="field-label">Due</span>
 							<input type="date" bind:value={draft.due_date} class="field mt-1 w-full" />
 						</label>
-						<label class="block">
+						<div class={quoting ? 'lg:col-span-3' : 'lg:col-span-2'}>
+							<span class="flex items-center gap-1">
+								<label for="order-pay-by" class="field-label">Pay by</label>
+								<Help id="order.pay_by" label="Pay by" />
+							</span>
+							<input
+								id="order-pay-by"
+								type="date"
+								bind:value={draft.payment_due_on}
+								class="field mt-1 w-full"
+							/>
+						</div>
+						<label class="block lg:col-span-3">
 							<span class="field-label">Sold on</span>
 							<input
 								bind:value={draft.source}
@@ -556,12 +812,12 @@
 								class="field mt-1 w-full"
 							/>
 							<datalist id="order-sources">
-								{#each ['Etsy', 'eBay', 'Shopify', 'Amazon Handmade', 'Facebook Marketplace', 'In person', 'Commission'] as s (s)}
+								{#each ['Etsy', 'WooCommerce', 'eBay', 'Shopify', 'Amazon Handmade', 'Facebook Marketplace', 'In person', 'Commission'] as s (s)}
 									<option value={s}></option>
 								{/each}
 							</datalist>
 						</label>
-						<label class="block">
+						<label class="block lg:col-span-3">
 							<span class="field-label">Its order number there</span>
 							<input bind:value={draft.external_ref} class="field mt-1 w-full" />
 						</label>
@@ -574,10 +830,21 @@
 				{order}
 				{filaments}
 				{models}
+				{products}
+				onproduct={(p) => (products = [...products, p])}
 				{past}
 				{busy}
 				{write}
+				{prints}
+				{suggestions}
 				onprinted={markPrinted}
+				onlink={link}
+				onunlink={unlink}
+				onstock={stock}
+				onsuggested={async () => {
+					if (order) took(await api.order(order.id));
+				}}
+				taxOn={taxOn && draft.tax_details?.mode === 'rate'}
 			/>
 
 			<fieldset class="card space-y-3" disabled={!write}>
@@ -614,21 +881,27 @@
 							class="field mt-1 w-full"
 						/>
 					</label>
-					<label class="block">
-						<span class="field-label">Tax</span>
-						<input
-							type="number"
-							min="0"
-							step="0.01"
-							bind:value={draft.tax}
-							class="field mt-1 w-full"
-						/>
-					</label>
+					{#if !taxOn}
+						<label class="block">
+							<span class="field-label">Tax</span>
+							<input
+								type="number"
+								min="0"
+								step="0.01"
+								bind:value={draft.tax}
+								class="field mt-1 w-full"
+							/>
+						</label>
+					{/if}
 					<label class="block">
 						<span class="field-label">Currency</span>
 						<input bind:value={draft.currency} maxlength="3" class="field mt-1 w-full uppercase" />
 					</label>
 				</div>
+				{#if taxOn}
+					<OrderTaxField bind:draft {order} rates={taxRates} {preview} />
+				{/if}
+				<DepositField bind:deposit={draft.deposit} currency={draft.currency || 'USD'} />
 				<div class="grid gap-3 sm:grid-cols-3">
 					<label class="block">
 						<span class="field-label">Delivery</span>
@@ -704,21 +977,24 @@
 						</span>{/if}
 					{#if order && !dirty}
 						<span class="mr-auto"></span>
-						{#if confirmDelete}
-							<ConfirmInline
-								message="Delete this order? Its prints stay."
-								confirm="Delete order"
-								{busy}
-								onconfirm={remove}
-								oncancel={() => (confirmDelete = false)}
-							/>
-						{:else}
+						{#if order.archived_at}
+							<span class="text-sm text-slate-500 dark:text-slate-400">Archived</span>
 							<button
 								type="button"
-								class="text-sm font-medium text-red-700 hover:underline dark:text-red-400"
-								onclick={() => (confirmDelete = true)}
+								class="link-action text-sm"
+								disabled={busy}
+								onclick={() => archive(false)}
 							>
-								Delete order
+								Unarchive
+							</button>
+						{:else if archivable}
+							<button
+								type="button"
+								class="link-action text-sm"
+								disabled={busy}
+								onclick={() => archive(true)}
+							>
+								Archive order
 							</button>
 						{/if}
 					{/if}
@@ -727,41 +1003,42 @@
 		</form>
 
 		<aside class="space-y-4">
-			<OrderTotals {draft} {order} />
+			<OrderTotals {draft} {order} {preview} {previewing} {previewError} />
 
 			{#if order}
-				<OrderPayments {order} {methods} {write} onchanged={(o) => (order = o)} />
+				<QuoteLink {order} {methods} {write} {dirty} onchanged={took} />
+				<OrderPayments {order} {methods} {write} onchanged={took} />
+				<OrderCosts {order} {write} onchanged={took} />
+				<OrderCredits {order} {methods} {write} onchanged={took} />
 			{/if}
 
 			{#if order}
 				<OrderStatusCard
-					{order}
 					bind:moveTo
 					bind:note
 					{busy}
 					{write}
 					onstatus={(s, n) => setStatus(s, n)}
 				/>
+				<OrderDocuments {order} />
+				<OrderFilament {order} />
+				<OrderHistory {order} />
 			{/if}
 		</aside>
 	</div>
-
-	{#if order?.items.length}
-		<OrderPrinted
-			{order}
-			{prints}
-			{busy}
-			{write}
-			onprinted={markPrinted}
-			onlink={link}
-			onunlink={unlink}
-		/>
-	{/if}
 {/if}
 
 {#if chosen}
 	<AddressDialog bind:open={addressOpen} customer={chosen} onsaved={addressAdded} />
 {/if}
+{#if write}
+	<CustomerEditDialog
+		bind:open={newCustomerOpen}
+		name={newCustomerName}
+		onsaved={customerAdded}
+		onuse={customerAdded}
+	/>
+{/if}
 {#if order}
-	<EmailInvoiceDialog bind:open={emailing} {order} onsent={(o) => (order = o)} />
+	<EmailInvoiceDialog bind:open={emailing} {order} {about} onsent={took} />
 {/if}

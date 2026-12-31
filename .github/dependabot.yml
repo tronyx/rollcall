@@ -14,8 +14,9 @@ updates:
       actions:
         patterns: ["*"]
 
-  # The base images in the Dockerfile, which pins each to a digest next to its
-  # tag. Weekly, and in one pull request, since a fix that's only in a new
+  # The base images in the Dockerfile and Dockerfile.connector (Dependabot reads
+  # every file in the folder with "dockerfile" in its name), which pin each
+  # to a digest next to its tag. Weekly, and in one pull request, since a fix that's only in a new
   # base image (a newer Rust or Node.js, say) can't reach the build any other
   # way.
   - package-ecosystem: docker
@@ -38,10 +39,13 @@ updates:
       crates:
         update-types: ["minor", "patch"]
 
-  # The frontend's packages. All of them are build tools (devDependencies),
-  # pinned to exact versions so every build is the same.
+  # The npm packages of the frontend and of the Rollcall Connector's page (connector-ui/).
+  # All of them are build tools (devDependencies), pinned to exact versions
+  # so every build is the same. One entry for both folders, so both are
+  # updated on the same day with the same rules: the tools they share should
+  # stay at the same versions.
   - package-ecosystem: npm
-    directory: /frontend
+    directories: ["/frontend", "/connector-ui"]
     target-branch: develop
     schedule:
       interval: monthly
@@ -54,3 +58,11 @@ updates:
       # Remove this once svelte-check supports 7.
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
+      # Svelte 5.63 deprecates {@const}, actions (use:) and class: directives,
+      # which both apps use, and svelte-check fails on the warnings. Svelte and
+      # SvelteKit stay at these versions until the apps move to the new
+      # syntax; remove these two entries in that change.
+      - dependency-name: "svelte"
+        versions: [">5.60.0"]
+      - dependency-name: "@sveltejs/kit"
+        versions: [">3.4.1"]

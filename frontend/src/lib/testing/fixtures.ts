@@ -81,6 +81,7 @@ export function makeReorder(over: Partial<Reorder> = {}): Reorder {
 		reasons: ['count'],
 		reason: '1 of 2 spools left',
 		grams_left: 600,
+		promised_g: 0,
 		grams_per_day: null,
 		days_left: null,
 		...over

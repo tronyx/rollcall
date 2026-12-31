@@ -107,6 +107,17 @@ async fn every_described_operation_is_routed_and_guarded_as_it_says() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
+    // A member is refused the local network until an admin turns it on for
+    // everyone (finding printers, for one). That is a setting, not "admin
+    // only", so it is on here.
+    let (status, _) = call(
+        &admin,
+        Method::PUT,
+        "/admin/settings",
+        Some(json!({ "local_network_for_all": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
 
     // What isn't routed is told apart from what is.
     let (status, message) = answer(&member, &Method::GET, "/no-such-thing").await;

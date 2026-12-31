@@ -6,8 +6,8 @@ use crate::{
     error::AppResult,
     models::{LinkState, PrintFilter, PrintOutcome, SpoolFilter, SpoolStatus, SpoolView},
     repo::{
-        connections, drying, equipment, humidity, maintenance, notifications, prints, reorder,
-        spools, wear,
+        connections, drying, equipment, humidity, maintenance, notifications, orders, prints,
+        reorder, spools, wear,
     },
 };
 use chrono::{DateTime, Utc};
@@ -191,9 +191,8 @@ impl Notifier {
             owner,
             &PrintFilter {
                 pending: true,
-                project_id: None,
-                model_id: None,
                 limit: Some(100),
+                ..PrintFilter::default()
             },
         )
         .await?;
@@ -232,6 +231,25 @@ impl Notifier {
                 PrintOutcome::Failed => (format!("fail:{}", p.id), Event::PrintFailed),
             };
             now.put(key, event, item("print", p.id, p.name, detail));
+        }
+        // The shop this account works in, its own or a shared one.
+        let shop = orders::shop_of(&self.pool, owner).await?.owner_id;
+        for o in orders::news(&self.pool, shop, since, crate::db::now()).await? {
+            use orders::OrderNewsKind as K;
+            let (key, event) = match o.what {
+                K::CameIn => ("onew", Event::EtsyOrder),
+                K::Accepted => ("oyes", Event::QuoteAccepted),
+                K::Due => ("odue", Event::OrderDue),
+                K::Late => ("olate", Event::OrderDue),
+                K::PaymentLate => ("opay", Event::PaymentLate),
+                K::Paid => ("opaid", Event::OrderPaid),
+                K::Status => ("ostatus", Event::OrderStatus),
+            };
+            now.put(
+                format!("{key}:{}:{}", o.order, o.mark),
+                event,
+                item("order", o.order, o.name, Some(o.detail)),
+            );
         }
         self.printers(owner, told, &mut now).await?;
         if notifications::is_admin(&self.pool, owner).await? {
@@ -391,7 +409,15 @@ impl Notifier {
         let Some(printers) = self.printers.get() else {
             return Ok(());
         };
-        let rows = connections::list(&self.pool, owner).await?;
+        let mut rows = connections::list(&self.pool, owner).await?;
+        // A hosted Rollcall follows no printer itself, only through a
+        // connector: one it left offline for having none isn't away, and its
+        // owner couldn't do anything about being told. What was told of it
+        // before (a restore) is cleared, as nothing here keeps it. A
+        // printer that goes through a connector is followed, and told of.
+        if crate::net::hosted() {
+            rows.retain(|r| r.connector_id.is_some());
+        }
         if rows.is_empty() {
             return Ok(());
         }

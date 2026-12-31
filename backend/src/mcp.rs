@@ -662,9 +662,8 @@ async fn call(
                 me,
                 &PrintFilter {
                     pending: true,
-                    project_id: None,
-                    model_id: None,
                     limit: Some(500),
+                    ..PrintFilter::default()
                 },
             )
             .await?
@@ -692,9 +691,8 @@ async fn call(
                 me,
                 &PrintFilter {
                     pending: args["pending"].as_bool().unwrap_or(false),
-                    project_id: None,
-                    model_id: None,
                     limit: Some(args["limit"].as_i64().unwrap_or(20).clamp(1, 100)),
+                    ..PrintFilter::default()
                 },
             )
             .await?;

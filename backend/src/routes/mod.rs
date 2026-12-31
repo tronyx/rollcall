@@ -28,7 +28,9 @@ mod backups;
 mod barcodes;
 mod catalog;
 mod connections;
+mod connectors;
 mod custom;
+mod discovery;
 mod dryers;
 mod drying;
 mod equipment;
@@ -45,8 +47,10 @@ mod orders;
 mod paged;
 mod photos;
 mod prints;
+mod products;
 mod projects;
 mod queue;
+mod quote_links;
 mod rates;
 mod reorder;
 mod retention;
@@ -54,12 +58,14 @@ mod settings;
 mod spools;
 mod stats;
 mod tuned;
+mod tunnel;
 mod update;
 
 /// Refuses a `target` (a printer address or channel URL) a non-admin may
 /// not use: one on the machine Rollcall runs on or a link-local address,
 /// always, and any local network address while an admin has turned those
-/// off.
+/// off. On a hosted Rollcall, any address that isn't public, for an admin
+/// too.
 pub(crate) async fn check_target(
     s: &AppState,
     me: &crate::models::User,
@@ -69,6 +75,15 @@ pub(crate) async fn check_target(
     let Some(target) = target.map(str::trim).filter(|t| !t.is_empty()) else {
         return Ok(());
     };
+    if crate::net::hosted() {
+        return if Reach::Public.refuses_target(target).await {
+            Err(crate::error::AppError::Forbidden(
+                crate::net::HOSTED_ONLY.into(),
+            ))
+        } else {
+            Ok(())
+        };
+    }
     if me.is_admin {
         return Ok(());
     }
@@ -118,7 +133,10 @@ pub(crate) fn described() -> (OpenApiRouter<AppState>, OpenApiRouter<AppState>) 
                 .routes(routes!(time)),
         ))
         .merge(auth::public_routes())
-        .merge(library::public_routes());
+        .merge(connectors::public_routes())
+        .merge(tunnel::public_routes())
+        .merge(library::public_routes())
+        .merge(quote_links::public_routes());
     let protected = OpenApiRouter::default()
         .merge(auth::routes())
         .merge(activity::routes())
@@ -136,6 +154,8 @@ pub(crate) fn described() -> (OpenApiRouter<AppState>, OpenApiRouter<AppState>) 
         .merge(stats::routes())
         .merge(settings::routes())
         .merge(connections::routes())
+        .merge(discovery::routes())
+        .merge(connectors::routes())
         .merge(tuned::routes())
         .merge(update::routes())
         .merge(humidity::routes())
@@ -148,6 +168,7 @@ pub(crate) fn described() -> (OpenApiRouter<AppState>, OpenApiRouter<AppState>) 
         .merge(photos::routes())
         .merge(prints::routes())
         .merge(orders::routes())
+        .merge(products::routes())
         .merge(projects::routes())
         .merge(queue::routes())
         .merge(labels::routes())
@@ -321,18 +342,28 @@ fn request_span(req: &Request) -> tracing::Span {
     span
 }
 
-/// An address as it goes in the log, without what signs someone in: the
-/// Spoolman token in `/spoolman/<token>/` (which lasts until it's deleted),
-/// the token in a slicer's `/open/<token>/` link, and the values of `code`,
-/// `state` and `token` in the query, such as Etsy's sign-in code.
-fn logged_uri(uri: &Uri) -> String {
+/// An address as it goes in the log, without what signs someone in: the Spoolman
+/// token in `/spoolman/<token>/` (which lasts until it's deleted), the token in
+/// a slicer's `/open/<token>/` link, and the values of `code`, `state` and
+/// `token` in the query, such as Etsy's sign-in code. A Rollcall Connector's key
+/// belongs in no address; one that is put there all the same is hidden wherever
+/// it is.
+pub(crate) fn logged_uri(uri: &Uri) -> String {
+    // The prefix with enough of a key after it to be one, or most of one.
+    let connector_key = |text: &str| {
+        let prefix = crate::auth::CONNECTOR_KEY_PREFIX;
+        text.match_indices(prefix).any(|(at, _)| {
+            let after = &text.as_bytes()[at + prefix.len()..];
+            after.iter().take_while(|b| b.is_ascii_hexdigit()).count() >= 16
+        })
+    };
     let mut path = String::new();
     let mut hide_next = false;
     for (i, part) in uri.path().split('/').enumerate() {
         if i > 0 {
             path.push('/');
         }
-        if hide_next && !part.is_empty() {
+        if (hide_next && !part.is_empty()) || connector_key(part) {
             path.push('…');
         } else {
             path.push_str(part);
@@ -346,6 +377,8 @@ fn logged_uri(uri: &Uri) -> String {
         .split('&')
         .map(|pair| match pair.split_once('=') {
             Some((key, _)) if matches!(key, "code" | "state" | "token") => format!("{key}=…"),
+            Some((key, value)) if connector_key(value) && !connector_key(key) => format!("{key}=…"),
+            _ if connector_key(pair) => "…".to_string(),
             _ => pair.to_string(),
         })
         .collect();
@@ -464,6 +497,13 @@ fn panicked(panic: Box<dyn Any + Send + 'static>) -> Response {
 
 /// The API under `/api` and the web interface, both under `BASE_PATH`.
 pub fn router(state: AppState, config: &Config, web: Option<WebApp>) -> Router {
+    // `net::hosted` is off until it's told, so a server built without
+    // telling it would be a hosted Rollcall with no lock.
+    assert_eq!(
+        crate::net::hosted(),
+        config.hosted,
+        "call net::set_hosted(config.hosted) before building the app"
+    );
     let metrics = state.clone();
     let mut app = Router::new()
         .nest("/api", api_at(state.clone(), Site::from_config(config)))
@@ -650,6 +690,58 @@ mod tests {
         );
         let uri: Uri = "/api/spools?q=1".parse().unwrap();
         assert_eq!(logged_uri(&uri), "/api/spools?q=1");
+    }
+
+    #[test]
+    fn a_connector_key_stays_out_of_the_log() {
+        let key = format!("rch_{}", "ab".repeat(32));
+        for (asked, logged) in [
+            (
+                format!("/api/connector/tunnel/{key}"),
+                "/api/connector/tunnel/…",
+            ),
+            (
+                format!("/rollcall/api/{key}/spools?limit=1"),
+                "/rollcall/api/…/spools?limit=1",
+            ),
+            (
+                format!("/spoolman/{key}/api/v1/spool"),
+                "/spoolman/…/api/v1/spool",
+            ),
+            (
+                format!("/api/connector/tunnel?key={key}&v=1"),
+                "/api/connector/tunnel?key=…&v=1",
+            ),
+            (
+                format!("/api/connector/tunnel?v=1&{key}"),
+                "/api/connector/tunnel?v=1&…",
+            ),
+            (
+                format!("/api/connector/tunnel?{key}=1"),
+                "/api/connector/tunnel?…",
+            ),
+            (format!("/api/spools?q=Bearer%20{key}"), "/api/spools?q=…"),
+        ] {
+            let uri: Uri = asked.parse().unwrap();
+            let logged_as = logged_uri(&uri);
+            assert_eq!(logged_as, logged);
+            assert!(!logged_as.contains("rch_"), "{logged_as}");
+        }
+        // The addresses connectors have are logged as they are.
+        let uri: Uri = "/api/connectors/0190a1b2-0000-7000-8000-000000000000"
+            .parse()
+            .unwrap();
+        assert_eq!(
+            logged_uri(&uri),
+            "/api/connectors/0190a1b2-0000-7000-8000-000000000000"
+        );
+        let uri: Uri = "/api/connector/pair".parse().unwrap();
+        assert_eq!(logged_uri(&uri), "/api/connector/pair");
+        let uri: Uri = "/api/search_cafe/x?search_beef=1".parse().unwrap();
+        assert_eq!(logged_uri(&uri), "/api/search_cafe/x?search_beef=1");
+        // A key cut short is still most of a key.
+        let uri: Uri = format!("/api/x/{}", &key[..40]).parse().unwrap();
+        assert_eq!(logged_uri(&uri), "/api/x/…");
     }
 
     #[test]

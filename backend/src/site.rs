@@ -175,6 +175,11 @@ impl Site {
         )
     }
 
+    /// `PUBLIC_URL`'s origin, like `https://rollcall.example.com`.
+    pub fn public_origin(&self) -> Option<String> {
+        self.public.as_ref().map(Origin::ascii_serialization)
+    }
+
     /// The `Path` of the session cookie: the base path, so the cookie isn't
     /// sent to whatever else the host serves.
     pub fn cookie_path(&self) -> &str {
@@ -362,7 +367,8 @@ pub async fn own_pages_only(req: Request, next: Next) -> Response {
             tracing::warn!(
                 origin = text(req.headers(), "origin").unwrap_or("-"),
                 host = authority,
-                path = req.uri().path(),
+                // Without what signs someone in, should it be in the address.
+                path = %crate::routes::logged_uri(req.uri()),
                 "refused a request from another site's page"
             );
             return crate::error::error_response(

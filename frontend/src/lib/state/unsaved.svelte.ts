@@ -4,14 +4,14 @@
 // tab is closed or reloaded.
 import { onMount } from 'svelte';
 
-type Guard = { dirty: () => boolean; what: string };
+type Guard = { dirty: () => boolean; what: string; warning?: string };
 
 const guards = new Set<Guard>();
 
 /** Watches a form until the returned function is called. Use `unsaved`
  * in a component; this is for code that isn't one. */
-export function watch(dirty: () => boolean, what: string): () => void {
-	const guard = { dirty, what };
+export function watch(dirty: () => boolean, what: string, warning?: string): () => void {
+	const guard = { dirty, what, warning };
 	guards.add(guard);
 	return () => {
 		guards.delete(guard);
@@ -20,10 +20,13 @@ export function watch(dirty: () => boolean, what: string): () => void {
 
 /**
  * Warns before leaving while `dirty()` is true. `what` names what would be
- * lost, as in "your changes to {what}": "the spool", "the printer".
+ * lost, as in "your changes to {what}": "the spool", "the printer". For
+ * something on the page that isn't a change to save, such as a code that
+ * is shown only once, give `warning`: a sentence that is asked with
+ * "Leave this page?" in place of naming `what`.
  */
-export function unsaved(dirty: () => boolean, what: string) {
-	onMount(() => watch(dirty, what));
+export function unsaved(dirty: () => boolean, what: string, warning?: string) {
+	onMount(() => watch(dirty, what, warning));
 }
 
 /** What has changes not saved, in the order the forms came on the page. */
@@ -46,8 +49,11 @@ export function question(whats: string[]): string | null {
 /** Whether to go ahead: yes when nothing is unsaved, else what the person
  * answers. */
 export function okToLeave(ask: (q: string) => boolean = (q) => confirm(q)): boolean {
-	const q = question(pending());
-	return q === null || ask(q);
+	const dirty = [...guards].filter((g) => g.dirty());
+	const q = question(dirty.filter((g) => !g.warning).map((g) => g.what));
+	const warnings = [...new Set(dirty.flatMap((g) => (g.warning ? [g.warning] : [])))];
+	if (q === null && !warnings.length) return true;
+	return ask([...warnings, q ?? 'Leave this page?'].join(' '));
 }
 
 /** Puts empty text and missing values on a par, and object keys in order,

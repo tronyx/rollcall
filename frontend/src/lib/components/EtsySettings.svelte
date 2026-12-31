@@ -10,6 +10,7 @@
 	import { dateTime } from '#lib/util/format.ts';
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
+	import EtsyFees from './EtsyFees.svelte';
 	import Help from './Help.svelte';
 	const uid = $props.id();
 
@@ -154,6 +155,7 @@
 				Every 15 minutes
 			</label>
 		</div>
+		<EtsyFees {status} onsaved={(s) => (status = s)} />
 	{:else if status.keystring && !editing}
 		{#if status.last_error}
 			<p class="mb-2 text-sm text-amber-800 dark:text-amber-300" role="status">
@@ -176,12 +178,12 @@
 			<li>
 				At <a
 					class="link-action"
-					href="https://www.etsy.com/developers/register"
+					href="https://www.etsy.com/developers/register-seller-app"
 					target="_blank"
 					rel="noopener"
 				>
 					etsy.com/developers
-				</a>, create an app for your own shop.
+				</a>, create a seller app for your shop.
 			</li>
 			<li>
 				Add this as its callback URL:

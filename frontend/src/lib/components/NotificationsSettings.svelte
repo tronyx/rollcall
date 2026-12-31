@@ -5,6 +5,7 @@
 	import type { ChannelKind, NotificationChannel, SaveChannel } from '#lib/api/types.ts';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import { dateTime } from '#lib/util/format.ts';
+	import { prefs } from '#lib/state/prefs.svelte.ts';
 	import { session } from '#lib/state/session.svelte.ts';
 	import {
 		defaultEvents,
@@ -34,7 +35,7 @@
 	unsaved(() => open && changed({ form, token, removeToken }, opened), 'the channel');
 
 	const isAdmin = $derived(session.user?.is_admin ?? false);
-	const choices = $derived(eventChoices(isAdmin));
+	const choices = $derived(eventChoices(isAdmin, prefs.orders));
 
 	function blank(kind: ChannelKind = 'ntfy'): SaveChannel {
 		return {
@@ -45,7 +46,7 @@
 			on_low_stock: true,
 			on_print_pending: true,
 			on_drying_due: true,
-			events: defaultEvents(session.user?.is_admin ?? false),
+			events: defaultEvents(session.user?.is_admin ?? false, prefs.orders),
 			enabled: true
 		};
 	}
@@ -441,7 +442,9 @@
 							· {kindTitle(c.kind)}{c.enabled ? '' : ' · off'}
 						</span>
 					</p>
-					<p class="text-xs text-slate-500 dark:text-slate-400">About {eventSummary(c, isAdmin)}</p>
+					<p class="text-xs text-slate-500 dark:text-slate-400">
+						About {eventSummary(c, isAdmin, prefs.orders)}
+					</p>
 					{#if c.last_error}
 						<p class="text-xs text-red-700 dark:text-red-400">Last try failed: {c.last_error}</p>
 					{:else if c.last_sent_at}

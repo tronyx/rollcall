@@ -1,16 +1,26 @@
 // An order's invoice or quote as a PDF file, laid out like the invoice page:
 // to download, or to attach to an email. jsPDF is loaded only when a PDF is
 // made.
-import type { Customer, InvoiceSettings, Order, PaymentMethod } from '#lib/api/types.ts';
-import { dateOnly, dayOf, money } from '#lib/util/format.ts';
-import { addressLines, orderName, surchargeOn, surchargeText } from '#lib/util/orders.ts';
+import type { InvoiceSettings, Order, PaymentMethod, TaxSettings } from '#lib/api/types.ts';
+import { invoiceTax } from '#lib/util/invoiceTax.ts';
+import { dateOnly, money } from '#lib/util/format.ts';
+import {
+	addressLines,
+	orderName,
+	paymentsOn,
+	surchargeOn,
+	surchargeText
+} from '#lib/util/orders.ts';
+import { qrPath } from '#lib/util/label.ts';
 import type { jsPDF } from 'jspdf';
 
 export type InvoiceParts = {
+	/** Says who it's for, in its customer_details. */
 	order: Order;
-	customer: Customer | null;
 	brand: InvoiceSettings;
 	methods: PaymentMethod[];
+	/** The shop's tax settings: its tax ID, and where it's registered. */
+	tax?: TaxSettings | null;
 };
 
 /** Quote or Invoice. */
@@ -18,14 +28,79 @@ export function invoiceKind(order: Pick<Order, 'status'>): 'Quote' | 'Invoice' {
 	return order.status === 'quote' ? 'Quote' : 'Invoice';
 }
 
-/** The file's name, such as "Invoice 12.pdf". */
-export function invoiceFileName(order: Pick<Order, 'status' | 'number'>): string {
-	return `${invoiceKind(order)} ${order.number}.pdf`;
+/** What the invoice or quote is called by: an invoice by its own number
+ * ("7"), a quote, or an order from before invoice numbers, by the order's
+ * ("#12"). */
+export function invoiceNumber(
+	order: Pick<Order, 'status' | 'number'> & { invoice_number?: number | null }
+): string {
+	return order.status !== 'quote' && order.invoice_number
+		? String(order.invoice_number)
+		: orderName(order);
 }
 
-/** What's left to pay: the whole total on a quote. */
+/** The file's name, such as "Invoice 7.pdf". */
+export function invoiceFileName(
+	order: Pick<Order, 'status' | 'number'> & { invoice_number?: number | null }
+): string {
+	return `${invoiceKind(order)} ${invoiceNumber(order).replace('#', '')}.pdf`;
+}
+
+/** What's left to pay, on a quote too: a deposit may be paid on it. */
 export function invoiceDue(order: Order): number {
-	return order.status === 'quote' ? order.total : order.balance;
+	return order.balance;
+}
+
+/** The deposit still to pay, as the invoice or quote asks for it; null when
+ * there's none. */
+export function invoiceDeposit(
+	order: Pick<Order, 'deposit'>
+): { label: string; amount: number } | null {
+	const d = order.deposit;
+	if (!d || d.due <= 0) return null;
+	if (d.due < d.amount) return { label: 'Left of the deposit', amount: d.due };
+	return {
+		label: d.pct != null ? `Deposit to start (${d.pct}%)` : 'Deposit to start',
+		amount: d.due
+	};
+}
+
+/** What the ways to pay are for: on a quote its deposit, while one is still
+ * to pay, else what's left. */
+export function invoiceAsks(order: Order): number {
+	const deposit = order.status === 'quote' ? invoiceDeposit(order) : null;
+	return deposit?.amount ?? invoiceDue(order);
+}
+
+/** When it's to be paid by, while something is: "Dec 20, 2026", or ''. A
+ * quote says no date. */
+export function invoicePayBy(
+	order: Pick<Order, 'status' | 'balance'> & { payment_due_on?: string | null }
+): string {
+	const asks = order.status !== 'quote' && order.status !== 'cancelled' && order.balance > 0;
+	return asks ? dateOnly(order.payment_due_on ?? null) : '';
+}
+
+/** The last day a quote's prices hold: "Dec 20, 2026", or ''. */
+export function quoteValidUntil(
+	order: Pick<Order, 'status'> & { valid_until?: string | null }
+): string {
+	return order.status === 'quote' ? dateOnly(order.valid_until ?? null) : '';
+}
+
+/** The line under the title: an invoice's order, its day and when to pay
+ * by. When the work is due is the shop's own, so it isn't said. */
+export function invoiceDated(order: Order): string {
+	const by = invoicePayBy(order);
+	const until = quoteValidUntil(order);
+	return [
+		order.status !== 'quote' && order.invoice_number ? `Order ${orderName(order)}` : '',
+		dateOnly(order.ordered_on),
+		by ? `Pay by ${by}` : '',
+		until ? `Valid until ${until}` : ''
+	]
+		.filter(Boolean)
+		.join(' · ');
 }
 
 /** Whether the invoice has a business header: a logo, name or details. */
@@ -43,6 +118,49 @@ export function waysToPay(methods: PaymentMethod[]): PaymentMethod[] {
 	return methods
 		.filter((m) => m.on_invoices)
 		.sort((a, b) => Number(b.recommended) - Number(a.recommended));
+}
+
+/** `amount` as a payment page's address takes it: "25.00", or "2500" in a
+ * currency without cents. */
+function plainAmount(amount: number, currency: string): string {
+	let digits = 2;
+	try {
+		digits =
+			new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions()
+				.maximumFractionDigits ?? 2;
+	} catch {
+		// Not a currency it knows: two decimals.
+	}
+	return amount.toFixed(digits);
+}
+
+/** Where to pay `due` this way online, with any surcharge in the amount;
+ * null without a link. */
+export function payLink(
+	m: Pick<PaymentMethod, 'link' | 'surcharge_pct' | 'surcharge_flat'>,
+	due: number,
+	currency: string
+): string | null {
+	if (!m.link?.startsWith('https://') || !(due > 0)) return null;
+	return m.link
+		.replaceAll('{amount}', plainAmount(due + surchargeOn(m, due), currency))
+		.replaceAll('{currency}', currency);
+}
+
+/** The link an email gives: the first way to pay on the invoice that has
+ * one, so a recommended one leads. '' without one. */
+export function emailPayLink(order: Order, methods: PaymentMethod[]): string {
+	if (order.status === 'cancelled') return '';
+	for (const m of waysToPay(methods)) {
+		const link = payLink(m, invoiceAsks(order), order.currency);
+		if (link) return link;
+	}
+	return '';
+}
+
+/** A link as it's read, without the https://. */
+export function shownLink(link: string): string {
+	return link.replace(/^https:\/\//, '');
 }
 
 // The PDF's built-in fonts only have the Windows-1252 characters.
@@ -103,7 +221,7 @@ export function pdfMoney(amount: number, currency: string): string {
 }
 
 /** A data: URL picture as PNG with its size, or null where it can't be read. */
-async function pngOf(src: string): Promise<{ data: string; w: number; h: number } | null> {
+export async function pngOf(src: string): Promise<{ data: string; w: number; h: number } | null> {
 	if (typeof document === 'undefined' || typeof Image === 'undefined') return null;
 	try {
 		const img = new Image();
@@ -122,12 +240,8 @@ async function pngOf(src: string): Promise<{ data: string; w: number; h: number 
 }
 
 /** The invoice or quote as a PDF. */
-export async function invoicePdf({
-	order,
-	customer,
-	brand,
-	methods
-}: InvoiceParts): Promise<jsPDF> {
+export async function invoicePdf({ order, brand, methods, tax }: InvoiceParts): Promise<jsPDF> {
+	const taxed = invoiceTax(order, tax ?? null);
 	const { jsPDF } = await import('jspdf');
 	// Letter paper where it's the custom, A4 elsewhere.
 	const letter = ['USD', 'CAD', 'MXN'].includes(order.currency);
@@ -175,7 +289,9 @@ export async function invoicePdf({
 
 	// Who it's for.
 	const billTo = (x: number, at: number, width: number): number => {
-		if (!customer) return 0;
+		const who = order.customer_details;
+		if (!who.name) return 0;
+		const name = who.name;
 		let h = 0;
 		if (branded) {
 			font(8, 'bold');
@@ -185,23 +301,38 @@ export async function invoicePdf({
 		}
 		font(10, 'bold');
 		ink('dark');
-		h += write(customer.name, x, at + h, width, 13);
+		// A business leads, with who to deal with there under it.
+		if (who.company) h += write(who.company, x, at + h, width, 13);
+		font(10, who.company ? 'normal' : 'bold');
+		if (name !== who.company) h += write(name, x, at + h, width, 13);
 		font(10);
+		const bills = who.billing ?? who.address;
 		const rest = [
-			...(order.address ? addressLines(order.address).filter((l) => l !== customer.name) : []),
-			customer.email ?? '',
-			customer.phone ?? ''
+			...(bills ? addressLines(bills).filter((l) => l !== name) : []),
+			who.email ?? '',
+			who.phone ?? ''
 		].filter(Boolean);
 		for (const l of rest) h += write(l, x, at + h, width, 13);
+		return h;
+	};
+	// Where it goes, when it's billed somewhere else.
+	const shipTo = (x: number, at: number, width: number): number => {
+		const who = order.customer_details;
+		if (!who.name || !who.billing || !who.address) return 0;
+		font(8, 'bold');
+		ink('light');
+		doc.text(order.delivery_method === 'pickup' ? 'ADDRESS' : 'SHIP TO', x, at);
+		let h = 13;
+		font(10);
+		ink('dark');
+		for (const l of addressLines(who.address, who.name)) h += write(l, x, at + h, width, 13);
 		return h;
 	};
 
 	// The top: the business on the left and the title on the right, or the
 	// title on the left and who it's for on the right.
-	const title = `${kind} ${orderName(order)}`;
-	const dated = [dayOf(order.created_at), order.due_date ? `Due ${dateOnly(order.due_date)}` : '']
-		.filter(Boolean)
-		.join(' · ');
+	const title = `${taxed.title ?? kind} ${invoiceNumber(order)}`;
+	const dated = invoiceDated(order);
 	const source = [order.source ?? '', order.external_ref ? `#${order.external_ref}` : '']
 		.filter(Boolean)
 		.join(' ');
@@ -234,7 +365,7 @@ export async function invoicePdf({
 		doc.text(pdfText(dated), right, y + 32, { align: 'right' });
 		if (source) doc.text(pdfText(source), right, y + 45, { align: 'right' });
 		y += Math.max(left, source ? 50 : 38) + 18;
-		const h = billTo(M, y + 8, 260);
+		const h = Math.max(billTo(M, y + 8, 240), shipTo(M + 270, y + 8, 240));
 		if (h) y += h + 12;
 	} else {
 		font(20, 'bold');
@@ -244,7 +375,10 @@ export async function invoicePdf({
 		ink('mid');
 		doc.text(pdfText(dated), M, y + 32);
 		if (source) doc.text(pdfText(source), M, y + 45);
-		const h = billTo(W / 2 + 40, y + 8, right - W / 2 - 40);
+		const x = W / 2 + 40;
+		let h = billTo(x, y + 8, right - x);
+		const s = shipTo(x, y + 8 + h + 10, right - x);
+		if (s) h += s + 10;
 		y += Math.max(source ? 50 : 38, h + 8) + 10;
 	}
 
@@ -266,7 +400,11 @@ export async function invoicePdf({
 	for (const i of order.items) {
 		font(10);
 		const desc = doc.splitTextToSize(pdfText(i.description), cols.qty - 50 - M) as string[];
-		const extra = i.filament_name ? 12 : 0;
+		// Under it, smaller: its filament, and whether the tax leaves it out.
+		const under = [i.filament_name, taxed.untaxedItems.has(i.id) ? 'No tax' : null]
+			.filter(Boolean)
+			.join(' · ');
+		const extra = under ? 12 : 0;
 		const h = desc.length * 13 + extra;
 		if (y + h > H - M) {
 			doc.addPage();
@@ -278,10 +416,10 @@ export async function invoicePdf({
 		doc.text(String(i.quantity), cols.qty, y, { align: 'right' });
 		doc.text(m(i.unit_price), cols.price, y, { align: 'right' });
 		doc.text(m(i.unit_price * i.quantity), cols.amount, y, { align: 'right' });
-		if (i.filament_name) {
+		if (under) {
 			font(8);
 			ink('light');
-			doc.text(pdfText(i.filament_name), M, y + desc.length * 13 - 1);
+			doc.text(pdfText(under), M, y + desc.length * 13 - 1);
 		}
 		y += h;
 		line(y - 7, M, right, 235);
@@ -306,21 +444,49 @@ export async function invoicePdf({
 	row('Subtotal', m(order.subtotal));
 	if (order.discount) row('Discount', `-${m(order.discount)}`);
 	if (order.shipping) row('Shipping', m(order.shipping));
-	if (order.tax) row('Tax', m(order.tax));
-	if (order.payments.length && order.status !== 'quote') {
+	for (const l of taxed.added) row(l.label, m(l.amount));
+	// Tax inside the prices, under the total and never added to it again.
+	const inside = () => {
+		for (const l of taxed.included) row(l.label, m(l.amount), 'normal', 9);
+	};
+	const counted = paymentsOn(order);
+	const credits = order.credits ?? [];
+	if (counted.length || credits.length) {
 		rule();
 		row('Total', m(order.total), 'bold');
-		for (const p of order.payments)
-			row(`Paid ${dateOnly(p.paid_on)}${p.method ? ` · ${p.method}` : ''}`, `-${m(p.amount)}`);
+		inside();
+		// What was taken back, so the balance adds up.
+		for (const c of credits)
+			row(`Credit note CN-${c.number} ${dateOnly(c.credited_on)}`, `-${m(c.money)}`);
+		for (const p of counted)
+			row(
+				`${p.kind === 'refund' ? 'Refunded' : 'Paid'} ${dateOnly(p.paid_on)}${p.method ? ` · ${p.method}` : ''}`,
+				p.kind === 'refund' ? m(p.amount) : `-${m(p.amount)}`
+			);
 		rule();
 		row(order.balance < 0 ? 'Overpaid' : 'Balance due', m(Math.abs(order.balance)), 'bold', 12);
 	} else {
 		rule();
 		row('Total', m(order.total), 'bold', 12);
+		inside();
+	}
+	const deposit = invoiceDeposit(order);
+	if (deposit) row(deposit.label, m(deposit.amount), 'bold');
+
+	// What the tax is, and who it's due to.
+	const said = [...taxed.notes, ...(taxed.sellerId ? [taxed.sellerId] : [])];
+	if (said.length) {
+		y += 8;
+		font(9);
+		ink('mid');
+		for (const l of said) {
+			room(14);
+			y += write(l, M, y, right - M, 12);
+		}
 	}
 
 	// How to pay.
-	const due = invoiceDue(order);
+	const due = invoiceAsks(order);
 	const ways = waysToPay(methods);
 	if (ways.length && due > 0) {
 		y += 16;
@@ -331,7 +497,26 @@ export async function invoicePdf({
 		y += 16;
 		for (const w of ways) {
 			const extra = surchargeOn(w, due);
-			room(extra > 0 ? 28 : 16);
+			const link = payLink(w, due, cur);
+			// Its QR code goes on the right, big enough for a phone to read.
+			const QR = 72;
+			room(link ? QR : extra > 0 ? 28 : 16);
+			const top = y - 9;
+			const edge = link ? right - QR - 16 : right;
+			if (link) {
+				const qr = qrPath(link, 0);
+				const unit = QR / qr.size;
+				doc.setFillColor(0, 0, 0);
+				for (const [, qx, qy, run] of qr.d.matchAll(/M(\d+) (\d+)h(\d+)/g))
+					doc.rect(
+						right - QR + Number(qx) * unit,
+						top + Number(qy) * unit,
+						Number(run) * unit,
+						unit,
+						'F'
+					);
+				doc.link(right - QR, top, QR, QR, { url: link });
+			}
 			font(10, 'bold');
 			ink('dark');
 			const name = pdfText(w.name + (w.recommended ? ' (recommended)' : ''));
@@ -340,7 +525,7 @@ export async function invoicePdf({
 				const nx = M + doc.getTextWidth(name);
 				font(10);
 				ink('mid');
-				y += write(` · ${w.details}`, nx, y, right - nx, 13) - 13;
+				y += write(` · ${w.details}`, nx, y, edge - nx, 13) - 13;
 			}
 			y += 13;
 			if (extra > 0) {
@@ -354,6 +539,13 @@ export async function invoicePdf({
 					y
 				);
 				y += 12;
+			}
+			if (link) {
+				font(9);
+				doc.setTextColor(29, 78, 216);
+				const h = write(shownLink(link), M, y, edge - M, 12);
+				doc.link(M, y - 9, edge - M, h, { url: link });
+				y = Math.max(y + h, top + QR + 24);
 			}
 			y += 3;
 		}
