@@ -10,10 +10,10 @@ mod tray;
 use crate::log_file::LogFile;
 use crate::text;
 use rollcall_connector::link::{self, LinkStatus, TlsTransport};
-use rollcall_connector::state::Store;
+use rollcall_connector::state::{KeyStore, Store};
 use rollcall_connector::watch;
 use rollcall_connector::web::{self, Api, Local, static_files};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -32,6 +32,15 @@ pub fn run() -> ExitCode {
     let has = |arg: &str| std::env::args_os().skip(1).any(|a| a == arg);
     if has(text::QUIT) {
         return if instance::quit_running() {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        };
+    }
+    if has(text::FORGET) {
+        let forgotten = instance::quit_running()
+            && data_dir().is_ok_and(|dir| forget(&dir, &credential::Credential::new()));
+        return if forgotten {
             ExitCode::SUCCESS
         } else {
             ExitCode::FAILURE
@@ -137,6 +146,20 @@ async fn serve(
     let _ = tokio::time::timeout(stop, async { while parts.join_next().await.is_some() {} }).await;
 }
 
+/// Deletes the key and everything in `dir`. True when neither is left.
+fn forget(dir: &Path, keys: &dyn KeyStore) -> bool {
+    let key = keys.clear().is_ok();
+    // The app that just quit can still have its log open for a moment.
+    for _ in 0..20 {
+        match std::fs::remove_dir_all(dir) {
+            Ok(()) => return key,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return key,
+            Err(_) => std::thread::sleep(Duration::from_millis(250)),
+        }
+    }
+    false
+}
+
 /// `%LOCALAPPDATA%\Rollcall Connector`: this user's, on this computer.
 fn data_dir() -> Result<PathBuf, &'static str> {
     std::env::var_os("LOCALAPPDATA")
@@ -148,4 +171,32 @@ fn data_dir() -> Result<PathBuf, &'static str> {
 /// Text as Windows takes it.
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn forgetting_leaves_no_key_and_no_file() {
+        let name = format!("Rollcall Connector forget test {}", std::process::id());
+        let dir = std::env::temp_dir().join(&name);
+        let keys = credential::Credential::named(&name);
+        // Nothing there is fine.
+        assert!(forget(&dir, &keys));
+
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("state.json"), "{}").unwrap();
+        keys.set("key").unwrap();
+        // Something still has a file open for a moment.
+        let log = LogFile::open(&dir).unwrap();
+        let closing = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            drop(log);
+        });
+        assert!(forget(&dir, &keys));
+        closing.join().unwrap();
+        assert!(!dir.exists());
+        assert_eq!(keys.get().unwrap(), None);
+    }
 }

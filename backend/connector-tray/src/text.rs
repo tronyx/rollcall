@@ -9,6 +9,9 @@ pub const NAME: &str = "Rollcall Connector";
 pub const BACKGROUND: &str = "--background";
 /// The argument that has the app that is running quit, for the installer.
 pub const QUIT: &str = "--quit";
+/// The argument that has it quit, then deletes its key, its settings and its
+/// log: for the uninstaller, when the user asks for that.
+pub const FORGET: &str = "--forget";
 
 /// How the connector is, in a few words.
 pub fn status(status: &LinkStatus) -> &'static str {
