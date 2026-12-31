@@ -3,6 +3,7 @@
 //! other things. The Rollcall Connector's app is built on it.
 #![cfg(windows)]
 
+pub mod elevation;
 pub mod instance;
 pub mod shell;
 pub mod startup;

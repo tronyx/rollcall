@@ -197,6 +197,7 @@ mod tests {
 
     #[test]
     fn forgetting_leaves_no_key_and_no_file() {
+        let _turn = credential::one_at_a_time();
         let name = format!("Rollcall Connector forget test {}", std::process::id());
         let dir = std::env::temp_dir().join(&name);
         let keys = credential::Credential::named(&name);

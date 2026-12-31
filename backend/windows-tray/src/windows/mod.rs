@@ -5,7 +5,7 @@ mod service;
 mod tray;
 
 use crate::text::NAME;
-use rollcall_windows_app::{App, instance, shell, startup};
+use rollcall_windows_app::{App, elevation, instance, shell, startup};
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, ExitCode, Stdio};
@@ -54,6 +54,11 @@ pub fn run() -> ExitCode {
                 false
             }
         },
+        // Setup that was itself started as an administrator starts it as one.
+        // Nothing the icon does needs that, nor does the browser it opens.
+        _ if elevation::is_raised() => std::env::current_exe()
+            .and_then(|exe| elevation::run_as_the_user(&exe, &args))
+            .is_ok(),
         _ => return icon(!args.contains(&startup::BACKGROUND)),
     };
     if done {
