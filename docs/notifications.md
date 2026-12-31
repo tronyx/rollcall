@@ -20,11 +20,11 @@ Under **Settings › Notifications**, add where Rollcall should tell you things,
 | **Drying finished** | A [drying run](filament-care.md#-drying) reached its planned time. A spool set to **Drying** without the Dry dialog gets a run of its filament's drying time (or its material's), so it is told too | No |
 | **Maintenance due: a printer task, or a part to replace** | A printer's [maintenance](printers.md#-maintenance) task came due, or an item on a printer reached a limit you set for it (see [wear](printers.md#-wear-and-when-to-replace)). Told once, until you mark the task done or reset the item's counters | Yes |
 | **Nozzles, plates or other spares running low** | An item has fewer than its **Keep at least** (see [running low](printers.md#-running-low)). Told once, and again only after it has been back at its minimum | No |
-| **New online order** | An order came in from [Etsy](orders.md#-etsy) or [WooCommerce](orders.md#-woocommerce). Ones placed more than a week before they came in aren't told | Yes |
+| **New Etsy order** | An order came in from [Etsy](orders.md#-etsy). Ones placed more than a week before they came in aren't told | Yes |
 | **Quote accepted** | A customer accepted a quote through [the link you sent them](orders.md#a-link-for-the-customer) | Yes |
 | **Order due, or late** | An open order's due date has come, and again once it has passed | Yes |
 | **Payment late** | An order isn't paid, and the [date to pay by](orders.md#when-to-pay-by) has passed | Yes |
-| **Order paid** | An order's payments cover its total. Orders from Etsy and WooCommerce aren't told, as most come in paid | No |
+| **Order paid** | An order's payments cover its total. Etsy orders aren't told, as they come in paid | No |
 | **Order's status changed** | An order moved to another status, with who moved it | No |
 | **Automatic backup failed** | A backup couldn't be made, didn't pass its [check](docker.md#-checking-that-a-backup-restores), or couldn't be copied to the [other storage](docker.md#-a-copy-somewhere-else). Told once, until a backup works again (admins only) | Yes |
 | **Backup made** | A backup was made, and passed its check and was copied where those are on (admins only) | No |

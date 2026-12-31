@@ -116,7 +116,7 @@ A ready order goes on the way it reaches the customer:
 - **Pickup**: **Ready for Pickup** makes it pending pickup, and **Mark Picked Up** completes it.
 - **Delivery**: **Ready for Delivery** makes it pending delivery, and **Mark Delivered** completes it.
 
-Each of the buttons that complete an order asks first if some pieces aren't marked printed yet. The **Status** card moves it to any step, with an optional note. **History** lists every change to the order and its payments, newest first: what changed, who changed it (or Etsy, WooCommerce, Stripe or the customer, for what came from them) and when. An order from before Rollcall kept this shows the statuses it had until then.
+Each of the buttons that complete an order asks first if some pieces aren't marked printed yet. The **Status** card moves it to any step, with an optional note. **History** lists every change to the order and its payments, newest first: what changed, who changed it (or Etsy or the customer, for what came from them) and when. An order from before Rollcall kept this shows the statuses it had until then.
 
 ## 💵 Payments
 
@@ -139,21 +139,6 @@ An unpaid order past its date says **Payment late**, on its page and in the list
 Under **Settings › Shop**, **Payment methods** lists how customers can pay you, such as Venmo, cash or card. Each has a name, details the customer needs (a username, an email, who to make checks out to), and a surcharge if paying that way costs the customer extra: a percent, a fixed amount, or both. **Fee you pay** is what it costs you, which new payments made that way start from. Customers never see it. Mark the ones you'd rather be paid with **Recommended**, and untick **Show on invoices and quotes** to keep one off them. The names are offered when you add a payment. Deleting a method keeps the payments made with it.
 
 **Payment link** is a web address where customers pay you that way, such as your PayPal.Me page. Invoices and quotes show it with a QR code to scan. Put `{amount}` in it where the amount goes and it becomes what's due, with any surcharge, and `{currency}` becomes the order's currency: `https://paypal.me/yourshop/{amount}{currency}`. The address has to start with `https://`. Rollcall doesn't see payments made there, so record them on the order yourself.
-
-### Stripe payment links
-
-With a [Stripe](https://stripe.com/) account, Rollcall can make a payment link for one order, and record the payment by itself.
-
-1. In [Stripe's API keys](https://dashboard.stripe.com/apikeys), create a **restricted** key. Let it **write** Payment Links and Checkout Sessions, and **read** Payment Intents, Charges and Balance Transactions. Leave the rest at None.
-2. Paste the key under **Settings › Shop › Stripe** and press **Connect**. Rollcall tries it at Stripe before it saves it.
-
-A key that starts with `rk_test_` makes test links, which take test cards and no real money. The payments are still recorded on your orders, with a note, so try it on an order you don't mind.
-
-On an order with something to pay, the **Payments** card then has **Make a payment link for** what's owed. With a deposit still to pay, you choose the deposit or all of it. The link goes on the invoice with a QR code, and in emails about it. It takes one payment. Rollcall asks Stripe every few minutes whether it was paid, so your Rollcall doesn't have to be reachable from the internet, and records the payment with the fee Stripe took. **Check now** asks straight away. Money from a bank transfer can take days, and is recorded once it's in.
-
-If the amount due changes, the link is closed, so nobody pays the wrong amount: make a new one. **Close link** closes it yourself. Money you give back at Stripe isn't recorded by itself: the card says how much, and you add the refund. It also says when a customer disputes a payment, which you answer in Stripe. Rollcall never gives money back.
-
-Stripe is told the amount and the invoice's or order's number, and nothing about your customer. The key is kept like Rollcall's other [saved passwords and tokens](configuration.md#-saved-passwords-and-tokens). **Remove** closes the open links and forgets it; the payments recorded stay.
 
 ## 🧾 Tax
 
@@ -256,7 +241,7 @@ Your business goes at the top: its logo, name and the details under it, with the
 
 ![An invoice ready to print: a logo and business name, when to pay by, the customer, the items, the total, a payment, the balance due, the ways to pay with a link and its QR code, and a thank-you note](images/order-invoice.png)
 
-![Settings › Shop: tracking turned on, the invoices' logo, business name, details, note and days to pay, the tax switch, the invoice emails, Etsy, WooCommerce, the payment methods with the fee on each, Stripe, the package sizes, your hourly rate and who shares the shop](images/invoice-settings.png)
+![Settings › Shop: tracking turned on, the invoices' logo, business name, details, note and days to pay, the tax switch, the invoice emails, Etsy, the payment methods with the fee on each, the package sizes, your hourly rate and who shares the shop](images/invoice-settings.png)
 
 ### A link for the customer
 
@@ -300,7 +285,7 @@ It goes through the mail server an admin sets under **Settings › Email**, from
 | `{deposit}` | What's left of the deposit |
 | `{pay_by}` | The date to pay by |
 | `{valid_until}` | The last day a quote is valid |
-| `{pay_link}` | Where to pay online: the order's Stripe link, or the first payment method on the invoice with a link |
+| `{pay_link}` | Where to pay online: the link of the first payment method on the invoice that has one |
 | `{carrier}`, `{tracking}` | Who it ships with, and its tracking number |
 
 A line with `{deposit}`, `{pay_by}`, `{valid_until}`, `{pay_link}`, `{carrier}` or `{tracking}` is left out when the order has none.
@@ -391,7 +376,7 @@ A quote shows its customer as they are now. Once an order is confirmed it keeps 
 
 ## 🤝 Sharing the shop
 
-Under **Settings › Shop**, **People** shares your shop with other logins on this Rollcall. **Invite** someone by their username, as **Staff** or a **Viewer**. Staff work the shop's orders, customers and payments, email its invoices, make payment links and links for customers, and read orders from Etsy or WooCommerce. Viewers look at all of it and change nothing. Only you change the shop's settings, payment methods, package sizes, its connections to Etsy, WooCommerce and Stripe, and who is in it. **Remove** takes someone out.
+Under **Settings › Shop**, **People** shares your shop with other logins on this Rollcall. **Invite** someone by their username, as **Staff** or a **Viewer**. Staff work the shop's orders, customers and payments, email its invoices, make links for customers, and read orders from Etsy. Viewers look at all of it and change nothing. Only you change the shop's settings, payment methods, package sizes, its connection to Etsy, and who is in it. **Remove** takes someone out.
 
 Nobody is in your shop until they accept. Your invite shows under **Invites** in their **Settings › Shop**, where they **Accept** or **Decline** it. Until then it waits under **People**, where **Cancel** takes it back. An invite runs out after two weeks.
 
@@ -431,24 +416,6 @@ Etsy tells Rollcall the card processing fee of an order, but not the rest of wha
 - **For each item sold**: an amount.
 
 Leave both empty to count only the card processing fee. New orders use what you typed, and the ones already here keep their fees. **Change fee** on an order's payment corrects it.
-
-## 🧺 WooCommerce
-
-Orders from your own [WooCommerce](https://woocommerce.com/) store, the shop plugin for WordPress, can come in by themselves too. Every 15 minutes, Rollcall reads the store's orders:
-
-- A new order that's paid, or that the store is already working on (**Processing**, such as one paid on delivery), becomes a **Confirmed** order here, with **Sold on** WooCommerce and its number there. Its customer, billing and shipping addresses, items with their SKUs, discounts, fees, shipping, tax and the customer's note come too. One paid at the store comes in paid. One still waiting for its payment comes in once it's paid.
-- An order **completed** at the store is marked shipped here, or completed for one that's picked up. One paid later gets its payment, and one cancelled, failed or fully refunded there is cancelled here.
-- Items find your [products](#-products) by SKU, as they do for Etsy.
-
-Nothing else on an order changes once it's in, so your own edits stay. The first read goes back 90 days, and an order you had already imported from a file isn't added twice. Rollcall only reads your store: it never changes anything there, so mark an order completed at the store yourself if you ship it from Rollcall first.
-
-To set it up:
-
-1. In your store's WordPress, open **WooCommerce › Settings › Advanced › REST API** and add a key with **Read** permission, for a user who can see orders.
-2. In **Settings › Shop › WooCommerce**, enter the store's address, which has to start with `https://`, and the key's **consumer key** and **consumer secret**. WooCommerce shows them only once.
-3. Press **Connect**. Rollcall tries the key at the store before it saves it.
-
-**Read orders now** reads them straight away. Untick **Every 15 minutes** to read them only when you ask. **Remove** forgets the store and its key; the orders that came in stay. The key is kept like Rollcall's other [saved passwords and tokens](configuration.md#-saved-passwords-and-tokens).
 
 ## 📈 Sales
 
@@ -491,4 +458,4 @@ Sales count on the day they were ordered, credit notes on their own day; quotes 
 
 ## 🔌 In the API
 
-Orders and customers are in the [API](api.md) under `/api/orders` and `/api/customers`, tax under `/api/orders/tax`, `/api/orders/tax-rates` and `/api/orders/tax-report`, and the connections under `/api/orders/etsy`, `/api/orders/woocommerce` and `/api/orders/stripe`. The setting only shows or hides the pages: the API works either way.
+Orders and customers are in the [API](api.md) under `/api/orders` and `/api/customers`, tax under `/api/orders/tax`, `/api/orders/tax-rates` and `/api/orders/tax-report`, and the Etsy connection under `/api/orders/etsy`. The setting only shows or hides the pages: the API works either way.
