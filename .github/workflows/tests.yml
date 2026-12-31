@@ -837,6 +837,7 @@ jobs:
           key: cargo-native-${{ matrix.arch }}-${{ hashFiles('backend/Cargo.lock') }}
           restore-keys: cargo-native-${{ matrix.arch }}-
       - name: Build the server and the icon
+        id: build
         working-directory: backend
         env:
           ROLLCALL_COMMIT: ${{ github.sha }}
@@ -1122,7 +1123,9 @@ jobs:
         shell: pwsh
         run: .github\scripts\test-rollcall-service.ps1 backend\target\release\rollcall.exe frontend\build
       # Inno Setup comes with GitHub's Windows runners.
+      # Also when the service's test failed: its own says more of what's wrong.
       - name: Build the installer
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: pwsh
         run: |
           $version = (Select-String '^version = "(.+)"' backend\Cargo.toml | Select-Object -First 1).Matches.Groups[1].Value
@@ -1131,6 +1134,7 @@ jobs:
             "/DWeb=frontend\build" packaging\windows\rollcall.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Install, use, update and uninstall it
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: pwsh
         run: .github\scripts\test-rollcall-installer.ps1 dist\RollcallSetup-x86_64.exe pictures
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
