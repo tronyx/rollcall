@@ -96,7 +96,7 @@ describe('the Payments card', () => {
 		await user.type(fee, '1.1');
 		await user.click(screen.getByRole('button', { name: 'Save fee' }));
 		await waitFor(() => expect(got).not.toBeNull());
-		expect(asked.find((a) => a.method !== 'GET')).toMatchObject({
+		expect(asked[0]).toMatchObject({
 			method: 'PUT',
 			path: '/orders/o1/payments/p1/fee',
 			body: { fee: 1.1 }
@@ -116,12 +116,8 @@ describe('the Payments card', () => {
 		await user.click(screen.getByRole('button', { name: '+ Add payment' }));
 		expect(screen.getByText(/it's \$1\.17, from Card's fee/)).toBeTruthy();
 		await user.click(screen.getByRole('button', { name: 'Add payment' }));
-		await waitFor(() => expect(asked.some((a) => a.method === 'POST')).toBe(true));
-		expect(asked.find((a) => a.method === 'POST')?.body).toMatchObject({
-			amount: 30,
-			method: 'Card',
-			fee: null
-		});
+		await waitFor(() => expect(asked.length).toBe(1));
+		expect(asked[0].body).toMatchObject({ amount: 30, method: 'Card', fee: null });
 	});
 
 	it('starts a payment at the deposit while it is to pay', async () => {
@@ -150,10 +146,7 @@ describe('the Payments card', () => {
 		expect(amount.value).toBe('');
 		await user.type(amount, '10');
 		await user.click(screen.getByRole('button', { name: 'Add refund' }));
-		await waitFor(() => expect(asked.some((a) => a.method === 'POST')).toBe(true));
-		expect(asked.find((a) => a.method === 'POST')?.body).toMatchObject({
-			kind: 'refund',
-			amount: 10
-		});
+		await waitFor(() => expect(asked.length).toBe(1));
+		expect(asked[0].body).toMatchObject({ kind: 'refund', amount: 10 });
 	});
 });

@@ -857,6 +857,56 @@ async fn a_streamed_backup_brings_its_channel_address() {
     std::fs::remove_dir_all(backups).ok();
 }
 
+/// A backup from a develop build that had Stripe payment links, with its key
+/// among the saved secrets, restores without them.
+#[tokio::test]
+async fn a_backup_with_stripe_links_restores_without_them() {
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    let backups = test_upload_dir();
+    st.backups = Arc::new(backups.clone());
+    st.uploads = Arc::new(test_upload_dir());
+    let app = signed_in(st).await;
+    let (status, c) = call(
+        &app,
+        Method::POST,
+        "/customers",
+        Some(json!({ "name": "Robin" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{c}");
+    let zip = backup_zip(&app, &backups).await;
+    let owner = uuid::Uuid::now_v7();
+    let files = edit_data(&zip, |text| {
+        let text = text.replacen(
+            r#""customers":["#,
+            &format!(
+                r#""stripe_accounts":[{{"owner_id":"{owner}","key_ending":"abcd","live":false,"created_at":"2026-12-30T12:00:00Z"}}],"stripe_links":[{{"id":"{owner}","amount":"5.00","state":"open"}}],"customers":["#
+            ),
+            1,
+        );
+        let secret = format!(
+            r#"{{"table":"stripe_accounts","column":"secret_key","row":"{owner}","value":"made-up"}}"#
+        );
+        let mut data: Value = serde_json::from_str(&text).unwrap();
+        assert!(data["tables"]["stripe_links"].is_array());
+        // Added as text, so the tables stay in the order they go back in.
+        let had = data["secrets"].take();
+        match had.as_array().map(Vec::len) {
+            None => format!(r#"{},"secrets":[{secret}]}}"#, &text[..text.len() - 1]),
+            Some(0) => text.replacen(r#""secrets":[]"#, &format!(r#""secrets":[{secret}]"#), 1),
+            Some(_) => text.replacen(r#""secrets":["#, &format!(r#""secrets":[{secret},"#), 1),
+        }
+    });
+    let edited = &files.iter().find(|(n, _)| n == "rollcall.json").unwrap().1;
+    assert!(String::from_utf8_lossy(edited).contains("made-up"));
+    let (status, body) = restore_upload(&app, &files).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (_, customers) = call(&app, Method::GET, "/customers", None).await;
+    assert_eq!(customers[0]["name"], "Robin", "{customers}");
+    std::fs::remove_dir_all(backups).ok();
+}
+
 /// A backup read a row at a time that the database refuses part way (a
 /// spool pointing at a filament that isn't there) changes nothing: the
 /// rows already put in are taken back with the rest.
