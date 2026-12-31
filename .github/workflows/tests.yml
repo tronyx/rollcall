@@ -923,7 +923,7 @@ jobs:
           npm ci --no-audit --no-fund
           ROLLCALL_BUILD_BASE=/__rollcall_base__ npm run build
       - name: Build, test and install on FreeBSD
-        uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1.6.1
+        uses: vmactions/freebsd-vm@6039daf7922cbb2e6f15e364505b13e777a06c45 # v1.6.2
         env:
           ROLLCALL_COMMIT: ${{ github.sha }}
           ROLLCALL_BRANCH: ${{ github.ref_name }}
