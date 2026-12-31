@@ -1,5 +1,5 @@
-//! What the places orders come from by themselves (Etsy, WooCommerce) have
-//! in common: whose an order is, where it goes and which product was sold.
+//! What an order from a place that brings its orders in by itself (Etsy)
+//! needs: whose it is, where it goes and which product was sold.
 
 use crate::{
     db::{Db, insert_ignore, q},

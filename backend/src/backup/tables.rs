@@ -58,14 +58,11 @@ pub const NOT_BACKED_UP: &[(&str, &str)] = &[
     ("etsy_accounts", "shared_secret"),
     ("etsy_accounts", "access_token"),
     ("etsy_accounts", "refresh_token"),
-    ("woo_accounts", "consumer_secret"),
     // An order's version only tells pages apart: a restore starts it at 1.
     ("orders", "version"),
     // When the Etsy orders were last read, and how it went.
     ("etsy_accounts", "synced_at"),
     ("etsy_accounts", "last_error"),
-    ("woo_accounts", "synced_at"),
-    ("woo_accounts", "last_error"),
     // The secret of a customer's link: a restore must not make one work that
     // was cancelled after the backup. What was accepted stays.
     ("quote_links", "token_hash"),
@@ -918,19 +915,6 @@ pub const TABLES: &[Table] = &[
             ("fee_item", Kind::Dec),
         ],
     },
-    // Older backups have no WooCommerce store: a restore leaves it empty.
-    Table {
-        name: "woo_accounts",
-        columns: &[
-            ("owner_id", Kind::Uuid),
-            ("store_url", Kind::Text),
-            ("store_name", Kind::Text),
-            ("consumer_key", Kind::Text),
-            ("auto_sync", Kind::Bool),
-            ("synced_until", Kind::Time),
-            ("created_at", Kind::Time),
-        ],
-    },
     // The Etsy receipts whose orders were deleted, so they don't come in
     // again. Older backups have none: a restore leaves the table empty.
     Table {
@@ -1215,7 +1199,6 @@ pub const TABLES: &[Table] = &[
             ("costs_from_products", Kind::Bool),
             ("etsy_fee_rest", Kind::Dec),
             ("etsy_fee", Kind::Dec),
-            ("store_ref", Kind::Text),
             ("payment_due_on", Kind::Date),
             ("valid_until", Kind::Date),
             ("deposit_pct", Kind::Dec),

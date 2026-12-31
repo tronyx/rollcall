@@ -1525,51 +1525,6 @@ pub struct EtsySync {
     pub status: EtsyStatus,
 }
 
-/// `GET /api/orders/woocommerce`: your WooCommerce store, and how reading
-/// its orders last went. The key's secret is never sent.
-#[derive(Debug, Clone, Default, Serialize, utoipa::ToSchema)]
-pub struct WooStatus {
-    pub store_url: Option<String>,
-    /// What the store calls itself.
-    pub store_name: Option<String>,
-    /// The end of the consumer key, to tell which one it is.
-    pub key_ending: Option<String>,
-    /// Whether the store and its key are saved.
-    pub connected: bool,
-    /// New orders are read every 15 minutes.
-    pub auto_sync: bool,
-    /// When the orders were last read.
-    pub synced_at: Option<DateTime<Utc>>,
-    /// Why the last read failed, if it did.
-    pub last_error: Option<String>,
-}
-
-/// `PUT /api/orders/woocommerce`: your store's address and a REST API key
-/// of it with Read permission.
-#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
-pub struct SaveWoo {
-    /// Such as `https://shop.example.com`. It has to be https.
-    pub store_url: String,
-    /// Leave out to keep the saved one, for the same store.
-    #[serde(default)]
-    pub consumer_key: Option<String>,
-    /// Leave out to keep the saved one, for the same store and key.
-    #[serde(default)]
-    pub consumer_secret: Option<String>,
-    #[serde(default = "yes")]
-    pub auto_sync: bool,
-}
-
-/// `POST /api/orders/woocommerce/sync`: what reading the orders changed.
-#[derive(Debug, Clone, Default, Serialize, utoipa::ToSchema)]
-pub struct WooSync {
-    /// New orders.
-    pub added: u32,
-    /// Orders that moved on (paid, completed or cancelled at the store).
-    pub updated: u32,
-    pub status: WooStatus,
-}
-
 /// Why an order's item isn't in the filament the order needs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
