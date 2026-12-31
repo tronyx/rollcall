@@ -31,7 +31,7 @@
 		{:else if status.state === 'removed'}
 			<p class="font-medium">{REMOVED}</p>
 		{:else}
-			<p class="font-medium">This Rollcall Connector needs an update. Pull the new image.</p>
+			<p class="font-medium">This Rollcall Connector needs an update.</p>
 		{/if}
 	</div>
 </div>

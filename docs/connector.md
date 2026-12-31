@@ -2,7 +2,7 @@
 
 [← All documentation](README.md)
 
-The Rollcall Connector is a small program that runs in Docker on a computer on your printers' network. It connects out to Rollcall and keeps that connection open, and Rollcall reaches your printers through it. It passes on connections only to the printers you approve in its own page.
+The Rollcall Connector is a small program that runs on a computer on your printers' network, [in Docker](#-running-it) or as [an app for Windows](#-on-windows). It connects out to Rollcall and keeps that connection open, and Rollcall reaches your printers through it. It passes on connections only to the printers you approve in its own page.
 
 You need a Rollcall Connector when Rollcall isn't on the same network as your printers:
 
@@ -15,9 +15,61 @@ The Rollcall Connector connects out, so you don't open a port on your router for
 
 ## 📋 What you need
 
-- A computer on the same network as your printers that stays on, with Docker: a home server, a NAS or a Raspberry Pi with a 64-bit system. The image is for Linux on `amd64` and `arm64`.
+- A computer on the same network as your printers that stays on. One of these:
+  - with Docker: a home server, a NAS or a Raspberry Pi with a 64-bit system. The image is for Linux on `amd64` and `arm64`.
+  - a PC with 64-bit Windows 10 or 11, for the [Windows app](#-on-windows). It runs only while you're signed in to Windows.
 - A Rollcall with an `https://` address that this computer can reach. A Rollcall on plain `http://` can't have a Rollcall Connector. For your own server, put it behind a [reverse proxy](reverse-proxy.md) with HTTPS first.
 - An admin account on Rollcall, to add the Rollcall Connector.
+
+## 🪟 On Windows
+
+The Rollcall Connector for Windows is an app with an icon near the clock. It needs no Docker and no administrator, and does the same as the Docker one. It runs while you're signed in to Windows, and stops when you sign out or the PC sleeps.
+
+**This app isn't signed, so Windows warns you when you open it.** A signature costs money every year, and Rollcall doesn't have one. You can [check the download](#-checking-the-windows-download) yourself first.
+
+1. Download [RollcallConnector-Setup-x86_64.exe](https://github.com/tronyx/rollcall/releases/latest/download/RollcallConnector-Setup-x86_64.exe) and open it.
+2. When Windows says "Windows protected your PC", choose **More info**, then **Run anyway**.
+3. Leave **Start when I sign in** ticked, choose **Next**, then **Install**. It installs for your Windows account only.
+4. At the end, leave **Open Rollcall Connector** ticked. Its page opens in your browser.
+5. [Pair it with Rollcall](#-pairing-it-with-rollcall), then [approve your printers](#-approving-printers).
+
+On some PCs, Smart App Control blocks apps that aren't signed, with no way to allow a single one. Use Docker on those, or another computer.
+
+Windows may ask whether the app may use your network. Allow it on private networks, so that it hears Bambu Lab printers announce themselves. If you can't, it still works: [scan a range](#-scanning-a-range) or [add the printer by its address](#-adding-a-printer-by-its-address).
+
+### The icon
+
+The icon shows whether the Rollcall Connector is connected to Rollcall. Click it to open its page. Its menu has:
+
+| In the menu | What it does |
+| --- | --- |
+| **Open Rollcall Connector** | Opens its page |
+| **Start when I sign in** | Turns starting with Windows on or off |
+| **Open the log** | Opens its log, for when something doesn't work |
+| **Get the latest version** | Opens this guide |
+| **Quit** | Stops it, until you start it again from the Start menu |
+
+The page opens only from the icon, and only on that PC, so it has no password or setup code. If it says "Open this page from the icon", do that.
+
+### Where it keeps things
+
+Its settings, its list of printers and its log are in `%LOCALAPPDATA%\Rollcall Connector`. Its key for Rollcall is in Windows Credential Manager, as `Rollcall Connector`.
+
+### 🔏 Checking the Windows download
+
+Each release has the SHA-256 checksum of the file in [SHA256SUMS](https://github.com/tronyx/rollcall/releases/latest/download/SHA256SUMS). In PowerShell, in the folder you downloaded it to, this shows the file's own, which should be the same:
+
+```powershell
+Get-FileHash RollcallConnector-Setup-x86_64.exe
+```
+
+GitHub also keeps a public record that the file came from Rollcall's own build. With the [GitHub CLI](https://cli.github.com/):
+
+```powershell
+gh attestation verify RollcallConnector-Setup-x86_64.exe --repo tronyx/rollcall
+```
+
+Neither one stops the warning.
 
 ## 🐳 Running it
 
@@ -81,6 +133,8 @@ For the same reason there is no `ports:` or `-p` setting. The Rollcall Connector
 On the host's network the page can be reached by every device on your network. It asks for a password, but don't forward its port from your router to the internet.
 
 ## 🔑 First start
+
+This is for Docker. The Windows app opens its page by itself, without a password.
 
 1. Read the Rollcall Connector's log: `docker compose logs connector`, or `docker logs rollcall-connector`. Two lines matter:
    - `certificate fingerprint XX:XX:…`: the fingerprint of the page's own certificate. It is in the log at every start.
@@ -175,13 +229,17 @@ Under **Rollcall**, the page shows how the Rollcall Connector's connection is:
 | **Connected to Rollcall since** a time | All is well |
 | **Not connected to Rollcall.**, a reason, and **It tries again at** a time | It lost Rollcall, or couldn't reach it, and tries again by itself. The reasons are in [troubleshooting](troubleshooting.md#-the-rollcall-connectors-page-says-not-connected-to-rollcall) |
 | **This Rollcall Connector was removed from Rollcall. Pair it again.** | An admin removed it in Rollcall. Its key no longer works, and it stops trying |
-| **This Rollcall Connector needs an update. Pull the new image.** | Rollcall is newer than the Rollcall Connector. [Update it](#-updating) |
+| **This Rollcall Connector needs an update.** | Rollcall is newer than the Rollcall Connector. [Update it](#-updating) |
 
 After a wait the Rollcall Connector tries again sooner at first, then less often: from 6 seconds up to 5 minutes. When Rollcall restarts or restores a backup, the Rollcall Connector connects again by itself.
 
 ## 🔄 Updating
 
-Update the Rollcall Connector when you update Rollcall, so they speak the same version of their protocol. With Compose:
+Update the Rollcall Connector when you update Rollcall, so they speak the same version of their protocol.
+
+On Windows, download the newest [RollcallConnector-Setup-x86_64.exe](https://github.com/tronyx/rollcall/releases/latest/download/RollcallConnector-Setup-x86_64.exe) and open it. It replaces the old version and keeps the pairing, the printers and your choice for starting with Windows. The app never updates itself.
+
+With Compose:
 
 ```bash
 docker compose pull
@@ -240,7 +298,7 @@ For a `develop` image, use the `develop` tag and `refs/heads/develop` in the ide
 ## 🧹 Removing a Rollcall Connector
 
 1. In Rollcall, under **Settings › Apps and printers**, an admin chooses **Remove** next to the Rollcall Connector. Its key stops working at once, and every printer connection that went through it is turned off until you choose another way to reach it.
-2. On the computer that runs the Rollcall Connector, stop it and delete its volume. With Compose, `docker compose down -v` in its folder. With `docker run`:
+2. On Windows, uninstall **Rollcall Connector** in **Settings › Apps**, and choose **Yes** when it asks whether to delete its pairing and settings too. With Docker, stop it and delete its volume on the computer that runs it. With Compose, `docker compose down -v` in its folder. With `docker run`:
 
    ```bash
    docker rm -f rollcall-connector

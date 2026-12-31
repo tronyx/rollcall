@@ -35,9 +35,7 @@ describe('Status', () => {
 
 	it('says a Rollcall Connector that is too old needs an update', () => {
 		render(Status, { status: { state: 'needs_update' } });
-		expect(
-			screen.getByText('This Rollcall Connector needs an update. Pull the new image.')
-		).toBeTruthy();
+		expect(screen.getByText('This Rollcall Connector needs an update.')).toBeTruthy();
 	});
 
 	it('says when it is connecting, and when it is not paired', () => {
