@@ -80,7 +80,7 @@ The image is on two registries, for `amd64` and `arm64`:
 | GitHub | `ghcr.io/tronyx/rollcall-connector` |
 | Docker Hub | `tronyx/rollcall-connector` |
 
-The tags follow Rollcall's: `latest` is the newest release, a version such as `0.9.4` stays on that release, and `develop` is the next release in progress. A Rollcall Connector has the version of the Rollcall release it came with.
+The tags follow Rollcall's: `latest` is the newest release, a version such as `0.10.0` stays on that release, and `develop` is the next release in progress. A Rollcall Connector has the version of the Rollcall release it came with.
 
 ### With Docker Compose
 

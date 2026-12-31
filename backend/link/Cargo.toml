@@ -1,6 +1,6 @@
 [package]
 name = "rollcall-link"
-version = "0.9.3"
+version = "0.10.0"
 edition = "2024"
 rust-version = "1.94"
 description = "What Rollcall and its home connector share: the tunnel between them and printer discovery"
