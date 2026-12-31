@@ -19,11 +19,13 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::net::TcpListener;
 use tokio::sync::watch as channel;
+use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
 /// The helper's built page (build.rs).
 const PAGE: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/page.rs"));
-/// How long the tunnel has to close once the app is told to quit.
+/// How long the tunnel and the page have to close once the app is told to
+/// quit.
 const STOP_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub fn run() -> ExitCode {
@@ -39,17 +41,22 @@ pub fn run() -> ExitCode {
         Ok(Some(first)) => first,
         // The one that is running opens its page.
         Ok(None) => return ExitCode::SUCCESS,
-        Err(error) => return cant_start(&error.to_string()),
+        Err(error) => return cant_run(&error.to_string()),
     };
     match start(&first, !has(text::BACKGROUND)) {
         Ok(()) => ExitCode::SUCCESS,
-        Err(error) => cant_start(&error.to_string()),
+        Err(error) => {
+            // Before the message: while it is open, the app can be started
+            // again.
+            drop(first);
+            cant_run(&error.to_string())
+        }
     }
 }
 
-fn cant_start(why: &str) -> ExitCode {
-    tracing::error!("the app can't start: {why}");
-    shell::message(&format!("{} can't start. {why}", text::NAME));
+fn cant_run(why: &str) -> ExitCode {
+    tracing::error!("the app can't run: {why}");
+    shell::message(&format!("{} can't run. {why}", text::NAME));
     ExitCode::FAILURE
 }
 
@@ -62,6 +69,8 @@ fn start(first: &instance::First, open: bool) -> Result<(), Box<dyn std::error::
         version = rollcall_helper::VERSION,
         "Rollcall Connector for Windows"
     );
+    // There is no console to see it on.
+    std::panic::set_hook(Box::new(|what| tracing::error!("{what}")));
     let store = Arc::new(Store::open_with(
         &dir,
         Box::new(credential::Credential::new()),
@@ -78,7 +87,12 @@ fn start(first: &instance::First, open: bool) -> Result<(), Box<dyn std::error::
     let shutdown = CancellationToken::new();
     let helper = std::thread::Builder::new().name("helper".into()).spawn({
         let (local, status_out, shutdown) = (local.clone(), status_out.clone(), shutdown.clone());
-        move || runtime.block_on(serve(store, listener, local, status, status_out, shutdown))
+        move || {
+            runtime.block_on(serve(store, listener, local, status, status_out, shutdown));
+            // Not dropped: that waits for a name being looked up, for as
+            // long as Windows takes.
+            runtime.shutdown_background();
+        }
     })?;
 
     let shown = tray::run(first, &local, status_out, &dir, open);
@@ -88,7 +102,8 @@ fn start(first: &instance::First, open: bool) -> Result<(), Box<dyn std::error::
     shown
 }
 
-/// The helper itself, until `shutdown`.
+/// The helper itself, until `shutdown`. It also ends when a part of it does,
+/// which none does by itself: the icon then sees `status` go.
 async fn serve(
     store: Arc<Store>,
     listener: TcpListener,
@@ -103,15 +118,20 @@ async fn serve(
         static_files::embedded(PAGE),
     );
     let connector = Arc::new(TlsConnector::new(store.clone()));
-    let watching = tokio::spawn(watch::run(store.clone(), shutdown.clone()));
-    let tunnel = tokio::spawn(link::run(store, connector, status, shutdown.clone()));
-    let page = tokio::spawn(web::serve_local(listener, app, shutdown.clone()));
-    shutdown.cancelled().await;
-    let _ = tokio::join!(
-        tokio::time::timeout(STOP_TIMEOUT, tunnel),
-        tokio::time::timeout(web::DRAIN + Duration::from_secs(1), page),
-        tokio::time::timeout(STOP_TIMEOUT, watching),
-    );
+    let mut parts = JoinSet::new();
+    parts.spawn(watch::run(store.clone(), shutdown.clone()));
+    parts.spawn(link::run(store, connector, status, shutdown.clone()));
+    parts.spawn(web::serve_local(listener, app, shutdown.clone()));
+    tokio::select! {
+        () = shutdown.cancelled() => {}
+        _ = parts.join_next() => {
+            tracing::error!("a part of the app stopped");
+            shutdown.cancel();
+        }
+    }
+    // Whatever is left after this ends with the runtime.
+    let stop = STOP_TIMEOUT.max(web::DRAIN + Duration::from_secs(1));
+    let _ = tokio::time::timeout(stop, async { while parts.join_next().await.is_some() {} }).await;
 }
 
 /// `%LOCALAPPDATA%\Rollcall Connector`: this user's, on this computer.

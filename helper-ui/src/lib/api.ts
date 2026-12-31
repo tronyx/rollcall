@@ -162,6 +162,8 @@ export const api = {
 		const { session } = await request<{ session: string }>('POST', '/open', { code });
 		sessionStorage.setItem(SESSION_KEY, session);
 	},
+	/** Forgets an app's session: the app that gave it is gone. */
+	forget: () => sessionStorage.removeItem(SESSION_KEY),
 	setup: (code: string, password: string) => request<null>('POST', '/setup', { code, password }),
 	login: (password: string) => request<null>('POST', '/login', { password }),
 	logout: () => request<null>('POST', '/logout'),

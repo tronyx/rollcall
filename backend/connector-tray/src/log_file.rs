@@ -38,23 +38,27 @@ impl LogFile {
     }
 
     /// Starts a new file. When the old one can't be moved (something has
-    /// it open), it is emptied instead: the limit counts for more.
-    fn turn(&mut self) -> io::Result<()> {
+    /// it open), it is emptied instead: the limit counts for more. When it
+    /// can't be emptied either, the next line tries again.
+    fn turn(&mut self) {
         let path = self.dir.join(FILE);
-        if std::fs::rename(&path, self.dir.join(OLD_FILE)).is_ok() {
-            self.file = OpenOptions::new().create(true).append(true).open(&path)?;
-        } else {
-            self.file.set_len(0)?;
+        // Emptied through a handle of its own: one that only appends isn't
+        // allowed to on Windows.
+        let moved = std::fs::rename(&path, self.dir.join(OLD_FILE)).is_ok();
+        if !moved && File::create(&path).is_err() {
+            return;
         }
-        self.length = 0;
-        Ok(())
+        if let Ok(file) = OpenOptions::new().create(true).append(true).open(&path) {
+            self.file = file;
+            self.length = 0;
+        }
     }
 }
 
 impl Write for LogFile {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         if self.length > 0 && self.length + bytes.len() as u64 > self.most {
-            self.turn()?;
+            self.turn();
         }
         let n = self.file.write(bytes)?;
         self.length += n as u64;
@@ -91,6 +95,27 @@ mod tests {
         assert_eq!(read(FILE), "a line of its own\n");
         assert_eq!(read(OLD_FILE), "three\n");
         drop(log);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn it_goes_on_while_something_has_the_file_open() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = std::env::temp_dir().join(format!("rollcall-tray-held-{}", std::process::id()));
+        let mut log = LogFile::open_with(&dir, 10).unwrap();
+        log.write_all(b"one one\n").unwrap();
+        // Others may read and write it, but not move it (FILE_SHARE_READ
+        // and FILE_SHARE_WRITE).
+        let held = OpenOptions::new()
+            .read(true)
+            .share_mode(1 | 2)
+            .open(dir.join(FILE))
+            .unwrap();
+        log.write_all(b"two two\n").unwrap();
+        log.write_all(b"three\n").unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join(FILE)).unwrap(), "three\n");
+        drop((held, log));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

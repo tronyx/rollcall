@@ -83,7 +83,8 @@ pub async fn serve(
 
 /// Serves `app` without TLS on `listener`, which is [`listen_local`]'s, as
 /// [`serve`] does. Every connection comes from this computer, so its one
-/// address may have all of them.
+/// address may have all of them. That leaves someone else signed in to it
+/// able to use them all up, which keeps the page from opening and no more.
 pub async fn serve_local(listener: TcpListener, app: Router, shutdown: CancellationToken) {
     let limits = Limits::default();
     let limits = Limits {
