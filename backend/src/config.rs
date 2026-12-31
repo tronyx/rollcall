@@ -348,7 +348,23 @@ pub fn load_settings(file: Option<&Path>) -> Result<()> {
         dotenvy::dotenv().ok();
         return Ok(());
     };
-    dotenvy::from_path_override(file).map_err(|e| settings_error(file, e))
+    let wrong = |e| settings_error(file, e);
+    dotenvy::from_path_override(file).map_err(wrong)?;
+    let mut names = Vec::new();
+    for line in dotenvy::from_path_iter(file).map_err(wrong)? {
+        names.push(line.map_err(wrong)?.0);
+    }
+    for name in &names {
+        // `NAME_FILE` wins over `NAME`, so one from elsewhere would win over
+        // this file.
+        let from_a_file = format!("{name}_FILE");
+        if !names.contains(&from_a_file) {
+            // SAFETY: nothing else reads the environment yet, as for the
+            // settings just put in it.
+            unsafe { env::remove_var(from_a_file) };
+        }
+    }
+    Ok(())
 }
 
 /// What is wrong with a settings file, without its values: a line can hold a
@@ -487,6 +503,22 @@ mod tests {
             assert!(!error.contains("secret"), "{error}");
         }
         std::fs::remove_file(&file).unwrap();
+    }
+
+    #[test]
+    fn a_settings_file_wins_over_the_environment() {
+        let file = std::env::temp_dir().join(format!("rollcall-env-{}", uuid::Uuid::new_v4()));
+        std::fs::write(&file, "ROLLCALL_TEST_C=this\nROLLCALL_TEST_D_FILE=that\n").unwrap();
+        // SAFETY: names of this test alone.
+        unsafe {
+            env::set_var("ROLLCALL_TEST_C", "other");
+            env::set_var("ROLLCALL_TEST_C_FILE", "other");
+        }
+        load_settings(Some(&file)).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(env::var("ROLLCALL_TEST_C").unwrap(), "this");
+        assert!(env::var_os("ROLLCALL_TEST_C_FILE").is_none());
+        assert_eq!(env::var("ROLLCALL_TEST_D_FILE").unwrap(), "that");
     }
 
     #[test]

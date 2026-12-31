@@ -305,9 +305,11 @@ async fn run_with(
     };
     let app = routes::router(state, &config, web);
 
-    let listener = tokio::net::TcpListener::bind(&config.bind_addr)
-        .await
-        .with_context(|| format!("binding {}", config.bind_addr))?;
+    #[cfg(not(windows))]
+    let bound = tokio::net::TcpListener::bind(&config.bind_addr).await;
+    #[cfg(windows)]
+    let bound = windows::listen::bind(&config.bind_addr).await;
+    let listener = bound.with_context(|| format!("binding {}", config.bind_addr))?;
     tracing::info!(
         "Rollcall listening on http://{}{}/",
         config.bind_addr,

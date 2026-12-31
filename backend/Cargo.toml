@@ -120,6 +120,8 @@ webpki-roots = "1"
 # permissions of its folders.
 [target.'cfg(windows)'.dependencies]
 windows-service = "0.8"
+# A port no other program can take over. Already in the tree through tokio.
+socket2 = { version = "0.6", features = ["all"] }
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Security",

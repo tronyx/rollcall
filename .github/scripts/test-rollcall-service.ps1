@@ -91,6 +91,8 @@ try {
     Assert ($refused.Code -eq 1) 'the install refuses it'
     Assert ($refused.Said -match 'another user') 'and says why'
     Assert ($null -eq (Get-State)) 'and makes no service'
+    $refused = Invoke-Service cli, backup
+    Assert ($refused.Code -eq 1 -and $refused.Said -match 'another user') 'nor does a command use its settings'
     Remove-Item $data -Recurse -Force
 
     Write-Host '--- No free port'
@@ -201,6 +203,35 @@ try {
     Assert ($LASTEXITCODE -eq 0 -and $said -match 'New password for tester: (\S+)') 'rollcall-cli resets a password'
     $password = $Matches[1]
     Assert (Test-SignIn) 'which works'
+
+    Write-Host '--- A backup folder that leads elsewhere'
+    # As a service that was broken into could: the ordinary user stands in
+    # for it, with its permissions for a moment.
+    New-Item "$shared\target" -ItemType Directory | Out-Null
+    Rename-Item "$data\backups" kept
+    icacls $data /grant 'visitor:(CI)M' | Out-Null
+    Assert ((Invoke-Visitor "cmd /c mklink /J $data\backups $shared\target | Out-Null; (Get-Item $data\backups).LinkType") -eq 'Junction') 'there is a link'
+    icacls $data /remove visitor | Out-Null
+    $said = & "$app\rollcall-cli.cmd" backup 2>&1 | Out-String
+    Assert ($LASTEXITCODE -ne 0) "a command doesn't follow it ($said)"
+    Assert (@(Get-ChildItem "$shared\target").Count -eq 0) 'and writes nothing there'
+    cmd /c rmdir "$data\backups"
+    Rename-Item "$data\kept" backups
+    $env:BACKUP_DIR_FILE = "$shared\out.txt"
+    & "$app\rollcall-cli.cmd" backup | Out-Null
+    Assert ($LASTEXITCODE -eq 0) 'it works again, whatever the environment says'
+    Remove-Item Env:BACKUP_DIR_FILE
+
+    Write-Host '--- Another program on its port'
+    Stop-Service Rollcall
+    $other = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, (Get-Where).port)
+    $other.ExclusiveAddressUse = $false
+    $other.Start()
+    sc.exe start Rollcall | Out-Null
+    Start-Sleep 5
+    Assert ((Get-State) -ne 'Running') 'it doesn''t run beside it'
+    $other.Stop()
+    Wait-Until { (Get-State) -eq 'Running' -and (Test-Health) } 'it runs once the port is free'
 
     Write-Host '--- Remove, keeping the data'
     Assert-Service remove
