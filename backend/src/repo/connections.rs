@@ -357,17 +357,27 @@ pub async fn cert_pin(pool: &Db, printer_id: Uuid) -> AppResult<Option<String>> 
 
 /// Keeps the key a printer showed on its first connection. Only the first:
 /// a pin that is there is never written over, and nothing is kept for an
-/// address the connection has since moved from. True when it was kept.
-pub async fn learn_pin(pool: &Db, printer_id: Uuid, host: &str, pin: &str) -> AppResult<bool> {
+/// address or a serial number the connection has since changed from: at the
+/// same address, another serial number is another printer, with another key.
+/// True when it was kept.
+pub async fn learn_pin(
+    pool: &Db,
+    printer_id: Uuid,
+    host: &str,
+    serial: &str,
+    pin: &str,
+) -> AppResult<bool> {
     let changed = pool
         .run(
             q(r#"
             UPDATE printer_connections SET cert_pin = $3, cert_seen = NULL
             WHERE printer_id = $1 AND host = $2 AND kind = 'bambu' AND cert_pin IS NULL
+              AND COALESCE(serial, '') = $4
             "#)
             .bind(printer_id)
             .bind(host)
-            .bind(pin),
+            .bind(pin)
+            .bind(serial),
         )
         .await?;
     Ok(changed > 0)

@@ -251,7 +251,7 @@ async fn a_save_names_its_helper() {
     let (status, body) = save(&admin, printer, bambu(json!(helper))).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert!(
-        connections::learn_pin(&st.pool, printer, "192.168.1.50", PIN)
+        connections::learn_pin(&st.pool, printer, "192.168.1.50", "01S00A", PIN)
             .await
             .unwrap()
     );
