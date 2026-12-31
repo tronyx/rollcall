@@ -174,6 +174,9 @@ describe('Settings › Apps and printers: Rollcall Connectors', () => {
 		expect(
 			screen.getByRole('link', { name: 'How to run a Rollcall Connector' }).getAttribute('href')
 		).toBe(DOCS);
+		expect(screen.getByRole('link', { name: 'an app for Windows' }).getAttribute('href')).toBe(
+			`${DOCS}#-on-windows`
+		);
 	});
 
 	it('shows a member the list only', async () => {

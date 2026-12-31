@@ -49,14 +49,15 @@ rollcall/
 │   │   ├── docs.yml             # builds the docs site (MkDocs) and publishes it on GitHub Pages
 │   │   ├── preview-cleanup.yml  # removes a preview-<name> image tag when its preview/ branch is deleted
 │   │   └── dockerhub-description.yml
-│   ├── scripts/                 # test-native-install.sh
+│   ├── scripts/                 # test-native-install.sh, test-windows-installer.ps1
 │   ├── mkdocs/                  # the docs site's hooks (GitHub-style anchors) and requirements
 │   ├── ISSUE_TEMPLATE/          # bug report and feature request forms
 │   └── CONTRIBUTING.md, SECURITY.md, SPONSORS.md, CODE_OF_CONDUCT.md, FUNDING.yml, dependabot.yml
 ├── backend/
-│   ├── Cargo.toml               # Rollcall's crate, and the workspace of all three: Rollcall (.), link and connector
+│   ├── Cargo.toml               # Rollcall's crate, and the workspace of all four: Rollcall (.), link, connector and connector-tray
 │   ├── link/                    # rollcall-link: what Rollcall and the Rollcall Connector share: the tunnel's protocol, finding printers, TLS to a printer, the setup and pairing codes
 │   ├── connector/               # rollcall-connector: the Rollcall Connector, which holds a tunnel to Rollcall and connects only to the printers on its list; its page's server in src/web/
+│   ├── connector-tray/          # rollcall-connector-tray: the Rollcall Connector as an app for Windows, with an icon near the clock and the page built in
 │   ├── migrations/
 │   │   ├── postgres/            # numbered migrations, applied in order
 │   │   ├── sqlite/              # the same changes for SQLite
@@ -191,7 +192,7 @@ rollcall/
 ├── docker/connector/            # the Rollcall Connector's example compose.yml, and its README for Docker Hub
 ├── docker-compose.yml           # postgres:18 (+ healthcheck, volume); app service under a "full" profile
 ├── .env.example
-├── packaging/                   # native install: install.sh, systemd unit, FreeBSD rc.d script, settings file, `rollcall` command
+├── packaging/                   # native install: install.sh, systemd unit, FreeBSD rc.d script, settings file, `rollcall` command; the Rollcall Connector's Windows installer in windows/
 ├── scripts/seed-dev.sh          # sample data through the API
 ├── scripts/package-native.sh    # packs a native download (server + web interface + packaging/)
 ├── scripts/changelog.py         # checks the entries in changelog.d/, and moves them into CHANGELOG.md for a release

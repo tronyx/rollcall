@@ -2,7 +2,7 @@
 
 ## ✅ Supported versions
 
-Only the latest release is supported: the `main` branch, the newest [release](https://github.com/tronyx/rollcall/releases), and the `latest` Docker image on Docker Hub (`tronyx/rollcall`) and GitHub (`ghcr.io/tronyx/rollcall`), with the Rollcall Connector's `latest` image (`tronyx/rollcall-connector` and `ghcr.io/tronyx/rollcall-connector`). Rollcall is in beta (0.x), so fixes go into the next release rather than older ones. Fixes aren't made to older copies, so update to the latest before reporting (`git pull`, or `docker compose pull`).
+Only the latest release is supported: the `main` branch, the newest [release](https://github.com/tronyx/rollcall/releases), and the `latest` Docker image on Docker Hub (`tronyx/rollcall`) and GitHub (`ghcr.io/tronyx/rollcall`), with the Rollcall Connector's `latest` image (`tronyx/rollcall-connector` and `ghcr.io/tronyx/rollcall-connector`) and its app for Windows from the newest release. Rollcall is in beta (0.x), so fixes go into the next release rather than older ones. Fixes aren't made to older copies, so update to the latest before reporting (`git pull`, or `docker compose pull`).
 
 The `develop` branch and image are the next release in progress. A vulnerability there is welcome too, since fixing it early keeps it out of the next release.
 

@@ -256,7 +256,15 @@
 				rel="noopener"
 			>
 				How to run a Rollcall Connector
-			</a>
+			</a>. There is also
+			<a
+				class="link-action"
+				href="https://docs.rollcallapp.dev/connector/#-on-windows"
+				target="_blank"
+				rel="noopener"
+			>
+				an app for Windows
+			</a>.
 		</p>
 
 		<!-- Told to a screen reader once, in place of the clock that ticks. -->
