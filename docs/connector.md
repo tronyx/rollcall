@@ -84,7 +84,7 @@ On the host's network the page can be reached by every device on your network. I
 
 1. Read the Rollcall Connector's log: `docker compose logs connector`, or `docker logs rollcall-connector`. Two lines matter:
    - `certificate fingerprint XX:XX:…`: the fingerprint of the page's own certificate. It is in the log at every start.
-   - `No password yet. To set one, open this connector's page and enter the setup code XXXX-XXXX-XXXX`: the setup code, which lets you set the page's password.
+   - `No password yet. To set one, open this Rollcall Connector's page and enter the setup code XXXX-XXXX-XXXX`: the setup code, which lets you set the page's password.
 2. Open `https://<this computer's address>:8443` in a browser. The Rollcall Connector made its own certificate on its first start, so the browser warns that it doesn't know it.
 3. Before you go on, compare the certificate's SHA-256 fingerprint, in the browser's certificate details, with the one in the log. If they're the same, you're talking to your Rollcall Connector: continue to the page. If they aren't, something else answered at that address. Don't enter anything there.
 4. On **Set a password**, enter the **Setup code** and a password of at least 12 characters, twice, and choose **Set the password**.
