@@ -22,8 +22,8 @@ use uuid::Uuid;
 
 /// `dial`: how the printer's connections are opened. Directly, that is as
 /// far as the owner may connect: short of an admin's reach, every
-/// connection checks where it goes. Through a helper, all of them are the
-/// helper's.
+/// connection checks where it goes. Through a connector, all of them are the
+/// connector's.
 pub(super) async fn run(
     pool: Db,
     events: Events,
@@ -66,7 +66,7 @@ fn prusalink_reason(host: &str, e: &http::Error) -> String {
              on, and that the address is right."
         ),
         http::Error::Other(e) => format!("Lost the connection to PrusaLink: {e}"),
-        http::Error::Helper { shown } => (*shown).into(),
+        http::Error::Connector { shown } => (*shown).into(),
     }
 }
 

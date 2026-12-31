@@ -8,7 +8,7 @@
 //! certificate; the access code or API key is what keeps others out.
 //!
 //! The config that checks nothing and the handshake itself (`printer_config`,
-//! `wrap`) are in the `rollcall-link` crate, which the helper program shares.
+//! `wrap`) are in the `rollcall-link` crate, which the connector program shares.
 
 use super::dial::Dial;
 use crate::tunnel::mux::BoxIo;

@@ -58,44 +58,45 @@ pub fn hash_secret(secret: &str) -> Vec<u8> {
     Sha256::digest(secret.as_bytes()).to_vec()
 }
 
-/// A helper's key starts with this. It is no API token and no Spoolman
-/// token: it is kept in the helpers' own table, which nothing that signs a
-/// request in ever reads, so it opens the helper's tunnel and nothing else.
-pub const HELPER_KEY_PREFIX: &str = "rch_";
+/// A connector's key starts with this. It is no API token and no Spoolman
+/// token: it is kept in the connectors' own table, which nothing that signs a
+/// request in ever reads, so it opens the connector's tunnel and nothing else.
+pub const CONNECTOR_KEY_PREFIX: &str = "rch_";
 
-/// A new key for a helper: the prefix, then 32 random bytes in hex.
-pub fn new_helper_key() -> String {
-    format!("{HELPER_KEY_PREFIX}{}", new_secret())
+/// A new key for a connector: the prefix, then 32 random bytes in hex.
+pub fn new_connector_key() -> String {
+    format!("{CONNECTOR_KEY_PREFIX}{}", new_secret())
 }
 
-/// Whether `key` is written like a helper's key. Anything else is never
+/// Whether `key` is written like a connector's key. Anything else is never
 /// looked up.
-fn helper_key_shaped(key: &str) -> bool {
-    key.strip_prefix(HELPER_KEY_PREFIX).is_some_and(|secret| {
-        secret.len() == 64
-            && secret
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-    })
+fn connector_key_shaped(key: &str) -> bool {
+    key.strip_prefix(CONNECTOR_KEY_PREFIX)
+        .is_some_and(|secret| {
+            secret.len() == 64
+                && secret
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        })
 }
 
-/// The paired helper `key` belongs to. None for anything that isn't
-/// written like a helper's key, and for a key no helper has: one that was
-/// never given out, or whose helper was removed. The key is found by its
+/// The paired connector `key` belongs to. None for anything that isn't
+/// written like a connector's key, and for a key no connector has: one that was
+/// never given out, or whose connector was removed. The key is found by its
 /// SHA-256, and the stored hash is compared again in constant time
-/// ([`crate::repo::helpers::by_key`]).
-pub async fn helper_key(
+/// ([`crate::repo::connectors::by_key`]).
+pub async fn connector_key(
     pool: &crate::db::Db,
     key: &str,
-) -> AppResult<Option<crate::models::Helper>> {
-    if !helper_key_shaped(key) {
+) -> AppResult<Option<crate::models::Connector>> {
+    if !connector_key_shaped(key) {
         return Ok(None);
     }
-    crate::repo::helpers::by_key(pool, &hash_secret(key)).await
+    crate::repo::connectors::by_key(pool, &hash_secret(key)).await
 }
 
-/// A helper's pairing code and Rollcall's first-account setup code: one
-/// shape, and one hash, shared with the helper ([`rollcall_link::code`]).
+/// A connector's pairing code and Rollcall's first-account setup code: one
+/// shape, and one hash, shared with the connector ([`rollcall_link::code`]).
 pub use rollcall_link::code::{new_setup_code, pairing_code_hash};
 
 pub fn check_username(username: &str) -> AppResult<String> {
@@ -611,11 +612,11 @@ mod tests {
     }
 
     #[test]
-    fn a_helper_key_has_one_shape() {
-        let key = new_helper_key();
+    fn a_connector_key_has_one_shape() {
+        let key = new_connector_key();
         assert_eq!(key.len(), 68);
-        assert!(helper_key_shaped(&key));
-        assert_ne!(key, new_helper_key());
+        assert!(connector_key_shaped(&key));
+        assert_ne!(key, new_connector_key());
         let secret = &key[4..];
         for not_one in [
             secret.to_string(),
@@ -632,7 +633,7 @@ mod tests {
             format!("rch_{}g", &secret[1..]),
             String::new(),
         ] {
-            assert!(!helper_key_shaped(&not_one), "{not_one}");
+            assert!(!connector_key_shaped(&not_one), "{not_one}");
         }
     }
 

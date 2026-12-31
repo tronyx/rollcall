@@ -13,7 +13,7 @@
 //! is what they share when a print ends; the rest (`bambu`, `mqtt`, `ftps`,
 //! `threemf`, `moonraker`, `moonraker_ws`, `ws`, `prusalink`, `octoprint`,
 //! `http`, `tls`) speaks to the printers, and `dial` opens their connections:
-//! from Rollcall itself, or through a helper on the printer's network.
+//! from Rollcall itself, or through a connector on the printer's network.
 
 pub mod bambu;
 pub mod dial;
@@ -36,9 +36,9 @@ pub mod ws;
 
 pub use crate::models::{LinkState, Live, Telemetry, Tray};
 use crate::{
+    connectors::Registry,
     db::Db,
     events::Events,
-    helpers::Registry,
     models::ConnectionKind,
     net::Reach,
     repo::{connections, connections::Stored},
@@ -72,7 +72,7 @@ struct Running {
     live: Arc<RwLock<Live>>,
 }
 
-/// How a helper stands to one printer.
+/// How a connector stands to one printer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Serves {
     /// It isn't connected, or hasn't said yet what it serves.
@@ -83,88 +83,88 @@ enum Serves {
     There { tunnel: u64, ports: Vec<u16> },
 }
 
-/// A printer that goes through a helper.
+/// A printer that goes through a connector.
 struct Through {
-    helper: Uuid,
-    /// The printer's address without a port, as a helper's list has it.
+    connector: Uuid,
+    /// The printer's address without a port, as a connector's list has it.
     address: String,
-    /// How the helper stood to it when its connection was last started.
+    /// How the connector stood to it when its connection was last started.
     serves: Serves,
 }
 
-/// How long after a helper came, went or changed its list its printers
-/// are looked at. A helper says hello and sends its list in two steps, a
+/// How long after a connector came, went or changed its list its printers
+/// are looked at. A connector says hello and sends its list in two steps, a
 /// moment apart, and may send lists as fast as it likes: its printers are
 /// looked at once for all that came in this time.
 const WAKE_AFTER: Duration = Duration::from_millis(100);
 
-/// The least time between two starts of one printer that its helper's
+/// The least time between two starts of one printer that its connector's
 /// changes bring about. A list that keeps changing what it has for a
-/// printer's address (a helper can send one as often as it likes) so
+/// printer's address (a connector can send one as often as it likes) so
 /// starts that printer again about once a second, not ten times.
 const WAKE_GAP: Duration = Duration::from_secs(1);
 
-/// What a member's printer says while only admins may use a helper, and
+/// What a member's printer says while only admins may use a connector, and
 /// what one at a local network address says then.
 const LOCAL_OFF: &str = "An admin has turned off local network addresses for non-admins.";
 
 /// What a view-only account's printer says when its connection goes
-/// through a helper: such an account never uses one.
-const VIEW_ONLY: &str = "A view-only account can't connect printers through a helper.";
+/// through a connector: such an account never uses one.
+const VIEW_ONLY: &str = "A view-only account can't connect printers through a Rollcall Connector.";
 
-/// What a printer says when the helper it connected through was removed
+/// What a printer says when the connector it connected through was removed
 /// and nobody has said since how it is reached.
-const LOST_HELPER: &str = "The helper this printer connected through was removed. Choose how \
-                           Rollcall reaches the printer in its connection.";
+const LOST_CONNECTOR: &str = "The Rollcall Connector this printer connected through was \
+                           removed. Choose how Rollcall reaches the printer in its connection.";
 
 /// What a printer says when its owner's access couldn't be read.
 const UNCHECKED: &str = "Rollcall couldn't check whether this account may connect to this \
                          address. Save the connection again, or restart Rollcall.";
 
-/// What a printer says while the helper it connects through isn't there.
-pub const HELPER_AWAY: &str = "The helper this printer connects through isn't connected. \
-                               Check that it's running on your network.";
+/// What a printer says while the connector it connects through isn't there.
+pub const CONNECTOR_AWAY: &str = "The Rollcall Connector this printer connects through isn't \
+                               connected. Check that it's running on your network.";
 
-/// What a printer says when the helper reached for it and got no answer.
-pub const HELPER_UNREACHABLE: &str = "The helper couldn't reach this printer. Check that the \
-                                      printer is on and that its address on the helper's list \
-                                      is right.";
+/// What a printer says when the connector reached for it and got no answer.
+pub const CONNECTOR_UNREACHABLE: &str = "The Rollcall Connector couldn't reach this printer. \
+                                      Check that the printer is on and that its address on the \
+                                      Rollcall Connector's list is right.";
 
 /// The same for a Bambu Lab printer, which also refuses a connection
 /// while LAN mode is off: what its card says directly then, it says here.
-pub const HELPER_UNREACHABLE_BAMBU: &str = "The helper couldn't reach this printer. Check that \
-                                            the printer is on, that LAN mode (or Developer \
-                                            Mode) is on, and that its address on the helper's \
-                                            list is right.";
+pub const CONNECTOR_UNREACHABLE_BAMBU: &str = "The Rollcall Connector couldn't reach this \
+                                            printer. Check that the printer is on, that LAN \
+                                            mode (or Developer Mode) is on, and that its \
+                                            address on the Rollcall Connector's list is right.";
 
-/// What a printer says when its helper has as many connections open as a
-/// helper may have (see [`dial`]).
-pub const HELPER_FULL: &str = "The helper has too many printer connections open. Connect some \
-                               of its printers through another helper.";
+/// What a printer says when its connector has as many connections open as a
+/// connector may have (see [`dial`]).
+pub const CONNECTOR_FULL: &str = "The Rollcall Connector has too many printer connections open. \
+                               Connect some of its printers through another Rollcall Connector.";
 
-/// What a printer says when the helper didn't open the connection for a
+/// What a printer says when the connector didn't open the connection for a
 /// reason of its own.
-pub const HELPER_FAILED: &str = "The helper couldn't open a connection to this printer. \
-                                 Rollcall keeps trying.";
+pub const CONNECTOR_FAILED: &str = "The Rollcall Connector couldn't open a connection to this \
+                                 printer. Rollcall keeps trying.";
 
-/// What a printer says when it isn't on its helper's list.
-pub const HELPER_REFUSED: &str = "The helper refused to connect to this printer. Add the \
-                                  printer to the helper's list on the helper's page.";
+/// What a printer says when it isn't on its connector's list.
+pub const CONNECTOR_REFUSED: &str = "The Rollcall Connector refused to connect to this printer. \
+                                  Add the printer to its list, on the Rollcall Connector's page.";
 
 /// The running connections, one per printer.
 pub struct Connections {
     pool: Db,
     events: Events,
-    /// The connected helpers, for the printers that go through one.
-    helpers: Registry,
+    /// The connected connectors, for the printers that go through one.
+    connectors: Registry,
     running: Mutex<HashMap<Uuid, Running>>,
-    /// The printers that go through a helper and may: those that wait for
+    /// The printers that go through a connector and may: those that wait for
     /// it, and those being followed.
     through: std::sync::Mutex<HashMap<Uuid, Through>>,
-    /// When a helper's change last started each printer again, for those
+    /// When a connector's change last started each printer again, for those
     /// it did within [`WAKE_GAP`].
     woke: std::sync::Mutex<HashMap<Uuid, Instant>>,
-    /// Whether the helpers' comings and goings are being watched.
+    /// Whether the connectors' comings and goings are being watched.
     watching: AtomicBool,
     /// Held while connections are started and stopped: one change at a
     /// time, so a printer never ends up with the connection of an earlier
@@ -173,11 +173,11 @@ pub struct Connections {
 }
 
 impl Connections {
-    pub fn new(pool: Db, events: Events, helpers: Registry) -> Arc<Self> {
+    pub fn new(pool: Db, events: Events, connectors: Registry) -> Arc<Self> {
         Arc::new(Self {
             pool,
             events,
-            helpers,
+            connectors,
             running: Mutex::new(HashMap::new()),
             through: std::sync::Mutex::default(),
             woke: std::sync::Mutex::default(),
@@ -255,7 +255,7 @@ impl Connections {
         self.end(printer_id).await;
     }
 
-    /// Ends a printer's connection, and stops waiting for its helper.
+    /// Ends a printer's connection, and stops waiting for its connector.
     async fn end(&self, printer_id: Uuid) {
         self.through().remove(&printer_id);
         if let Some(r) = self.running.lock().await.remove(&printer_id) {
@@ -320,19 +320,19 @@ impl Connections {
             state: LinkState::Connecting,
             ..Default::default()
         }));
-        // A connection that goes through a helper is never made directly:
-        // its address is on the helper's network, and its access code goes
+        // A connection that goes through a connector is never made directly:
+        // its address is on the connector's network, and its access code goes
         // only there. Whatever stops it here, it waits; nothing below this
         // is tried in its place.
-        if let Some(helper) = row.helper_id {
-            return self.start_through(row, helper, live).await;
+        if let Some(connector) = row.connector_id {
+            return self.start_through(row, connector, live).await;
         }
-        // One that lost its helper names none, like a direct connection,
-        // and is none: its address was the helper's to reach. Saving turns
+        // One that lost its connector names none, like a direct connection,
+        // and is none: its address was the connector's to reach. Saving turns
         // it off and keeps it off until a way is chosen; should a row be
         // on all the same (a backup written by hand), it waits here.
-        if row.helper_removed {
-            return self.park(row.printer_id, live, LOST_HELPER).await;
+        if row.connector_removed {
+            return self.park(row.printer_id, live, LOST_CONNECTOR).await;
         }
         // A hosted Rollcall isn't on the printer's network: it follows no
         // printer itself, at a public address either. The connection stays
@@ -390,17 +390,22 @@ impl Connections {
         self.run(id, Running { task, live }).await;
     }
 
-    /// Starts a connection that goes through `helper`: it is followed
-    /// when the helper is connected and has the printer on its list, and
+    /// Starts a connection that goes through `connector`: it is followed
+    /// when the connector is connected and has the printer on its list, and
     /// waits, with the reason on its card, when not. Then it is started
-    /// again as soon as the helper comes, or lists it ([`Self::woken`]).
-    async fn start_through(self: &Arc<Self>, row: Stored, helper: Uuid, live: Arc<RwLock<Live>>) {
-        // A helper reaches local network addresses. On a hosted Rollcall
+    /// again as soon as the connector comes, or lists it ([`Self::woken`]).
+    async fn start_through(
+        self: &Arc<Self>,
+        row: Stored,
+        connector: Uuid,
+        live: Arc<RwLock<Live>>,
+    ) {
+        // A connector reaches local network addresses. On a hosted Rollcall
         // that is what it is for, for every account. Elsewhere the owner
         // must be one who may connect there: an admin, or anyone while an
         // admin leaves local network addresses on for everyone, which is
         // also who may save such a connection. A view-only account never
-        // uses a helper, wherever Rollcall runs.
+        // uses a connector, wherever Rollcall runs.
         match owner_views_only(&self.pool, row.owner_id).await {
             None => return self.park(row.printer_id, live, UNCHECKED).await,
             Some(true) => return self.park(row.printer_id, live, VIEW_ONLY).await,
@@ -413,15 +418,15 @@ impl Connections {
                 Some(_) => {}
             }
         }
-        // Watched from before the helper is looked at: what changes after
+        // Watched from before the connector is looked at: what changes after
         // the look is seen.
         self.watch();
         let address = address(&row);
         let serves = {
             let mut through = self.through();
-            let serves = self.serves(helper, &address);
+            let serves = self.serves(connector, &address);
             let waiting = Through {
-                helper,
+                connector,
                 address,
                 serves: serves.clone(),
             };
@@ -429,23 +434,23 @@ impl Connections {
             serves
         };
         match serves {
-            Serves::Away => self.park(row.printer_id, live, HELPER_AWAY).await,
+            Serves::Away => self.park(row.printer_id, live, CONNECTOR_AWAY).await,
             Serves::There { ports, .. } if ports.is_empty() => {
-                self.park(row.printer_id, live, HELPER_REFUSED).await
+                self.park(row.printer_id, live, CONNECTOR_REFUSED).await
             }
             Serves::There { .. } => {
-                let dial = dial::Dial::Helper {
-                    id: helper,
-                    registry: self.helpers.clone(),
+                let dial = dial::Dial::Connector {
+                    id: connector,
+                    registry: self.connectors.clone(),
                 };
                 self.follow(row, live, dial).await
             }
         }
     }
 
-    /// How `helper` stands to the printer at `address` right now.
-    fn serves(&self, helper: Uuid, address: &str) -> Serves {
-        match self.helpers.tunnel(helper) {
+    /// How `connector` stands to the printer at `address` right now.
+    fn serves(&self, connector: Uuid, address: &str) -> Serves {
+        match self.connectors.tunnel(connector) {
             Some((tunnel, mux)) if mux.has_list() => Serves::There {
                 tunnel,
                 ports: dial::ports_at(&mux.list().borrow(), address),
@@ -454,13 +459,13 @@ impl Connections {
         }
     }
 
-    /// Watches the helpers come, go and change their lists, from the first
+    /// Watches the connectors come, go and change their lists, from the first
     /// printer that goes through one on, until Rollcall shuts down.
     fn watch(self: &Arc<Self>) {
         if self.watching.swap(true, Ordering::SeqCst) {
             return;
         }
-        let mut changed = self.helpers.changed();
+        let mut changed = self.connectors.changed();
         let connections = Arc::downgrade(self);
         self.events.spawn(async move {
             // How long until a printer that was started too lately to be
@@ -492,16 +497,16 @@ impl Connections {
         });
     }
 
-    /// Starts again the printers whose helper stands to them otherwise
+    /// Starts again the printers whose connector stands to them otherwise
     /// than when they were last started: it came or went, it connected
     /// anew, or what its list has for the printer's address changed. So a
     /// printer that waited is followed at once, with no wait for a next
     /// try, and one that can't be followed says the reason that holds now.
     ///
-    /// This runs for every change of any helper's list, so it does little:
+    /// This runs for every change of any connector's list, so it does little:
     /// each printer is compared, in memory, with how it stood, and only
     /// one that differs is read and started again. A printer that is being
-    /// followed is left alone while its helper's tunnel is the same one: a
+    /// followed is left alone while its connector's tunnel is the same one: a
     /// list is asked when a connection is opened, not while it is open.
     ///
     /// One that was started again less than [`WAKE_GAP`] ago waits for
@@ -514,7 +519,7 @@ impl Connections {
             let at = Instant::now();
             woke.retain(|_, last| at.duration_since(*last) < WAKE_GAP);
             for (printer, waiting) in self.through().iter_mut() {
-                let now = self.serves(waiting.helper, &waiting.address);
+                let now = self.serves(waiting.connector, &waiting.address);
                 if now == waiting.serves {
                     continue;
                 }
@@ -544,7 +549,7 @@ impl Connections {
 }
 
 /// The address of the printer a connection is for, without a port: what a
-/// helper's list has the printer under.
+/// connector's list has the printer under.
 fn address(row: &Stored) -> String {
     let host = row.host.trim();
     let named = match row.kind() {
@@ -606,7 +611,7 @@ mod tests {
         std::fs::remove_file(file).ok();
     }
 
-    /// A helper's list has a printer under its address alone: the port a
+    /// A connector's list has a printer under its address alone: the port a
     /// connection names is left off, and a name is in lower case.
     #[test]
     fn a_connections_address_is_its_host_without_the_port() {
@@ -622,8 +627,8 @@ mod tests {
                 enabled: true,
                 cert_pin: None,
                 cert_seen: None,
-                helper_id: None,
-                helper_removed: false,
+                connector_id: None,
+                connector_removed: false,
                 enabled_before_removal: false,
             })
         };

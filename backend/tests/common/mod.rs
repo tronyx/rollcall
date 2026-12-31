@@ -1,6 +1,6 @@
 //! What the test binaries share: a fresh database for each test, the app
 //! with its stand-ins, requests against it, and a simulated Bambu printer.
-//! Each binary includes this file with `#[path]`, so the helpers are the
+//! Each binary includes this file with `#[path]`, so the connectors are the
 //! same everywhere and nothing here is a test.
 
 #![allow(dead_code, unused_imports)]
@@ -17,7 +17,7 @@ pub(crate) use serde_json::{Value, json};
 pub(crate) use std::sync::Arc;
 pub(crate) use tower::ServiceExt;
 
-pub(crate) mod fake_helper;
+pub(crate) mod fake_connector;
 
 /// A new, migrated database for one test.
 ///
@@ -410,7 +410,7 @@ pub(crate) fn test_scraper() -> ScraperService {
 }
 
 pub(crate) fn state(pool: Db) -> AppState {
-    let helpers = rollcall::helpers::Tunnels::new();
+    let connectors = rollcall::connectors::Tunnels::new();
     AppState {
         pool: pool.clone(),
         scraper: Arc::new(test_scraper()),
@@ -422,7 +422,7 @@ pub(crate) fn state(pool: Db) -> AppState {
         printers: rollcall::connect::Connections::new(
             pool.clone(),
             Default::default(),
-            helpers.clone(),
+            connectors.clone(),
         ),
         notify: rollcall::notify::Notifier::new(pool.clone(), Some("http://rollcall.test".into())),
         logging: rollcall::logging::Logging::detached(Default::default()),
@@ -430,7 +430,7 @@ pub(crate) fn state(pool: Db) -> AppState {
         rates: rollcall::repo::rates::Fetcher::new("http://127.0.0.1:9/no-rates-in-tests"),
         // Tests find nothing, and never listen on or ask the network.
         discovery: Arc::new(rollcall::discover::Discovery::fixed(Default::default())),
-        helpers,
+        connectors,
     }
 }
 

@@ -1,8 +1,8 @@
-//! The helper's key for Rollcall in Windows Credential Manager, where only
+//! The connector's key for Rollcall in Windows Credential Manager, where only
 //! this user's own programs can read it.
 
 use super::wide;
-use rollcall_helper::state::{KeyStore, StateError};
+use rollcall_connector::state::{KeyStore, StateError};
 use std::io;
 use windows_sys::Win32::Foundation::ERROR_NOT_FOUND;
 use windows_sys::Win32::Security::Credentials::{
@@ -66,7 +66,7 @@ impl KeyStore for Credential {
             CredFree(found.cast());
             bytes
         };
-        // What isn't text is no key: the helper is then not paired.
+        // What isn't text is no key: the connector is then not paired.
         Ok(Some(String::from_utf8_lossy(&bytes).into_owned()))
     }
 

@@ -2,7 +2,7 @@
 //! time, nothing at all on a hosted Rollcall, and a fixed answer for tests.
 //!
 //! What is listened for and asked, and what is believed of it, is in the
-//! `rollcall-link` crate, which the helper program shares; everything of its
+//! `rollcall-link` crate, which the connector program shares; everything of its
 //! `discover` module is here under the same names.
 
 pub use rollcall_link::discover::*;

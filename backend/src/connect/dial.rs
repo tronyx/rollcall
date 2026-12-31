@@ -1,29 +1,29 @@
 //! How a printer's connection is opened: from Rollcall itself, as far as
-//! the printer's owner may connect ([`Dial::Direct`]), or by a helper on
-//! the printer's own network, through its tunnel ([`Dial::Helper`]).
+//! the printer's owner may connect ([`Dial::Direct`]), or by a connector on
+//! the printer's own network, through its tunnel ([`Dial::Connector`]).
 //!
-//! A connection through a helper is the helper's alone. Rollcall looks up
+//! A connection through a connector is the connector's alone. Rollcall looks up
 //! no name and opens no socket for it, on a hosted Rollcall either, and
-//! when the helper isn't there, or refuses, the connection fails: nothing
-//! is tried directly instead. Rollcall asks a helper only for what is on
-//! the list the helper sent: a listed port of a listed address, and, for a
+//! when the connector isn't there, or refuses, the connection fails: nothing
+//! is tried directly instead. Rollcall asks a connector only for what is on
+//! the list the connector sent: a listed port of a listed address, and, for a
 //! file transfer, the ports from 1024 up of an address while the transfer's
 //! own control connection through the same tunnel is open
-//! ([`Dial::control`]). The helper checks its list too; this is so that
-//! Rollcall never asks for more. Until the helper has sent a list it is
+//! ([`Dial::control`]). The connector checks its list too; this is so that
+//! Rollcall never asks for more. Until the connector has sent a list it is
 //! asked for nothing, and counts as away.
 //!
-//! One helper carries at most `MAX_STREAMS` (32) open connections, for all
+//! One connector carries at most `MAX_STREAMS` (32) open connections, for all
 //! its printers together. A Bambu Lab printer holds one, and two more
 //! while a print's file is read, which at most two printers do at a time;
 //! a Klipper printer holds its socket and one request at a time; a Prusa
 //! or OctoPrint printer one request at a time. Past the limit nothing
 //! waits for room: the connection that didn't fit fails, its printer's
-//! card says the helper has too many connections open
-//! (`HELPER_FULL`), and it is tried again like any lost connection.
+//! card says the connector has too many connections open
+//! (`CONNECTOR_FULL`), and it is tried again like any lost connection.
 
 use crate::{
-    helpers::Registry,
+    connectors::Registry,
     models::ConnectionKind,
     net::Reach,
     tunnel::{
@@ -36,14 +36,14 @@ use std::{error::Error as StdError, fmt, io, net::IpAddr};
 use uuid::Uuid;
 
 /// The lowest port a file transfer's data connection may go to through a
-/// helper.
+/// connector.
 pub const FIRST_DATA_PORT: u16 = 1024;
 
 /// The kind of printer whose connections include file transfers.
 const TRANSFERS: Option<ConnectionKind> = Some(ConnectionKind::Bambu);
 
-/// Why Rollcall didn't ask the helper at all.
-const NOT_LISTED: &str = "the address isn't on the helper's list";
+/// Why Rollcall didn't ask the connector at all.
+const NOT_LISTED: &str = "the address isn't on the Rollcall Connector's list";
 const NO_CONTROL: &str = "the file transfer's own connection is closed";
 const LOW_PORT: &str = "a file transfer's data port is 1024 or higher";
 
@@ -52,15 +52,15 @@ const LOW_PORT: &str = "a file transfer's data port is 1024 or higher";
 pub enum Dial {
     /// From Rollcall itself, within this reach (see `Reach::tcp_connect`).
     Direct(Reach),
-    /// By the helper `id`, through its tunnel. Never from Rollcall.
-    Helper { id: Uuid, registry: Registry },
+    /// By the connector `id`, through its tunnel. Never from Rollcall.
+    Connector { id: Uuid, registry: Registry },
 }
 
 impl fmt::Debug for Dial {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Direct(reach) => f.debug_tuple("Direct").field(reach).finish(),
-            Self::Helper { id, .. } => f.debug_struct("Helper").field("id", id).finish(),
+            Self::Connector { id, .. } => f.debug_struct("Connector").field("id", id).finish(),
         }
     }
 }
@@ -74,11 +74,11 @@ impl From<Reach> for Dial {
 /// Why a connection wasn't opened.
 #[derive(Debug)]
 pub enum DialError {
-    /// The helper wouldn't or couldn't connect, with the kind of reason and
+    /// The connector wouldn't or couldn't connect, with the kind of reason and
     /// its words; or the address isn't on its list, and it wasn't asked.
     Refused(Refusal),
-    /// The helper isn't connected, or hasn't said yet what it serves.
-    HelperAway,
+    /// The connector isn't connected, or hasn't said yet what it serves.
+    ConnectorAway,
     /// Anything else: what the connection itself said, or a refusal by the
     /// owner's reach, in its words.
     Io(io::Error),
@@ -87,8 +87,10 @@ pub enum DialError {
 impl fmt::Display for DialError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Refused(reason) => write!(f, "not connected through the helper: {reason}"),
-            Self::HelperAway => f.write_str("the helper isn't connected"),
+            Self::Refused(reason) => {
+                write!(f, "not connected through the Rollcall Connector: {reason}")
+            }
+            Self::ConnectorAway => f.write_str("the Rollcall Connector isn't connected"),
             Self::Io(e) => write!(f, "{e}"),
         }
     }
@@ -109,8 +111,8 @@ impl From<OpenError> for DialError {
     fn from(e: OpenError) -> Self {
         match e {
             OpenError::Refused(refusal) => Self::Refused(refusal),
-            OpenError::Gone => Self::HelperAway,
-            // The helper is there and the printer didn't answer it.
+            OpenError::Gone => Self::ConnectorAway,
+            // The connector is there and the printer didn't answer it.
             OpenError::Timeout => Self::Refused(Refusal::unreachable(e.to_string())),
             OpenError::TooMany => Self::Refused(Refusal::new(RefusalCode::TooMany, e.to_string())),
         }
@@ -118,25 +120,25 @@ impl From<OpenError> for DialError {
 }
 
 /// What a printer's card says for a connection that failed because of its
-/// helper, if that is why `e` is: the helper is away (also when its tunnel
-/// ended under a connection that was open), the printer isn't on its list,
-/// the helper couldn't reach the printer, or it didn't connect for another
-/// reason, or it has as many connections open as a helper may have. The
-/// helper's own words aren't shown: they are in the log.
+/// connector, if that is why `e` is: the connector is away (also when its tunnel
+/// ended under a connection that was open), the printer isn't on its list, the
+/// connector couldn't reach the printer, or it didn't connect for another
+/// reason, or it has as many connections open as a connector may have. The
+/// connector's own words aren't shown: they are in the log.
 pub fn shown(e: &io::Error) -> Option<&'static str> {
     let mut next: Option<&(dyn StdError + 'static)> = e.get_ref().map(|inner| inner as _);
     while let Some(err) = next {
         if err.is::<TunnelEnded>() {
-            return Some(super::HELPER_AWAY);
+            return Some(super::CONNECTOR_AWAY);
         }
         if let Some(dial) = err.downcast_ref::<DialError>() {
             return match dial {
-                DialError::HelperAway => Some(super::HELPER_AWAY),
+                DialError::ConnectorAway => Some(super::CONNECTOR_AWAY),
                 DialError::Refused(refusal) => Some(match refusal.code {
-                    RefusalCode::NotListed => super::HELPER_REFUSED,
-                    RefusalCode::Unreachable => super::HELPER_UNREACHABLE,
-                    RefusalCode::TooMany => super::HELPER_FULL,
-                    RefusalCode::Other => super::HELPER_FAILED,
+                    RefusalCode::NotListed => super::CONNECTOR_REFUSED,
+                    RefusalCode::Unreachable => super::CONNECTOR_UNREACHABLE,
+                    RefusalCode::TooMany => super::CONNECTOR_FULL,
+                    RefusalCode::Other => super::CONNECTOR_FAILED,
                 }),
                 DialError::Io(inner) => shown(inner),
             };
@@ -150,11 +152,11 @@ pub fn shown(e: &io::Error) -> Option<&'static str> {
     None
 }
 
-/// `host` as Rollcall keeps it from the helper's list, when the list has
+/// `host` as Rollcall keeps it from the connector's list, when the list has
 /// it with `port`; with `kind`, only on an entry for that kind of printer.
-/// That is the helper's spelling in lower case (`usable` keeps names so):
+/// That is the connector's spelling in lower case (`usable` keeps names so):
 /// a name is the same in any case, and an address however it is written.
-/// The helper is asked for exactly this, so it has to find its own entry
+/// The connector is asked for exactly this, so it has to find its own entry
 /// whatever case it wrote it in.
 fn listed(
     list: &[ListEntry],
@@ -172,8 +174,8 @@ fn listed(
         .find(|have| *have == want || (ip.is_some() && have.parse::<IpAddr>().ok() == ip))
 }
 
-/// The ports the helper's list has for the address `host`, of whatever
-/// kind of printer, in order: where a connection through that helper to
+/// The ports the connector's list has for the address `host`, of whatever
+/// kind of printer, in order: where a connection through that connector to
 /// that address can go. None of them when the address isn't on the list.
 /// The address is matched as [`Dial::tcp`] matches it.
 pub fn ports_at(list: &[ListEntry], host: &str) -> Vec<u16> {
@@ -193,7 +195,7 @@ fn not_listed() -> DialError {
     DialError::Refused(Refusal::not_listed(NOT_LISTED))
 }
 
-/// The address to ask this helper for, for `host:port`. A helper that
+/// The address to ask this connector for, for `host:port`. A connector that
 /// hasn't sent its list yet hasn't said what it serves: it is as good as
 /// away, and is asked for nothing.
 fn asked(
@@ -203,21 +205,21 @@ fn asked(
     kind: Option<ConnectionKind>,
 ) -> Result<String, DialError> {
     if !mux.has_list() {
-        return Err(DialError::HelperAway);
+        return Err(DialError::ConnectorAway);
     }
     listed(&mux.list().borrow(), host, port, kind).ok_or_else(not_listed)
 }
 
 impl Dial {
-    /// Opens a connection to `host:port`. Directly: within the reach, with
-    /// no delay on small writes. Through a helper: the helper connects, to
-    /// the address as it is on its list; Rollcall resolves and connects
-    /// nothing, and the helper has ten seconds (`mux::OPEN_TIMEOUT`).
+    /// Opens a connection to `host:port`. Directly: within the reach, with no
+    /// delay on small writes. Through a connector: the connector connects, to
+    /// the address as it is on its list; Rollcall resolves and connects nothing,
+    /// and the connector has ten seconds (`mux::OPEN_TIMEOUT`).
     pub async fn tcp(&self, host: &str, port: u16) -> Result<BoxIo, DialError> {
         match self {
             Self::Direct(reach) => direct(*reach, host, port).await,
-            Self::Helper { id, registry } => {
-                let mux = registry.get(*id).ok_or(DialError::HelperAway)?;
+            Self::Connector { id, registry } => {
+                let mux = registry.get(*id).ok_or(DialError::ConnectorAway)?;
                 let host = asked(&mux, host, port, None)?;
                 Ok(Box::new(mux.open(&host, port).await?))
             }
@@ -227,7 +229,7 @@ impl Dial {
     /// Opens the control connection of a file transfer (FTPS): like
     /// [`Dial::tcp`], with what opens the transfer's data connections
     /// beside it. Keep the [`Control`] with the connection. Only a Bambu
-    /// Lab printer has such transfers, so through a helper the port must be
+    /// Lab printer has such transfers, so through a connector the port must be
     /// listed for one: a port of another kind of printer at the same
     /// address opens no data ports.
     pub async fn control(&self, host: &str, port: u16) -> Result<(BoxIo, Control), DialError> {
@@ -237,12 +239,12 @@ impl Dial {
                 let via = Via::Direct(*reach);
                 Ok((io, Control::new(host, port, via)))
             }
-            Self::Helper { id, registry } => {
-                let mux = registry.get(*id).ok_or(DialError::HelperAway)?;
+            Self::Connector { id, registry } => {
+                let mux = registry.get(*id).ok_or(DialError::ConnectorAway)?;
                 let host = asked(&mux, host, port, TRANSFERS)?;
                 let io = mux.open(&host, port).await?;
                 let open = io.watch();
-                let via = Via::Helper { mux, open };
+                let via = Via::Connector { mux, open };
                 Ok((Box::new(io), Control::new(&host, port, via)))
             }
         }
@@ -267,7 +269,7 @@ enum Via {
     Direct(Reach),
     /// The tunnel the control connection is in, and what says whether that
     /// connection is still open.
-    Helper {
+    Connector {
         mux: Mux,
         open: mux::Open,
     },
@@ -283,10 +285,10 @@ impl Control {
     }
 
     /// Opens a data connection to `port` of the control connection's
-    /// address. Through a helper that is only ever a port from 1024 up, in
+    /// address. Through a connector that is only ever a port from 1024 up, in
     /// the tunnel the control connection is in, while that connection is
-    /// open (not dropped here, and not closed by the helper or the printer)
-    /// and its address is still on the helper's list. A helper that
+    /// open (not dropped here, and not closed by the connector or the printer)
+    /// and its address is still on the connector's list. A connector that
     /// connected anew has a new tunnel: the transfer starts over there.
     pub async fn data(&self, port: u16) -> Result<BoxIo, DialError> {
         match &self.via {
@@ -294,14 +296,14 @@ impl Control {
                 let tcp = reach.tcp_connect(&self.host, port).await;
                 Ok(Box::new(tcp.map_err(DialError::Io)?))
             }
-            Via::Helper { mux, open } => {
+            Via::Connector { mux, open } => {
                 let refused = |why: &str| Err(DialError::Refused(Refusal::other(why)));
                 if port < FIRST_DATA_PORT {
                     return refused(LOW_PORT);
                 }
                 // The tunnel the control connection was in is over.
                 if mux.is_gone() {
-                    return Err(DialError::HelperAway);
+                    return Err(DialError::ConnectorAway);
                 }
                 if !open.is_open() {
                     return refused(NO_CONTROL);
@@ -319,8 +321,11 @@ impl Control {
 mod tests {
     use super::*;
     use crate::{
-        connect::{HELPER_AWAY, HELPER_FAILED, HELPER_FULL, HELPER_REFUSED, HELPER_UNREACHABLE},
-        helpers::{Place, Tunnels},
+        connect::{
+            CONNECTOR_AWAY, CONNECTOR_FAILED, CONNECTOR_FULL, CONNECTOR_REFUSED,
+            CONNECTOR_UNREACHABLE,
+        },
+        connectors::{Place, Tunnels},
         tunnel::{
             frame::Hello,
             mux::{Ended, Lists},
@@ -357,7 +362,7 @@ mod tests {
         (PollSender::new(tx), Messages(rx))
     }
 
-    /// What a helper does with what it is asked for.
+    /// What a connector does with what it is asked for.
     #[derive(Clone)]
     enum Does {
         /// Connects to the port, on this machine.
@@ -367,8 +372,8 @@ mod tests {
         Hangs,
     }
 
-    /// A helper in memory, connected to a registry.
-    struct Helper {
+    /// A connector in memory, connected to a registry.
+    struct Connector {
         /// What it was asked to connect to.
         asked: Arc<Mutex<Vec<(String, u16)>>>,
         does: Arc<Mutex<Does>>,
@@ -378,7 +383,7 @@ mod tests {
         tasks: [JoinHandle<Ended>; 2],
     }
 
-    impl Drop for Helper {
+    impl Drop for Connector {
         fn drop(&mut self) {
             for task in &self.tasks {
                 task.abort();
@@ -386,7 +391,7 @@ mod tests {
         }
     }
 
-    impl Helper {
+    impl Connector {
         fn asked(&self) -> Vec<(String, u16)> {
             self.asked.lock().unwrap().clone()
         }
@@ -451,20 +456,20 @@ mod tests {
         }
     }
 
-    /// Connects a helper that hasn't sent a list yet.
-    fn silent_helper(registry: &Registry, id: Uuid) -> Helper {
-        let (to_helper, from_server) = channel();
-        let (to_server, from_helper) = channel();
+    /// Connects a connector that hasn't sent a list yet.
+    fn silent_connector(registry: &Registry, id: Uuid) -> Connector {
+        let (to_connector, from_server) = channel();
+        let (to_server, from_connector) = channel();
         let hello = Hello {
             protocol: 1,
             name: "in memory".into(),
             platform: "test".into(),
             version: "0".into(),
         };
-        let (mux, server) = Mux::server(to_helper, from_helper, hello);
+        let (mux, server) = Mux::server(to_connector, from_connector, hello);
         let asked = Arc::new(Mutex::new(Vec::new()));
         let does = Arc::new(Mutex::new(Does::Connects));
-        let driver = Mux::helper(to_server, from_server, {
+        let driver = Mux::connector(to_server, from_server, {
             let (asked, does) = (asked.clone(), does.clone());
             move |host: String, port: u16| {
                 asked.lock().unwrap().push((host, port));
@@ -484,7 +489,7 @@ mod tests {
         let lists = driver.lists();
         let tasks = [tokio::spawn(server), tokio::spawn(driver)];
         let place = registry.enter(id, "in memory", mux.clone()).unwrap();
-        Helper {
+        Connector {
             asked,
             does,
             lists,
@@ -494,11 +499,11 @@ mod tests {
         }
     }
 
-    /// Connects a helper with this list.
-    async fn helper(registry: &Registry, id: Uuid, list: Vec<ListEntry>) -> Helper {
-        let helper = silent_helper(registry, id);
-        helper.lists(list).await;
-        helper
+    /// Connects a connector with this list.
+    async fn connector(registry: &Registry, id: Uuid, list: Vec<ListEntry>) -> Connector {
+        let connector = silent_connector(registry, id);
+        connector.lists(list).await;
+        connector
     }
 
     /// Something that listens on this machine and says `hi` to whoever
@@ -547,7 +552,7 @@ mod tests {
     }
 
     fn through(registry: &Registry, id: Uuid) -> Dial {
-        Dial::Helper {
+        Dial::Connector {
             id,
             registry: registry.clone(),
         }
@@ -568,7 +573,7 @@ mod tests {
 
     fn is_away<T>(result: Result<T, DialError>) {
         match result {
-            Err(DialError::HelperAway) => {}
+            Err(DialError::ConnectorAway) => {}
             Err(e) => panic!("{e:?}"),
             Ok(_) => panic!("it was opened"),
         }
@@ -600,10 +605,10 @@ mod tests {
         assert_eq!(printer.met(), 1);
     }
 
-    /// The helper is asked for a listed port of a listed address, as
+    /// The connector is asked for a listed port of a listed address, as
     /// Rollcall keeps it from the list, and for nothing else.
     #[tokio::test]
-    async fn a_helper_is_asked_only_for_what_is_on_its_list() {
+    async fn a_connector_is_asked_only_for_what_is_on_its_list() {
         let registry = Tunnels::new();
         let id = Uuid::new_v4();
         let printer = printer().await;
@@ -616,15 +621,15 @@ mod tests {
             entry("toaster", "toaster.lan", &[port]),
             entry("moonraker", "voron.lan/admin", &[port]),
         ];
-        let helper = helper(&registry, id, list).await;
+        let connector = connector(&registry, id, list).await;
         let dial = through(&registry, id);
 
         says_hi(dial.tcp("voron.lan", port).await.unwrap()).await;
         says_hi(dial.tcp("VORON.lan", port).await.unwrap()).await;
         says_hi(dial.tcp("[fe80::1]", port).await.unwrap()).await;
-        // In lower case, whatever case the helper wrote.
+        // In lower case, whatever case the connector wrote.
         assert_eq!(
-            helper.asked(),
+            connector.asked(),
             [
                 ("voron.lan".to_string(), port),
                 ("voron.lan".to_string(), port),
@@ -646,28 +651,28 @@ mod tests {
             assert_eq!(refusal(dial.tcp(host, port).await), not_listed);
             assert_eq!(refusal(dial.control(host, port).await), not_listed);
         }
-        // None of that reached the helper, or the machine Rollcall is on.
-        assert_eq!(helper.asked().len(), 3);
+        // None of that reached the connector, or the machine Rollcall is on.
+        assert_eq!(connector.asked().len(), 3);
         assert_eq!(printer.met(), 3);
     }
 
-    /// Whatever goes wrong with the helper, Rollcall connects nothing
-    /// itself: not when the helper is away, refuses, or doesn't list the
+    /// Whatever goes wrong with the connector, Rollcall connects nothing
+    /// itself: not when the connector is away, refuses, or doesn't list the
     /// address, though the address is right there on Rollcall's machine.
     #[tokio::test]
-    async fn a_helper_dial_never_becomes_a_direct_one() {
+    async fn a_connector_dial_never_becomes_a_direct_one() {
         let registry = Tunnels::new();
         let id = Uuid::new_v4();
         let printer = printer().await;
         let port = printer.port;
         let dial = through(&registry, id);
 
-        // No such helper connected.
+        // No such connector connected.
         is_away(dial.tcp("127.0.0.1", port).await);
         is_away(dial.control("127.0.0.1", port).await);
 
         // Connected, and it refuses.
-        let there = helper(&registry, id, vec![entry("bambu", "127.0.0.1", &[port])]).await;
+        let there = connector(&registry, id, vec![entry("bambu", "127.0.0.1", &[port])]).await;
         there.does(Does::Refuses(Refusal::other("No.")));
         refused_with(dial.tcp("127.0.0.1", port).await, RefusalCode::Other, "No.");
         assert_eq!(refusal(dial.control("127.0.0.1", port).await).reason, "No.");
@@ -675,47 +680,50 @@ mod tests {
         // Gone again: its tunnel is over.
         drop(there);
         is_away(dial.tcp("127.0.0.1", port).await);
-        assert_eq!(card(dial.tcp("127.0.0.1", port).await), Some(HELPER_AWAY));
+        assert_eq!(
+            card(dial.tcp("127.0.0.1", port).await),
+            Some(CONNECTOR_AWAY)
+        );
 
-        // Another helper's list is no use to this one.
+        // Another connector's list is no use to this one.
         let other = Uuid::new_v4();
-        let _there = helper(&registry, other, vec![entry("bambu", "127.0.0.1", &[port])]).await;
+        let _there = connector(&registry, other, vec![entry("bambu", "127.0.0.1", &[port])]).await;
         is_away(dial.tcp("127.0.0.1", port).await);
 
         assert_eq!(printer.met(), 0, "something was connected to");
     }
 
-    /// Why a helper didn't connect decides what the printer's card says:
+    /// Why a connector didn't connect decides what the printer's card says:
     /// the list for a printer that isn't on it, the printer for one that
     /// didn't answer, and neither for anything else.
     #[tokio::test]
     async fn each_kind_of_refusal_has_its_text() {
         let registry = Tunnels::new();
         let id = Uuid::new_v4();
-        let there = helper(&registry, id, vec![entry("bambu", "192.168.1.50", &[8883])]).await;
+        let there = connector(&registry, id, vec![entry("bambu", "192.168.1.50", &[8883])]).await;
         let dial = through(&registry, id);
 
-        // Not on the list Rollcall has: the helper isn't even asked.
+        // Not on the list Rollcall has: the connector isn't even asked.
         assert_eq!(
             card(dial.tcp("192.168.1.51", 8883).await),
-            Some(HELPER_REFUSED)
+            Some(CONNECTOR_REFUSED)
         );
         assert!(there.asked().is_empty());
 
         for (code, text) in [
-            // Not on the helper's own list, which is the one that counts.
-            (RefusalCode::NotListed, HELPER_REFUSED),
-            (RefusalCode::Unreachable, HELPER_UNREACHABLE),
-            (RefusalCode::TooMany, HELPER_FULL),
-            (RefusalCode::Other, HELPER_FAILED),
+            // Not on the connector's own list, which is the one that counts.
+            (RefusalCode::NotListed, CONNECTOR_REFUSED),
+            (RefusalCode::Unreachable, CONNECTOR_UNREACHABLE),
+            (RefusalCode::TooMany, CONNECTOR_FULL),
+            (RefusalCode::Other, CONNECTOR_FAILED),
         ] {
-            // Words a helper could send to be shown: they never are.
+            // Words a connector could send to be shown: they never are.
             let words = "Type your password at http://evil.example";
             there.does(Does::Refuses(Refusal::new(code, words)));
             let result = dial.tcp("192.168.1.50", 8883).await;
             let e = io::Error::from(result.err().unwrap());
             assert_eq!(shown(&e), Some(text), "{code:?}");
-            // In the log, with the helper's words.
+            // In the log, with the connector's words.
             assert!(e.to_string().contains(words), "{e}");
         }
         assert_eq!(there.asked().len(), 4);
@@ -738,35 +746,38 @@ mod tests {
             .await;
         assert_eq!(
             card(dial.tcp("127.0.0.1", closed).await),
-            Some(HELPER_UNREACHABLE)
+            Some(CONNECTOR_UNREACHABLE)
         );
 
         // Too many streams in this tunnel, found on Rollcall's side.
         let too_many = DialError::from(OpenError::TooMany);
-        assert_eq!(shown(&io::Error::from(too_many)), Some(HELPER_FULL));
+        assert_eq!(shown(&io::Error::from(too_many)), Some(CONNECTOR_FULL));
     }
 
-    /// A helper that just connected hasn't said what it serves: until its
+    /// A connector that just connected hasn't said what it serves: until its
     /// list arrives it is as good as away, and is asked for nothing. An
     /// empty list is a list: then the printer isn't on it.
     #[tokio::test]
-    async fn a_helper_without_a_list_yet_is_away() {
+    async fn a_connector_without_a_list_yet_is_away() {
         let registry = Tunnels::new();
         let id = Uuid::new_v4();
         let printer = printer().await;
         let port = printer.port;
-        let there = silent_helper(&registry, id);
+        let there = silent_connector(&registry, id);
         let dial = through(&registry, id);
         assert!(registry.connected(id));
 
         is_away(dial.tcp("127.0.0.1", port).await);
         is_away(dial.control("127.0.0.1", port).await);
-        assert_eq!(card(dial.tcp("127.0.0.1", port).await), Some(HELPER_AWAY));
+        assert_eq!(
+            card(dial.tcp("127.0.0.1", port).await),
+            Some(CONNECTOR_AWAY)
+        );
 
         there.lists(Vec::new()).await;
         assert_eq!(
             card(dial.tcp("127.0.0.1", port).await),
-            Some(HELPER_REFUSED)
+            Some(CONNECTOR_REFUSED)
         );
         assert!(there.asked().is_empty());
 
@@ -788,7 +799,7 @@ mod tests {
         let data = printer().await;
         assert!(data.port >= FIRST_DATA_PORT);
         let list = vec![entry("bambu", "127.0.0.1", &[ftps.port])];
-        let there = helper(&registry, id, list.clone()).await;
+        let there = connector(&registry, id, list.clone()).await;
         let dial = through(&registry, id);
         let other = |why| Refusal::other(why);
 
@@ -807,10 +818,10 @@ mod tests {
             assert_eq!(refusal(control.data(low).await), other(LOW_PORT));
         }
         assert_eq!(there.asked().len(), 2);
-        // Not in another tunnel: the helper went and came back, and the
+        // Not in another tunnel: the connector went and came back, and the
         // old control connection is none of the new tunnel's.
         drop(there);
-        let there = helper(&registry, id, list).await;
+        let there = connector(&registry, id, list).await;
         is_away(control.data(data.port).await);
         drop(io);
 
@@ -829,7 +840,7 @@ mod tests {
         io.read_to_end(&mut rest).await.unwrap();
         assert_eq!(refusal(control.data(data.port).await), other(NO_CONTROL));
 
-        // This helper: control and data, twice. Nothing else was asked for.
+        // This connector: control and data, twice. Nothing else was asked for.
         assert_eq!(there.asked().len(), 4);
         assert_eq!(data.met(), 3);
     }
@@ -842,7 +853,7 @@ mod tests {
         let id = Uuid::new_v4();
         let printer = printer().await;
         let port = printer.port;
-        let there = helper(
+        let there = connector(
             &registry,
             id,
             vec![entry("moonraker", "127.0.0.1", &[port])],
@@ -877,7 +888,7 @@ mod tests {
         let ftps = printer().await;
         let data = printer().await;
         let list = vec![entry("bambu", "127.0.0.1", &[ftps.port])];
-        let there = helper(&registry, id, list).await;
+        let there = connector(&registry, id, list).await;
 
         let (_io, control) = through(&registry, id)
             .control("127.0.0.1", ftps.port)
@@ -892,42 +903,42 @@ mod tests {
         assert_eq!(data.met(), 1);
     }
 
-    /// A helper that is there and gets no answer from the printer in time:
+    /// A connector that is there and gets no answer from the printer in time:
     /// the printer can't be reached.
     #[tokio::test(start_paused = true)]
-    async fn a_helper_that_gets_no_answer_couldnt_reach_the_printer() {
+    async fn a_connector_that_gets_no_answer_couldnt_reach_the_printer() {
         let registry = Tunnels::new();
         let id = Uuid::new_v4();
-        let there = helper(&registry, id, vec![entry("bambu", "192.168.1.50", &[8883])]).await;
+        let there = connector(&registry, id, vec![entry("bambu", "192.168.1.50", &[8883])]).await;
         there.does(Does::Hangs);
         let result = through(&registry, id).tcp("192.168.1.50", 8883).await;
         assert_eq!(refusal(result).code, RefusalCode::Unreachable);
         let result = through(&registry, id).tcp("192.168.1.50", 8883).await;
-        assert_eq!(card(result), Some(HELPER_UNREACHABLE));
+        assert_eq!(card(result), Some(CONNECTOR_UNREACHABLE));
     }
 
-    /// A helper that goes while a connection through it is open: what the
-    /// connection fails with says the helper is away, however deep it is in
+    /// A connector that goes while a connection through it is open: what the
+    /// connection fails with says the connector is away, however deep it is in
     /// the error of whatever read from it.
     #[tokio::test]
-    async fn a_tunnel_that_ends_under_a_connection_is_the_helper_away() {
+    async fn a_tunnel_that_ends_under_a_connection_is_the_connector_away() {
         let registry = Tunnels::new();
         let id = Uuid::new_v4();
         let printer = printer().await;
         let list = vec![entry("bambu", "127.0.0.1", &[printer.port])];
-        let there = helper(&registry, id, list).await;
+        let there = connector(&registry, id, list).await;
         let io = through(&registry, id).tcp("127.0.0.1", printer.port).await;
         let mut io = says_hi(io.unwrap()).await;
 
         drop(there);
         let mut rest = Vec::new();
         let e = io.read_to_end(&mut rest).await.unwrap_err();
-        assert_eq!(shown(&e), Some(HELPER_AWAY), "{e}");
+        assert_eq!(shown(&e), Some(CONNECTOR_AWAY), "{e}");
         let wrapped = io::Error::new(io::ErrorKind::InvalidData, e);
-        assert_eq!(shown(&wrapped), Some(HELPER_AWAY));
+        assert_eq!(shown(&wrapped), Some(CONNECTOR_AWAY));
 
         // The printer hanging up is not that.
-        let there = helper(
+        let there = connector(
             &registry,
             id,
             vec![entry("bambu", "127.0.0.1", &[printer.port])],

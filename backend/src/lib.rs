@@ -7,13 +7,13 @@ pub mod catalog;
 pub mod channel;
 pub mod config;
 pub mod connect;
+pub mod connectors;
 pub mod db;
 pub mod discover;
 pub mod error;
 pub mod etsy;
 pub mod events;
 pub mod gcode;
-pub mod helpers;
 pub mod jobs;
 pub mod logging;
 pub mod mail;
@@ -37,8 +37,8 @@ pub mod tax;
 pub mod update;
 pub mod web;
 
-/// The tunnel between Rollcall and a home helper, from the `rollcall-link`
-/// crate, which the helper program shares.
+/// The tunnel between Rollcall and a home connector, from the `rollcall-link`
+/// crate, which the connector program shares.
 pub use rollcall_link::tunnel;
 
 use db::Db;
@@ -75,6 +75,6 @@ pub struct AppState {
     pub rates: Arc<repo::rates::Fetcher>,
     /// Finding printers on the local network, for a printer's connection.
     pub discovery: Arc<discover::Discovery>,
-    /// The helpers that are connected right now.
-    pub helpers: Arc<helpers::Tunnels>,
+    /// The connectors that are connected right now.
+    pub connectors: Arc<connectors::Tunnels>,
 }

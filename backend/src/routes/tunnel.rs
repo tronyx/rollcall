@@ -1,23 +1,23 @@
-//! The helpers' tunnel: the one address a paired helper connects to, with
-//! its key, and keeps a WebSocket open on. Rollcall reaches the printers
-//! on the helper's network through it ([`crate::tunnel`]); who is connected
-//! is kept in [`crate::helpers`].
+//! The Rollcall Connectors' tunnel: the one address a paired Rollcall Connector
+//! connects to, with its key, and keeps a WebSocket open on. Rollcall reaches
+//! the printers on the Rollcall Connector's network through it
+//! ([`crate::tunnel`]); who is connected is kept in [`crate::connectors`].
 //!
-//! The protocol knows nothing of WebSockets, so this is also where the two
-//! meet: one frame is one binary message, anything else a helper sends is
-//! passed over, a ping goes out every 20 seconds, and a helper that hasn't
-//! been heard from for 60 is gone.
+//! The protocol knows nothing of WebSockets, so this is also where the two meet:
+//! one frame is one binary message, anything else a Rollcall Connector sends is
+//! passed over, a ping goes out every 20 seconds, and a Rollcall Connector that
+//! hasn't been heard from for 60 is gone.
 
-use super::helpers::tell;
+use super::connectors::tell;
 use crate::openapi::area;
 use crate::{
     AppState, auth,
+    connectors::{Greeting, Why},
     db::now,
     error::{AppError, AppResult},
-    helpers::{Greeting, Why},
-    models::Helper,
+    models::Connector,
     ratelimit::{Limiter, bucket, too_many},
-    repo::helpers,
+    repo::connectors,
     site::Caller,
     tunnel::{
         NEEDS_UPDATE, REMOVED,
@@ -52,16 +52,16 @@ use utoipa_axum::{
 };
 
 /// What a key that opens no tunnel is told.
-const NO_KEY: &str = "This isn't the key of a helper Rollcall knows. Pair the helper again.";
+const NO_KEY: &str = "This isn't the key of a Rollcall Connector Rollcall knows. Pair it again.";
 /// How long closing a tunnel's WebSocket may take: sending the close, and
-/// then the helper's own.
+/// then the Rollcall Connector's own.
 const CLOSE_WAIT: Duration = Duration::from_secs(2);
 /// How long a connection that can't be read any more is kept after the
-/// close was sent, for the helper to read it.
+/// close was sent, for the Rollcall Connector to read it.
 const LINGER: Duration = Duration::from_millis(500);
 /// The most a tunnel's WebSocket holds back before it stops taking
 /// frames to send: the mux then waits, which is what keeps one slow
-/// helper from filling Rollcall's memory.
+/// Rollcall Connector from filling Rollcall's memory.
 const WRITE_BUFFER: usize = MAX_FRAME;
 
 // WebSocket close codes (RFC 6455, section 7.4.1).
@@ -73,8 +73,8 @@ const CLOSE_TOO_LARGE: u16 = 1009;
 const CLOSE_ERROR: u16 = 1011;
 const CLOSE_RESTART: u16 = 1012;
 
-/// The address a helper connects to. It is outside the sign-in: a
-/// helper's key is no account's.
+/// The address a Rollcall Connector connects to. It is outside the sign-in: a
+/// Rollcall Connector's key is no account's.
 pub fn public_routes() -> OpenApiRouter<AppState> {
     let limits = Limits {
         wrong_keys: Arc::new(Limiter::new(WRONG_KEYS, WRONG_KEYS_WINDOW)),
@@ -83,24 +83,25 @@ pub fn public_routes() -> OpenApiRouter<AppState> {
         connects: Arc::new(Limiter::new(CONNECTS, CONNECTS_WINDOW)),
     };
     area(
-        "Helpers",
+        "Rollcall Connectors",
         OpenApiRouter::default().routes(routes!(tunnel).layer(Extension(limits))),
     )
 }
 
 /// Wrong keys an address gets in `WRONG_KEYS_WINDOW`: what a wrong pairing
 /// code gets.
-pub const WRONG_KEYS: u32 = super::helpers::PAIRING_FAILURES;
-pub const WRONG_KEYS_WINDOW: Duration = super::helpers::PAIRING_WINDOW;
-/// How often one helper may open its tunnel in `CONNECTS_WINDOW`. One that
-/// loses its connection comes back a few times a minute at most; one that
-/// comes more often is broken, and each time costs a write and tells
-/// every open page.
+pub const WRONG_KEYS: u32 = super::connectors::PAIRING_FAILURES;
+pub const WRONG_KEYS_WINDOW: Duration = super::connectors::PAIRING_WINDOW;
+/// How often one Rollcall Connector may open its tunnel in `CONNECTS_WINDOW`.
+/// One that loses its connection comes back a few times a minute at most; one
+/// that comes more often is broken, and each time costs a write and tells every
+/// open page.
 pub const CONNECTS: u32 = 10;
 pub const CONNECTS_WINDOW: Duration = Duration::from_secs(60);
 
-const TOO_MANY_KEYS: &str = "Too many wrong helper keys. Try again later.";
-const TOO_MANY_CONNECTS: &str = "Too many connections from this helper. Try again in a minute.";
+const TOO_MANY_KEYS: &str = "Too many wrong Rollcall Connector keys. Try again later.";
+const TOO_MANY_CONNECTS: &str =
+    "Too many connections from this Rollcall Connector. Try again in a minute.";
 
 /// What the tunnel's address counts. Each router gets its own counts.
 #[derive(Clone)]
@@ -109,37 +110,40 @@ struct Limits {
     wrong_keys: Arc<Limiter<IpAddr>>,
     /// Log lines about a wrong key, for each address.
     said: Arc<Limiter<IpAddr>>,
-    /// Log lines about a helper that is told to wait, for each helper.
+    /// Log lines about a Rollcall Connector that is told to wait, for each
+    /// Rollcall Connector.
     refused: Arc<Limiter<uuid::Uuid>>,
-    /// Tunnels opened, for each helper.
+    /// Tunnels opened, for each Rollcall Connector.
     connects: Arc<Limiter<uuid::Uuid>>,
 }
 
-/// `GET /api/helper/tunnel`: a paired helper opens its tunnel.
+/// `GET /api/connector/tunnel`: a paired Rollcall Connector opens its tunnel.
 #[utoipa::path(
     get,
-    path = "/helper/tunnel",
-    summary = "A helper's tunnel",
-    description = "Called by the helper program, not by a person. A paired helper opens a \
-                   WebSocket here and keeps it open: Rollcall reaches the printers on the \
-                   helper's list through it. It needs the helper's key as \
-                   `Authorization: Bearer rch_...` and nothing else: no session and no API \
-                   token opens it, and the key is never taken from the address or a cookie. \
-                   The messages are binary frames of the tunnel's protocol (version 1), of \
-                   at most 64 KiB each. The helper says hello first; one that speaks another \
-                   version is closed with code `1002` and \"This helper needs an update.\" \
-                   Rollcall sends a ping every 20 seconds, and a helper it hears nothing from \
-                   for 60 seconds is taken as gone. A helper has one tunnel: when it connects \
-                   again, the older one is closed (`1008`), and it may connect 10 times a minute. Removing the helper closes it \
-                   too (`1008`); a restored backup closes it with `1012`, and Rollcall \
-                   stopping with `1001`, after which the helper connects again.",
+    path = "/connector/tunnel",
+    summary = "A Rollcall Connector's tunnel",
+    description = "Called by the Rollcall Connector program, not by a person. A paired Rollcall \
+                   Connector opens a WebSocket here and keeps it open: Rollcall reaches the \
+                   printers on the Rollcall Connector's list through it. It needs the Rollcall \
+                   Connector's key as `Authorization: Bearer rch_...` and nothing else: no \
+                   session and no API token opens it, and the key is never taken from the \
+                   address or a cookie. The messages are binary frames of the tunnel's protocol \
+                   (version 1), of at most 64 KiB each. The Rollcall Connector says hello \
+                   first; one that speaks another version is closed with code `1002` and \"This \
+                   Rollcall Connector needs an update.\" Rollcall sends a ping every 20 \
+                   seconds, and a Rollcall Connector it hears nothing from for 60 seconds is \
+                   taken as gone. A Rollcall Connector has one tunnel: when it connects again, \
+                   the older one is closed (`1008`), and it may connect 10 times a minute. \
+                   Removing the Rollcall Connector closes it too (`1008`); a restored backup \
+                   closes it with `1012`, and Rollcall stopping with `1001`, after which the \
+                   Rollcall Connector connects again.",
     responses(
         (status = 101, description = "The WebSocket is open."),
         (status = 400, description = "Not a WebSocket request.", body = crate::openapi::ApiError),
-        (status = 401, description = "No key, or not the key of a paired helper.", body = crate::openapi::ApiError),
-        (status = 429, description = "Too many wrong keys from this address (a right key is never held up by them), or this helper connects too often: more than 10 times a minute, or with 2 connections open that haven't said hello. `Retry-After` says how long to wait.", body = crate::openapi::ApiError),
+        (status = 401, description = "No key, or not the key of a paired Rollcall Connector.", body = crate::openapi::ApiError),
+        (status = 429, description = "Too many wrong keys from this address (a right key is never held up by them), or this Rollcall Connector connects too often: more than 10 times a minute, or with 2 connections open that haven't said hello. `Retry-After` says how long to wait.", body = crate::openapi::ApiError),
     ),
-    security(("helper" = [])),
+    security(("connector" = [])),
 )]
 async fn tunnel(
     State(s): State<AppState>,
@@ -150,16 +154,16 @@ async fn tunnel(
 ) -> AppResult<Response> {
     let ip = bucket(caller.ip);
     // The key first: without one, nothing is said about anything else. A
-    // right key is never held up by wrong ones from its address: a helper
+    // right key is never held up by wrong ones from its address: a connector
     // that was removed and left running on the same network, or another
     // customer behind the same address, must not lock a working one out.
     let now = std::time::Instant::now();
     let key = auth::bearer_token(&headers).unwrap_or_default();
-    let Some(helper) = auth::helper_key(&s.pool, key).await? else {
+    let Some(connector) = auth::connector_key(&s.pool, key).await? else {
         // Said at most once a minute for an address, so one that keeps
         // trying can't fill the log.
         if limits.said.take(ip, now).is_ok() {
-            tracing::warn!(%ip, "a helper's tunnel was asked for without the key of a paired helper");
+            tracing::warn!(%ip, "a Rollcall Connector's tunnel was asked for without the key of a paired Rollcall Connector");
         }
         return match limits.wrong_keys.take(ip, now) {
             Ok(()) => Err(AppError::Unauthorized(NO_KEY.into())),
@@ -172,23 +176,23 @@ async fn tunnel(
         Err(not_one) => return Ok(not_one.into_response()),
     };
     // A key is good for one tunnel, not for any number of connections:
-    // only so many may be open that haven't said hello, and a helper may
+    // only so many may be open that haven't said hello, and a connector may
     // only come so often.
-    // Either refusal is said at most once a minute for a helper: one that
+    // Either refusal is said at most once a minute for a connector: one that
     // keeps trying, whatever it is told, can't fill the log.
-    let Some(greeting) = s.helpers.greet(helper.id) else {
-        if limits.refused.take(helper.id, now).is_ok() {
+    let Some(greeting) = s.connectors.greet(connector.id) else {
+        if limits.refused.take(connector.id, now).is_ok() {
             tracing::warn!(
-                helper = %helper.id,
+                connector = %connector.id,
                 %ip,
-                "a helper has too many connections open that haven't said hello"
+                "a Rollcall Connector has too many connections open that haven't said hello"
             );
         }
         return Ok(too_many(Duration::from_secs(10), TOO_MANY_CONNECTS));
     };
-    if let Err(wait) = limits.connects.take(helper.id, now) {
-        if limits.refused.take(helper.id, now).is_ok() {
-            tracing::warn!(helper = %helper.id, %ip, "a helper connects too often");
+    if let Err(wait) = limits.connects.take(connector.id, now) {
+        if limits.refused.take(connector.id, now).is_ok() {
+            tracing::warn!(connector = %connector.id, %ip, "a Rollcall Connector connects too often");
         }
         return Ok(too_many(wait, TOO_MANY_CONNECTS));
     }
@@ -199,29 +203,29 @@ async fn tunnel(
         .max_frame_size(MAX_FRAME)
         .write_buffer_size(WRITE_BUFFER)
         .max_write_buffer_size(4 * WRITE_BUFFER)
-        .on_upgrade(move |socket| run(s, helper, key_hash, greeting, socket)))
+        .on_upgrade(move |socket| run(s, connector, key_hash, greeting, socket)))
 }
 
 /// How a tunnel ended.
 enum End {
     /// Rollcall ended it.
     Ours(Why),
-    /// The helper did, or the connection.
+    /// The Rollcall Connector did, or the connection.
     Theirs(Ended),
-    /// The helper's key was taken away while it connected.
+    /// The Rollcall Connector's key was taken away while it connected.
     NoKey,
     /// The key couldn't be looked up again.
     Failed,
 }
 
 impl End {
-    /// The WebSocket close code and text the helper gets.
+    /// The WebSocket close code and text the Rollcall Connector gets.
     fn close(&self) -> (u16, &'static str) {
         match self {
             Self::Ours(Why::Removed) | Self::NoKey => (CLOSE_POLICY, REMOVED),
             Self::Ours(Why::Replaced) => (
                 CLOSE_POLICY,
-                "This helper connected to Rollcall again, from here or somewhere else.",
+                "This Rollcall Connector connected to Rollcall again, from here or somewhere else.",
             ),
             Self::Ours(Why::Restored) => {
                 (CLOSE_RESTART, "Rollcall restored a backup. Connect again.")
@@ -235,25 +239,28 @@ impl End {
             Self::Theirs(Ended::Failed(_)) => (CLOSE_GOING_AWAY, "The connection was lost."),
             Self::Theirs(Ended::Protocol(_)) => (
                 CLOSE_PROTOCOL,
-                "The helper sent something the tunnel's protocol doesn't have.",
+                "The Rollcall Connector sent something the tunnel's protocol doesn't have.",
             ),
-            Self::Failed => (CLOSE_ERROR, "Rollcall couldn't check the helper's key."),
+            Self::Failed => (
+                CLOSE_ERROR,
+                "Rollcall couldn't check the Rollcall Connector's key.",
+            ),
         }
     }
 }
 
 const STOPPING: &str = "Rollcall is stopping. Connect again in a moment.";
 
-/// One helper's tunnel, from the open WebSocket to its end.
+/// One Rollcall Connector's tunnel, from the open WebSocket to its end.
 async fn run(
     s: AppState,
-    helper: Helper,
+    connector: Connector,
     key_hash: Vec<u8>,
     greeting: Greeting,
     socket: WebSocket,
 ) {
-    let id = helper.id;
-    let (ping, silence) = s.helpers.patience();
+    let id = connector.id;
+    let (ping, silence) = s.connectors.patience();
     let (mut out, mut incoming) = channel(socket, ping, silence);
     let said_hello = accept(&mut out, &mut incoming).await;
     // It said hello or it didn't: either way it no longer waits to.
@@ -261,31 +268,31 @@ async fn run(
     let hello = match said_hello {
         Ok(hello) => hello,
         Err(Handshake::Protocol(theirs)) => {
-            tracing::info!(helper = %id, protocol = theirs, "a helper speaks a version of the tunnel's protocol this Rollcall doesn't: it needs an update");
+            tracing::info!(connector = %id, protocol = theirs, "a Rollcall Connector speaks a version of the tunnel's protocol this Rollcall doesn't: it needs an update");
             out.close(CLOSE_PROTOCOL, NEEDS_UPDATE).await;
             return;
         }
         Err(e) => {
-            tracing::debug!(helper = %id, "a helper connected and didn't say hello: {e}");
-            out.close(CLOSE_PROTOCOL, "The helper didn't say hello.")
+            tracing::debug!(connector = %id, "a Rollcall Connector connected and didn't say hello: {e}");
+            out.close(CLOSE_PROTOCOL, "The Rollcall Connector didn't say hello.")
                 .await;
             return;
         }
     };
 
     let (mux, mut driver) = Mux::server(out, incoming, hello.clone());
-    let Some(mut place) = s.helpers.enter(id, &helper.name, mux.clone()) else {
+    let Some(mut place) = s.connectors.enter(id, &connector.name, mux.clone()) else {
         let (out, _) = driver.into_inner();
         out.close(CLOSE_GOING_AWAY, STOPPING).await;
         return;
     };
-    // The key was good when the request came. If the helper was removed or
+    // The key was good when the request came. If the connector was removed or
     // a backup restored since, that may have been before this tunnel was
     // there to close: so the key is looked at once more now that it is.
-    let end = match helpers::by_key(&s.pool, &key_hash).await {
+    let end = match connectors::by_key(&s.pool, &key_hash).await {
         Ok(Some(now)) if now.id == id => {
-            s.helpers.renamed(id, &now.name);
-            // A helper that was connected already and says the same about
+            s.connectors.renamed(id, &now.name);
+            // A connector that was connected already and says the same about
             // itself only changed tunnels: nothing is written, nobody told.
             // Kept and told beside the tunnel, which runs from here on:
             // whoever opens a connection through it doesn't wait for that.
@@ -303,11 +310,11 @@ async fn run(
                     },
                     ended = &mut driver => break End::Theirs(ended),
                     Ok(()) = list.changed() => {
-                        // A helper may send its list as often as it likes:
+                        // A connector may send its list as often as it likes:
                         // only one that differs is kept and wakes anyone.
                         let entries = list.borrow_and_update().clone();
                         if place.listed(&entries) {
-                            tracing::debug!(helper = %id, sent = entries.len(), "a helper's list of printers changed");
+                            tracing::debug!(connector = %id, sent = entries.len(), "a Rollcall Connector's list of printers changed");
                         }
                     }
                 }
@@ -315,7 +322,7 @@ async fn run(
         }
         Ok(_) => End::NoKey,
         Err(e) => {
-            tracing::warn!(helper = %id, "a helper's key couldn't be checked again: {e}");
+            tracing::warn!(connector = %id, "a Rollcall Connector's key couldn't be checked again: {e}");
             End::Failed
         }
     };
@@ -331,27 +338,27 @@ async fn run(
     place.leave();
     match &end {
         End::Theirs(ended) => {
-            tracing::info!(helper = %id, "a helper's connection ended: {}", said(ended));
+            tracing::info!(connector = %id, "a Rollcall Connector's connection ended: {}", said(ended));
             // When it was last heard from.
             noted(&s, id, &hello).await;
             tell(&s, None).await;
         }
         End::Ours(Why::Restored) => {
-            tracing::info!(helper = %id, "a helper's connection was closed: a backup was restored");
+            tracing::info!(connector = %id, "a Rollcall Connector's connection was closed: a backup was restored");
             tell(&s, None).await;
         }
         End::Ours(Why::Stopping) => {
-            tracing::info!(helper = %id, "a helper's connection was closed: Rollcall is stopping");
+            tracing::info!(connector = %id, "a Rollcall Connector's connection was closed: Rollcall is stopping");
             // It was here until now. Nobody needs telling: the pages go too.
             noted(&s, id, &hello).await;
         }
         // Whoever removed it tells the pages, and so does the tunnel that
         // replaced it.
         End::Ours(why) => {
-            tracing::info!(helper = %id, "a helper's connection was closed: {why:?}");
+            tracing::info!(connector = %id, "a Rollcall Connector's connection was closed: {why:?}");
         }
         End::NoKey => {
-            tracing::info!(helper = %id, "a helper's key was taken away as it connected");
+            tracing::info!(connector = %id, "a Rollcall Connector's key was taken away as it connected");
         }
         // It may have taken the place of a tunnel that worked, which said
         // nothing as it went.
@@ -363,23 +370,23 @@ async fn run(
     drop(place);
 }
 
-/// A helper is connected: what it said it is is kept, and the open pages
-/// are told.
+/// A Rollcall Connector is connected: what it said it is is kept, and the open
+/// pages are told.
 async fn greeted(s: &AppState, id: uuid::Uuid, hello: &Hello) {
     noted(s, id, hello).await;
     tracing::info!(
-        helper = %id,
+        connector = %id,
         platform = %hello.platform,
         version = %hello.version,
-        "a helper connected"
+        "a Rollcall Connector connected"
     );
     tell(s, None).await;
 }
 
-/// Keeps what the helper said it is, and that it was heard from now.
+/// Keeps what the Rollcall Connector said it is, and that it was heard from now.
 async fn noted(s: &AppState, id: uuid::Uuid, hello: &Hello) {
     let protocol = i32::from(hello.protocol);
-    if let Err(e) = helpers::seen(
+    if let Err(e) = connectors::seen(
         &s.pool,
         id,
         &hello.platform,
@@ -389,28 +396,29 @@ async fn noted(s: &AppState, id: uuid::Uuid, hello: &Hello) {
     )
     .await
     {
-        tracing::warn!(helper = %id, "that a helper was here wasn't kept: {e}");
+        tracing::warn!(connector = %id, "that a Rollcall Connector was here wasn't kept: {e}");
     }
 }
 
 /// How a tunnel ended, for the log.
 fn said(ended: &Ended) -> String {
     match ended {
-        Ended::Closed => "the helper closed it".into(),
+        Ended::Closed => "the Rollcall Connector closed it".into(),
         Ended::Stopped => "it was stopped".into(),
         Ended::Failed(e) => e.clone(),
-        Ended::Protocol(e) => format!("the helper broke the protocol: {e}"),
+        Ended::Protocol(e) => format!("the Rollcall Connector broke the protocol: {e}"),
     }
 }
 
 // --- The WebSocket, as the tunnel's channel ----------------------------------
 
-/// What the helper is told nothing more is heard of: the tunnel ends.
-const SILENT: &str = "nothing was heard from the helper for too long";
+/// What the Rollcall Connector is told nothing more is heard of: the tunnel
+/// ends.
+const SILENT: &str = "nothing was heard from the Rollcall Connector for too long";
 
-/// What the tunnel ends with when the helper sent a message over the
+/// What the tunnel ends with when the Rollcall Connector sent a message over the
 /// socket's limit.
-const TOO_LARGE: &str = "the helper sent a message larger than a frame can be";
+const TOO_LARGE: &str = "the Rollcall Connector sent a message larger than a frame can be";
 
 /// Whether the socket refused a message for its size. axum hands on
 /// tungstenite's error without its type, so this goes by what it says.
@@ -440,15 +448,15 @@ fn lock(shared: &Shared) -> MutexGuard<'_, Socket> {
     shared.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The channel's sending end: each frame goes out as one binary message.
-/// It takes a frame only when the socket does, so a helper that reads
+/// The channel's sending end: each frame goes out as one binary message. It
+/// takes a frame only when the socket does, so a Rollcall Connector that reads
 /// slowly holds the mux back instead of filling a queue.
 struct Outgoing(Shared);
 
-/// The channel's receiving end: the binary messages, each one frame.
-/// Anything else is passed over. It also keeps the connection honest: it
-/// sends the pings, and ends with an error when the helper has been silent
-/// for too long.
+/// The channel's receiving end: the binary messages, each one frame. Anything
+/// else is passed over. It also keeps the connection honest: it sends the pings,
+/// and ends with an error when the Rollcall Connector has been silent for too
+/// long.
 struct Incoming(Shared);
 
 /// A WebSocket as the channel the mux runs over.
@@ -487,8 +495,8 @@ impl Sink<Vec<u8>> for Outgoing {
 }
 
 impl Outgoing {
-    /// Closes the WebSocket with `code` and `text`, and waits a moment for
-    /// the helper's own close, so it reads ours before the connection
+    /// Closes the WebSocket with `code` and `text`, and waits a moment for the
+    /// Rollcall Connector's own close, so it reads ours before the connection
     /// goes. Whatever fails here, the connection is dropped after it.
     async fn close(self, code: u16, text: &str) {
         let shared = &self.0;
@@ -500,7 +508,7 @@ impl Outgoing {
             };
             Pin::new(&mut lock(shared).socket).start_send(Message::Close(Some(frame)))?;
             poll_fn(|cx| Pin::new(&mut lock(shared).socket).poll_flush(cx)).await?;
-            // What the helper still sends is read and dropped until its
+            // What the connector still sends is read and dropped until its
             // close, or the end.
             loop {
                 match poll_fn(|cx| Pin::new(&mut lock(shared).socket).poll_next(cx)).await {
@@ -508,8 +516,8 @@ impl Outgoing {
                     Some(Ok(_)) => {}
                     // Nothing more can be read (after a message that was
                     // too large, say). Dropping the connection now, with
-                    // what the helper sent still unread, could reset it
-                    // before the helper has read the close.
+                    // what the connector sent still unread, could reset it
+                    // before the connector has read the close.
                     Some(Err(_)) | None => {
                         tokio::time::sleep(LINGER).await;
                         break;
@@ -528,7 +536,7 @@ impl Stream for Incoming {
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         let mut guard = lock(&self.0);
         let s = &mut *guard;
-        // What has come, first: anything at all says the helper is there.
+        // What has come, first: anything at all says the connector is there.
         loop {
             match Pin::new(&mut s.socket).poll_next(cx) {
                 Poll::Pending => break,

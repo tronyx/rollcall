@@ -418,10 +418,10 @@ impl Notifier {
             }
         };
         // A hosted Rollcall follows only the printers that go through a
-        // helper, so only those go away or come back (see
+        // connector, so only those go away or come back (see
         // `current::printers`).
         if crate::net::hosted() {
-            rows.retain(|r| r.helper_id.is_some());
+            rows.retain(|r| r.connector_id.is_some());
         }
         rows.sort_by_key(|r| r.printer_id);
         let mut looks: HashMap<Uuid, std::collections::hash_map::DefaultHasher> = HashMap::new();

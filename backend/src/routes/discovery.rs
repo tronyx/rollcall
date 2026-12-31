@@ -1,7 +1,8 @@
-//! Finding printers, to fill in a printer's connection with: on the
-//! network Rollcall is on, and on the lists of the helpers that are
-//! connected. Nothing here saves anything, and no helper is asked to look:
-//! a helper's list is what the helper has already sent.
+//! Finding printers, to fill in a printer's connection with: on the network
+//! Rollcall is on, and on the lists of the Rollcall Connectors that are
+//! connected. Nothing here saves anything, and no Rollcall Connector is asked to
+//! look: a Rollcall Connector's list is what the Rollcall Connector has already
+//! sent.
 
 use crate::openapi::area;
 use crate::{
@@ -9,8 +10,8 @@ use crate::{
     auth::{CurrentUser, Rights},
     discover::{Found, Report, clean, default_port, scan::RangeError, scan::parse_range},
     error::{AppError, AppResult},
-    models::{ConnectionHelper, ConnectionKind, DiscoveryResult, FoundPrinter, ScanRange, User},
-    repo::{accounts, connections, helpers},
+    models::{ConnectionConnector, ConnectionKind, DiscoveryResult, FoundPrinter, ScanRange, User},
+    repo::{accounts, connections, connectors},
     tunnel::frame::ListEntry,
 };
 use axum::{Json, extract::State};
@@ -82,17 +83,17 @@ fn same_address(kind: Option<ConnectionKind>, host: &str) -> String {
     }
 }
 
-/// Whether `found` is the printer the connection `have` is to: at the
-/// same address by the same way, or a Bambu Lab printer with the same
-/// serial number. `through` is the helper whose list `found` is on, None
-/// for one Rollcall found itself. An address is one on the network of
-/// whoever connects to it, so the same address by another way is another
-/// device; a serial number is the printer's own, whatever the way.
+/// Whether `found` is the printer the connection `have` is to: at the same
+/// address by the same way, or a Bambu Lab printer with the same serial number.
+/// `through` is the Rollcall Connector whose list `found` is on, None for one
+/// Rollcall found itself. An address is one on the network of whoever connects
+/// to it, so the same address by another way is another device; a serial number
+/// is the printer's own, whatever the way.
 fn is_set_up(found: &Found, through: Option<uuid::Uuid>, have: &connections::Stored) -> bool {
-    // A connection that lost its helper names none, and its address is
-    // still one on that helper's network: it goes no way at all.
-    if !have.helper_removed
-        && through == have.helper_id
+    // A connection that lost its connector names none, and its address is
+    // still one on that connector's network: it goes no way at all.
+    if !have.connector_removed
+        && through == have.connector_id
         && same_address(Some(found.kind), &found.host) == same_address(have.kind(), &have.host)
     {
         return true;
@@ -111,10 +112,10 @@ fn is_set_up(found: &Found, through: Option<uuid::Uuid>, have: &connections::Sto
 /// `found`, marked when one of `mine` is a connection to it already.
 fn shown(
     found: Found,
-    helper: Option<&ConnectionHelper>,
+    connector: Option<&ConnectionConnector>,
     mine: &[connections::Stored],
 ) -> FoundPrinter {
-    let through = helper.map(|h| h.id);
+    let through = connector.map(|h| h.id);
     FoundPrinter {
         set_up: mine.iter().any(|have| is_set_up(&found, through, have)),
         kind: found.kind,
@@ -122,7 +123,7 @@ fn shown(
         name: found.name,
         serial: found.serial,
         model: found.model,
-        helper: helper.cloned(),
+        connector: connector.cloned(),
     }
 }
 
@@ -146,11 +147,11 @@ fn with_port(host: &str, port: u16) -> String {
     }
 }
 
-/// The printers one entry of a helper's list stands for, as found
-/// printers. A Bambu Lab printer is one, at its address: its ports are
-/// fixed. The others are one for each port the helper will connect to,
-/// with the port in the address unless it is the one that kind of printer
-/// has anyway. An entry of a kind Rollcall doesn't know is none.
+/// The printers one entry of a Rollcall Connector's list stands for, as found
+/// printers. A Bambu Lab printer is one, at its address: its ports are fixed.
+/// The others are one for each port the Rollcall Connector will connect to, with
+/// the port in the address unless it is the one that kind of printer has anyway.
+/// An entry of a kind Rollcall doesn't know is none.
 ///
 /// The list came from another machine. The tunnel cleaned its texts and
 /// [`rollcall_link::addr::usable`] checked the kind and the address; the texts
@@ -182,39 +183,40 @@ fn listed(entry: &ListEntry) -> Vec<Found> {
     }
 }
 
-/// What the helpers have on their lists, for `me`: each printer with its
-/// helper, in the order of the helpers' names. A paired helper that shows
-/// no printer gets a note that says what to do about it: one that isn't
-/// connected has no list to show, and one that is may have nothing on its
-/// list yet. None when no helper is paired at all.
-async fn from_helpers(s: &AppState, me: &User) -> AppResult<Option<DiscoveryResult>> {
+/// What the Rollcall Connectors have on their lists, for `me`: each printer with
+/// its Rollcall Connector, in the order of the Rollcall Connectors' names. A
+/// paired Rollcall Connector that shows no printer gets a note that says what to
+/// do about it: one that isn't connected has no list to show, and one that is
+/// may have nothing on its list yet. None when no Rollcall Connector is paired
+/// at all.
+async fn from_connectors(s: &AppState, me: &User) -> AppResult<Option<DiscoveryResult>> {
     let mine = connections::list(&s.pool, me.id).await?;
-    let lists = s.helpers.lists();
+    let lists = s.connectors.lists();
     let mut printers = Vec::new();
     for (id, name, entries) in &lists {
-        let helper = ConnectionHelper {
+        let connector = ConnectionConnector {
             id: *id,
             name: name.clone(),
         };
         let found = entries.iter().flat_map(listed);
-        printers.extend(found.map(|found| shown(found, Some(&helper), &mine)));
+        printers.extend(found.map(|found| shown(found, Some(&connector), &mine)));
     }
-    let all = helpers::list(&s.pool).await?;
+    let all = connectors::list(&s.pool).await?;
     let paired: Vec<_> = all.into_iter().filter(|h| h.paired).collect();
     if paired.is_empty() {
         return Ok(None);
     }
     let mut notes = Vec::new();
-    for helper in paired {
-        match lists.iter().find(|(id, ..)| *id == helper.id) {
+    for connector in paired {
+        match lists.iter().find(|(id, ..)| *id == connector.id) {
             None => notes.push(format!(
-                "{} isn't connected, so its printers aren't listed. Start the helper on your \
-                 network.",
-                helper.name
+                "{} isn't connected, so its printers aren't listed. Start the Rollcall \
+                 Connector on your network.",
+                connector.name
             )),
             Some((_, _, entries)) if entries.is_empty() => notes.push(format!(
-                "{} has no printers on its list. Add your printers on the helper's own page.",
-                helper.name
+                "{} has no printers on its list. Add your printers on the Rollcall Connector's own page.",
+                connector.name
             )),
             Some(_) => {}
         }
@@ -227,24 +229,25 @@ async fn from_helpers(s: &AppState, me: &User) -> AppResult<Option<DiscoveryResu
 #[utoipa::path(
     get,
     path = "/printer-discovery",
-    summary = "Find the printers that announce themselves on the local network, and those on the helpers' lists",
+    summary = "Find the printers that announce themselves on the local network, and those on the Rollcall Connectors' lists",
     description = "Listens for 6 seconds for Bambu Lab printers' announcements and for Klipper \
                    (Moonraker), OctoPrint and PrusaLink over mDNS, then answers. One search \
-                   runs at a time, a listen or a scan. For admins, \
-                   and for others while an admin has local network addresses on for everyone. \
-                   Rollcall in a container on its own network hears nothing: scan an address \
-                   range instead. After those come the printers on the list of each helper \
-                   that is connected, each with its `helper`: no helper is asked to look, the \
-                   list is what it has sent. They are for the accounts that may connect a \
-                   printer through a helper, which elsewhere than on a hosted Rollcall are the \
-                   same accounts. A paired helper that shows no printer is named in `notes`, \
-                   with what to do: it isn't connected, or its list is empty. A hosted \
-                   Rollcall doesn't listen: once a helper is paired it answers at once, with \
-                   the helpers' lists only, for admins and members.",
+                   runs at a time, a listen or a scan. For admins, and for others while an \
+                   admin has local network addresses on for everyone. Rollcall in a container \
+                   on its own network hears nothing: scan an address range instead. After those \
+                   come the printers on the list of each Rollcall Connector that is connected, \
+                   each with its `connector`: no Rollcall Connector is asked to look, the list \
+                   is what it has sent. They are for the accounts that may connect a printer \
+                   through a Rollcall Connector, which elsewhere than on a hosted Rollcall are \
+                   the same accounts. A paired Rollcall Connector that shows no printer is \
+                   named in `notes`, with what to do: it isn't connected, or its list is empty. \
+                   A hosted Rollcall doesn't listen: once a Rollcall Connector is paired it \
+                   answers at once, with the Rollcall Connectors' lists only, for admins and \
+                   members.",
     responses(
         (status = 200, body = DiscoveryResult),
         (status = 403, description = "A view-only account, an API token that only reads, or not an admin while local network addresses are off for non-admins.", body = crate::openapi::ApiError),
-        (status = 404, description = "On a hosted Rollcall that has no paired helper: there is nowhere to find a printer.", body = crate::openapi::ApiError),
+        (status = 404, description = "On a hosted Rollcall that has no paired Rollcall Connector: there is nowhere to find a printer.", body = crate::openapi::ApiError),
         (status = 409, description = "Another search for printers is running, a listen or a scan.", body = crate::openapi::ApiError),
     ),
 )]
@@ -254,13 +257,13 @@ async fn listen(
     rights: Rights,
 ) -> AppResult<Json<DiscoveryResult>> {
     // Each half under its own rule. A hosted Rollcall looks nowhere itself,
-    // so there it is the helpers' lists or nothing.
+    // so there it is the connectors' lists or nothing.
     if crate::net::hosted() {
         check_writes(rights)?;
-        super::helpers::check_may_use(&s, &me, rights).await?;
-        // No paired helper: as before there were helpers. With one, the
-        // answer is its list, also while that is empty or the helper away.
-        let Some(found) = from_helpers(&s, &me).await? else {
+        super::connectors::check_may_use(&s, &me, rights).await?;
+        // No paired connector: as before there were connectors. With one, the
+        // answer is its list, also while that is empty or the connector away.
+        let Some(found) = from_connectors(&s, &me).await? else {
             return Err(AppError::NotHere(crate::net::HOSTED_NO_DISCOVERY));
         };
         return Ok(Json(found));
@@ -268,23 +271,23 @@ async fn listen(
     check_may_look(&s, &me, rights).await?;
     let report = s.discovery.listen().await.ok_or_else(busy)?;
     let mut found = result(&s, &me, report).await?;
-    // The helpers' half is read after the listen, so it is as the helpers
+    // The connectors' half is read after the listen, so it is as the connectors
     // stand when the answer goes out, not six seconds before.
     //
-    // Elsewhere than hosted, whoever may look may use a helper, by the same
+    // Elsewhere than hosted, whoever may look may use a connector, by the same
     // switch. It is asked all the same, so the two rules can't drift apart
-    // unseen. Only a refusal leaves the helpers' half out, which takes the
+    // unseen. Only a refusal leaves the connectors' half out, which takes the
     // switch being turned off between the two checks: then a member is
     // refused one way and an admin's narrower token the other. Anything
     // else that goes wrong is not an answer.
-    let helpers = match super::helpers::check_may_use(&s, &me, rights).await {
-        Ok(()) => from_helpers(&s, &me).await?,
+    let connectors = match super::connectors::check_may_use(&s, &me, rights).await {
+        Ok(()) => from_connectors(&s, &me).await?,
         Err(AppError::Forbidden(_) | AppError::Denied { .. }) => None,
         Err(e) => return Err(e),
     };
-    if let Some(helpers) = helpers {
-        found.printers.extend(helpers.printers);
-        found.notes.extend(helpers.notes);
+    if let Some(connectors) = connectors {
+        found.printers.extend(connectors.printers);
+        found.notes.extend(connectors.notes);
     }
     Ok(Json(found))
 }
@@ -302,7 +305,7 @@ async fn listen(
         (status = 200, body = DiscoveryResult),
         (status = 400, description = "The range isn't one, isn't on a local network, or is more than a /24.", body = crate::openapi::ApiError),
         (status = 403, description = "A view-only account, an API token that only reads, or not an admin while local network addresses are off for non-admins.", body = crate::openapi::ApiError),
-        (status = 404, description = "On a hosted Rollcall, which scans nothing: no helper is asked to scan either.", body = crate::openapi::ApiError),
+        (status = 404, description = "On a hosted Rollcall, which scans nothing: no Rollcall Connector is asked to scan either.", body = crate::openapi::ApiError),
         (status = 409, description = "Another search for printers is running, a listen or a scan.", body = crate::openapi::ApiError),
     ),
 )]
@@ -356,8 +359,8 @@ mod tests {
             enabled: true,
             cert_pin: None,
             cert_seen: None,
-            helper_id: None,
-            helper_removed: false,
+            connector_id: None,
+            connector_removed: false,
             enabled_before_removal: false,
         }
     }
@@ -440,38 +443,42 @@ mod tests {
     #[test]
     fn an_address_is_known_only_by_the_same_way() {
         use ConnectionKind::{Bambu, Moonraker};
-        let helper = uuid::Uuid::new_v4();
-        let through = |helper: Option<uuid::Uuid>| connections::Stored {
-            helper_id: helper,
+        let connector = uuid::Uuid::new_v4();
+        let through = |connector: Option<uuid::Uuid>| connections::Stored {
+            connector_id: connector,
             ..have("moonraker", "192.168.1.9", None)
         };
         let voron = found(Moonraker, "192.168.1.9", None);
-        assert!(is_set_up(&voron, Some(helper), &through(Some(helper))));
+        assert!(is_set_up(
+            &voron,
+            Some(connector),
+            &through(Some(connector))
+        ));
         assert!(is_set_up(&voron, None, &through(None)));
         // The same address on another network is another device.
-        assert!(!is_set_up(&voron, None, &through(Some(helper))));
-        assert!(!is_set_up(&voron, Some(helper), &through(None)));
+        assert!(!is_set_up(&voron, None, &through(Some(connector))));
+        assert!(!is_set_up(&voron, Some(connector), &through(None)));
         let other = Some(uuid::Uuid::new_v4());
-        assert!(!is_set_up(&voron, Some(helper), &through(other)));
+        assert!(!is_set_up(&voron, Some(connector), &through(other)));
         // A serial number is the printer's own, whichever way it is reached.
         let x1 = found(Bambu, "192.168.1.50", Some("01P00A123456789"));
         let saved = connections::Stored {
-            helper_id: Some(helper),
+            connector_id: Some(connector),
             ..have("bambu", "10.0.0.7", Some("01P00A123456789"))
         };
         assert!(is_set_up(&x1, None, &saved));
-        // One that lost its helper is at no address Rollcall can name: it
-        // names no helper, and the address was that helper's network's.
+        // One that lost its connector is at no address Rollcall can name: it
+        // names no connector, and the address was that connector's network's.
         let lost = connections::Stored {
-            helper_removed: true,
+            connector_removed: true,
             ..through(None)
         };
         assert!(!is_set_up(&voron, None, &lost));
-        assert!(!is_set_up(&voron, Some(helper), &lost));
+        assert!(!is_set_up(&voron, Some(connector), &lost));
     }
 
     #[test]
-    fn a_helpers_entry_is_a_printer_for_each_port() {
+    fn a_connectors_entry_is_a_printer_for_each_port() {
         let entry = |kind: &str, host: &str, ports: &[u16]| ListEntry {
             kind: kind.into(),
             host: host.into(),

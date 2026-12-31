@@ -1,8 +1,8 @@
 <script lang="ts">
 	// Looks for printers on the network, for the connection form: it lists
-	// what answered, and after those what each connected helper has on its
+	// what answered, and after those what each connected connector has on its
 	// list. The one you pick fills in the form. It saves nothing. A hosted
-	// Rollcall looks nowhere itself: there the list is the helpers' alone,
+	// Rollcall looks nowhere itself: there the list is the connectors' alone,
 	// and there is no range to scan.
 	import { onDestroy, tick } from 'svelte';
 	import { api, ApiError, isAborted } from '#lib/api/client.ts';
@@ -165,7 +165,7 @@
 					{#if result.by === 'scan'}
 						No printers answered at those addresses. Check the range, and that the printers are on.
 					{:else if hosting.hosted}
-						No printers are on your helpers’ lists.
+						No printers are on your Rollcall Connectors’ lists.
 					{:else}
 						No printers answered. If Rollcall runs in Docker on its default network, it can’t hear
 						printers announce themselves: scan an address range instead, or run the container with
@@ -192,7 +192,7 @@
 										kindLabel(p),
 										p.name ? p.model : null,
 										p.name || p.model ? p.host : null,
-										p.helper ? `through ${p.helper.name}` : null
+										p.connector ? `through ${p.connector.name}` : null
 									]
 										.filter(Boolean)
 										.join(' · ')}

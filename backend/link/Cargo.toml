@@ -3,7 +3,7 @@ name = "rollcall-link"
 version = "0.9.3"
 edition = "2024"
 rust-version = "1.94"
-description = "What Rollcall and its home helper share: the tunnel between them and printer discovery"
+description = "What Rollcall and its home connector share: the tunnel between them and printer discovery"
 license = "AGPL-3.0-or-later"
 homepage = "https://rollcallapp.dev"
 repository = "https://github.com/tronyx/rollcall"
@@ -11,7 +11,7 @@ publish = false
 
 [features]
 # `ConnectionKind` in an OpenAPI description. Rollcall turns it on; the
-# helper doesn't, and so builds no utoipa.
+# connector doesn't, and so builds no utoipa.
 openapi = ["dep:utoipa"]
 
 # Every version here is the one in ../Cargo.toml, so the workspace's lock

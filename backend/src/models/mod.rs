@@ -5,12 +5,12 @@
 
 mod account;
 mod connection;
+mod connector;
 mod custom;
 mod discovery;
 mod enums;
 mod equipment;
 mod filament;
-mod helper;
 mod humidity;
 mod label;
 mod library;
@@ -28,12 +28,12 @@ mod tuned;
 
 pub use account::*;
 pub use connection::*;
+pub use connector::*;
 pub use custom::*;
 pub use discovery::*;
 pub use enums::*;
 pub use equipment::*;
 pub use filament::*;
-pub use helper::*;
 pub use humidity::*;
 pub use label::*;
 pub use library::*;

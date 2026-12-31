@@ -1,4 +1,4 @@
-//! Puts the helper's built page (`helper-ui/build`) and, on Windows, the
+//! Puts the connector's built page (`connector-ui/build`) and, on Windows, the
 //! icons into the program.
 
 use std::fmt::Write;
@@ -41,16 +41,16 @@ const MANIFEST: &str = r#"<assembly xmlns="urn:schemas-microsoft-com:asm.v1" man
 /// needs the page; other builds go without when it isn't built.
 fn page() {
     let root = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
-    let dir = root.join("../../helper-ui/build");
+    let dir = root.join("../../connector-ui/build");
     println!("cargo:rerun-if-changed={}", dir.display());
     let mut files = Vec::new();
     if dir.join("index.html").is_file() {
         find(&dir, &dir, &mut files);
         files.sort();
     } else if std::env::var("PROFILE").as_deref() == Ok("release") {
-        panic!("build the helper's page first: npm run build in helper-ui");
+        panic!("build the Rollcall Connector's page first: npm run build in connector-ui");
     } else {
-        println!("cargo:warning=helper-ui isn't built: this build has no page");
+        println!("cargo:warning=connector-ui isn't built: this build has no page");
     }
     let mut out = String::from("&[\n");
     for (key, path) in files {

@@ -4,8 +4,8 @@
 use super::instance::{Asked, First};
 use super::{shell, startup};
 use crate::{log_file, text};
-use rollcall_helper::link::LinkStatus;
-use rollcall_helper::web::Local;
+use rollcall_connector::link::LinkStatus;
+use rollcall_connector::web::Local;
 use std::error::Error;
 use std::path::Path;
 use std::sync::{Arc, mpsc};
@@ -24,7 +24,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 const CONNECTED: u16 = 1;
 const NOT_CONNECTED: u16 = 2;
 /// Where the newest version is, and how to install it.
-const LATEST: &str = "https://docs.rollcallapp.dev/helper/";
+const LATEST: &str = "https://docs.rollcallapp.dev/connector/";
 /// How long until an icon Windows didn't take is tried again.
 const TRY_AGAIN: Duration = Duration::from_secs(3);
 
@@ -33,7 +33,7 @@ enum Event {
     Menu(MenuEvent),
     Clicked,
     Status(LinkStatus),
-    /// The helper is no longer running.
+    /// The connector is no longer running.
     Stopped,
 }
 
@@ -203,7 +203,7 @@ pub fn run(
     Ok(())
 }
 
-/// Tells of each change of the status, until the helper stops.
+/// Tells of each change of the status, until the connector stops.
 fn follow(mut status: Receiver<LinkStatus>, tell: impl Fn(Event)) {
     let Ok(runtime) = tokio::runtime::Builder::new_current_thread().build() else {
         return;

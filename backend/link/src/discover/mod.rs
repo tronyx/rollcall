@@ -81,7 +81,7 @@ pub fn clean(text: &str) -> Option<String> {
 
 /// [`clean`] with the limit as a parameter, and an empty text when nothing
 /// is left: the one definition of which characters are taken out, for what
-/// a printer announces and for what comes through a helper's tunnel
+/// a printer announces and for what comes through a connector's tunnel
 /// ([`crate::tunnel::frame`]).
 pub fn clean_to(text: &str, limit: usize) -> String {
     // Marks and overrides for the direction of text, and characters of no

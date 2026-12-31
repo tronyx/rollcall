@@ -7,12 +7,12 @@
 //!
 //! | Type | Frame   | Sent by | After the type byte                              |
 //! |------|---------|---------|--------------------------------------------------|
-//! | 1    | Hello   | helper  | protocol `u16`, name, platform, version (texts)  |
+//! | 1    | Hello   | connector  | protocol `u16`, name, platform, version (texts)  |
 //! | 2    | Welcome | server  | protocol `u16`                                   |
-//! | 3    | List    | helper  | count `u8`, then that many entries (below)       |
+//! | 3    | List    | connector  | count `u8`, then that many entries (below)       |
 //! | 4    | Open    | server  | id `u32`, port `u16`, host (text)                |
-//! | 5    | Opened  | helper  | id `u32`                                         |
-//! | 6    | Refused | helper  | id `u32`, code `u8` (below), reason (text)       |
+//! | 5    | Opened  | connector  | id `u32`                                         |
+//! | 6    | Refused | connector  | id `u32`, code `u8` (below), reason (text)       |
 //! | 7    | Data    | both    | id `u32`, then the bytes, to the end of the frame |
 //! | 8    | Window  | both    | id `u32`, credit `u32`                           |
 //! | 9    | Close   | both    | id `u32`                                         |
@@ -22,10 +22,10 @@
 //! ports (`u16` each).
 //!
 //! A refusal's code says what kind of reason it is, for the server to act
-//! on; the text is for the log. 1: the address isn't on the helper's list.
-//! 2: the printer couldn't be reached. 3: the helper has too many
+//! on; the text is for the log. 1: the address isn't on the connector's list.
+//! 2: the printer couldn't be reached. 3: the connector has too many
 //! connections open. 0: anything else. A code this version doesn't know is
-//! read as 0, so a later helper can say more without a new protocol.
+//! read as 0, so a later connector can say more without a new protocol.
 //!
 //! The first three bytes of `Hello` and of `Welcome` (the type and the
 //! protocol) are the same in every protocol version, whatever follows them
@@ -48,9 +48,9 @@ pub const MAX_DATA: usize = MAX_FRAME - 5;
 /// How many bytes each side may send on a new stream before it is given
 /// more with `Window`: 256 KiB.
 pub const INITIAL_CREDIT: u32 = 256 * 1024;
-/// The most streams open through one helper at a time.
+/// The most streams open through one connector at a time.
 pub const MAX_STREAMS: usize = 32;
-/// The most printers in a helper's list.
+/// The most printers in a connector's list.
 pub const MAX_LIST: usize = 64;
 /// The longest name, model, serial number, kind, platform or version, in
 /// characters: the same limit printer discovery keeps.
@@ -59,21 +59,21 @@ pub const MAX_TEXT: usize = 64;
 /// limit for a list entry's address and for the address a stream is opened
 /// to, since the second is taken from the first.
 pub const MAX_HOST: usize = 253;
-/// The longest reason a helper gives for refusing, in characters.
+/// The longest reason a connector gives for refusing, in characters.
 pub const MAX_REASON: usize = 256;
 /// The most ports one list entry names.
 pub const MAX_PORTS: usize = 8;
 
-/// What kind of reason a helper has for refusing a stream.
+/// What kind of reason a connector has for refusing a stream.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RefusalCode {
     /// None of the others.
     Other,
-    /// The address isn't on the helper's list.
+    /// The address isn't on the connector's list.
     NotListed,
     /// The printer didn't answer, or didn't take the connection.
     Unreachable,
-    /// The helper has as many connections open as it may.
+    /// The connector has as many connections open as it may.
     TooMany,
 }
 
@@ -115,7 +115,7 @@ impl Refusal {
         }
     }
 
-    /// The address isn't on the helper's list.
+    /// The address isn't on the connector's list.
     pub fn not_listed(reason: impl Into<String>) -> Self {
         Self::new(RefusalCode::NotListed, reason)
     }
@@ -137,48 +137,50 @@ impl fmt::Display for Refusal {
     }
 }
 
-/// The first frame: who the helper is.
+/// The first frame: who the connector is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hello {
-    /// The protocol version the helper speaks.
+    /// The protocol version the connector speaks.
     pub protocol: u16,
-    /// The name the helper has on its own machine.
+    /// The name the connector has on its own machine.
     pub name: String,
     /// The system it runs on, for example `linux/aarch64`.
     pub platform: String,
-    /// The helper program's version.
+    /// The connector program's version.
     pub version: String,
 }
 
-/// A printer on the helper's approved list.
+/// A printer on the connector's approved list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListEntry {
     /// The kind of connection (`bambu`, `moonraker`, ...). Text here: what
     /// kinds there are is for whoever reads the list to check.
     pub kind: String,
-    /// The address as it goes in `Open`: an IP or a name, on the helper's network.
+    /// The address as it goes in `Open`: an IP or a name, on the connector's
+    /// network.
     pub host: String,
     pub name: Option<String>,
     pub serial: Option<String>,
     pub model: Option<String>,
-    /// The ports the helper will connect to at that address.
+    /// The ports the connector will connect to at that address.
     pub ports: Vec<u16>,
 }
 
 /// One message of the tunnel.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Frame {
-    /// Helper to server, first: who it is and the protocol it speaks.
+    /// Connector to server, first: who it is and the protocol it speaks.
     Hello(Hello),
-    /// Server to helper: the protocol the tunnel will use.
+    /// Server to connector: the protocol the tunnel will use.
     Welcome { protocol: u16 },
-    /// Helper to server, on connect and on every change: its approved printers.
+    /// Connector to server, on connect and on every change: its approved
+    /// printers.
     List { entries: Vec<ListEntry> },
-    /// Server to helper: connect to this address, as stream `id`.
+    /// Server to connector: connect to this address, as stream `id`.
     Open { id: u32, host: String, port: u16 },
-    /// Helper to server: the stream is connected.
+    /// Connector to server: the stream is connected.
     Opened { id: u32 },
-    /// Helper to server: the stream wasn't connected, and why.
+    /// Connector to server: the stream wasn't connected, and why.
     Refused {
         id: u32,
         code: RefusalCode,
@@ -561,7 +563,7 @@ mod tests {
             Frame::Refused {
                 id: u32::MAX,
                 code: RefusalCode::NotListed,
-                reason: "That printer isn't on this helper's list.".into(),
+                reason: "That printer isn't on this Rollcall Connector's list.".into(),
             },
             Frame::Refused {
                 id: 8,
@@ -885,7 +887,7 @@ mod tests {
         }
     }
 
-    /// A refusal's code is the byte after the id. A code a later helper
+    /// A refusal's code is the byte after the id. A code a later connector
     /// might send is read as "other", not as a broken frame.
     #[test]
     fn a_refusal_carries_its_code() {

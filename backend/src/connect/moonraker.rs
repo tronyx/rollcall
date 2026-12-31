@@ -24,7 +24,7 @@ pub struct Target {
     /// How often to ask the printer what it's doing.
     pub every: Duration,
     /// How its connections are opened: from Rollcall, as far as the
-    /// printer's owner may connect, or through a helper.
+    /// printer's owner may connect, or through a connector.
     pub dial: Dial,
 }
 
@@ -604,7 +604,7 @@ pub struct Client {
 impl Client {
     /// Asks the way `target.dial` says: directly, with a client made for
     /// how far the printer's owner may connect (see `http::client_within`),
-    /// or through a helper.
+    /// or through a connector.
     pub fn new(target: Target) -> Self {
         let http = Http::through(&target.dial, &target.base);
         Self { http, target }

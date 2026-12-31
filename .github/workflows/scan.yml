@@ -4,7 +4,7 @@ name: Scan
 # between the Monday rebuilds (see tests.yml), so one found after an image was
 # built shows up without waiting for its next rebuild. GitHub only runs this on
 # the default branch, develop; it scans both tags of Rollcall's image and of the
-# Rollcall Helper's from there.
+# Rollcall Connector's from there.
 on:
   schedule:
     - cron: "23 6 * * 4"
@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [rollcall, rollcall-helper]
+        image: [rollcall, rollcall-connector]
         tag: [develop, latest]
         arch: [amd64, arm64]
     runs-on: ubuntu-latest
@@ -31,9 +31,9 @@ jobs:
       TRIVY: aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
       IMAGE: docker.io/tronyx/${{ matrix.image }}:${{ matrix.tag }}
       # The category the image's build in tests.yml files its results under.
-      CATEGORY: ${{ matrix.image == 'rollcall-helper' && 'trivy-helper' || 'trivy' }}-${{ matrix.arch }}
+      CATEGORY: ${{ matrix.image == 'rollcall-connector' && 'trivy-connector' || 'trivy' }}-${{ matrix.arch }}
     steps:
-      # A tag that was never published, such as the helper's "latest" before
+      # A tag that was never published, such as the Rollcall Connector's "latest" before
       # the first release that has it, is skipped with a notice. Only the
       # registry's "not found" counts: any other error fails the run, so an
       # outage isn't taken for a pass.

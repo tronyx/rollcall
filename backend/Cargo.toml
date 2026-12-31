@@ -13,12 +13,12 @@ publish = false
 # This folder is the workspace's root: the crates beside Rollcall share its
 # Cargo.lock, its build folder and the profiles at the end of this file.
 [workspace]
-members = [".", "link", "helper", "connector-tray"]
+members = [".", "link", "connector", "connector-tray"]
 resolver = "3"
 
 [dependencies]
-# The tunnel to a home helper and printer discovery: what Rollcall and the
-# helper program share (it brings the crates discovery listens and asks
+# The tunnel to a home connector and printer discovery: what Rollcall and the
+# connector program share (it brings the crates discovery listens and asks
 # with). "openapi" puts its types in the API's description.
 rollcall-link = { path = "link", features = ["openapi"] }
 
@@ -30,7 +30,7 @@ http-body-util = "0.1"
 # Names the frames of a request body that is read from the disk as it is sent
 # (a backup copied to remote storage); already in the tree through axum.
 http-body = "1"
-# A printer's HTTP API asked through a helper's tunnel: an HTTP/1 client over
+# A printer's HTTP API asked through a connector's tunnel: an HTTP/1 client over
 # a connection that is already open. Both are already in the tree through
 # axum and reqwest.
 hyper = { version = "1", features = ["client", "http1"] }
@@ -125,13 +125,13 @@ rcgen = { version = "0.14", default-features = false, features = ["ring"] }
 # Reading a test certificate's key another way than rustls does. Already in
 # the tree through `rollcall-link`.
 x509-parser = "0.18"
-# The helper's end of the tunnel's WebSocket in tests. Already built for
+# The connector's end of the tunnel's WebSocket in tests. Already built for
 # axum's own WebSockets: this adds only the client's handshake.
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
-# The helper program's own library, against this Rollcall. "test-plain" is
+# The connector program's own library, against this Rollcall. "test-plain" is
 # its tunnel and pairing without TLS, for tests on one machine: it is in no
 # build but the tests' (a release build with it doesn't compile).
-rollcall-helper = { path = "helper", features = ["test-plain"] }
+rollcall-connector = { path = "connector", features = ["test-plain"] }
 
 # Reading a label (OCR) runs two neural networks in rten, and decoding a
 # photo is a tight loop too. Unoptimized, as in a debug build and the tests,

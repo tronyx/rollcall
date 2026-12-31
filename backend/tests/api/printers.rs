@@ -136,7 +136,7 @@ async fn prints_from_a_klipper_printer() {
         Method::PUT,
         &format!("/printers/{printer_id}/connection"),
         Some(
-            json!({"helper_id": null, "kind": "moonraker", "host": "127.0.0.1", "enabled": false}),
+            json!({"connector_id": null, "kind": "moonraker", "host": "127.0.0.1", "enabled": false}),
         ),
     )
     .await;
@@ -373,30 +373,30 @@ async fn prints_from_a_klipper_printer() {
         async move { call(&app, Method::PUT, &path, Some(body)).await }
     };
     let (_, body) = save(
-        json!({"helper_id": null, "kind": "moonraker", "host": "voron.local", "secret": "k",
+        json!({"connector_id": null, "kind": "moonraker", "host": "voron.local", "secret": "k",
         "enabled": false}),
     )
     .await;
     assert_eq!(body["has_secret"], true);
     let (_, body) = save(
-        json!({"helper_id": null, "kind": "moonraker", "host": "voron.local", "enabled": false}),
+        json!({"connector_id": null, "kind": "moonraker", "host": "voron.local", "enabled": false}),
     )
     .await;
     assert_eq!(body["has_secret"], true);
     let (status, _) = save(
-        json!({"helper_id": null, "kind": "bambu", "host": "10.0.0.2", "serial": "01S",
+        json!({"connector_id": null, "kind": "bambu", "host": "10.0.0.2", "serial": "01S",
         "enabled": false}),
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     let (_, body) = save(
-        json!({"helper_id": null, "kind": "bambu", "host": "10.0.0.2", "serial": "01S",
+        json!({"connector_id": null, "kind": "bambu", "host": "10.0.0.2", "serial": "01S",
         "secret": "12345678", "enabled": false}),
     )
     .await;
     assert_eq!(body["kind"], "bambu");
     let (_, body) = save(
-        json!({"helper_id": null, "kind": "moonraker", "host": "voron.local", "enabled": false}),
+        json!({"connector_id": null, "kind": "moonraker", "host": "voron.local", "enabled": false}),
     )
     .await;
     assert_eq!(body["has_secret"], false);
@@ -404,13 +404,13 @@ async fn prints_from_a_klipper_printer() {
     // Nor is it sent to a new address: changing the address drops the key
     // unless it is entered again with it.
     let (_, body) = save(
-        json!({"helper_id": null, "kind": "moonraker", "host": "voron.local", "secret": "k",
+        json!({"connector_id": null, "kind": "moonraker", "host": "voron.local", "secret": "k",
         "enabled": false}),
     )
     .await;
     assert_eq!(body["has_secret"], true);
     let (_, body) = save(
-        json!({"helper_id": null, "kind": "moonraker", "host": " VORON.local ", "enabled": false}),
+        json!({"connector_id": null, "kind": "moonraker", "host": " VORON.local ", "enabled": false}),
     )
     .await;
     assert_eq!(
@@ -418,28 +418,29 @@ async fn prints_from_a_klipper_printer() {
         "the same address, written differently"
     );
     let (_, body) =
-        save(json!({"helper_id": null, "kind": "moonraker", "host": "elsewhere.example", "enabled": false})).await;
+        save(json!({"connector_id": null, "kind": "moonraker", "host": "elsewhere.example", "enabled": false})).await;
     assert_eq!(body["host"], "elsewhere.example");
     assert_eq!(body["has_secret"], false, "{body}");
     let (_, body) = save(
-        json!({"helper_id": null, "kind": "moonraker", "host": "voron.local:7125", "secret": "k2",
+        json!({"connector_id": null, "kind": "moonraker", "host": "voron.local:7125", "secret": "k2",
         "enabled": false}),
     )
     .await;
     assert_eq!(body["has_secret"], true);
     // A printer that needs its secret says so when the address changes.
     let (_, body) = save(
-        json!({"helper_id": null, "kind": "prusalink", "host": "mk4.local", "secret": "pw",
+        json!({"connector_id": null, "kind": "prusalink", "host": "mk4.local", "secret": "pw",
         "enabled": false}),
     )
     .await;
     assert_eq!(body["has_secret"], true);
-    let (status, body) =
-        save(json!({"helper_id": null, "kind": "prusalink", "host": "10.0.0.9", "enabled": false}))
-            .await;
+    let (status, body) = save(
+        json!({"connector_id": null, "kind": "prusalink", "host": "10.0.0.9", "enabled": false}),
+    )
+    .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     let (_, body) = save(
-        json!({"helper_id": null, "kind": "prusalink", "host": "mk4.local", "enabled": false}),
+        json!({"connector_id": null, "kind": "prusalink", "host": "mk4.local", "enabled": false}),
     )
     .await;
     assert_eq!(body["has_secret"], true, "refused, so nothing changed");
@@ -614,7 +615,7 @@ async fn prints_from_a_prusa_printer() {
         &app,
         Method::PUT,
         &path,
-        Some(json!({"helper_id": null, "kind": "prusalink", "host": "127.0.0.1", "username": "maker"})),
+        Some(json!({"connector_id": null, "kind": "prusalink", "host": "127.0.0.1", "username": "maker"})),
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
@@ -623,7 +624,7 @@ async fn prints_from_a_prusa_printer() {
         Method::PUT,
         &path,
         Some(
-            json!({"helper_id": null, "kind": "prusalink", "host": "127.0.0.1", "username": "maker",
+            json!({"connector_id": null, "kind": "prusalink", "host": "127.0.0.1", "username": "maker",
             "secret": "pw", "enabled": false}),
         ),
     )
@@ -879,7 +880,7 @@ async fn prints_from_octoprint() {
         Method::PUT,
         &connection,
         Some(
-            json!({"helper_id": null, "kind": "octoprint", "host": "127.0.0.1", "enabled": false}),
+            json!({"connector_id": null, "kind": "octoprint", "host": "127.0.0.1", "enabled": false}),
         ),
     )
     .await;
@@ -896,7 +897,7 @@ async fn prints_from_octoprint() {
         Method::PUT,
         &connection,
         Some(
-            json!({"helper_id": null, "kind": "octoprint", "host": "127.0.0.1", "secret": "octo-key",
+            json!({"connector_id": null, "kind": "octoprint", "host": "127.0.0.1", "secret": "octo-key",
                     "enabled": false}),
         ),
     )
@@ -1411,7 +1412,7 @@ async fn klipper_over_the_websocket() {
         Method::PUT,
         &connection,
         Some(
-            json!({"helper_id": null, "kind": "moonraker", "host": "127.0.0.1", "secret": "secret-key",
+            json!({"connector_id": null, "kind": "moonraker", "host": "127.0.0.1", "secret": "secret-key",
                     "enabled": false}),
         ),
     )
@@ -1788,7 +1789,7 @@ async fn an_octoprint_error_is_told_once() {
         Method::PUT,
         &format!("/printers/{pid}/connection"),
         Some(
-            json!({ "helper_id": null, "kind": "octoprint", "host": "192.0.2.1", "secret": "octo-key",
+            json!({ "connector_id": null, "kind": "octoprint", "host": "192.0.2.1", "secret": "octo-key",
                      "enabled": true }),
         ),
     )
@@ -1934,7 +1935,7 @@ async fn prints_from_a_snapmaker_u1() {
         Method::PUT,
         &format!("/printers/{printer_id}/connection"),
         Some(
-            json!({"helper_id": null, "kind": "moonraker", "host": "127.0.0.1", "enabled": false}),
+            json!({"connector_id": null, "kind": "moonraker", "host": "127.0.0.1", "enabled": false}),
         ),
     )
     .await;

@@ -1209,7 +1209,7 @@ async fn local_network_addresses_for_non_admins() {
     .await;
     let connection = format!("/printers/{}/connection", printer["id"].as_str().unwrap());
     let moonraker = |host: &str| {
-        Some(json!({ "helper_id": null, "kind": "moonraker", "host": host, "enabled": false }))
+        Some(json!({ "connector_id": null, "kind": "moonraker", "host": host, "enabled": false }))
     };
     for own in [
         "http://127.0.0.1:8080/x",
@@ -1415,7 +1415,7 @@ async fn saved_secrets_are_encrypted_with_a_key() {
             Method::PUT,
             &format!("/printers/{pid}/connection"),
             Some(json!({
-                "helper_id": null, "kind": "prusalink", "host": "192.0.2.7", "secret": "printer-pass", "enabled": false
+                "connector_id": null, "kind": "prusalink", "host": "192.0.2.7", "secret": "printer-pass", "enabled": false
             })),
         )
         .await;
@@ -1452,7 +1452,7 @@ async fn saved_secrets_are_encrypted_with_a_key() {
             &app,
             Method::PUT,
             &format!("/printers/{pid}/connection"),
-            Some(json!({ "helper_id": null, "kind": "prusalink", "host": "192.0.2.7", "enabled": false })),
+            Some(json!({ "connector_id": null, "kind": "prusalink", "host": "192.0.2.7", "enabled": false })),
         )
         .await;
         assert_eq!(c["has_secret"], true);
