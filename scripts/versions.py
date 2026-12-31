@@ -5,12 +5,12 @@ The Rollcall Connector is released with Rollcall and has Rollcall's version, so 
 release raises all of these together:
 
     backend/Cargo.toml           Rollcall (the version its image is tagged with)
-    backend/link/Cargo.toml      the tunnel and discovery, shared with the helper
-    backend/helper/Cargo.toml    the helper, which tells Rollcall its version
+    backend/link/Cargo.toml      the tunnel and discovery, shared with the connector
+    backend/connector/Cargo.toml the connector, which tells Rollcall its version
     backend/connector-tray/Cargo.toml
-                                 the helper as an app for Windows
+                                 the connector as an app for Windows
     frontend/package.json        Rollcall's web interface
-    helper-ui/package.json       the helper's page
+    connector-ui/package.json    the connector's page
     and both package-lock.json files, which repeat their package.json's version
     twice (npm ci doesn't check them)
 
@@ -26,12 +26,12 @@ ROOT = Path(__file__).resolve().parent.parent
 FILES = [
     "backend/Cargo.toml",
     "backend/link/Cargo.toml",
-    "backend/helper/Cargo.toml",
+    "backend/connector/Cargo.toml",
     "backend/connector-tray/Cargo.toml",
     "frontend/package.json",
     "frontend/package-lock.json",
-    "helper-ui/package.json",
-    "helper-ui/package-lock.json",
+    "connector-ui/package.json",
+    "connector-ui/package-lock.json",
 ]
 
 

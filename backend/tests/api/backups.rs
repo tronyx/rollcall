@@ -725,7 +725,7 @@ async fn an_older_backup_brings_its_channel_address() {
 }
 
 /// A backup from before Rollcall remembered whether a connection was on
-/// when its helper was removed has no such column: it restores as "wasn't
+/// when its connector was removed has no such column: it restores as "wasn't
 /// on", so the form opens with Connected unticked.
 #[tokio::test]
 async fn an_older_backup_remembers_no_connection_as_on() {
@@ -744,12 +744,12 @@ async fn an_older_backup_remembers_no_connection_as_on() {
     )
     .await;
     let id: uuid::Uuid = printer["id"].as_str().unwrap().parse().unwrap();
-    let body = json!({"helper_id": null, "kind": "moonraker", "host": "voron.lan",
+    let body = json!({"connector_id": null, "kind": "moonraker", "host": "voron.lan",
                       "enabled": false});
     let uri = format!("/printers/{id}/connection");
     let (status, saved) = call(&app, Method::PUT, &uri, Some(body)).await;
     assert_eq!(status, StatusCode::OK, "{saved}");
-    // As a helper's removal leaves a connection that was on.
+    // As a connector's removal leaves a connection that was on.
     pool.run(
         q("UPDATE printer_connections SET helper_removed = $2, \
            enabled_before_removal = $2 WHERE printer_id = $1")
@@ -775,7 +775,7 @@ async fn an_older_backup_remembers_no_connection_as_on() {
         .unwrap()
         .unwrap();
     assert_eq!(
-        (c.helper_removed, c.enabled_before_removal),
+        (c.connector_removed, c.enabled_before_removal),
         (true, false),
         "{c:?}"
     );

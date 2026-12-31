@@ -25,8 +25,8 @@ use uuid::Uuid;
 
 /// `dial`: how the printer's connections are opened. Directly, that is as
 /// far as the owner may connect: short of an admin's reach, every
-/// connection checks where it goes. Through a helper, all of them are the
-/// helper's.
+/// connection checks where it goes. Through a connector, all of them are the
+/// connector's.
 pub(super) async fn run(
     pool: Db,
     events: Events,
@@ -68,7 +68,7 @@ fn reason(host: &str, e: &http::Error) -> String {
              and port are right (OctoPrint by itself listens on port 5000)."
         ),
         http::Error::Other(e) => format!("Lost the connection to OctoPrint: {e}"),
-        http::Error::Helper { shown } => (*shown).into(),
+        http::Error::Connector { shown } => (*shown).into(),
     }
 }
 

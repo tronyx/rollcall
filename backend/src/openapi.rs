@@ -21,10 +21,10 @@ use utoipa_axum::router::OpenApiRouter;
 pub const SESSION: &str = "session";
 /// The name of the API-token way of signing in, in the document.
 pub const TOKEN: &str = "token";
-/// The name of a helper's key, in the document: what the helper's tunnel
-/// takes, and nothing else does. Written on that handler:
-/// `security(("helper" = []))`.
-pub const HELPER: &str = "helper";
+/// The name of a Rollcall Connector's key, in the document: what the Rollcall
+/// Connector's tunnel takes, and nothing else does. Written on that handler:
+/// `security(("connector" = []))`.
+pub const CONNECTOR: &str = "connector";
 
 /// What a caller must be allowed to do, as the document's security
 /// requirements name it.
@@ -237,13 +237,13 @@ fn build() -> Value {
                                     `read` reads, `write` also changes things, and `full` \
                                     on an admin's account also does what is marked `admin`.",
                 },
-                HELPER: {
+                CONNECTOR: {
                     "type": "http",
                     "scheme": "bearer",
-                    "description": "A helper's key (`rch_` and 64 more characters), which the \
-                                    helper program gets once by trading its pairing code. It \
-                                    is no account's: it opens the helper's tunnel and nothing \
-                                    else.",
+                    "description": "A Rollcall Connector's key (`rch_` and 64 more characters), \
+                                    which the Rollcall Connector program gets once by trading \
+                                    its pairing code. It is no account's: it opens the Rollcall \
+                                    Connector's tunnel and nothing else.",
                 },
             },
             "responses": {
@@ -268,7 +268,7 @@ fn finish(op: &mut Value, method: &str, open: bool) {
     // follows the one rule `auth::Rights::check` applies.
     if open {
         // Outside the sign-in. One that takes a secret of its own all the
-        // same (a helper's key) says so itself.
+        // same (a connector's key) says so itself.
         if !op.contains_key("security") {
             op.insert("security".into(), json!([]));
         }

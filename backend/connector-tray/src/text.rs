@@ -1,6 +1,6 @@
 //! What the icon and its menu say.
 
-use rollcall_helper::link::LinkStatus;
+use rollcall_connector::link::LinkStatus;
 
 /// The app's name, wherever Windows shows one.
 pub const NAME: &str = "Rollcall Connector";
@@ -10,7 +10,7 @@ pub const BACKGROUND: &str = "--background";
 /// The argument that has the app that is running quit, for the installer.
 pub const QUIT: &str = "--quit";
 
-/// How the helper is, in a few words.
+/// How the connector is, in a few words.
 pub fn status(status: &LinkStatus) -> &'static str {
     match status {
         LinkStatus::Unpaired => "Not paired with Rollcall",
@@ -63,8 +63,8 @@ mod tests {
     #[test]
     fn a_path_with_spaces_is_one_argument() {
         assert_eq!(
-            startup_command(r"C:\Program Files\Rollcall Connector\helper.exe"),
-            r#""C:\Program Files\Rollcall Connector\helper.exe" --background"#
+            startup_command(r"C:\Program Files\Rollcall Connector\connector.exe"),
+            r#""C:\Program Files\Rollcall Connector\connector.exe" --background"#
         );
     }
 }

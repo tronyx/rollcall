@@ -23,7 +23,7 @@ const bambu: FoundPrinter = {
 	serial: '01P00A123456789',
 	model: 'X1 Carbon',
 	set_up: false,
-	helper: null
+	connector: null
 };
 const voron: FoundPrinter = {
 	kind: 'moonraker',
@@ -32,7 +32,7 @@ const voron: FoundPrinter = {
 	serial: null,
 	model: 'Voron 2.4',
 	set_up: false,
-	helper: null
+	connector: null
 };
 
 function found(printers: FoundPrinter[], notes: string[] = []): DiscoveryResult {
@@ -98,13 +98,13 @@ describe('FindPrinters', () => {
 		expect(await screen.findAllByRole('listitem')).toHaveLength(2);
 	});
 
-	it('says which helper a printer is reached through', async () => {
+	it('says which Rollcall Connector a printer is reached through', async () => {
 		const through = { id: 'h1', name: 'Workshop' };
 		fakeServer(() =>
 			found([
 				voron,
-				{ ...voron, host: 'voron.lan', helper: through },
-				{ ...bambu, name: null, model: null, host: '10.0.0.7', helper: through }
+				{ ...voron, host: 'voron.lan', connector: through },
+				{ ...bambu, name: null, model: null, host: '10.0.0.7', connector: through }
 			])
 		);
 		render(FindPrinters, { onpick: () => {} });
@@ -124,9 +124,9 @@ describe('FindPrinters', () => {
 			hosting.hosted = false;
 		});
 
-		it("lists the helpers' printers, and scans nothing", async () => {
+		it("lists the Rollcall Connectors' printers, and scans nothing", async () => {
 			hosting.hosted = true;
-			fakeServer(() => found([{ ...voron, helper: { id: 'h1', name: 'Workshop' } }]));
+			fakeServer(() => found([{ ...voron, connector: { id: 'h1', name: 'Workshop' } }]));
 			render(FindPrinters, { onpick: () => {} });
 
 			expect(screen.queryByRole('button', { name: 'Scan an address range' })).toBeNull();
@@ -134,16 +134,16 @@ describe('FindPrinters', () => {
 			expect(await screen.findByText('voron')).toBeTruthy();
 		});
 
-		it("says where printers come from when the helpers' lists are empty", async () => {
+		it("says where printers come from when the Rollcall Connectors' lists are empty", async () => {
 			hosting.hosted = true;
 			const away =
-				"Workshop isn't connected, so its printers aren't listed. Start the helper on your network.";
+				"Workshop isn't connected, so its printers aren't listed. Start the Rollcall Connector on your network.";
 			fakeServer(() => found([], [away]));
 			render(FindPrinters, { onpick: () => {} });
 			await find();
 
 			expect(await screen.findByText(away)).toBeTruthy();
-			expect(screen.getByText('No printers are on your helpers’ lists.')).toBeTruthy();
+			expect(screen.getByText('No printers are on your Rollcall Connectors’ lists.')).toBeTruthy();
 			expect(screen.queryByText(/Docker/)).toBeNull();
 		});
 	});
@@ -338,7 +338,7 @@ describe('PrinterConnection with a found printer', () => {
 		serial: null,
 		model: 'MK4',
 		set_up: false,
-		helper: null
+		connector: null
 	};
 	const octo: FoundPrinter = {
 		kind: 'octoprint',
@@ -347,7 +347,7 @@ describe('PrinterConnection with a found printer', () => {
 		serial: null,
 		model: null,
 		set_up: false,
-		helper: null
+		connector: null
 	};
 
 	async function openForm(connection: PrinterConnectionType | null = null) {
@@ -486,7 +486,7 @@ describe('PrinterConnection with a found printer', () => {
 	it('drops the search that is running when the form is closed', async () => {
 		const signals = hangingServer();
 		await openForm();
-		// The form asked for the helpers first; the search is the last request.
+		// The form asked for the connectors first; the search is the last request.
 		await waitFor(() => expect(signals).toHaveLength(2));
 
 		await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -523,7 +523,7 @@ describe('PrinterConnection with a found printer', () => {
 		expect(enter.defaultPrevented).toBe(true);
 		expect(await screen.findByText('voron')).toBeTruthy();
 		expect(submitted).not.toHaveBeenCalled();
-		const searches = asked.filter((a) => a.path !== '/helpers');
+		const searches = asked.filter((a) => a.path !== '/connectors');
 		expect(searches.map((a) => a.method)).toEqual(['GET', 'POST']);
 		expect(asked.some((a) => a.method === 'PUT')).toBe(false);
 	});

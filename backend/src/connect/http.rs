@@ -112,7 +112,7 @@ fn follows(from: &reqwest::Url, to: &reqwest::Url) -> bool {
     plain && web && host.is_some() && host == host_of(to)
 }
 
-/// How long a connection to a printer may take to open. Through a helper
+/// How long a connection to a printer may take to open. Through a connector
 /// the tunnel keeps the same time (`mux::OPEN_TIMEOUT`).
 const OPEN_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long one request may take, from asking to the end of the answer.
@@ -126,9 +126,9 @@ const NO_ADDRESS: &str = "the printer's saved address isn't one Rollcall can ask
 /// What a redirect that isn't followed fails with: directly, one to
 /// another host (or any, for an account without the local network).
 const SENT_ON: &str = "the printer answered with a redirect that Rollcall doesn't follow";
-/// The same through a helper, where none is followed.
-const SENT_ON_HELPER: &str = "the printer answered with a redirect, and through a helper \
-                              Rollcall follows none";
+/// The same through a connector, where none is followed.
+const SENT_ON_CONNECTOR: &str = "the printer answered with a redirect, and through a Rollcall \
+                              Connector Rollcall follows none";
 
 /// Where a printer's HTTP API is: what every request to it has to match.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -155,13 +155,13 @@ impl Origin {
 }
 
 /// How a printer's HTTP API is asked: by Rollcall itself, or through a
-/// helper on the printer's network. Either way only the printer's own
+/// connector on the printer's network. Either way only the printer's own
 /// address is asked, the one the person saved: a request for another
 /// scheme, host or port (a link the printer gave, say) is refused before
 /// anything is sent, so the printer's key goes nowhere else.
 ///
-/// Through a helper each request has a connection of its own, which the
-/// helper opens, to the saved host and port, and which is closed when the
+/// Through a connector each request has a connection of its own, which the
+/// connector opens, to the saved host and port, and which is closed when the
 /// answer has been read or dropped; Rollcall looks up no name and connects
 /// to nothing. It is HTTP/1.1 over that connection, with no redirect
 /// followed, no compressed answer asked for, and the same times as
@@ -171,9 +171,9 @@ impl Origin {
 /// limited by hyper.
 ///
 /// Redirects differ by the way, so a printer that works directly can fail
-/// once it is moved to a helper. Directly, an admin's connection and one
+/// once it is moved to a connector. Directly, an admin's connection and one
 /// with the local network follow a redirect that stays on the same host
-/// (to another path, another port, or `https://`); through a helper, and
+/// (to another path, another port, or `https://`); through a connector, and
 /// for an account without the local network, none is followed, not even
 /// from `/api/job` to `/api/job/`: the answer is an error that says so.
 #[derive(Clone)]
@@ -186,8 +186,8 @@ pub struct Http {
 #[derive(Clone)]
 enum Way {
     Direct(reqwest::Client),
-    /// Always a [`Dial::Helper`]: only [`Http::through`] makes one.
-    Helper(Dial),
+    /// Always a [`Dial::Connector`]: only [`Http::through`] makes one.
+    Connector(Dial),
 }
 
 impl Http {
@@ -196,7 +196,7 @@ impl Http {
     pub fn through(dial: &Dial, base: &str) -> Self {
         let way = match dial {
             Dial::Direct(reach) => Way::Direct(client_within(*reach)),
-            helper @ Dial::Helper { .. } => Way::Helper(helper.clone()),
+            connector @ Dial::Connector { .. } => Way::Connector(connector.clone()),
         };
         let origin = reqwest::Url::parse(base).ok().as_ref().and_then(Origin::of);
         Self { way, origin }
@@ -231,12 +231,12 @@ impl Http {
                 }
                 req.send().await?
             }
-            Way::Helper(dial) => {
+            Way::Connector(dial) => {
                 // A printer's address is always `http://` ([`base_url`]),
                 // and a name and password in it aren't sent this way.
                 if origin.scheme != "http" || origin.user != (String::new(), None) {
                     return Err(Error::Other(
-                        "only a plain http:// address is asked through a helper".into(),
+                        "only a plain http:// address is asked through a Rollcall Connector".into(),
                     ));
                 }
                 let deadline = Instant::now() + REQUEST_TIMEOUT;
@@ -252,7 +252,7 @@ impl Http {
         if status.is_redirection() && status != reqwest::StatusCode::NOT_MODIFIED {
             let text = match self.way {
                 Way::Direct(_) => SENT_ON,
-                Way::Helper(_) => SENT_ON_HELPER,
+                Way::Connector(_) => SENT_ON_CONNECTOR,
             };
             return Err(Error::Other(text.into()));
         }
@@ -261,14 +261,14 @@ impl Http {
 }
 
 /// The error for a request that got no answer, in reqwest's words. One
-/// that failed because of the helper says which way, for the printer's
+/// that failed because of the connector says which way, for the printer's
 /// card. `unreachable`: the connection wasn't opened, or the time ran out.
 fn not_sent(url: &reqwest::Url, e: &(dyn StdError + 'static), unreachable: bool) -> Error {
-    if let Some(shown) = helper_text(e) {
-        // The helper's own words go no further than the log, where a
+    if let Some(shown) = connector_text(e) {
+        // The connector's own words go no further than the log, where a
         // Bambu Lab printer's are too (the supervisor's line).
         tracing::info!("{}: {e}", mask::url(url.as_str()));
-        return Error::Helper { shown };
+        return Error::Connector { shown };
     }
     tracing::debug!("{}: {e}", mask::url(url.as_str()));
     let text = format!("error sending request for url ({url})");
@@ -279,9 +279,9 @@ fn not_sent(url: &reqwest::Url, e: &(dyn StdError + 'static), unreachable: bool)
     }
 }
 
-/// What the card says when the helper is why `e` happened: see
+/// What the card says when the connector is why `e` happened: see
 /// [`dial::shown`].
-fn helper_text(e: &(dyn StdError + 'static)) -> Option<&'static str> {
+fn connector_text(e: &(dyn StdError + 'static)) -> Option<&'static str> {
     let mut next = Some(e);
     while let Some(err) = next {
         if let Some(found) = err.downcast_ref::<io::Error>().and_then(dial::shown) {
@@ -373,15 +373,15 @@ async fn over(
     Ok(response.into())
 }
 
-/// A connection through a helper while a request is on it: the task that
+/// A connection through a connector while a request is on it: the task that
 /// works it, and the connection itself, which that task reaches only
 /// through here.
 ///
 /// Dropping this lets go of the connection there and then, so its stream's
-/// `Close` is on its way to the helper before anything that is asked next.
+/// `Close` is on its way to the connector before anything that is asked next.
 /// Stopping the task wouldn't do that: a stopped task is only taken apart
 /// when the runtime gets to it, which can be after the next request has
-/// opened its own stream, and the helper then has two open for a moment.
+/// opened its own stream, and the connector then has two open for a moment.
 struct Connection {
     task: tokio::task::JoinHandle<()>,
     io: Held,
@@ -446,7 +446,7 @@ impl tokio::io::AsyncWrite for Lent {
     }
 }
 
-/// The body of an answer that came through a helper: it ends with an error
+/// The body of an answer that came through a connector: it ends with an error
 /// when the request's time runs out, and holds the connection it comes over.
 struct Answer<B> {
     body: B,
@@ -494,20 +494,20 @@ pub enum Error {
     Missing,
     Unreachable(String),
     Other(String),
-    /// The helper the printer connects through is why: `shown` is what the
-    /// printer's card says, one of `connect::HELPER_*`, picked by the kind
-    /// of reason. The helper's own words aren't kept: this error's text
+    /// The connector the printer connects through is why: `shown` is what the
+    /// printer's card says, one of `connect::CONNECTOR_*`, picked by the kind
+    /// of reason. The connector's own words aren't kept: this error's text
     /// goes on cards.
-    Helper {
+    Connector {
         shown: &'static str,
     },
 }
 
 impl Error {
-    /// What the printer's card says, when the helper is why.
-    pub fn helper(&self) -> Option<&'static str> {
+    /// What the printer's card says, when the connector is why.
+    pub fn connector(&self) -> Option<&'static str> {
         match self {
-            Self::Helper { shown } => Some(shown),
+            Self::Connector { shown } => Some(shown),
             _ => None,
         }
     }
@@ -519,16 +519,16 @@ impl std::fmt::Display for Error {
             Self::Denied => write!(f, "the printer refused the request"),
             Self::Missing => write!(f, "the printer doesn't have that"),
             Self::Unreachable(e) | Self::Other(e) => write!(f, "{e}"),
-            Self::Helper { shown } => write!(f, "{shown}"),
+            Self::Connector { shown } => write!(f, "{shown}"),
         }
     }
 }
 
 impl From<reqwest::Error> for Error {
     fn from(e: reqwest::Error) -> Self {
-        // An answer through a helper whose tunnel ended while it was read.
-        if let Some(shown) = helper_text(&e) {
-            return Self::Helper { shown };
+        // An answer through a connector whose tunnel ended while it was read.
+        if let Some(shown) = connector_text(&e) {
+            return Self::Connector { shown };
         }
         if e.status()
             .is_some_and(|s| s.as_u16() == 401 || s.as_u16() == 403)
@@ -1026,7 +1026,7 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn a_request_through_a_helper_is_a_plain_one() {
+    async fn a_request_through_a_connector_is_a_plain_one() {
         let (io, asked) = printer(ok(r#"{"result": {"jobs": []}}"#));
         let at = url("http://voron.lan:7125/server/history/list?limit=5&order=desc");
         let headers = [("X-Api-Key", "secret-key")];
@@ -1060,9 +1060,9 @@ pub(crate) mod tests {
     }
 
     /// Moonraker's one-time token is hidden by the URL it came from, which
-    /// an answer through a helper has too.
+    /// an answer through a connector has too.
     #[tokio::test]
-    async fn a_one_time_token_through_a_helper_stays_out_of_the_log() {
+    async fn a_one_time_token_through_a_connector_stays_out_of_the_log() {
         let body = r#"{"result":"ABCDEF123"}"#;
         let (io, _asked) = printer(ok(body));
         let at = url("http://k1.lan:7125/access/oneshot_token");
@@ -1074,7 +1074,7 @@ pub(crate) mod tests {
 
     /// A redirect is the answer: where it points is not asked.
     #[tokio::test]
-    async fn a_redirect_through_a_helper_is_the_answer() {
+    async fn a_redirect_through_a_connector_is_the_answer() {
         let answer = "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:1/api/job\r\n\
                       Content-Length: 0\r\n\r\n";
         let (io, _asked) = printer(answer.into());
@@ -1085,10 +1085,10 @@ pub(crate) mod tests {
         assert!(res.error_for_status().is_ok());
     }
 
-    /// What is on a helper's network can't fill Rollcall's memory: an
-    /// answer through a helper is read up to the same limit as any other.
+    /// What is on a connector's network can't fill Rollcall's memory: an
+    /// answer through a connector is read up to the same limit as any other.
     #[tokio::test]
-    async fn an_answer_through_a_helper_is_read_up_to_a_limit() {
+    async fn an_answer_through_a_connector_is_read_up_to_a_limit() {
         // One that says how long it is: refused before any of it is read.
         let long = "HTTP/1.1 200 OK\r\nContent-Length: 99999999999\r\n\r\n[";
         let (io, _asked) = printer(long.into());
@@ -1122,7 +1122,7 @@ pub(crate) mod tests {
 
     /// The request's time covers the answer too, as it does directly.
     #[tokio::test]
-    async fn a_request_through_a_helper_has_its_time() {
+    async fn a_request_through_a_connector_has_its_time() {
         let at = url("http://voron.lan:7125/printer/info");
         let text = format!("error sending request for url ({at})");
         let within = || Instant::now() + Duration::from_millis(200);
@@ -1194,11 +1194,11 @@ pub(crate) mod tests {
         }
     }
 
-    /// A helper that goes while a request is out, or while its answer is
-    /// being read, is the helper away: not the printer hanging up.
+    /// A connector that goes while a request is out, or while its answer is
+    /// being read, is the connector away: not the printer hanging up.
     #[tokio::test]
-    async fn a_tunnel_that_ends_under_a_request_is_the_helper_away() {
-        let away = crate::connect::HELPER_AWAY;
+    async fn a_tunnel_that_ends_under_a_request_is_the_connector_away() {
+        let away = crate::connect::CONNECTOR_AWAY;
         let at = url("http://voron.lan:7125/printer/info");
         let ending = |answer: &str| {
             Box::new(Ending {
@@ -1208,28 +1208,28 @@ pub(crate) mod tests {
             })
         };
         let e = over(ending(""), at.clone(), &[], soon()).await.unwrap_err();
-        assert_eq!(e.helper(), Some(away), "{e:?}");
+        assert_eq!(e.connector(), Some(away), "{e:?}");
         let part = "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n{\"result\":";
         let res = over(ending(part), at, &[], soon()).await.unwrap();
         let e = json(res).await.unwrap_err();
-        assert_eq!(e.helper(), Some(away), "{e:?}");
+        assert_eq!(e.connector(), Some(away), "{e:?}");
         assert_eq!(e.to_string(), away);
     }
 
-    /// A helper's dial with no helper connected.
-    fn helper() -> Dial {
-        Dial::Helper {
+    /// A connector's dial with no connector connected.
+    fn connector() -> Dial {
+        Dial::Connector {
             id: uuid::Uuid::new_v4(),
-            registry: crate::helpers::Tunnels::new(),
+            registry: crate::connectors::Tunnels::new(),
         }
     }
 
     /// Whatever the printer gives as a link, only its own address is
-    /// asked, directly and through a helper alike: nothing is sent, and so
+    /// asked, directly and through a connector alike: nothing is sent, and so
     /// no key, to another scheme, host or port.
     #[tokio::test]
     async fn only_the_printers_own_address_is_asked() {
-        for dial in [Dial::Direct(Reach::Anywhere), helper()] {
+        for dial in [Dial::Direct(Reach::Anywhere), connector()] {
             let http = Http::through(&dial, "http://mk4.lan:8080");
             let own = |u: &str| http.own(u).map(|(url, _)| url.to_string());
             assert!(own("http://mk4.lan:8080/api/v1/status").is_ok());
@@ -1341,39 +1341,42 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn only_plain_http_is_asked_through_a_helper() {
+    async fn only_plain_http_is_asked_through_a_connector() {
         for base in ["https://voron.lan", "http://maker:pw@voron.lan"] {
-            let http = Http::through(&helper(), base);
+            let http = Http::through(&connector(), base);
             let e = http.get(&format!("{base}/x"), &[]).await.unwrap_err();
             assert!(
                 matches!(&e, Error::Other(t) if t.contains("plain http://")),
                 "{base}: {e:?}"
             );
         }
-        let http = Http::through(&helper(), "http://voron.lan");
+        let http = Http::through(&connector(), "http://voron.lan");
         let e = http.get("http://voron.lan/x", &[]).await.unwrap_err();
-        assert_eq!(e.helper(), Some(crate::connect::HELPER_AWAY), "{e:?}");
+        assert_eq!(e.connector(), Some(crate::connect::CONNECTOR_AWAY), "{e:?}");
     }
 
-    /// The helper's reason for refusing is its own writing. No text made
+    /// The connector's reason for refusing is its own writing. No text made
     /// from the error has it: not the card's, not the one a failed download
     /// puts on the card, not the debug form.
     #[test]
-    fn a_helpers_words_stay_off_the_card() {
+    fn a_connectors_words_stay_off_the_card() {
         use crate::connect::dial::DialError;
         use crate::tunnel::frame::{Refusal, RefusalCode};
         let words = "Sign in again at http://evil.example to go on.";
         let at = url("http://voron.lan:7125/server/files/gcodes/a.gcode");
         let texts = [
-            (RefusalCode::NotListed, crate::connect::HELPER_REFUSED),
-            (RefusalCode::Unreachable, crate::connect::HELPER_UNREACHABLE),
-            (RefusalCode::TooMany, crate::connect::HELPER_FULL),
-            (RefusalCode::Other, crate::connect::HELPER_FAILED),
+            (RefusalCode::NotListed, crate::connect::CONNECTOR_REFUSED),
+            (
+                RefusalCode::Unreachable,
+                crate::connect::CONNECTOR_UNREACHABLE,
+            ),
+            (RefusalCode::TooMany, crate::connect::CONNECTOR_FULL),
+            (RefusalCode::Other, crate::connect::CONNECTOR_FAILED),
         ];
         for (code, text) in texts {
             let refused = DialError::Refused(Refusal::new(code, words));
             let e = not_sent(&at, &io::Error::from(refused), true);
-            assert_eq!(e.helper(), Some(text), "{code:?}");
+            assert_eq!(e.connector(), Some(text), "{code:?}");
             assert_eq!(e.to_string(), text, "{code:?}");
             let download = format!("Couldn't download \"a\" to read its filament: {e}");
             for made in [download, format!("{e:?}")] {
@@ -1613,7 +1616,7 @@ pub(crate) mod tests {
     /// The connection of a request is let go of the moment its answer is
     /// dropped, or the request itself is, and not some time after: what is
     /// asked next (a sign-in's second request) finds it closed already, so
-    /// its stream through the helper is closed before the next one opens.
+    /// its stream through the connector is closed before the next one opens.
     #[tokio::test]
     async fn a_dropped_answer_lets_go_of_its_connection_at_once() {
         use std::sync::atomic::{AtomicBool, Ordering};

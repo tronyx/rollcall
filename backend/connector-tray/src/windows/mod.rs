@@ -1,5 +1,5 @@
 //! The app on Windows. The icon and its menu are on the main thread, where
-//! Windows wants them, and the helper itself runs on a second one.
+//! Windows wants them, and the connector itself runs on a second one.
 
 mod credential;
 mod instance;
@@ -9,10 +9,10 @@ mod tray;
 
 use crate::log_file::LogFile;
 use crate::text;
-use rollcall_helper::link::{self, LinkStatus, TlsConnector};
-use rollcall_helper::state::Store;
-use rollcall_helper::watch;
-use rollcall_helper::web::{self, Api, Local, static_files};
+use rollcall_connector::link::{self, LinkStatus, TlsTransport};
+use rollcall_connector::state::Store;
+use rollcall_connector::watch;
+use rollcall_connector::web::{self, Api, Local, static_files};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
@@ -22,7 +22,7 @@ use tokio::sync::watch as channel;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
-/// The helper's built page (build.rs).
+/// The connector's built page (build.rs).
 const PAGE: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/page.rs"));
 /// How long the tunnel and the page have to close once the app is told to
 /// quit.
@@ -64,9 +64,9 @@ fn cant_run(why: &str) -> ExitCode {
 fn start(first: &instance::First, open: bool) -> Result<(), Box<dyn std::error::Error>> {
     let dir = data_dir()?;
     // Never as detailed as someone asks for: there is nobody to ask.
-    rollcall_helper::logging::init_to_file(Mutex::new(LogFile::open(&dir)?));
+    rollcall_connector::logging::init_to_file(Mutex::new(LogFile::open(&dir)?));
     tracing::info!(
-        version = rollcall_helper::VERSION,
+        version = rollcall_connector::VERSION,
         "Rollcall Connector for Windows"
     );
     // There is no console to see it on.
@@ -81,28 +81,31 @@ fn start(first: &instance::First, open: bool) -> Result<(), Box<dyn std::error::
         .build()?;
     let listener = runtime.block_on(web::listen_local())?;
     let port = listener.local_addr()?.port();
-    tracing::info!("the helper's page is on 127.0.0.1:{port}, opened from the icon");
+    tracing::info!("the Rollcall Connector's page is on 127.0.0.1:{port}, opened from the icon");
     let local = Local::new(port);
     let (status, status_out) = channel::channel(LinkStatus::Connecting);
     let shutdown = CancellationToken::new();
-    let helper = std::thread::Builder::new().name("helper".into()).spawn({
-        let (local, status_out, shutdown) = (local.clone(), status_out.clone(), shutdown.clone());
-        move || {
-            runtime.block_on(serve(store, listener, local, status, status_out, shutdown));
-            // Not dropped: that waits for a name being looked up, for as
-            // long as Windows takes.
-            runtime.shutdown_background();
-        }
-    })?;
+    let connector = std::thread::Builder::new()
+        .name("connector".into())
+        .spawn({
+            let (local, status_out, shutdown) =
+                (local.clone(), status_out.clone(), shutdown.clone());
+            move || {
+                runtime.block_on(serve(store, listener, local, status, status_out, shutdown));
+                // Not dropped: that waits for a name being looked up, for as
+                // long as Windows takes.
+                runtime.shutdown_background();
+            }
+        })?;
 
     let shown = tray::run(first, &local, status_out, &dir, open);
     tracing::info!("stopping");
     shutdown.cancel();
-    let _ = helper.join();
+    let _ = connector.join();
     shown
 }
 
-/// The helper itself, until `shutdown`. It also ends when a part of it does,
+/// The connector itself, until `shutdown`. It also ends when a part of it does,
 /// which none does by itself: the icon then sees `status` go.
 async fn serve(
     store: Arc<Store>,
@@ -117,10 +120,10 @@ async fn serve(
         Api::new(store.clone(), status_out),
         static_files::embedded(PAGE),
     );
-    let connector = Arc::new(TlsConnector::new(store.clone()));
+    let transport = Arc::new(TlsTransport::new(store.clone()));
     let mut parts = JoinSet::new();
     parts.spawn(watch::run(store.clone(), shutdown.clone()));
-    parts.spawn(link::run(store, connector, status, shutdown.clone()));
+    parts.spawn(link::run(store, transport, status, shutdown.clone()));
     parts.spawn(web::serve_local(listener, app, shutdown.clone()));
     tokio::select! {
         () = shutdown.cancelled() => {}

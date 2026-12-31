@@ -1468,7 +1468,7 @@ async fn a_spool_in_a_printer_rollcall_follows_isnt_counted_twice() {
         &app,
         Method::PUT,
         &format!("/printers/{printer_id}/connection"),
-        Some(json!({ "helper_id": null, "kind": "moonraker", "host": "127.0.0.1", "enabled": false })),
+        Some(json!({ "connector_id": null, "kind": "moonraker", "host": "127.0.0.1", "enabled": false })),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");

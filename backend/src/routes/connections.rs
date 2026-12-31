@@ -4,10 +4,10 @@ use crate::{
     auth::{CurrentUser, Rights},
     error::{AppError, AppResult},
     models::{
-        ConnectionHelper, ConnectionKind, PrinterConnection, PrinterSlot, SaveConnection, SetSlot,
-        TrustCertificate, trim_opt,
+        ConnectionConnector, ConnectionKind, PrinterConnection, PrinterSlot, SaveConnection,
+        SetSlot, TrustCertificate, trim_opt,
     },
-    repo::{connections, helpers},
+    repo::{connections, connectors},
 };
 use axum::{
     Json,
@@ -31,25 +31,25 @@ pub fn routes() -> OpenApiRouter<AppState> {
 
 async fn view(s: &AppState, c: connections::Stored) -> AppResult<PrinterConnection> {
     let slots = connections::slots(&s.pool, c.printer_id).await?;
-    // The owner sees the name of the helper its own printer goes through,
-    // also while it isn't shown the list of them. A helper removed this
-    // very moment has none: its connection is without a helper by now.
-    let helper = match c.helper_id {
-        Some(id) => match helpers::get(&s.pool, id).await {
-            Ok(helper) => Some(helper.name),
+    // The owner sees the name of the connector its own printer goes through,
+    // also while it isn't shown the list of them. A connector removed this
+    // very moment has none: its connection is without a connector by now.
+    let connector = match c.connector_id {
+        Some(id) => match connectors::get(&s.pool, id).await {
+            Ok(connector) => Some(connector.name),
             Err(AppError::NotFound(_)) => None,
             Err(e) => return Err(e),
         },
         None => None,
     };
-    Ok(view_with(s, c, slots, helper).await)
+    Ok(view_with(s, c, slots, connector).await)
 }
 
 async fn view_with(
     s: &AppState,
     c: connections::Stored,
     slots: Vec<crate::models::PrinterSlot>,
-    helper: Option<String>,
+    connector: Option<String>,
 ) -> PrinterConnection {
     // Only a Bambu Lab connection is pinned.
     let pinned = c.kind() == Some(ConnectionKind::Bambu);
@@ -61,11 +61,11 @@ async fn view_with(
         slots,
         certificate: c.cert_pin.filter(|_| pinned),
         new_certificate: c.cert_seen.filter(|_| pinned),
-        helper: c
-            .helper_id
-            .zip(helper)
-            .map(|(id, name)| ConnectionHelper { id, name }),
-        helper_removed: c.helper_removed,
+        connector: c
+            .connector_id
+            .zip(connector)
+            .map(|(id, name)| ConnectionConnector { id, name }),
+        connector_removed: c.connector_removed,
         enabled_before_removal: c.enabled_before_removal,
         host: c.host,
         serial: c.serial,
@@ -88,9 +88,9 @@ async fn list(
 ) -> AppResult<Json<Vec<PrinterConnection>>> {
     let mut slots = connections::all_slots(&s.pool, me.id).await?;
     let rows = connections::list(&s.pool, me.id).await?;
-    // The helpers' names, read once, and only when a connection has one.
-    let names: HashMap<Uuid, String> = if rows.iter().any(|c| c.helper_id.is_some()) {
-        let all = helpers::list(&s.pool).await?;
+    // The connectors' names, read once, and only when a connection has one.
+    let names: HashMap<Uuid, String> = if rows.iter().any(|c| c.connector_id.is_some()) {
+        let all = connectors::list(&s.pool).await?;
         all.into_iter().map(|h| (h.id, h.name)).collect()
     } else {
         HashMap::new()
@@ -98,8 +98,8 @@ async fn list(
     let mut out = Vec::new();
     for c in rows {
         let loaded = slots.remove(&c.printer_id).unwrap_or_default();
-        let helper = c.helper_id.and_then(|id| names.get(&id).cloned());
-        out.push(view_with(&s, c, loaded, helper).await);
+        let connector = c.connector_id.and_then(|id| names.get(&id).cloned());
+        out.push(view_with(&s, c, loaded, connector).await);
     }
     Ok(Json(out))
 }
@@ -108,34 +108,35 @@ async fn list(
     put,
     path = "/printers/{id}/connection",
     summary = "Set up or change a printer's connection",
-    description = "Every save says how the printer is reached, in `helper_id`, which must be \
-                   there. A helper's id: through that helper. The helper connects to the \
+    description = "Every save says how the printer is reached, in `connector_id`, which must be \
+                   there. A Rollcall Connector's id: through that one. It connects to the \
                    printer on its own network, so the address is one of that network and isn't \
                    held to where your account may connect from Rollcall. Who may: admins; \
                    members too on a hosted Rollcall, and elsewhere while an admin has local \
                    network addresses on for everyone; a view-only account never. `null`: \
                    Rollcall connects to the printer itself, also when the connection went \
-                   through a helper before; a hosted Rollcall saves no such connection. A save \
-                   that leaves `helper_id` out is refused. Changing only the helper keeps the \
-                   saved secret and the certificate a Bambu Lab printer is trusted by; another \
-                   kind or address forgets both, and another serial number the certificate. \
-                   A save that moves the connection between a helper and Rollcall itself, \
-                   either way, forgets the saved secret, also at the same address: send \
-                   `secret` with it, or get the `400` of a new connection without one. A \
-                   connection whose helper was removed counts as a helper's. \
-                   A connection whose helper was removed (`helper_removed`) is off and names no \
-                   helper. For it `helper_id: null` alone is what it was left with, not a \
-                   choice: to turn it on, name a helper, or send `helper_id: null` with \
+                   through a Rollcall Connector before; a hosted Rollcall saves no such \
+                   connection. A save that leaves `connector_id` out is refused. Changing only \
+                   the Rollcall Connector keeps the saved secret and the certificate a Bambu \
+                   Lab printer is trusted by; another kind or address forgets both, and another \
+                   serial number the certificate. A save that moves the connection between a \
+                   Rollcall Connector and Rollcall itself, either way, forgets the saved \
+                   secret, also at the same address: send `secret` with it, or get the `400` of \
+                   a new connection without one. A connection whose Rollcall Connector was \
+                   removed counts as going through one. A connection whose Rollcall Connector \
+                   was removed (`connector_removed`) is off and names no Rollcall Connector. \
+                   For it `connector_id: null` alone is what it was left with, not a choice: to \
+                   turn it on, name a Rollcall Connector, or send `connector_id: null` with \
                    `direct: true` for Rollcall to connect to the printer itself. Either clears \
-                   `helper_removed`. A save that leaves it off needs neither. \
-                   An account that may no longer use a helper can still turn its connection \
-                   through one off: a save that names the helper the connection has, with \
-                   `enabled: false` and nothing else changed, is not held to who may use a \
-                   helper.",
+                   `connector_removed`. A save that leaves it off needs neither. An account \
+                   that may no longer use a Rollcall Connector can still turn its connection \
+                   through one off: a save that names the Rollcall Connector the connection \
+                   has, with `enabled: false` and nothing else changed, is not held to who may \
+                   use a Rollcall Connector.",
     responses(
         (status = 200, body = PrinterConnection),
-        (status = 400, description = "Something in the connection isn't right; `helper_id` is left out; a helper is named together with `direct: true`; the helper named isn't there (any more) or isn't paired yet; the connection's helper was removed and the save turns it on without naming a helper or saying `direct: true`; or this Rollcall is hosted and `helper_id` is `null`: there printers connect through a Rollcall helper.", body = crate::openapi::ApiError),
-        (status = 403, description = "The address is one your account may not connect to from Rollcall. A member while only admins may use a helper gets 403 for a save with a helper, unless it only turns the connection off; a view-only account can't save at all.", body = crate::openapi::ApiError),
+        (status = 400, description = "Something in the connection isn't right; `connector_id` is left out; a Rollcall Connector is named together with `direct: true`; the Rollcall Connector named isn't there (any more) or isn't paired yet; the connection's Rollcall Connector was removed and the save turns it on without naming a Rollcall Connector or saying `direct: true`; or this Rollcall is hosted and `connector_id` is `null`: there printers connect through a Rollcall Connector.", body = crate::openapi::ApiError),
+        (status = 403, description = "The address is one your account may not connect to from Rollcall. A member while only admins may use a Rollcall Connector gets 403 for a save with a Rollcall Connector, unless it only turns the connection off; a view-only account can't save at all.", body = crate::openapi::ApiError),
     ),
 )]
 async fn save(
@@ -145,27 +146,27 @@ async fn save(
     Path(id): Path<Uuid>,
     Json(body): Json<SaveConnection>,
 ) -> AppResult<Json<PrinterConnection>> {
-    // Said or refused: a save from before there were helpers doesn't
+    // Said or refused: a save from before there were connectors doesn't
     // get to mean "directly".
-    let helper = connections::way(&body)?;
-    if let Some(helper) = helper {
-        // The address is on the helper's network, not Rollcall's: it isn't
+    let connector = connections::way(&body)?;
+    if let Some(connector) = connector {
+        // The address is on the connector's network, not Rollcall's: it isn't
         // checked against where this account may connect from here, and
         // nothing here ever connects to it. What is checked is whether
-        // the account may use a helper at all. The helper itself is
+        // the account may use a connector at all. The connector itself is
         // looked at as the connection is written. An account that lost
         // that right may still turn off the connection it has.
-        if !only_turns_off(&s, &me, id, helper, &body).await? {
-            super::helpers::check_may_use(&s, &me, rights).await?;
+        if !only_turns_off(&s, &me, id, connector, &body).await? {
+            super::connectors::check_may_use(&s, &me, rights).await?;
         }
     } else {
         // A hosted Rollcall connects to no printer itself, so without a
-        // helper it takes no connection, whatever the address. Those it
+        // connector it takes no connection, whatever the address. Those it
         // has stay as they are.
         if crate::net::hosted() {
             return Err(AppError::BadRequest(crate::net::HOSTED_PRINTERS.into()));
         }
-        // Also for an address that was a helper's to reach until now.
+        // Also for an address that was a connector's to reach until now.
         super::check_target(&s, &me, Some(&body.host)).await?;
     }
     connections::save(&s.pool, me.id, id, body).await?;
@@ -176,17 +177,17 @@ async fn save(
     Ok(Json(view(&s, c).await?))
 }
 
-/// Whether saving `body` does nothing but turn off the connection `me`'s
-/// printer already has through `helper`: the same helper, kind, address,
-/// serial number and user name, no new secret, and off. Such a save
-/// reaches for nothing, so it isn't held to who may use a helper: an
-/// account that lost the right would otherwise be left with a printer it
-/// can remove but not switch off.
+/// Whether saving `body` does nothing but turn off the connection `me`'s printer
+/// already has through `connector`: the same Rollcall Connector, kind, address,
+/// serial number and user name, no new secret, and off. Such a save reaches for
+/// nothing, so it isn't held to who may use a Rollcall Connector: an account
+/// that lost the right would otherwise be left with a printer it can remove but
+/// not switch off.
 async fn only_turns_off(
     s: &AppState,
     me: &crate::models::User,
     printer: Uuid,
-    helper: Uuid,
+    connector: Uuid,
     body: &SaveConnection,
 ) -> AppResult<bool> {
     if body.enabled || trim_opt(body.secret.clone()).is_some() {
@@ -196,7 +197,7 @@ async fn only_turns_off(
         return Ok(false);
     };
     Ok(have.owner_id == me.id
-        && have.helper_id == Some(helper)
+        && have.connector_id == Some(connector)
         && have.kind() == Some(body.kind)
         && have.host.trim() == body.host.trim()
         && have.serial == trim_opt(body.serial.clone())
@@ -218,7 +219,7 @@ async fn only_turns_off(
                    old certificate. The printer's owner may, and an admin for any printer.",
     responses(
         (status = 200, body = PrinterConnection),
-        (status = 400, description = "On a hosted Rollcall, for a connection that names no helper: Rollcall connects to no printer itself there.", body = crate::openapi::ApiError),
+        (status = 400, description = "On a hosted Rollcall, for a connection that names no Rollcall Connector: Rollcall connects to no printer itself there.", body = crate::openapi::ApiError),
         (status = 403, description = "A view-only account, or an API token that only reads.", body = crate::openapi::ApiError),
         (status = 404, description = "No such printer, one that isn't yours while you aren't an admin, or one with no connection.", body = crate::openapi::ApiError),
         (status = 409, description = "The certificate named isn't the one the printer was last refused for: it showed another since, or the trusted one again.", body = crate::openapi::ApiError),
@@ -242,8 +243,8 @@ async fn trust_certificate(
         return Err(gone);
     };
     // A hosted Rollcall sees a printer's certificate only through a
-    // helper, so it changes none it has kept for a connection without one.
-    if crate::net::hosted() && before.helper_id.is_none() {
+    // connector, so it changes none it has kept for a connection without one.
+    if crate::net::hosted() && before.connector_id.is_none() {
         return Err(AppError::BadRequest(crate::net::HOSTED_PRINTERS.into()));
     }
     let seen = body.certificate.trim().to_ascii_lowercase();

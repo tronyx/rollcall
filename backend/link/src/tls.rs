@@ -53,7 +53,7 @@ impl ServerCertVerifier for AnyCert {
     }
 }
 
-/// The crypto provider every TLS connection in Rollcall and the helper
+/// The crypto provider every TLS connection in Rollcall and the connector
 /// uses: ring. rustls marks ring's provider deprecated because ring has no
 /// post-quantum key exchange; moving to aws-lc-rs is a change of its own,
 /// and this is the one place it happens.

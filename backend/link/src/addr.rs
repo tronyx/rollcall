@@ -1,5 +1,5 @@
-//! Which entries of a helper's list can be used, and what an address is:
-//! one definition for Rollcall, which keeps only these, and for the helper,
+//! Which entries of a connector's list can be used, and what an address is:
+//! one definition for Rollcall, which keeps only these, and for the connector,
 //! which then lists nothing Rollcall would leave out.
 
 use crate::ConnectionKind;
@@ -7,12 +7,12 @@ use crate::tunnel::frame::{ListEntry, MAX_HOST};
 use std::collections::HashSet;
 use std::net::IpAddr;
 
-/// The entries of a helper's list that Rollcall can use, in the helper's
+/// The entries of a connector's list that Rollcall can use, in the connector's
 /// order: a kind of printer Rollcall knows, an address that is one, and at least
-/// one port. The rest are left out, and so is an entry that is there
-/// twice. Host names are kept in lower case, and a port once. The tunnel
-/// already cleaned every text and cut it to its limit; what a kind or an
-/// address is, it left to this.
+/// one port. The rest are left out, and so is an entry that is there twice. Host
+/// names are kept in lower case, and a port once. The tunnel already cleaned
+/// every text and cut it to its limit; what a kind or an address is, it left to
+/// this.
 pub fn usable(entries: &[ListEntry]) -> Vec<ListEntry> {
     let mut list: Vec<ListEntry> = Vec::new();
     for entry in entries {

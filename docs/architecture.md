@@ -43,7 +43,7 @@ The frontend highlights fields that came from guesses (amber) or were not found 
 rollcall/
 ├── .github/
 │   ├── workflows/
-│   │   ├── tests.yml            # lint, backend, frontend, the helper's page, Docker images (amd64 + arm64), native downloads, publish
+│   │   ├── tests.yml            # lint, backend, frontend, the Rollcall Connector's page, Docker images (amd64 + arm64), native downloads, publish
 │   │   ├── scan.yml             # midweek Trivy scan of the published images
 │   │   ├── sync-develop.yml     # fast-forwards develop after a merge into main
 │   │   ├── docs.yml             # builds the docs site (MkDocs) and publishes it on GitHub Pages
@@ -54,9 +54,9 @@ rollcall/
 │   ├── ISSUE_TEMPLATE/          # bug report and feature request forms
 │   └── CONTRIBUTING.md, SECURITY.md, SPONSORS.md, CODE_OF_CONDUCT.md, FUNDING.yml, dependabot.yml
 ├── backend/
-│   ├── Cargo.toml               # Rollcall's crate, and the workspace of all three: Rollcall (.), link and helper
-│   ├── link/                    # rollcall-link: what Rollcall and the helper share: the tunnel's protocol, finding printers, TLS to a printer, the setup and pairing codes
-│   ├── helper/                  # rollcall-helper: the Rollcall Helper, which holds a tunnel to Rollcall and connects only to the printers on its list; its page's server in src/web/
+│   ├── Cargo.toml               # Rollcall's crate, and the workspace of all three: Rollcall (.), link and connector
+│   ├── link/                    # rollcall-link: what Rollcall and the Rollcall Connector share: the tunnel's protocol, finding printers, TLS to a printer, the setup and pairing codes
+│   ├── connector/               # rollcall-connector: the Rollcall Connector, which holds a tunnel to Rollcall and connects only to the printers on its list; its page's server in src/web/
 │   ├── migrations/
 │   │   ├── postgres/            # numbered migrations, applied in order
 │   │   ├── sqlite/              # the same changes for SQLite
@@ -184,18 +184,18 @@ rollcall/
 │       │   ├── theme.ts         # the theme, light or dark, and workshop mode saved in the browser
 │       │   └── util/            # formatting, labels, slicer presets, OpenSpool NFC tags and other helpers (+ vitest tests)
 │       └── routes/              # dashboard (/), spools/[id], prints, prints/queue, models, stats, activity, labels, equipment, wall, shop (orders, customers, pricing, sales), settings, login, etsy (where Etsy sends you back); orders, customers and calculator only send old links on to the Shop
-├── helper-ui/                   # the Rollcall Helper's page: SvelteKit, with its own packages and lock file; the helper serves the built files
+├── connector-ui/                # the Rollcall Connector's page: SvelteKit, with its own packages and lock file; the Rollcall Connector serves the built files
 ├── Dockerfile                   # multi-stage: node build -> cargo build -> slim runtime
-├── Dockerfile.helper            # the Rollcall Helper's image: helper-ui build -> cargo build -p rollcall-helper -> slim runtime
+├── Dockerfile.connector         # the Rollcall Connector's image: connector-ui build -> cargo build -p rollcall-connector -> slim runtime
 ├── docker/rollcall.sh           # the image's `rollcall`: runs the server as PUID:PGID
-├── docker/helper/               # the helper's example compose.yml, and its README for Docker Hub
+├── docker/connector/            # the Rollcall Connector's example compose.yml, and its README for Docker Hub
 ├── docker-compose.yml           # postgres:18 (+ healthcheck, volume); app service under a "full" profile
 ├── .env.example
 ├── packaging/                   # native install: install.sh, systemd unit, FreeBSD rc.d script, settings file, `rollcall` command
 ├── scripts/seed-dev.sh          # sample data through the API
 ├── scripts/package-native.sh    # packs a native download (server + web interface + packaging/)
 ├── scripts/changelog.py         # checks the entries in changelog.d/, and moves them into CHANGELOG.md for a release
-├── scripts/versions.py          # checks that Rollcall, link, the helper and its page carry the same version
+├── scripts/versions.py          # checks that Rollcall, link, the Rollcall Connector and its page carry the same version
 ├── scripts/spoolz.py            # builds backend/data/spoolz.json, the empty spool weights by brand, from spoolz
 ├── changelog.d/                 # one file per change for the next release (see changelog.d/README.md)
 ├── docs/                        # these pages (also published as the docs site), and openapi.json, the API's description

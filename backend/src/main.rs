@@ -161,10 +161,10 @@ async fn run() -> anyhow::Result<()> {
     // Whatever was running in the background when Rollcall last stopped.
     rollcall::jobs::recover(&pool).await;
     let events = rollcall::events::Events::default();
-    // The connected helpers, which printer connections go through.
-    let helpers = rollcall::helpers::Tunnels::new();
+    // The connected connectors, which printer connections go through.
+    let connectors = rollcall::connectors::Tunnels::new();
     let printers =
-        rollcall::connect::Connections::new(pool.clone(), events.clone(), helpers.clone());
+        rollcall::connect::Connections::new(pool.clone(), events.clone(), connectors.clone());
     let notify = rollcall::notify::Notifier::new(pool.clone(), config.public_url.clone());
     notify.watch_printers(printers.clone());
     notify.start(&events);
@@ -207,7 +207,7 @@ async fn run() -> anyhow::Result<()> {
         setup_code,
         rates: rollcall::repo::rates::Fetcher::new(config.exchange_rates_url.clone()),
         discovery: Arc::new(rollcall::discover::Discovery::network()),
-        helpers,
+        connectors,
     };
     state.logging.spawn();
     state.printers.start_all().await;
@@ -259,7 +259,7 @@ async fn run() -> anyhow::Result<()> {
         state.events.clone(),
     );
     let events = state.events.clone();
-    let helpers = state.helpers.clone();
+    let connectors = state.connectors.clone();
     let web = match &config.static_dir {
         Some(dir) => Some(rollcall::web::WebApp::load(dir, &config.base_path)?),
         None => None,
@@ -286,9 +286,9 @@ async fn run() -> anyhow::Result<()> {
             // Ends the live update streams, which would keep the server up
             // for as long as a page is open, and stops the background jobs.
             events.close();
-            // The helpers are told Rollcall is stopping, so each connects
+            // The connectors are told Rollcall is stopping, so each connects
             // again when it is back instead of waiting to find out.
-            helpers.shut_down().await;
+            connectors.shut_down().await;
         }
     })
     .into_future();

@@ -74,12 +74,12 @@ pub const NOT_BACKED_UP: &[(&str, &str)] = &[
     ("printer_connections", "job_logged"),
     ("printer_connections", "job_started_at"),
     ("printer_connections", "job_trays"),
-    // A helper's pairing code, good for ten minutes. A helper that was
+    // A connector's pairing code, good for ten minutes. A connector that was
     // still waiting to be paired has nothing else, and a restore drops it.
     ("helpers", "code_hash"),
     ("helpers", "code_expires_at"),
-    // The keys of helpers that were removed. A restore keeps this table
-    // and drops any helper in the backup whose key is on it, so a backup
+    // The keys of connectors that were removed. A restore keeps this table
+    // and drops any connector in the backup whose key is on it, so a backup
     // made before a removal can't make a revoked key work again.
     ("removed_helper_keys", "*"),
 ];
@@ -127,7 +127,7 @@ pub const TABLES: &[Table] = &[
         ],
     },
     // Before `printer_connections`, which points at it. The key is kept as
-    // its SHA-256, like the tokens above, so a paired helper still connects
+    // its SHA-256, like the tokens above, so a paired connector still connects
     // after a restore.
     Table {
         name: "helpers",
@@ -812,7 +812,7 @@ pub const TABLES: &[Table] = &[
     // key, which stays out of backups like the AI key. The key a Bambu Lab
     // printer is held to is in: it's the hash of a public key, no secret,
     // and a restore that forgot it would trust whatever answers next. That
-    // it lost its helper is in too: a restore that forgot it would let the
+    // it lost its connector is in too: a restore that forgot it would let the
     // connection be turned on again as a direct one, unchosen. Whether it
     // was on before goes with that.
     Table {

@@ -1,6 +1,6 @@
 //! The codes a person types to prove they can read a log or a screen:
-//! Rollcall's first-account setup code and a helper's pairing code, and
-//! the helper's own setup code. Each is like `7KQ2-MX9P-4TRD`.
+//! Rollcall's first-account setup code and a connector's pairing code, and
+//! the connector's own setup code. Each is like `7KQ2-MX9P-4TRD`.
 
 use rand_core::{OsRng, RngCore};
 use sha2::{Digest, Sha256};

@@ -2457,7 +2457,7 @@ dependencies = [
  "regex",
  "reqwest",
  "ring",
- "rollcall-helper",
+ "rollcall-connector",
  "rollcall-link",
  "rten",
  "rust_decimal",
@@ -2488,7 +2488,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "rollcall-helper"
+name = "rollcall-connector"
 version = "0.9.3"
 dependencies = [
  "argon2",
@@ -2529,7 +2529,7 @@ dependencies = [
 name = "rollcall-connector-tray"
 version = "0.9.3"
 dependencies = [
- "rollcall-helper",
+ "rollcall-connector",
  "tokio",
  "tokio-util",
  "tracing",

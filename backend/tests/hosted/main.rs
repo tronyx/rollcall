@@ -281,11 +281,11 @@ async fn a_restore_cannot_turn_local_addresses_on_when_hosted() {
 }
 
 /// What a printer's connection says on a hosted Rollcall.
-const PRINTERS: &str = "On a hosted Rollcall, printers connect through a Rollcall helper on your \
-                        own network. Choose the helper in the printer's connection.";
+const PRINTERS: &str = "On a hosted Rollcall, printers connect through a Rollcall Connector on \
+                        your own network. Choose it in the printer's connection.";
 
-/// What a printer's card says while its helper isn't connected.
-const AWAY: &str = "The helper this printer connects through isn't connected. \
+/// What a printer's card says while its connector isn't connected.
+const AWAY: &str = "The Rollcall Connector this printer connects through isn't connected. \
                     Check that it's running on your network.";
 
 /// What looking for printers says on a hosted Rollcall.
@@ -340,9 +340,9 @@ async fn stored(pool: &Db, printer: uuid::Uuid) -> String {
 }
 
 /// A hosted Rollcall follows no printer itself: a connection that names no
-/// helper stays as it is saved, and waits.
+/// connector stays as it is saved, and waits.
 #[tokio::test]
-async fn hosted_printers_without_a_helper_stay_parked() {
+async fn hosted_printers_without_a_connector_stay_parked() {
     let pool = test_db().await;
     let state = state(pool.clone());
     let app = signed_in(state.clone()).await;
@@ -399,12 +399,12 @@ async fn hosted_printers_without_a_helper_stay_parked() {
     );
 }
 
-/// On a hosted Rollcall a connection is saved only with the helper it
+/// On a hosted Rollcall a connection is saved only with the connector it
 /// goes through: without one it is refused as before, whatever the
 /// address. With one, an admin and a member may save it, at an address on
-/// the helper's own network, which Rollcall doesn't check or connect to.
+/// the connector's own network, which Rollcall doesn't check or connect to.
 #[tokio::test]
-async fn saving_a_hosted_connection_needs_a_helper() {
+async fn saving_a_hosted_connection_needs_a_connector() {
     let pool = test_db().await;
     let st = state(pool.clone());
     let app = signed_in(st.clone()).await;
@@ -424,8 +424,8 @@ async fn saving_a_hosted_connection_needs_a_helper() {
     // A new one, at a public address or a local one, on or off.
     let new = new_printer(&app, "Voron").await;
     for body in [
-        json!({ "helper_id": null, "kind": "moonraker", "host": "93.184.216.34", "enabled": true }),
-        json!({ "helper_id": null, "kind": "moonraker", "host": "192.168.1.9", "enabled": false }),
+        json!({ "connector_id": null, "kind": "moonraker", "host": "93.184.216.34", "enabled": true }),
+        json!({ "connector_id": null, "kind": "moonraker", "host": "192.168.1.9", "enabled": false }),
     ] {
         let (status, answer) = save(new, body).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
@@ -455,9 +455,9 @@ async fn saving_a_hosted_connection_needs_a_helper() {
     assert!(before.contains(PIN) && before.contains(SEEN), "{before}");
     assert!(before.contains("spool_id"), "{before}");
     for body in [
-        json!({ "helper_id": null, "kind": "bambu", "host": "93.184.216.34", "serial": "01P00B",
+        json!({ "connector_id": null, "kind": "bambu", "host": "93.184.216.34", "serial": "01P00B",
                 "secret": "87654321", "enabled": true }),
-        json!({ "helper_id": null, "kind": "moonraker", "host": "192.168.1.50", "enabled": false }),
+        json!({ "connector_id": null, "kind": "moonraker", "host": "192.168.1.50", "enabled": false }),
     ] {
         let (status, answer) = save(old, body).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
@@ -484,16 +484,16 @@ async fn saving_a_hosted_connection_needs_a_helper() {
     assert_eq!(list[0]["certificate"], PIN, "{list}");
     assert_eq!(list[0]["new_certificate"], SEEN, "{list}");
     assert_eq!(list[0]["slots"].as_array().unwrap().len(), 1, "{list}");
-    assert_eq!(list[0]["helper"], Value::Null, "{list}");
+    assert_eq!(list[0]["connector"], Value::Null, "{list}");
 
-    // Through a helper it is saved: at a local address, which is the
-    // helper's to reach, and with its certificate kept, as the printer is
+    // Through a connector it is saved: at a local address, which is the
+    // connector's to reach, and with its certificate kept, as the printer is
     // the same one. Its access code was saved for a direct connection, so
     // it is entered again.
-    let (helper, _, _) = workshop(&st, &app).await;
+    let (connector, _, _) = workshop(&st, &app).await;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let mut through = json!({ "kind": "bambu", "host": "192.168.1.50", "serial": "01S00A",
-                              "helper_id": helper, "enabled": true });
+                              "connector_id": connector, "enabled": true });
     let (status, answer) = save(old, through.clone()).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
     assert_eq!(
@@ -504,17 +504,17 @@ async fn saving_a_hosted_connection_needs_a_helper() {
     through["secret"] = json!("12345678");
     let (status, answer) = save(old, through).await;
     assert_eq!(status, StatusCode::OK, "{answer}");
-    assert_eq!(answer["helper"]["id"], json!(helper.to_string()));
-    assert_eq!(answer["helper"]["name"], "Workshop");
+    assert_eq!(answer["connector"]["id"], json!(connector.to_string()));
+    assert_eq!(answer["connector"]["name"], "Workshop");
     assert_eq!(answer["certificate"], PIN, "{answer}");
     assert_eq!(answer["live"]["message"], AWAY, "{answer}");
-    // A helper that isn't there is no helper.
-    let mut gone = json!({ "helper_id": null, "kind": "moonraker", "host": "192.168.1.9" });
-    gone["helper_id"] = json!(uuid::Uuid::new_v4());
+    // A connector that isn't there is no connector.
+    let mut gone = json!({ "connector_id": null, "kind": "moonraker", "host": "192.168.1.9" });
+    gone["connector_id"] = json!(uuid::Uuid::new_v4());
     let (status, answer) = save(new, gone).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
 
-    // The certificate it was refused for can be trusted now: the helper
+    // The certificate it was refused for can be trusted now: the connector
     // is how this Rollcall sees the printer.
     let (status, answer) = call(
         &app,
@@ -527,20 +527,20 @@ async fn saving_a_hosted_connection_needs_a_helper() {
     assert_eq!(answer["certificate"], SEEN, "{answer}");
 
     // A member too, on a hosted Rollcall, whatever the switch holds; and a
-    // name that is this machine's is as good as any: the helper looks it up.
+    // name that is this machine's is as good as any: the connector looks it up.
     for on in [false, true] {
         store_switch(&pool, on).await;
         let (mel, _) = as_user_in(st.clone(), &format!("mel{on}")).await;
         let printer = new_printer(&mel, "Voron").await;
         let host = listener.local_addr().unwrap().to_string();
-        let body = json!({ "kind": "moonraker", "host": host, "helper_id": helper });
+        let body = json!({ "kind": "moonraker", "host": host, "connector_id": connector });
         let uri = format!("/printers/{printer}/connection");
         let (status, answer) = call(&mel, Method::PUT, &uri, Some(body.clone())).await;
         assert_eq!(status, StatusCode::OK, "{answer}");
         assert_eq!(answer["live"]["message"], AWAY, "{answer}");
-        // Without the helper, no.
+        // Without the connector, no.
         let mut direct = body;
-        direct["helper_id"] = Value::Null;
+        direct["connector_id"] = Value::Null;
         let (status, answer) = call(&mel, Method::PUT, &uri, Some(direct)).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
         assert_eq!(answer["error"]["message"], PRINTERS);
@@ -551,7 +551,7 @@ async fn saving_a_hosted_connection_needs_a_helper() {
         )
         .await
         .unwrap();
-        let body = json!({ "kind": "moonraker", "host": "192.168.1.9", "helper_id": helper });
+        let body = json!({ "kind": "moonraker", "host": "192.168.1.9", "connector_id": connector });
         let (status, answer) = call(&mel, Method::PUT, &uri, Some(body)).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
     }
@@ -622,11 +622,11 @@ async fn nothing_looks_for_printers_when_hosted() {
     assert!(answered.found.is_empty() && answered.notes.is_empty());
 }
 
-/// On a hosted Rollcall a helper is the way to a printer for members too,
+/// On a hosted Rollcall a connector is the way to a printer for members too,
 /// with the local network switch stored on or off: they are shown the
-/// helpers. A view-only account still isn't, and only an admin adds one.
+/// connectors. A view-only account still isn't, and only an admin adds one.
 #[tokio::test]
-async fn members_see_the_helpers_when_hosted() {
+async fn members_see_the_connectors_when_hosted() {
     let pool = test_db().await;
     let st = state(pool.clone());
     let admin = signed_in(st.clone()).await;
@@ -645,7 +645,7 @@ async fn members_see_the_helpers_when_hosted() {
     let (status, made) = call(
         &admin,
         Method::POST,
-        "/helpers",
+        "/connectors",
         Some(json!({ "name": "Workshop" })),
     )
     .await;
@@ -654,17 +654,17 @@ async fn members_see_the_helpers_when_hosted() {
     for on in [false, true] {
         store_switch(&pool, on).await;
         for app in [&admin, &member] {
-            let (status, list) = call(app, Method::GET, "/helpers", None).await;
+            let (status, list) = call(app, Method::GET, "/connectors", None).await;
             assert_eq!(status, StatusCode::OK, "switch {on}: {list}");
             assert_eq!(list[0]["id"], made["id"], "{list}");
         }
-        let (status, body) = call(&viewer, Method::GET, "/helpers", None).await;
+        let (status, body) = call(&viewer, Method::GET, "/connectors", None).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "switch {on}: {body}");
         for app in [&member, &viewer] {
             let (status, body) = call(
                 app,
                 Method::POST,
-                "/helpers",
+                "/connectors",
                 Some(json!({ "name": "Mine" })),
             )
             .await;
@@ -1446,12 +1446,12 @@ async fn no_reach_goes_past_public_when_hosted() {
     assert!(nothing_came(&listener).await, "something connected");
 }
 
-/// A helper is how a hosted Rollcall gets to a printer on a local network
-/// address: the helper connects, on its own network, and Rollcall itself
-/// still connects to no such address. Without the helper nothing does.
+/// A connector is how a hosted Rollcall gets to a printer on a local network
+/// address: the connector connects, on its own network, and Rollcall itself
+/// still connects to no such address. Without the connector nothing does.
 #[tokio::test]
-async fn a_helper_reaches_a_local_address_when_hosted() {
-    use common::fake_helper::{Allow, fake_helper};
+async fn a_connector_reaches_a_local_address_when_hosted() {
+    use common::fake_connector::{Allow, fake_connector};
     use rollcall::connect::dial::{Dial, DialError};
     use std::net::SocketAddr;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -1459,11 +1459,11 @@ async fn a_helper_reaches_a_local_address_when_hosted() {
     let pool = test_db().await;
     let st = state(pool.clone());
     let admin = signed_in(st.clone()).await;
-    // A paired helper, and the tunnel on a real port.
+    // A paired connector, and the tunnel on a real port.
     let (status, made) = call(
         &admin,
         Method::POST,
-        "/helpers",
+        "/connectors",
         Some(json!({ "name": "Workshop" })),
     )
     .await;
@@ -1472,7 +1472,7 @@ async fn a_helper_reaches_a_local_address_when_hosted() {
     let body = json!({"code": made["code"], "platform": "linux-x86_64", "version": "0.1.0"});
     let mut pair = Request::builder()
         .method(Method::POST)
-        .uri("/helper/pair")
+        .uri("/connector/pair")
         .header("content-type", "application/json")
         .body(Body::from(body.to_string()))
         .unwrap();
@@ -1486,7 +1486,7 @@ async fn a_helper_reaches_a_local_address_when_hosted() {
     let key = paired["key"].as_str().unwrap();
     let tunnel = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!(
-        "ws://127.0.0.1:{}/helper/tunnel",
+        "ws://127.0.0.1:{}/connector/tunnel",
         tunnel.local_addr().unwrap().port()
     );
     let router = routes::api(st.clone());
@@ -1499,7 +1499,7 @@ async fn a_helper_reaches_a_local_address_when_hosted() {
         .unwrap();
     });
 
-    // A printer on the helper's network.
+    // A printer on the connector's network.
     let printer = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = printer.local_addr().unwrap().port();
     let met = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -1512,13 +1512,13 @@ async fn a_helper_reaches_a_local_address_when_hosted() {
     });
     let met = || met.load(std::sync::atomic::Ordering::SeqCst);
 
-    let through = Dial::Helper {
+    let through = Dial::Connector {
         id,
-        registry: st.helpers.clone(),
+        registry: st.connectors.clone(),
     };
-    // No helper connected: nothing, and nothing directly either.
+    // No connector connected: nothing, and nothing directly either.
     let away = through.tcp("127.0.0.1", port).await.err().unwrap();
-    assert!(matches!(away, DialError::HelperAway), "{away:?}");
+    assert!(matches!(away, DialError::ConnectorAway), "{away:?}");
     for reach in [Reach::Anywhere, Reach::Network, Reach::Public] {
         match Dial::from(reach).tcp("127.0.0.1", port).await {
             Err(DialError::Io(e)) => assert!(e.to_string().contains(HOSTED), "{reach:?}: {e}"),
@@ -1527,36 +1527,42 @@ async fn a_helper_reaches_a_local_address_when_hosted() {
     }
     assert_eq!(met(), 0);
 
-    let helper = fake_helper(&url, key, Allow::hosts(&[("127.0.0.1", &[port])])).await;
-    until("the helper's list", || async {
-        st.helpers.lists().first().is_some_and(|l| !l.2.is_empty())
+    let connector = fake_connector(&url, key, Allow::hosts(&[("127.0.0.1", &[port])])).await;
+    until("the Rollcall Connector's list", || async {
+        st.connectors
+            .lists()
+            .first()
+            .is_some_and(|l| !l.2.is_empty())
     })
     .await;
     let mut io = through.tcp("127.0.0.1", port).await.unwrap();
     let mut hi = [0u8; 2];
     io.read_exact(&mut hi).await.unwrap();
     assert_eq!(&hi, b"hi");
-    assert_eq!(helper.asked(), [("127.0.0.1".to_string(), port)]);
-    // Only what is on the helper's list, on a hosted Rollcall too.
+    assert_eq!(connector.asked(), [("127.0.0.1".to_string(), port)]);
+    // Only what is on the connector's list, on a hosted Rollcall too.
     let unlisted = through.tcp("localhost", port).await.err().unwrap();
     assert!(matches!(unlisted, DialError::Refused(_)), "{unlisted:?}");
-    assert_eq!(helper.asked().len(), 1);
+    assert_eq!(connector.asked().len(), 1);
 
-    helper.stop().await;
-    until("the helper gone", || async { !st.helpers.connected(id) }).await;
+    connector.stop().await;
+    until("the Rollcall Connector gone", || async {
+        !st.connectors.connected(id)
+    })
+    .await;
     let away = through.tcp("127.0.0.1", port).await.err().unwrap();
-    assert!(matches!(away, DialError::HelperAway), "{away:?}");
-    assert_eq!(met(), 1, "only the helper connected, once");
+    assert!(matches!(away, DialError::ConnectorAway), "{away:?}");
+    assert_eq!(met(), 1, "only the Rollcall Connector connected, once");
 }
 
-/// A paired helper called Workshop (its id and key), and the address of
+/// A paired connector called Workshop (its id and key), and the address of
 /// the tunnel on a real port.
 async fn workshop(st: &AppState, admin: &Router) -> (uuid::Uuid, String, String) {
     use std::net::SocketAddr;
     let (status, made) = call(
         admin,
         Method::POST,
-        "/helpers",
+        "/connectors",
         Some(json!({ "name": "Workshop" })),
     )
     .await;
@@ -1565,7 +1571,7 @@ async fn workshop(st: &AppState, admin: &Router) -> (uuid::Uuid, String, String)
     let body = json!({"code": made["code"], "platform": "linux-x86_64", "version": "0.1.0"});
     let mut pair = Request::builder()
         .method(Method::POST)
-        .uri("/helper/pair")
+        .uri("/connector/pair")
         .header("content-type", "application/json")
         .body(Body::from(body.to_string()))
         .unwrap();
@@ -1579,7 +1585,7 @@ async fn workshop(st: &AppState, admin: &Router) -> (uuid::Uuid, String, String)
     let key = paired["key"].as_str().unwrap().to_string();
     let tunnel = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!(
-        "ws://127.0.0.1:{}/helper/tunnel",
+        "ws://127.0.0.1:{}/connector/tunnel",
         tunnel.local_addr().unwrap().port()
     );
     let router = routes::api(st.clone());
@@ -1635,20 +1641,20 @@ async fn online(st: &AppState, printer: uuid::Uuid) {
     panic!("the printer never came online: {live:?}");
 }
 
-/// On a hosted Rollcall a printer is followed through its helper, all of
+/// On a hosted Rollcall a printer is followed through its connector, all of
 /// it: a Bambu Lab printer's state over MQTT and its print file over FTPS,
 /// data connections too, and a Klipper printer's HTTP API. Rollcall itself
-/// connects to neither: every connection is one the helper opened.
+/// connects to neither: every connection is one the connector opened.
 #[tokio::test]
-async fn a_printer_follows_through_a_helper_when_hosted() {
-    use common::fake_helper::{Allow, Network, entry, fake_helper_on, hello};
+async fn a_printer_follows_through_a_connector_when_hosted() {
+    use common::fake_connector::{Allow, Network, entry, fake_connector_on, hello};
     use rollcall::connect::bambu::{FTPS_PORT, MQTT_PORT};
     use std::collections::HashMap;
 
     let pool = test_db().await;
     let st = state(pool.clone());
     let admin = signed_in(st.clone()).await;
-    let (helper_id, key, url) = workshop(&st, &admin).await;
+    let (connector_id, key, url) = workshop(&st, &admin).await;
 
     let mut files = HashMap::new();
     files.insert(
@@ -1659,7 +1665,7 @@ async fn a_printer_follows_through_a_helper_when_hosted() {
     let moonraker = fake_moonraker().await;
     // The address the Klipper printer is saved at is one this machine
     // answers on: were Rollcall to connect itself, it would be seen here.
-    // On the helper's network the printers are somewhere else.
+    // On the connector's network the printers are somewhere else.
     let direct = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let saved_port = direct.local_addr().unwrap().port();
     // The same for the Bambu Lab printer's own port, where it is free.
@@ -1680,9 +1686,12 @@ async fn a_printer_follows_through_a_helper_when_hosted() {
             entry("moonraker", "127.0.0.1", &[saved_port]),
         ],
     };
-    let helper = fake_helper_on(&url, &key, allow, hello("0.0.1"), network).await;
-    until("the helper's list", || async {
-        st.helpers.lists().first().is_some_and(|l| l.2.len() == 2)
+    let connector = fake_connector_on(&url, &key, allow, hello("0.0.1"), network).await;
+    until("the Rollcall Connector's list", || async {
+        st.connectors
+            .lists()
+            .first()
+            .is_some_and(|l| l.2.len() == 2)
     })
     .await;
 
@@ -1692,18 +1701,18 @@ async fn a_printer_follows_through_a_helper_when_hosted() {
         (
             x1c,
             json!({ "kind": "bambu", "host": "127.0.0.1", "serial": "01S00A",
-                    "secret": "12345678", "helper_id": helper_id }),
+                    "secret": "12345678", "connector_id": connector_id }),
         ),
         (
             voron,
             json!({ "kind": "moonraker", "host": format!("127.0.0.1:{saved_port}"),
-                    "helper_id": helper_id }),
+                    "connector_id": connector_id }),
         ),
     ] {
         let uri = format!("/printers/{printer}/connection");
         let (status, answer) = call(&admin, Method::PUT, &uri, Some(body)).await;
         assert_eq!(status, StatusCode::OK, "{answer}");
-        assert_eq!(answer["helper"]["name"], "Workshop", "{answer}");
+        assert_eq!(answer["connector"]["name"], "Workshop", "{answer}");
     }
     online(&st, voron).await;
     online(&st, x1c).await;
@@ -1733,13 +1742,13 @@ async fn a_printer_follows_through_a_helper_when_hosted() {
     let print = &list[0];
     assert_eq!(print["name"], "Benchy", "{list}");
     assert_eq!(print["slots"][0]["grams"].as_f64(), Some(12.5), "{print}");
-    // Its key was learned, through the helper.
+    // Its key was learned, through the connector.
     let pin = rollcall::repo::connections::cert_pin(&pool, x1c).await;
     assert_eq!(pin.unwrap(), Some(sim.pin.clone()));
 
-    // The helper opened all of it: MQTT, the FTPS login, data connections
+    // The connector opened all of it: MQTT, the FTPS login, data connections
     // on ports the printer chose, and the Klipper printer's port.
-    let asked = helper.asked();
+    let asked = connector.asked();
     assert!(
         asked.iter().all(|(host, _)| host == "127.0.0.1"),
         "{asked:?}"
@@ -1766,11 +1775,11 @@ async fn a_printer_follows_through_a_helper_when_hosted() {
     }
 }
 
-/// A printer that goes through a helper is followed on a hosted Rollcall,
-/// so its owner is told when it is out of reach: here, because its helper
-/// isn't connected. One with no helper beside it still isn't.
+/// A printer that goes through a connector is followed on a hosted Rollcall,
+/// so its owner is told when it is out of reach: here, because its connector
+/// isn't connected. One with no connector beside it still isn't.
 #[tokio::test]
-async fn a_hosted_helper_printer_going_offline_is_told() {
+async fn a_hosted_connector_printer_going_offline_is_told() {
     let pool = test_db().await;
     let st = state(pool.clone());
     st.notify.watch_printers(st.printers.clone());
@@ -1827,7 +1836,7 @@ async fn a_hosted_helper_printer_going_offline_is_told() {
         }
     };
 
-    // One with no helper: left offline, and nobody is told.
+    // One with no connector: left offline, and nobody is told.
     let alone = new_printer(&app, "X1C").await;
     stored_connection(&pool, alone, "bambu", "93.184.216.34").await;
     st.printers.reload(alone).await;
@@ -1837,14 +1846,14 @@ async fn a_hosted_helper_printer_going_offline_is_told() {
     // Nor does it count as a printer whose state changed.
     assert!(st.notify.printers_changed().await.is_empty());
 
-    // One through a helper that isn't connected: away, and told.
-    let (helper, _, _) = workshop(&st, &app).await;
+    // One through a connector that isn't connected: away, and told.
+    let (connector, _, _) = workshop(&st, &app).await;
     let through = new_printer(&app, "Voron").await;
     let (status, answer) = call(
         &app,
         Method::PUT,
         &format!("/printers/{through}/connection"),
-        Some(json!({ "kind": "moonraker", "host": "192.168.1.9", "helper_id": helper })),
+        Some(json!({ "kind": "moonraker", "host": "192.168.1.9", "connector_id": connector })),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{answer}");
@@ -1862,18 +1871,18 @@ async fn a_hosted_helper_printer_going_offline_is_told() {
     assert!(sent().await, "nothing was sent");
 }
 
-/// Removing a helper turns its printers off where they stand: its tunnel
-/// closes at once, their connections are off and name no helper, and
-/// nothing connects to them. They stay so until someone chooses a helper.
+/// Removing a connector turns its printers off where they stand: its tunnel
+/// closes at once, their connections are off and name no connector, and
+/// nothing connects to them. They stay so until someone chooses a connector.
 #[tokio::test]
-async fn removing_a_helper_parks_its_printers_without_dialling() {
-    use common::fake_helper::{Allow, Network, entry, fake_helper_on, hello};
+async fn removing_a_connector_parks_its_printers_without_dialling() {
+    use common::fake_connector::{Allow, Network, entry, fake_connector_on, hello};
     use std::collections::HashMap;
 
     let pool = test_db().await;
     let st = state(pool.clone());
     let admin = signed_in(st.clone()).await;
-    let (helper_id, key, url) = workshop(&st, &admin).await;
+    let (connector_id, key, url) = workshop(&st, &admin).await;
 
     // Two printers, saved at addresses of this machine where a connection
     // from Rollcall itself would be seen.
@@ -1893,10 +1902,10 @@ async fn removing_a_helper_parks_its_printers_without_dialling() {
         ports,
         ..Default::default()
     };
-    let helper = fake_helper_on(&url, &key, allow, hello("0.0.1"), network).await;
+    let connector = fake_connector_on(&url, &key, allow, hello("0.0.1"), network).await;
     for (printer, _, port) in &printers {
         let body = json!({ "kind": "moonraker", "host": format!("127.0.0.1:{port}"),
-                           "helper_id": helper_id });
+                           "connector_id": connector_id });
         let uri = format!("/printers/{printer}/connection");
         let (status, answer) = call(&admin, Method::PUT, &uri, Some(body)).await;
         assert_eq!(status, StatusCode::OK, "{answer}");
@@ -1909,7 +1918,7 @@ async fn removing_a_helper_parks_its_printers_without_dialling() {
     let (status, removed) = call(
         &admin,
         Method::DELETE,
-        &format!("/helpers/{helper_id}"),
+        &format!("/connectors/{connector_id}"),
         None,
     )
     .await;
@@ -1919,47 +1928,47 @@ async fn removing_a_helper_parks_its_printers_without_dialling() {
         2,
         "{removed}"
     );
-    let (_, closed) = helper.closed().await;
+    let (_, closed) = connector.closed().await;
     assert!(
         removed_at.elapsed() < std::time::Duration::from_secs(1),
         "the tunnel took {:?} to close",
         removed_at.elapsed()
     );
     assert_eq!(closed.map(|c| c.0), Some(1008));
-    assert!(!st.helpers.connected(helper_id));
+    assert!(!st.connectors.connected(connector_id));
 
     for (printer, direct, port) in &printers {
         let c = rollcall::repo::connections::get(&pool, *printer)
             .await
             .unwrap()
             .unwrap();
-        assert_eq!((c.enabled, c.helper_id), (false, None), "{c:?}");
-        assert!(c.helper_removed, "{c:?}");
+        assert_eq!((c.enabled, c.connector_id), (false, None), "{c:?}");
+        assert!(c.connector_removed, "{c:?}");
         let live = st.printers.live(*printer).await;
         assert_eq!(live.state, rollcall::models::LinkState::Off, "{live:?}");
         assert!(nothing_came(direct).await, "something connected");
 
-        // Turning it on again takes a helper: the one that is gone is
+        // Turning it on again takes a connector: the one that is gone is
         // none, and without one a hosted Rollcall saves nothing.
         let uri = format!("/printers/{printer}/connection");
         let host = format!("127.0.0.1:{port}");
         for (body, text) in [
             (
-                json!({ "kind": "moonraker", "host": host, "helper_id": helper_id }),
+                json!({ "kind": "moonraker", "host": host, "connector_id": connector_id }),
                 None,
             ),
             (
-                json!({ "helper_id": null, "kind": "moonraker", "host": host,
+                json!({ "connector_id": null, "kind": "moonraker", "host": host,
                         "enabled": false }),
                 Some(PRINTERS),
             ),
             // Directly is no way to a printer here, said or not.
             (
-                json!({ "helper_id": null, "direct": true, "kind": "moonraker", "host": host }),
+                json!({ "connector_id": null, "direct": true, "kind": "moonraker", "host": host }),
                 Some(PRINTERS),
             ),
             (
-                json!({ "helper_id": null, "kind": "moonraker", "host": host }),
+                json!({ "connector_id": null, "kind": "moonraker", "host": host }),
                 Some(PRINTERS),
             ),
         ] {
@@ -1973,20 +1982,20 @@ async fn removing_a_helper_parks_its_printers_without_dialling() {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!((c.enabled, c.helper_id), (false, None), "{c:?}");
-        assert!(c.helper_removed, "{c:?}");
+        assert_eq!((c.enabled, c.connector_id), (false, None), "{c:?}");
+        assert!(c.connector_removed, "{c:?}");
         assert!(nothing_came(direct).await, "something connected");
     }
 }
 
-/// On a hosted Rollcall, Find printers shows what the helpers have on
+/// On a hosted Rollcall, Find printers shows what the connectors have on
 /// their lists and nothing else: Rollcall itself still looks nowhere, and
 /// scans nothing. Members are shown them too, whatever the switch for
-/// local network addresses was left at. Without a helper there is nothing
+/// local network addresses was left at. Without a connector there is nothing
 /// to find, as before.
 #[tokio::test]
-async fn hosted_find_printers_shows_only_helpers() {
-    use common::fake_helper::{Allow, entry, fake_helper};
+async fn hosted_find_printers_shows_only_connectors() {
+    use common::fake_connector::{Allow, entry, fake_connector};
     use rollcall::tunnel::frame::ListEntry;
 
     let pool = test_db().await;
@@ -2018,15 +2027,15 @@ async fn hosted_find_printers_shows_only_helpers() {
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
 
-    // No helper: nothing to find, for anyone.
+    // No connector: nothing to find, for anyone.
     for app in [&admin, &sam] {
         let (status, body) = call(app, Method::GET, "/printer-discovery", None).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
         assert_eq!(body["error"]["message"], NO_DISCOVERY);
     }
 
-    // A helper that is paired and away: nothing found, and why.
-    let (helper_id, key, url) = workshop(&st, &admin).await;
+    // A connector that is paired and away: nothing found, and why.
+    let (connector_id, key, url) = workshop(&st, &admin).await;
     for app in [&admin, &sam] {
         let (status, body) = call(app, Method::GET, "/printer-discovery", None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
@@ -2035,16 +2044,16 @@ async fn hosted_find_printers_shows_only_helpers() {
             json!({
                 "printers": [],
                 "notes": ["Workshop isn't connected, so its printers aren't listed. \
-                           Start the helper on your network."],
+                           Start the Rollcall Connector on your network."],
             })
         );
     }
 
-    // Connected, with nothing on its list yet, as a helper is right after
+    // Connected, with nothing on its list yet, as a connector is right after
     // it was paired: nothing found, and what to do about it.
-    let helper = fake_helper(&url, &key, Allow::default()).await;
+    let connector = fake_connector(&url, &key, Allow::default()).await;
     for _ in 0..400 {
-        if st.helpers.lists().len() == 1 {
+        if st.connectors.lists().len() == 1 {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(25)).await;
@@ -2057,13 +2066,13 @@ async fn hosted_find_printers_shows_only_helpers() {
             json!({
                 "printers": [],
                 "notes": ["Workshop has no printers on its list. Add your printers on the \
-                           helper's own page."],
+                           Rollcall Connector's own page."],
             })
         );
     }
-    helper.stop().await;
+    connector.stop().await;
     for _ in 0..400 {
-        if st.helpers.lists().is_empty() {
+        if st.connectors.lists().is_empty() {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(25)).await;
@@ -2082,21 +2091,26 @@ async fn hosted_find_printers_shows_only_helpers() {
             },
         ],
     };
-    let _helper = fake_helper(&url, &key, allow).await;
+    let _connector = fake_connector(&url, &key, allow).await;
     for _ in 0..400 {
-        if st.helpers.lists().first().is_some_and(|l| l.2.len() == 2) {
+        if st
+            .connectors
+            .lists()
+            .first()
+            .is_some_and(|l| l.2.len() == 2)
+        {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(25)).await;
     }
-    let through = json!({ "id": helper_id, "name": "Workshop" });
+    let through = json!({ "id": connector_id, "name": "Workshop" });
     let expected = json!({
         "printers": [
             { "kind": "moonraker", "host": "192.168.1.9", "name": "Voron", "serial": null,
-              "model": null, "set_up": false, "helper": through },
+              "model": null, "set_up": false, "connector": through },
             { "kind": "bambu", "host": "192.168.1.50", "name": null,
               "serial": "01P00A123456789", "model": "C11", "set_up": false,
-              "helper": through },
+              "connector": through },
         ],
         "notes": [],
     });

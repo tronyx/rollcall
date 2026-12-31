@@ -411,12 +411,12 @@ impl Notifier {
         };
         let mut rows = connections::list(&self.pool, owner).await?;
         // A hosted Rollcall follows no printer itself, only through a
-        // helper: one it left offline for having none isn't away, and its
+        // connector: one it left offline for having none isn't away, and its
         // owner couldn't do anything about being told. What was told of it
         // before (a restore) is cleared, as nothing here keeps it. A
-        // printer that goes through a helper is followed, and told of.
+        // printer that goes through a connector is followed, and told of.
         if crate::net::hosted() {
-            rows.retain(|r| r.helper_id.is_some());
+            rows.retain(|r| r.connector_id.is_some());
         }
         if rows.is_empty() {
             return Ok(());

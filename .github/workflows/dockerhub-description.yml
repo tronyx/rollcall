@@ -1,7 +1,7 @@
 name: Docker Hub description
 
 # Publishes the README as the image's description on Docker Hub whenever a
-# release changes it, and docker/helper/README.md as the Rollcall Helper's.
+# release changes it, and docker/connector/README.md as the Rollcall Connector's.
 # Docker Hub shows one description for every tag, so it follows main, which
 # "latest" is built from. Relative links (docs/...) are made absolute, to
 # main's files on GitHub, since they'd be broken on Docker Hub otherwise.
@@ -16,7 +16,7 @@ on:
     branches: [main]
     paths:
       - README.md
-      - docker/helper/README.md
+      - docker/connector/README.md
       - .github/workflows/dockerhub-description.yml
   workflow_dispatch:
 
@@ -36,9 +36,9 @@ jobs:
           - repository: tronyx/rollcall
             readme: README.md
             short: Self-hosted 3D printer filament inventory, with a product-link parser.
-          - repository: tronyx/rollcall-helper
-            readme: docker/helper/README.md
-            short: Rollcall Helper reaches the 3D printers on your own network for Rollcall.
+          - repository: tronyx/rollcall-connector
+            readme: docker/connector/README.md
+            short: Rollcall Connector reaches the 3D printers on your own network for Rollcall.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

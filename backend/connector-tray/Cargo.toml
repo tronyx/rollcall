@@ -19,7 +19,7 @@ path = "src/main.rs"
 # What doesn't touch Windows itself is built and tested on every system, so
 # that the workspace's checks cover it. The app is for Windows only.
 [dependencies]
-rollcall-helper = { path = "../helper" }
+rollcall-connector = { path = "../connector" }
 
 [target.'cfg(windows)'.dependencies]
 tokio = { version = "1", features = ["rt", "net", "time", "sync"] }

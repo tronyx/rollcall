@@ -17,7 +17,7 @@
 	import type {
 		ConnectionKind,
 		FoundPrinter,
-		Helper,
+		Connector,
 		PrintSlot,
 		Printer,
 		PrinterConnection,
@@ -72,72 +72,72 @@
 		}
 	}
 
-	/** The form's way to the printer when it is Rollcall itself; a helper's id is the other kind. */
+	/** The form's way to the printer when it is Rollcall itself; a connector's id is the other kind. */
 	const DIRECT = 'direct';
-	/** No way chosen yet: a printer whose helper was removed, or several helpers on a hosted Rollcall. */
+	/** No way chosen yet: a printer whose connector was removed, or several connectors on a hosted Rollcall. */
 	const UNCHOSEN = '';
 
 	/**
-	 * The helpers a printer can connect through, as the server lists them
+	 * The connectors a printer can connect through, as the server lists them
 	 * for this account: null until it has said, none for an account that
 	 * isn't shown them. One that isn't paired yet connects nothing.
 	 */
-	let helpers = $state<Helper[] | null>(null);
-	async function loadHelpers() {
-		// A view-only account connects no printer, through a helper or not.
+	let connectors = $state<Connector[] | null>(null);
+	async function loadConnectors() {
+		// A view-only account connects no printer, through a connector or not.
 		if (viewOnly()) {
-			helpers = [];
+			connectors = [];
 			return;
 		}
 		try {
-			const list = await api.helpers();
-			helpers = Array.isArray(list) ? list.filter((h) => h.paired) : [];
+			const list = await api.connectors();
+			connectors = Array.isArray(list) ? list.filter((h) => h.paired) : [];
 		} catch (err) {
-			// Refused: this account may not use helpers (any more). Anything
+			// Refused: this account may not use connectors (any more). Anything
 			// else leaves what was known.
-			if (err instanceof ApiError && err.status === 403) helpers = [];
-			else helpers ??= [];
+			if (err instanceof ApiError && err.status === 403) connectors = [];
+			else connectors ??= [];
 		}
 	}
 	onMount(() => {
-		// A hosted Rollcall offers a connection only when there is a helper
+		// A hosted Rollcall offers a connection only when there is a connector
 		// to go through, so there it is asked at once. Elsewhere the form
-		// asks when it opens: a printer's card by itself needs no helpers.
-		if (hosting.hosted) void loadHelpers();
-		// A helper that was added, paired, renamed or removed, or that came or went.
-		return onLiveChange(['helpers'], () => {
-			if (helpers !== null) void loadHelpers();
+		// asks when it opens: a printer's card by itself needs no connectors.
+		if (hosting.hosted) void loadConnectors();
+		// A connector that was added, paired, renamed or removed, or that came or went.
+		return onLiveChange(['connectors'], () => {
+			if (connectors !== null) void loadConnectors();
 		});
 	});
 	/**
-	 * The helpers to choose from. The one the connection has is among them
-	 * also for an account that is no longer shown the helpers: it can keep
-	 * that helper, to turn the connection off.
+	 * The connectors to choose from. The one the connection has is among them
+	 * also for an account that is no longer shown the connectors: it can keep
+	 * that connector, to turn the connection off.
 	 */
-	const helperChoices = $derived.by(() => {
-		const list = (helpers ?? []).map((h) => ({
+	const connectorChoices = $derived.by(() => {
+		const list = (connectors ?? []).map((h) => ({
 			id: h.id,
 			label: h.connected ? h.name : `${h.name} (not connected)`
 		}));
-		const own = connection?.helper;
+		const own = connection?.connector;
 		if (own && !list.some((h) => h.id === own.id)) list.push({ id: own.id, label: own.name });
 		return list;
 	});
 	/**
-	 * The helper this connection went through was removed, and nobody has
+	 * The connector this connection went through was removed, and nobody has
 	 * said since how the printer is reached. The form asks, with nothing
 	 * chosen, and the server turns the connection on only once it is said.
 	 */
-	const lostHelper = $derived(!!connection?.helper_removed);
-	/** A hosted Rollcall connects to no printer itself: with no helper there is no way to one. */
-	const noWay = $derived(hosting.hosted && helperChoices.length === 0);
-	/** There is something to choose: a helper to go through, or a way to say anew. */
-	const choosesWay = $derived(helperChoices.length > 0 || lostHelper);
+	const lostConnector = $derived(!!connection?.connector_removed);
+	/** A hosted Rollcall connects to no printer itself: with no connector there is no way to one. */
+	const noWay = $derived(hosting.hosted && connectorChoices.length === 0);
+	/** There is something to choose: a connector to go through, or a way to say anew. */
+	const choosesWay = $derived(connectorChoices.length > 0 || lostConnector);
 	/**
 	 * Whether Rollcall follows this printer: not on a hosted Rollcall unless
-	 * the connection goes through a helper.
+	 * the connection goes through a connector.
 	 */
-	const followed = $derived(!hosting.hosted || !!connection?.helper);
+	const followed = $derived(!hosting.hosted || !!connection?.connector);
 
 	let editing = $state(false);
 	let form = $state({
@@ -147,23 +147,23 @@
 		username: '',
 		secret: '',
 		enabled: true,
-		/** [`DIRECT`], a helper's id, or [`UNCHOSEN`]. */
+		/** [`DIRECT`], a connector's id, or [`UNCHOSEN`]. */
 		way: DIRECT
 	});
-	/** The connection goes through a helper: its printer is one on that helper's list. */
+	/** The connection goes through a connector: its printer is one on that connector's list. */
 	const through = $derived(form.way !== DIRECT && form.way !== UNCHOSEN);
 	let formEl = $state<HTMLFormElement>();
-	/** In an address field that isn't typed in: the helper's list has the address. */
+	/** In an address field that isn't typed in: the connector's list has the address. */
 	const FROM_LIST = 'Choose it with Find printers';
 	/**
 	 * Fills the form from a printer that was found; its secret is still yours
-	 * to type. One from a helper's list goes through that helper, and one
+	 * to type. One from a connector's list goes through that connector, and one
 	 * Rollcall found itself is reached directly.
 	 */
 	async function useFound(p: FoundPrinter) {
 		// The way first: choosing it may put back what the form had for it,
 		// which this printer then takes the place of.
-		if (p.helper) chooseWay(p.helper.id);
+		if (p.connector) chooseWay(p.connector.id);
 		else if (!hosting.hosted) chooseWay(DIRECT);
 		form.kind = p.kind;
 		form.host = p.host;
@@ -181,22 +181,22 @@
 	}
 	/**
 	 * The printer the form had for the other kind of way, while this edit
-	 * lasts: what was typed for a direct connection, and what a helper is to
+	 * lasts: what was typed for a direct connection, and what a connector is to
 	 * reach. Each is put back when its kind of way is chosen again.
 	 */
 	let directPrinter: Named | null = null;
-	let helperPrinter: Named | null = null;
+	let connectorPrinter: Named | null = null;
 	/**
 	 * Chooses how the printer is reached. An address that came from a
-	 * helper's list, or was saved for a helper to reach, is one on that
-	 * helper's network: it is never carried into a direct connection. Typed
+	 * connector's list, or was saved for a connector to reach, is one on that
+	 * connector's network: it is never carried into a direct connection. Typed
 	 * there, it is an address like any other, which the server checks. Nor
-	 * does a typed address stay in the field under a helper, where it can't
-	 * be changed and may not be on the helper's list.
+	 * does a typed address stay in the field under a connector, where it can't
+	 * be changed and may not be on the connector's list.
 	 *
 	 * Neither is thrown away: the arrow keys pass through Directly on the
-	 * way from one helper to another, and that must not cost the address.
-	 * Between helpers, and from nothing chosen to a helper, it stays.
+	 * way from one connector to another, and that must not cost the address.
+	 * Between connectors, and from nothing chosen to a connector, it stays.
 	 *
 	 * The kind and the serial number are the printer's, so they come back
 	 * with its address. A secret typed meanwhile was for the printer at the
@@ -208,8 +208,8 @@
 		const direct = way === DIRECT;
 		if (direct !== wasDirect) {
 			const leaving: Named = { host: form.host, kind: form.kind, serial: form.serial };
-			const back = direct ? directPrinter : helperPrinter;
-			if (direct) helperPrinter = leaving;
+			const back = direct ? directPrinter : connectorPrinter;
+			if (direct) connectorPrinter = leaving;
 			else directPrinter = leaving;
 			if (back?.host.trim()) {
 				form.host = back.host;
@@ -224,19 +224,20 @@
 	}
 	/** The way the form opens with. */
 	function firstWay(): string {
-		if (connection?.helper) return connection.helper.id;
-		if (lostHelper) return UNCHOSEN;
+		if (connection?.connector) return connection.connector.id;
+		if (lostConnector) return UNCHOSEN;
 		if (!hosting.hosted) return DIRECT;
-		// On a hosted Rollcall a new printer goes through the helper, when there is only the one.
-		return !connection && helperChoices.length === 1 ? helperChoices[0].id : UNCHOSEN;
+		// On a hosted Rollcall a new printer goes through the connector, when there is only the one.
+		return !connection && connectorChoices.length === 1 ? connectorChoices[0].id : UNCHOSEN;
 	}
 	/**
-	 * The side the connection is on stays as it was saved: a helper's network,
-	 * or Rollcall's own. Another helper is the same side. A connection whose
-	 * helper was removed was a helper's, and still is while nothing is chosen.
+	 * The side the connection is on stays as it was saved: a connector's network,
+	 * or Rollcall's own. Another connector is the same side. A connection whose
+	 * connector was removed was a connector's, and still is while nothing is chosen.
 	 */
 	const sameSide = $derived(
-		(!!connection?.helper || lostHelper) === (through || (lostHelper && form.way === UNCHOSEN))
+		(!!connection?.connector || lostConnector) ===
+			(through || (lostConnector && form.way === UNCHOSEN))
 	);
 	/**
 	 * A secret saved for the kind of printer picked now, at the address it was
@@ -251,7 +252,7 @@
 			connection.host.trim().toLowerCase() === form.host.trim().toLowerCase()
 	);
 	/**
-	 * The saved secret is forgotten because the way crosses between a helper
+	 * The saved secret is forgotten because the way crosses between a connector
 	 * and Directly: the form says why it asks again, until one is typed.
 	 */
 	const forgetsSecret = $derived(!!connection?.has_secret && !sameSide && !form.secret.trim());
@@ -273,16 +274,16 @@
 			// changes nothing must send what is stored.
 			username: connection?.kind === 'prusalink' ? (connection.username ?? '') : 'maker',
 			secret: '',
-			// A printer that lost its helper was turned off by that: if it was
+			// A printer that lost its connector was turned off by that: if it was
 			// on before, choosing how it is reached is what turns it on again.
 			// One its owner had turned off stays off. Nothing is sent before a
 			// way is chosen.
-			enabled: lostHelper ? !!connection?.enabled_before_removal : (connection?.enabled ?? true),
+			enabled: lostConnector ? !!connection?.enabled_before_removal : (connection?.enabled ?? true),
 			way: firstWay()
 		};
 		directPrinter = null;
-		helperPrinter = null;
-		if (!hosting.hosted) void loadHelpers();
+		connectorPrinter = null;
+		if (!hosting.hosted) void loadConnectors();
 		editing = true;
 		error = null;
 		opened = $state.snapshot(form);
@@ -296,9 +297,9 @@
 			formEl?.querySelector<HTMLInputElement>('[data-way]')?.focus();
 			return;
 		}
-		// An address a helper reaches isn't typed, so the field can't ask for it itself.
+		// An address a connector reaches isn't typed, so the field can't ask for it itself.
 		if (through && !form.host.trim()) {
-			error = "Choose the printer from the helper's list: press Find printers.";
+			error = "Choose the printer from the Rollcall Connector's list: press Find printers.";
 			return;
 		}
 		busy = true;
@@ -312,9 +313,9 @@
 				secret: form.secret.trim() || null,
 				enabled: form.enabled,
 				// The way the printer is reached is said with every save. Directly
-				// is said in so many words: for a printer whose helper was removed,
-				// no helper alone is what it was left with, not a choice.
-				helper_id: through ? form.way : null,
+				// is said in so many words: for a printer whose connector was removed,
+				// no connector alone is what it was left with, not a choice.
+				connector_id: through ? form.way : null,
 				direct: form.way === DIRECT
 			});
 			editing = false;
@@ -536,11 +537,11 @@
 	</button>
 {/snippet}
 
-<!-- On a hosted Rollcall with no helper: how printers connect there, and where a helper is added. -->
-{#snippet hostedWithoutHelper(tone: string)}
+<!-- On a hosted Rollcall with no connector: how printers connect there, and where a connector is added. -->
+{#snippet hostedWithoutConnector(tone: string)}
 	<p class="text-sm {tone}">
 		<span>{HOSTED_PRINTERS}</span>
-		An admin adds a helper in
+		An admin adds a Rollcall Connector in
 		<a href={resolve('/settings') + '#spoolman'} class="link-action">
 			Settings › Apps and printers
 		</a>.
@@ -568,11 +569,11 @@
 {/snippet}
 
 {#if editing && noWay}
-	<!-- A hosted Rollcall connects to no printer itself: without a helper
+	<!-- A hosted Rollcall connects to no printer itself: without a connector
 	     there is nothing to fill in, and a connection saved before can only
 	     be removed. -->
 	<div class="grid gap-3 py-2">
-		{@render hostedWithoutHelper('text-slate-600 dark:text-slate-300')}
+		{@render hostedWithoutConnector('text-slate-600 dark:text-slate-300')}
 		<div class="flex flex-wrap items-center justify-end gap-2">
 			{@render removeAndCancel()}
 		</div>
@@ -581,9 +582,9 @@
 	<form bind:this={formEl} onsubmit={save} class="grid gap-3 py-2 sm:grid-cols-3">
 		{#if choosesWay}
 			<div class="sm:col-span-3">
-				{#if lostHelper}
+				{#if lostConnector}
 					<p class="mb-2 text-sm text-slate-600 dark:text-slate-300">
-						The helper this printer connected through was removed.
+						The Rollcall Connector this printer connected through was removed.
 						<strong id="{uid}-way-question" class="font-semibold">
 							How should Rollcall reach this printer?
 						</strong>
@@ -597,18 +598,19 @@
 					class="mt-1 flex flex-wrap gap-2"
 					role="radiogroup"
 					aria-labelledby="{uid}-way"
-					aria-describedby={lostHelper ? `${uid}-way-question` : undefined}
+					aria-describedby={lostConnector ? `${uid}-way-question` : undefined}
 				>
 					<!-- A hosted Rollcall connects to no printer itself. -->
 					{#if !hosting.hosted}{@render wayChoice(DIRECT, 'Directly')}{/if}
-					{#each helperChoices as h (h.id)}
+					{#each connectorChoices as h (h.id)}
 						{@render wayChoice(h.id, h.label)}
 					{/each}
 				</div>
 				{#if through}
 					<p id="{uid}-from-list" class="mt-2 text-xs text-slate-500 dark:text-slate-400">
-						The helper connects to the printer on its own network, so the kind of printer and its
-						address come from the helper’s list. Choose the printer with Find printers.
+						The Rollcall Connector connects to the printer on its own network, so the kind of
+						printer and its address come from the Rollcall Connector’s list. Choose the printer with
+						Find printers.
 					</p>
 				{/if}
 			</div>
@@ -645,7 +647,7 @@
 				</strong>
 				and <strong>access code</strong> under the network (WLAN) settings, and its
 				<strong>serial number</strong> under the device settings. The printer must be on the same
-				network as {through ? 'the helper' : 'Rollcall'}.
+				network as {through ? 'the Rollcall Connector' : 'Rollcall'}.
 			</p>
 			<div>
 				<span class="flex items-center gap-1">
@@ -830,8 +832,8 @@
 		{/if}
 		{#if forgetsSecret}
 			<p id="{uid}-secret-again" class="text-xs text-slate-500 sm:col-span-3 dark:text-slate-400">
-				Moving between a helper and Directly forgets the saved one, because the same address can be
-				another device on the other network.
+				Moving between a Rollcall Connector and Directly forgets the saved one, because the same
+				address can be another device on the other network.
 				<!-- Moonraker's API key is optional. -->
 				{form.kind === 'moonraker' ? 'Enter it again if the printer needs one.' : 'Enter it again.'}
 			</p>
@@ -850,16 +852,16 @@
 			</button>
 		</div>
 	</form>
-{:else if !connection && hosting.hosted && helpers === null}
-	<!-- Whether there is a helper to connect through isn't known yet. -->
+{:else if !connection && hosting.hosted && connectors === null}
+	<!-- Whether there is a connector to connect through isn't known yet. -->
 	{@render whatsLoaded()}
 {:else if !connection && noWay}
-	<div class="mb-2">{@render hostedWithoutHelper('text-slate-500 dark:text-slate-400')}</div>
+	<div class="mb-2">{@render hostedWithoutConnector('text-slate-500 dark:text-slate-400')}</div>
 	{@render whatsLoaded()}
 {:else if !connection}
 	<p class="mb-2 text-sm text-slate-500 dark:text-slate-400">
 		Connect a Bambu Lab, Klipper, Prusa or OctoPrint printer and Rollcall follows it {hosting.hosted
-			? 'through a helper on your network'
+			? 'through a Rollcall Connector on your network'
 			: 'over your network'}: each print it finishes, or stops partway, is logged from the spools in
 		its slots. Bambu Lab printers mostly don't share a print's grams, so set up the slicer script
 		for them too.
@@ -872,14 +874,14 @@
 			<span class="size-2.5 shrink-0 rounded-full {status.dot}" aria-hidden="true"></span>
 			{status.text}
 			<span class="text-xs text-slate-500 dark:text-slate-400">
-				· {connection.host}{connection.helper ? ` · through ${connection.helper.name}` : ''}
+				· {connection.host}{connection.connector ? ` · through ${connection.connector.name}` : ''}
 			</span>
 		</p>
 	{/if}
-	{#if lostHelper}
+	{#if lostConnector}
 		<p class="mt-1 text-sm text-amber-700 dark:text-amber-400">
-			The helper this printer connected through was removed. Edit the connection to choose how
-			Rollcall reaches the printer.
+			The Rollcall Connector this printer connected through was removed. Edit the connection to
+			choose how Rollcall reaches the printer.
 		</p>
 	{/if}
 	{#if connection.live.message && !(newCertificate && connection.live.message.startsWith(CERTIFICATE_CHANGED))}
@@ -972,7 +974,7 @@
 		back to the slicer preset, or waits under Needs a spool on the prints page.
 	</p>
 	{#if trays.length === 0}
-		<!-- A hosted Rollcall doesn't connect to it without a helper: the message above says so. -->
+		<!-- A hosted Rollcall doesn't connect to it without a connector: the message above says so. -->
 		{#if followed}
 			<p class="text-sm text-slate-500 dark:text-slate-400">
 				{connection.live.state === 'online'

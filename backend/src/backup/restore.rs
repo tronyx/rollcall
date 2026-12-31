@@ -177,18 +177,18 @@ pub async fn restore_opts(
     // The restored humidity readings aren't thinned as far as this
     // server's were: the next clean-up goes through all of them.
     crate::repo::retention::forget_thinning(&mut tx).await?;
-    // A helper that was waiting to be paired came back without its code,
+    // A connector that was waiting to be paired came back without its code,
     // which a backup doesn't hold, so it could never be paired: it goes.
     // (Not in `write_plan` either, for the same reason as the shelves.)
-    crate::repo::helpers::sweep_unpaired_in(&mut tx, crate::db::now()).await?;
-    // A helper removed since the backup was made comes back with its key,
+    crate::repo::connectors::sweep_unpaired_in(&mut tx, crate::db::now()).await?;
+    // A connector removed since the backup was made comes back with its key,
     // which was revoked, perhaps because it leaked. The keys of removed
-    // helpers are remembered apart from the backup, which a restore leaves
-    // as they are: each such helper is removed again, and is paired anew.
+    // connectors are remembered apart from the backup, which a restore leaves
+    // as they are: each such connector is removed again, and is paired anew.
     // (The tunnels are all closed once this is saved.)
-    let dropped = crate::repo::helpers::drop_removed_in(&mut tx).await?;
+    let dropped = crate::repo::connectors::drop_removed_in(&mut tx).await?;
     if dropped > 0 {
-        tracing::info!("restore: left out {dropped} helpers that were removed");
+        tracing::info!("restore: left out {dropped} Rollcall Connectors that were removed");
     }
 
     // The photo files go in before the commit, so the rows never name a file

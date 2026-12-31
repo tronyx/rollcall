@@ -27,7 +27,7 @@ async fn bambu_printer(app: &Router) -> Uuid {
     put(
         app,
         id,
-        json!({"helper_id": null, "kind": "bambu", "host": HOST, "serial": "01S00A",
+        json!({"connector_id": null, "kind": "bambu", "host": HOST, "serial": "01S00A",
                "secret": "12345678", "enabled": false}),
     )
     .await;
@@ -181,7 +181,7 @@ async fn only_a_bambu_connection_learns_or_notes_a_key() {
     put(
         &app,
         printer,
-        json!({"helper_id": null, "kind": "moonraker", "host": HOST, "enabled": false}),
+        json!({"connector_id": null, "kind": "moonraker", "host": HOST, "enabled": false}),
     )
     .await;
     assert!(
@@ -260,7 +260,7 @@ async fn saving_a_new_access_code_keeps_the_pin() {
     put(
         &app,
         printer,
-        json!({"helper_id": null, "kind": "bambu", "host": format!(" {HOST} "), "serial": " 01S00A ",
+        json!({"connector_id": null, "kind": "bambu", "host": format!(" {HOST} "), "serial": " 01S00A ",
                "secret": "87654321", "enabled": false}),
     )
     .await;
@@ -269,7 +269,7 @@ async fn saving_a_new_access_code_keeps_the_pin() {
     put(
         &app,
         printer,
-        json!({"helper_id": null, "kind": "bambu", "host": HOST, "serial": "01S00A", "enabled": false}),
+        json!({"connector_id": null, "kind": "bambu", "host": HOST, "serial": "01S00A", "enabled": false}),
     )
     .await;
     assert_eq!(keys(&pool, printer).await, (some(A), some(B)));
@@ -291,7 +291,7 @@ async fn saving_the_address_in_another_case_keeps_the_pin() {
     put(
         &app,
         printer,
-        json!({"helper_id": null, "kind": "bambu", "host": "Printer.local", "serial": "01S00A",
+        json!({"connector_id": null, "kind": "bambu", "host": "Printer.local", "serial": "01S00A",
                "secret": "12345678", "enabled": false}),
     )
     .await;
@@ -308,7 +308,7 @@ async fn saving_the_address_in_another_case_keeps_the_pin() {
     put(
         &app,
         printer,
-        json!({"helper_id": null, "kind": "bambu", "host": "printer.local", "serial": "01S00A", "enabled": false}),
+        json!({"connector_id": null, "kind": "bambu", "host": "printer.local", "serial": "01S00A", "enabled": false}),
     )
     .await;
     assert_eq!(keys(&pool, printer).await, (some(A), some(B)));
@@ -324,7 +324,7 @@ async fn saving_the_serial_in_another_case_clears_the_pin() {
     put(
         &app,
         printer,
-        json!({"helper_id": null, "kind": "bambu", "host": HOST, "serial": "01s00a", "enabled": false}),
+        json!({"connector_id": null, "kind": "bambu", "host": HOST, "serial": "01s00a", "enabled": false}),
     )
     .await;
     assert_eq!(keys(&pool, printer).await, (None, None));
@@ -338,7 +338,7 @@ async fn saving_a_new_address_clears_the_pin() {
     put(
         &app,
         printer,
-        json!({"helper_id": null, "kind": "bambu", "host": "192.168.1.51", "serial": "01S00A",
+        json!({"connector_id": null, "kind": "bambu", "host": "192.168.1.51", "serial": "01S00A",
                "secret": "12345678", "enabled": false}),
     )
     .await;
@@ -353,7 +353,7 @@ async fn saving_a_new_serial_clears_the_pin() {
     put(
         &app,
         printer,
-        json!({"helper_id": null, "kind": "bambu", "host": HOST, "serial": "01S00B", "enabled": false}),
+        json!({"connector_id": null, "kind": "bambu", "host": HOST, "serial": "01S00B", "enabled": false}),
     )
     .await;
     assert_eq!(keys(&pool, printer).await, (None, None));
@@ -367,7 +367,7 @@ async fn saving_another_kind_clears_the_pin() {
     put(
         &app,
         printer,
-        json!({"helper_id": null, "kind": "moonraker", "host": HOST, "enabled": false}),
+        json!({"connector_id": null, "kind": "moonraker", "host": HOST, "enabled": false}),
     )
     .await;
     assert_eq!(keys(&pool, printer).await, (None, None));
@@ -425,7 +425,7 @@ async fn local_printer(app: &Router) -> Uuid {
     put(
         app,
         id,
-        json!({"helper_id": null, "kind": "bambu", "host": LOCAL, "serial": "01S00A",
+        json!({"connector_id": null, "kind": "bambu", "host": LOCAL, "serial": "01S00A",
                "secret": "12345678", "enabled": false}),
     )
     .await;
@@ -735,7 +735,7 @@ async fn the_connection_shows_its_certificates() {
     put(
         &app,
         klipper,
-        json!({"helper_id": null, "kind": "moonraker", "host": "192.168.1.60", "enabled": false}),
+        json!({"connector_id": null, "kind": "moonraker", "host": "192.168.1.60", "enabled": false}),
     )
     .await;
     // Keys on a row that isn't Bambu's can't come from Rollcall; put there
@@ -933,7 +933,7 @@ async fn only_a_bambu_connection_trusts_a_key() {
     put(
         &app,
         printer,
-        json!({"helper_id": null, "kind": "moonraker", "host": HOST, "enabled": false}),
+        json!({"connector_id": null, "kind": "moonraker", "host": HOST, "enabled": false}),
     )
     .await;
     pool.run(

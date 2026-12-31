@@ -1,0 +1,3 @@
+### Added
+
+- **Rollcall Connectors**: Rollcall now takes a Rollcall Connector's connection. A paired Rollcall Connector connects out to Rollcall with its key and keeps that connection open, and Settings › Apps and printers shows which Rollcall Connectors are connected right now, as it changes. Rollcall checks every 20 seconds that a Rollcall Connector is still there and takes one it hasn't heard from for a minute as gone. Removing a Rollcall Connector closes its connection at once, and restoring a backup closes them all: a Rollcall Connector the backup has connects again by itself. The Rollcall Connector program itself, and connecting printers through it, come later.

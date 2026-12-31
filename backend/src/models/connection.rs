@@ -154,11 +154,11 @@ pub struct Live {
     pub last_seen_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
-/// The helper a printer's connection goes through.
+/// The Rollcall Connector a printer's connection goes through.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
-pub struct ConnectionHelper {
+pub struct ConnectionConnector {
     pub id: Uuid,
-    /// The helper's name in Rollcall.
+    /// The Rollcall Connector's name in Rollcall.
     pub name: String,
 }
 
@@ -167,20 +167,20 @@ pub struct ConnectionHelper {
 pub struct PrinterConnection {
     pub printer_id: Uuid,
     pub kind: ConnectionKind,
-    /// The printer's address. With a `helper`, it is an address on the
-    /// helper's network, as the helper's list has it.
+    /// The printer's address. With a `connector`, it is an address on the
+    /// Rollcall Connector's network, as its list has it.
     pub host: String,
-    /// The helper the connection goes through: the helper connects to the
-    /// printer, on its own network. None: Rollcall connects to the printer
+    /// The Rollcall Connector the connection goes through, which connects to
+    /// the printer on its own network. None: Rollcall connects to the printer
     /// itself.
-    pub helper: Option<ConnectionHelper>,
-    /// The helper this connection went through was removed, and nobody has
-    /// chosen since how the printer is reached now. The connection is off,
-    /// and a save turns it on again only when it names a helper or says
-    /// `direct: true`.
-    pub helper_removed: bool,
-    /// While its helper was removed: whether the connection was on before.
-    /// The form uses it to tick Connected.
+    pub connector: Option<ConnectionConnector>,
+    /// The Rollcall Connector this connection went through was removed, and
+    /// nobody has chosen since how the printer is reached now. The connection is
+    /// off, and a save turns it on again only when it names a Rollcall Connector
+    /// or says `direct: true`.
+    pub connector_removed: bool,
+    /// While its Rollcall Connector was removed: whether the connection was on
+    /// before. The form uses it to tick Connected.
     pub enabled_before_removal: bool,
     pub serial: Option<String>,
     pub username: Option<String>,
@@ -212,33 +212,34 @@ pub struct TrustCertificate {
 #[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct SaveConnection {
     pub kind: ConnectionKind,
-    /// The printer's address. With a `helper_id`, an address on the
-    /// helper's network, as the helper's list has it: Rollcall doesn't
+    /// The printer's address. With a `connector_id`, an address on the
+    /// Rollcall Connector's network, as its list has it: Rollcall doesn't
     /// check it against where this account may connect, and never connects
     /// to it itself.
     pub host: String,
-    /// How the printer is reached, which every save says: the helper to
-    /// connect through (`GET /api/helpers`), or `null` for Rollcall to
-    /// connect to the printer itself, also when the connection went
-    /// through a helper before. A save that leaves it out is refused, so
-    /// that one written before there were helpers can't take a helper
-    /// away without meaning to.
+    /// How the printer is reached, which every save says: the Rollcall Connector
+    /// to connect through (`GET /api/connectors`), or `null` for Rollcall to
+    /// connect to the printer itself, also when the connection went through a
+    /// Rollcall Connector before. A save that leaves it out is refused, so that
+    /// one written before there were Rollcall Connectors can't take one away
+    /// without meaning to.
     #[serde(default, deserialize_with = "said")]
     #[schema(value_type = Option<Uuid>, required = true)]
-    pub helper_id: Option<Option<Uuid>>,
-    /// True, with `helper_id: null`: Rollcall connecting to the printer
-    /// itself is what was chosen. Needed only to turn on a connection
-    /// whose helper was removed (`helper_removed`), where `helper_id: null`
-    /// alone would be what the connection was left with, not a choice.
-    /// Anywhere else it changes nothing. Refused together with a helper.
+    pub connector_id: Option<Option<Uuid>>,
+    /// True, with `connector_id: null`: Rollcall connecting to the printer
+    /// itself is what was chosen. Needed only to turn on a connection whose
+    /// Rollcall Connector was removed (`connector_removed`), where
+    /// `connector_id: null` alone would be what the connection was left with,
+    /// not a choice. Anywhere else it changes nothing. Refused together with a
+    /// Rollcall Connector.
     #[serde(default)]
     pub direct: bool,
     pub serial: Option<String>,
     pub username: Option<String>,
-    /// The access code, password or API key. Leave it out to keep the one
-    /// saved before. That one is kept only while the kind and the address
-    /// stay the same and the connection stays with a helper, or stays
-    /// without one.
+    /// The access code, password or API key. Leave it out to keep the one saved
+    /// before. That one is kept only while the kind and the address stay the
+    /// same and the connection stays with a Rollcall Connector, or stays without
+    /// one.
     pub secret: Option<String>,
     #[serde(default = "yes")]
     pub enabled: bool,

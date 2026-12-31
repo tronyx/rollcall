@@ -54,12 +54,12 @@ fn reason(host: &str, e: &io::Error) -> String {
     if tls::is_cert_changed(e) {
         return CERT_CHANGED.into();
     }
-    // The helper it connects through is away, or wouldn't connect. A
-    // printer the helper couldn't reach may be one that refuses with LAN
-    // mode off, as below: the helper doesn't say which.
+    // The connector it connects through is away, or wouldn't connect. A
+    // printer the connector couldn't reach may be one that refuses with LAN
+    // mode off, as below: the connector doesn't say which.
     if let Some(text) = dial::shown(e) {
         return match text {
-            super::HELPER_UNREACHABLE => super::HELPER_UNREACHABLE_BAMBU,
+            super::CONNECTOR_UNREACHABLE => super::CONNECTOR_UNREACHABLE_BAMBU,
             text => text,
         }
         .into();

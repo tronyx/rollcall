@@ -307,8 +307,8 @@
 					{#await import('#lib/components/SpoolmanSettings.svelte') then { default: SpoolmanSettings }}<SpoolmanSettings
 						/>{:catch}<LoadFailed inline />{/await}
 				</section>
-				<!-- Its own card, which it leaves out for an account that may not use helpers. -->
-				{#await import('#lib/components/HelperSettings.svelte') then { default: HelperSettings }}<HelperSettings
+				<!-- Its own card, which it leaves out for an account that may not use connectors. -->
+				{#await import('#lib/components/ConnectorSettings.svelte') then { default: ConnectorSettings }}<ConnectorSettings
 					/>{:catch}<section class="card mt-4"><LoadFailed inline /></section>{/await}
 			{:else if active === 'custom-fields'}
 				<section class="card">

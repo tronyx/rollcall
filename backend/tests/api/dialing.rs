@@ -1,12 +1,12 @@
-//! Printer connections opened through a helper: a Bambu Lab printer's MQTT
+//! Printer connections opened through a connector: a Bambu Lab printer's MQTT
 //! and FTPS, Moonraker's WebSocket, and the HTTP APIs of Moonraker,
 //! OctoPrint and PrusaLink.
 
 use super::printers::{sim_moonraker, sim_moonraker_ws, sim_octoprint, sim_prusalink};
 use super::tunnel::setup;
 use super::*;
-use common::fake_helper::{
-    Allow, FakeHelper, Network, closed_port, entry, fake_helper, fake_helper_on, hello,
+use common::fake_connector::{
+    Allow, FakeConnector, Network, closed_port, entry, fake_connector, fake_connector_on, hello,
 };
 use rollcall::connect::{bambu, dial::Dial, http, moonraker, octoprint, prusalink};
 use rollcall::models::{LinkState, Live};
@@ -18,37 +18,41 @@ use std::time::Duration;
 use tokio::sync::RwLock;
 use uuid::Uuid;
 
-/// What a printer's card says while its helper isn't connected.
-const AWAY: &str = "The helper this printer connects through isn't connected. \
+/// What a printer's card says while its connector isn't connected.
+const AWAY: &str = "The Rollcall Connector this printer connects through isn't connected. \
                     Check that it's running on your network.";
-/// What it says when the helper wouldn't open the connection.
-const REFUSED: &str = "The helper refused to connect to this printer. Add the printer to the \
-                       helper's list on the helper's page.";
+/// What it says when the connector wouldn't open the connection.
+const REFUSED: &str = "The Rollcall Connector refused to connect to this printer. Add the \
+                       printer to its list, on the Rollcall Connector's page.";
 
-/// What it says when the helper reached for the printer and got no answer.
-const UNREACHABLE: &str = "The helper couldn't reach this printer. Check that the printer is on \
-                           and that its address on the helper's list is right.";
+/// What it says when the connector reached for the printer and got no answer.
+const UNREACHABLE: &str = "The Rollcall Connector couldn't reach this printer. Check that the \
+                           printer is on and that its address on the Rollcall Connector's list \
+                           is right.";
 /// The same for a Bambu Lab printer, which refuses with LAN mode off.
-const UNREACHABLE_BAMBU: &str = "The helper couldn't reach this printer. Check that the printer \
-                                 is on, that LAN mode (or Developer Mode) is on, and that its \
-                                 address on the helper's list is right.";
-/// What it says when the helper has as many connections open as it may.
-const FULL: &str = "The helper has too many printer connections open. Connect some of its \
-                    printers through another helper.";
-/// What it says when the helper didn't connect for a reason of its own.
-const FAILED: &str = "The helper couldn't open a connection to this printer. Rollcall keeps \
-                      trying.";
+const UNREACHABLE_BAMBU: &str = "The Rollcall Connector couldn't reach this printer. Check that \
+                                 the printer is on, that LAN mode (or Developer Mode) is on, \
+                                 and that its address on the Rollcall Connector's list is right.";
+/// What it says when the connector has as many connections open as it may.
+const FULL: &str = "The Rollcall Connector has too many printer connections open. Connect some \
+                    of its printers through another Rollcall Connector.";
+/// What it says when the connector didn't connect for a reason of its own.
+const FAILED: &str = "The Rollcall Connector couldn't open a connection to this printer. \
+                      Rollcall keeps trying.";
 /// What it says when the printer's key isn't the pinned one.
 const CERT_CHANGED: &str = "The printer's certificate has changed. If the printer was reset or \
                             its mainboard replaced, trust the new certificate in its connection \
                             settings. If not, something on your network may be pretending to be \
                             the printer.";
 
-/// Waits until Rollcall has the connected helper's list, of `n` printers.
+/// Waits until Rollcall has the connected connector's list, of `n` printers.
 /// Generously: a busy runner can take a while to get the frames across.
 async fn listed(st: &AppState, n: usize) {
-    until("the helper's list", || async {
-        st.helpers.lists().first().is_some_and(|l| l.2.len() == n)
+    until("the Rollcall Connector's list", || async {
+        st.connectors
+            .lists()
+            .first()
+            .is_some_and(|l| l.2.len() == n)
     })
     .await;
 }
@@ -77,20 +81,20 @@ async fn printer(admin: &Router, name: &str, mut connection: Value) -> Uuid {
     id.parse().unwrap()
 }
 
-fn through(st: &AppState, helper: Uuid) -> Dial {
-    Dial::Helper {
-        id: helper,
-        registry: st.helpers.clone(),
+fn through(st: &AppState, connector: Uuid) -> Dial {
+    Dial::Connector {
+        id: connector,
+        registry: st.connectors.clone(),
     }
 }
 
-/// A simulated Bambu Lab printer at `host`, followed through `helper`.
+/// A simulated Bambu Lab printer at `host`, followed through `connector`.
 fn follow_bambu(
     st: &AppState,
     (printer_id, owner): (Uuid, Uuid),
     host: &str,
     sim: &sim_bambu::Printer,
-    helper: Uuid,
+    connector: Uuid,
 ) -> (tokio::task::JoinHandle<()>, Arc<RwLock<Live>>) {
     let live = Arc::new(RwLock::new(Live::default()));
     let target = bambu::Target {
@@ -99,7 +103,7 @@ fn follow_bambu(
         access_code: "12345678".into(),
         mqtt_port: sim.mqtt_port,
         ftps_port: sim.ftps_port,
-        dial: through(st, helper),
+        dial: through(st, connector),
     };
     let task = tokio::spawn(rollcall::connect::follow_bambu(
         st.pool.clone(),
@@ -129,17 +133,17 @@ async fn offline(live: &Arc<RwLock<Live>>) -> String {
 }
 
 async fn bambu_printer(admin: &Router, host: &str) -> Uuid {
-    let connection = json!({"helper_id": null, "kind": "bambu", "host": host, "serial": "01S00A", "secret": "12345678"});
+    let connection = json!({"connector_id": null, "kind": "bambu", "host": host, "serial": "01S00A", "secret": "12345678"});
     printer(admin, "X1C", connection).await
 }
 
-/// A Bambu Lab printer on the helper's network, under a name only that
+/// A Bambu Lab printer on the connector's network, under a name only that
 /// network knows: its state comes over MQTT and its print file over FTPS,
-/// data connections and all, through the helper. Its key is pinned as on a
+/// data connections and all, through the connector. Its key is pinned as on a
 /// direct connection.
 #[tokio::test]
-async fn bambu_follows_through_a_helper() {
-    let (st, admin, helper_id, key, url) = setup().await;
+async fn bambu_follows_through_a_connector() {
+    let (st, admin, connector_id, key, url) = setup().await;
     let owner = owner(&st).await;
     let printer_id = bambu_printer(&admin, "x1c.lan").await;
     let mut files = HashMap::new();
@@ -149,7 +153,7 @@ async fn bambu_follows_through_a_helper() {
     );
     let sim = sim_bambu::start("01S00A", "12345678", files).await;
 
-    // Rollcall can't look `x1c.lan` up; the helper's network can.
+    // Rollcall can't look `x1c.lan` up; the connector's network can.
     let network = Network {
         ftps: sim.ftps_port,
         names: HashMap::from([("x1c.lan".to_string(), "127.0.0.1".to_string())]),
@@ -158,10 +162,10 @@ async fn bambu_follows_through_a_helper() {
     let allow = Allow {
         entries: vec![entry("bambu", "x1c.lan", &[sim.mqtt_port, sim.ftps_port])],
     };
-    let helper = fake_helper_on(&url, &key, allow, hello("0.0.1"), network).await;
+    let connector = fake_connector_on(&url, &key, allow, hello("0.0.1"), network).await;
     listed(&st, 1).await;
 
-    let (task, live) = follow_bambu(&st, (printer_id, owner), "x1c.lan", &sim, helper_id);
+    let (task, live) = follow_bambu(&st, (printer_id, owner), "x1c.lan", &sim, connector_id);
     let send = |v: Value| sim.reports.send(v).unwrap();
     send(
         json!({"print": {"command": "push_status", "gcode_state": "IDLE", "mc_percent": 0,
@@ -196,9 +200,9 @@ async fn bambu_follows_through_a_helper() {
     let pin = rollcall::repo::connections::cert_pin(&st.pool, printer_id).await;
     assert_eq!(pin.unwrap(), Some(sim.pin.clone()));
 
-    // All of it went through the helper, by the name on its list: MQTT,
+    // All of it went through the connector, by the name on its list: MQTT,
     // the FTPS login, and data connections on ports the printer chose.
-    let asked = helper.asked();
+    let asked = connector.asked();
     assert!(asked.iter().all(|(host, _)| host == "x1c.lan"), "{asked:?}");
     let ports: Vec<u16> = asked.iter().map(|(_, port)| *port).collect();
     assert!(ports.contains(&sim.mqtt_port), "{asked:?}");
@@ -213,24 +217,24 @@ async fn bambu_follows_through_a_helper() {
     task.abort();
 }
 
-/// Moonraker through a helper, all of it: the one-time token is asked for
+/// Moonraker through a connector, all of it: the one-time token is asked for
 /// over HTTP, and Rollcall names itself and subscribes on a socket, each on
-/// a connection the helper opened to a name only its network knows.
+/// a connection the connector opened to a name only its network knows.
 #[tokio::test]
-async fn moonraker_ws_follows_through_a_helper() {
-    let (st, admin, helper_id, key, url) = setup().await;
+async fn moonraker_ws_follows_through_a_connector() {
+    let (st, admin, connector_id, key, url) = setup().await;
     let owner = owner(&st).await;
-    let connection = json!({"helper_id": null, "kind": "moonraker", "host": "voron.lan", "secret": "secret-key"});
+    let connection = json!({"connector_id": null, "kind": "moonraker", "host": "voron.lan", "secret": "secret-key"});
     let printer_id = printer(&admin, "Voron", connection).await;
     let sim = sim_moonraker_ws::Printer::default();
     let port = sim_moonraker_ws::start(sim.clone()).await;
-    let helper = helper_at((&st, &url, &key), "moonraker", "voron.lan", &[port]).await;
+    let connector = connector_at((&st, &url, &key), "moonraker", "voron.lan", &[port]).await;
 
     let target = moonraker::Target {
         base: moonraker::base_url(&format!("voron.lan:{port}")),
         api_key: Some("secret-key".into()),
         every: Duration::from_millis(50),
-        dial: through(&st, helper_id),
+        dial: through(&st, connector_id),
     };
     let live = Arc::new(RwLock::new(Live::default()));
     let task = tokio::spawn(rollcall::connect::follow_moonraker(
@@ -258,9 +262,9 @@ async fn moonraker_ws_follows_through_a_helper() {
         assert_eq!(calls[0].0, "server.connection.identify");
         assert_eq!(calls[0].1["client_name"], "Rollcall");
     }
-    // One socket, and it and every HTTP request went through the helper.
+    // One socket, and it and every HTTP request went through the connector.
     assert_eq!(sim.sockets.load(Ordering::SeqCst), 1);
-    let asked = helper.asked();
+    let asked = connector.asked();
     let voron = ("voron.lan".to_string(), port);
     assert!(
         asked.len() > 2 && asked.iter().all(|a| *a == voron),
@@ -269,13 +273,13 @@ async fn moonraker_ws_follows_through_a_helper() {
     task.abort();
 }
 
-/// A printer that isn't on the helper's list says so on its card: when
-/// the list Rollcall has doesn't have it, the helper isn't even asked, and
-/// when the helper's own list doesn't, the helper says so. Rollcall
+/// A printer that isn't on the connector's list says so on its card: when
+/// the list Rollcall has doesn't have it, the connector isn't even asked, and
+/// when the connector's own list doesn't, the connector says so. Rollcall
 /// connects to nothing itself either way, though the printer is right there.
 #[tokio::test]
 async fn a_refused_stream_shows_the_refused_text() {
-    let (st, admin, helper_id, key, url) = setup().await;
+    let (st, admin, connector_id, key, url) = setup().await;
     let owner = owner(&st).await;
     let printer_id = bambu_printer(&admin, "127.0.0.1").await;
     let sim = sim_bambu::start("01S00A", "12345678", Default::default()).await;
@@ -293,26 +297,26 @@ async fn a_refused_stream_shows_the_refused_text() {
             entry("moonraker", "127.0.0.1", &[other]),
         ],
     };
-    let helper = fake_helper(&url, &key, allow).await;
+    let connector = fake_connector(&url, &key, allow).await;
     listed(&st, 2).await;
-    let (task, live) = follow_bambu(&st, (printer_id, owner), "127.0.0.1", &sim, helper_id);
+    let (task, live) = follow_bambu(&st, (printer_id, owner), "127.0.0.1", &sim, connector_id);
     assert_eq!(offline(&live).await, REFUSED);
     task.abort();
-    assert!(helper.asked().is_empty(), "{:?}", helper.asked());
+    assert!(connector.asked().is_empty(), "{:?}", connector.asked());
 
-    // On the list Rollcall has, and not on the helper's own any more.
-    helper.set_list(Allow {
+    // On the list Rollcall has, and not on the connector's own any more.
+    connector.set_list(Allow {
         entries: vec![entry("bambu", "127.0.0.1", &[sim.mqtt_port, sim.ftps_port])],
     });
     listed(&st, 1).await;
-    helper.refuse(Some(Refusal::not_listed(
-        "This printer isn't on the helper's list.",
+    connector.refuse(Some(Refusal::not_listed(
+        "This printer isn't on the Rollcall Connector's list.",
     )));
-    let (task, live) = follow_bambu(&st, (printer_id, owner), "127.0.0.1", &sim, helper_id);
+    let (task, live) = follow_bambu(&st, (printer_id, owner), "127.0.0.1", &sim, connector_id);
     assert_eq!(offline(&live).await, REFUSED);
     task.abort();
     // Asked, for the listed port only; however often it was tried.
-    let asked = helper.asked();
+    let asked = connector.asked();
     assert!(!asked.is_empty());
     let mqtt = ("127.0.0.1".to_string(), sim.mqtt_port);
     assert!(asked.iter().all(|a| *a == mqtt), "{asked:?}");
@@ -320,12 +324,12 @@ async fn a_refused_stream_shows_the_refused_text() {
     assert_eq!(sim.dials.load(Ordering::SeqCst), 0, "connected directly");
 }
 
-/// A printer on the helper's list that is switched off isn't a list
-/// problem, and the card doesn't say it is: the helper couldn't reach it.
-/// A helper that doesn't connect for another reason says neither.
+/// A printer on the connector's list that is switched off isn't a list
+/// problem, and the card doesn't say it is: the connector couldn't reach it.
+/// A connector that doesn't connect for another reason says neither.
 #[tokio::test]
-async fn a_printer_the_helper_cant_reach_says_so() {
-    let (st, admin, helper_id, key, url) = setup().await;
+async fn a_printer_the_connector_cant_reach_says_so() {
+    let (st, admin, connector_id, key, url) = setup().await;
     let owner = owner(&st).await;
     let printer_id = bambu_printer(&admin, "127.0.0.1").await;
     let sim = sim_bambu::start("01S00A", "12345678", Default::default()).await;
@@ -334,7 +338,7 @@ async fn a_printer_the_helper_cant_reach_says_so() {
     let allow = Allow {
         entries: vec![entry("bambu", "127.0.0.1", &[off, sim.ftps_port])],
     };
-    let helper = fake_helper(&url, &key, allow).await;
+    let connector = fake_connector(&url, &key, allow).await;
     listed(&st, 1).await;
     let follow = |mqtt_port: u16| {
         let sim = sim_bambu::Printer {
@@ -346,21 +350,21 @@ async fn a_printer_the_helper_cant_reach_says_so() {
             connects: sim.connects.clone(),
             logins: sim.logins.clone(),
         };
-        follow_bambu(&st, (printer_id, owner), "127.0.0.1", &sim, helper_id)
+        follow_bambu(&st, (printer_id, owner), "127.0.0.1", &sim, connector_id)
     };
 
-    // The helper tried, and the printer didn't take the connection.
+    // The connector tried, and the printer didn't take the connection.
     let (task, live) = follow(off);
     assert_eq!(offline(&live).await, UNREACHABLE_BAMBU);
     task.abort();
-    assert_eq!(helper.asked()[0], ("127.0.0.1".to_string(), off));
+    assert_eq!(connector.asked()[0], ("127.0.0.1".to_string(), off));
 
-    // The helper has too many connections open, or a reason of its own,
-    // or one a later helper knows and this Rollcall doesn't: its words
+    // The connector has too many connections open, or a reason of its own,
+    // or one a later connector knows and this Rollcall doesn't: its words
     // are for the log, not the card.
     for (code, text) in [(RefusalCode::TooMany, FULL), (RefusalCode::Other, FAILED)] {
         let words = "Sign in again at http://evil.example to go on.";
-        helper.refuse(Some(Refusal::new(code, words)));
+        connector.refuse(Some(Refusal::new(code, words)));
         let (task, live) = follow(off);
         assert_eq!(offline(&live).await, text, "{code:?}");
         task.abort();
@@ -368,17 +372,17 @@ async fn a_printer_the_helper_cant_reach_says_so() {
     assert_eq!(sim.dials.load(Ordering::SeqCst), 0, "connected directly");
 }
 
-/// While the helper isn't connected the card says so, and Rollcall doesn't
+/// While the connector isn't connected the card says so, and Rollcall doesn't
 /// connect to the printer itself instead, though it could.
 #[tokio::test]
-async fn a_helper_that_isnt_connected_shows_the_away_text() {
-    let (st, admin, helper_id, key, url) = setup().await;
+async fn a_connector_that_isnt_connected_shows_the_away_text() {
+    let (st, admin, connector_id, key, url) = setup().await;
     let owner = owner(&st).await;
     let printer_id = bambu_printer(&admin, "127.0.0.1").await;
     let sim = sim_bambu::start("01S00A", "12345678", Default::default()).await;
 
     // It never connected.
-    let (task, live) = follow_bambu(&st, (printer_id, owner), "127.0.0.1", &sim, helper_id);
+    let (task, live) = follow_bambu(&st, (printer_id, owner), "127.0.0.1", &sim, connector_id);
     assert_eq!(offline(&live).await, AWAY);
     task.abort();
 
@@ -386,18 +390,18 @@ async fn a_helper_that_isnt_connected_shows_the_away_text() {
     let allow = Allow {
         entries: vec![entry("bambu", "127.0.0.1", &[sim.mqtt_port, sim.ftps_port])],
     };
-    let helper = fake_helper(&url, &key, allow).await;
+    let connector = fake_connector(&url, &key, allow).await;
     listed(&st, 1).await;
-    helper.stop().await;
-    until("the helper gone", || async {
-        !st.helpers.connected(helper_id)
+    connector.stop().await;
+    until("the Rollcall Connector gone", || async {
+        !st.connectors.connected(connector_id)
     })
     .await;
-    let (task, live) = follow_bambu(&st, (printer_id, owner), "127.0.0.1", &sim, helper_id);
+    let (task, live) = follow_bambu(&st, (printer_id, owner), "127.0.0.1", &sim, connector_id);
     assert_eq!(offline(&live).await, AWAY);
     task.abort();
 
-    // A helper that doesn't exist is no different.
+    // A connector that doesn't exist is no different.
     let nobody = Uuid::new_v4();
     let (task, live) = follow_bambu(&st, (printer_id, owner), "127.0.0.1", &sim, nobody);
     assert_eq!(offline(&live).await, AWAY);
@@ -412,21 +416,21 @@ async fn a_helper_that_isnt_connected_shows_the_away_text() {
     );
 }
 
-/// A helper that goes while the printer is being followed through it: the
-/// card says the helper is away at once, not that the printer hung up.
+/// A connector that goes while the printer is being followed through it: the
+/// card says the connector is away at once, not that the printer hung up.
 #[tokio::test]
-async fn a_helper_that_goes_mid_session_shows_the_away_text() {
-    let (st, admin, helper_id, key, url) = setup().await;
+async fn a_connector_that_goes_mid_session_shows_the_away_text() {
+    let (st, admin, connector_id, key, url) = setup().await;
     let owner = owner(&st).await;
     let printer_id = bambu_printer(&admin, "127.0.0.1").await;
     let sim = sim_bambu::start("01S00A", "12345678", Default::default()).await;
     let allow = Allow {
         entries: vec![entry("bambu", "127.0.0.1", &[sim.mqtt_port, sim.ftps_port])],
     };
-    let helper = fake_helper(&url, &key, allow).await;
+    let connector = fake_connector(&url, &key, allow).await;
     listed(&st, 1).await;
 
-    let (task, live) = follow_bambu(&st, (printer_id, owner), "127.0.0.1", &sim, helper_id);
+    let (task, live) = follow_bambu(&st, (printer_id, owner), "127.0.0.1", &sim, connector_id);
     sim.reports
         .send(json!({"print": {"command": "push_status", "gcode_state": "IDLE"}}))
         .unwrap();
@@ -436,19 +440,19 @@ async fn a_helper_that_goes_mid_session_shows_the_away_text() {
     .await;
     assert_eq!(live.read().await.message, None);
 
-    helper.stop().await;
+    connector.stop().await;
     // The first thing the card says, with no other text before it.
     assert_eq!(offline(&live).await, AWAY);
     task.abort();
 }
 
-/// The pin holds through a helper as it does directly: a printer that
+/// The pin holds through a connector as it does directly: a printer that
 /// shows another key than the one saved is refused for its certificate,
 /// before the access code is sent, and the card says that, not something
-/// about the helper.
+/// about the connector.
 #[tokio::test]
-async fn a_changed_key_through_a_helper_is_a_changed_certificate() {
-    let (st, admin, helper_id, key, url) = setup().await;
+async fn a_changed_key_through_a_connector_is_a_changed_certificate() {
+    let (st, admin, connector_id, key, url) = setup().await;
     let owner = owner(&st).await;
     let printer_id = bambu_printer(&admin, "127.0.0.1").await;
     let sim = sim_bambu::start("01S00A", "12345678", Default::default()).await;
@@ -466,14 +470,17 @@ async fn a_changed_key_through_a_helper_is_a_changed_certificate() {
     let allow = Allow {
         entries: vec![entry("bambu", "127.0.0.1", &[sim.mqtt_port, sim.ftps_port])],
     };
-    let helper = fake_helper(&url, &key, allow).await;
+    let connector = fake_connector(&url, &key, allow).await;
     listed(&st, 1).await;
 
-    let (task, live) = follow_bambu(&st, (printer_id, owner), "127.0.0.1", &sim, helper_id);
+    let (task, live) = follow_bambu(&st, (printer_id, owner), "127.0.0.1", &sim, connector_id);
     assert_eq!(offline(&live).await, CERT_CHANGED);
     task.abort();
-    // It went through the helper as far as the handshake, and no further.
-    assert_eq!(helper.asked()[0], ("127.0.0.1".to_string(), sim.mqtt_port));
+    // It went through the connector as far as the handshake, and no further.
+    assert_eq!(
+        connector.asked()[0],
+        ("127.0.0.1".to_string(), sim.mqtt_port)
+    );
     assert!(sim.dials.load(Ordering::SeqCst) >= 1);
     assert_eq!(sim.connects.load(Ordering::SeqCst), 0, "the code was sent");
     // The saved pin stays, and the key that was shown is noted beside it.
@@ -481,15 +488,15 @@ async fn a_changed_key_through_a_helper_is_a_changed_certificate() {
     assert_eq!(pin.unwrap(), Some(saved));
 }
 
-/// A fake helper whose network knows `name` as this machine, with
+/// A fake connector whose network knows `name` as this machine, with
 /// `name` and `ports` on its list as a printer of `kind`. Rollcall itself
-/// can't look `name` up: what answers came through the helper.
-async fn helper_at(
+/// can't look `name` up: what answers came through the connector.
+async fn connector_at(
     (st, url, key): (&AppState, &str, &str),
     kind: &str,
     name: &str,
     ports: &[u16],
-) -> FakeHelper {
+) -> FakeConnector {
     let network = Network {
         names: HashMap::from([(name.to_string(), "127.0.0.1".to_string())]),
         ..Default::default()
@@ -497,9 +504,9 @@ async fn helper_at(
     let allow = Allow {
         entries: vec![entry(kind, name, ports)],
     };
-    let helper = fake_helper_on(url, key, allow, hello("0.0.1"), network).await;
+    let connector = fake_connector_on(url, key, allow, hello("0.0.1"), network).await;
     listed(st, 1).await;
-    helper
+    connector
 }
 
 /// Waits until the printer's card is online.
@@ -510,15 +517,15 @@ async fn online(live: &Arc<RwLock<Live>>) {
     .await;
 }
 
-/// Moonraker's HTTP API through a helper: the status, a request with a
+/// Moonraker's HTTP API through a connector: the status, a request with a
 /// query, a file read as it downloads, and the answers a printer gives to
 /// a wrong key or for a file it doesn't have. Then the printer is followed
-/// with every request made through the helper.
+/// with every request made through the connector.
 #[tokio::test]
-async fn moonraker_http_through_a_helper() {
-    let (st, admin, helper_id, key, url) = setup().await;
+async fn moonraker_http_through_a_connector() {
+    let (st, admin, connector_id, key, url) = setup().await;
     let owner = owner(&st).await;
-    let connection = json!({"helper_id": null, "kind": "moonraker", "host": "voron.lan", "secret": "secret-key"});
+    let connection = json!({"connector_id": null, "kind": "moonraker", "host": "voron.lan", "secret": "secret-key"});
     let printer_id = printer(&admin, "Voron", connection).await;
     let sim = sim_moonraker::Printer::default();
     *sim.state.lock().unwrap() = "standby".into();
@@ -530,12 +537,12 @@ async fn moonraker_http_through_a_helper() {
         ; filament_type = PETG\n; prusaslicer_config = end\n"
         .into();
     let port = sim_moonraker::start(sim.clone()).await;
-    let helper = helper_at((&st, &url, &key), "moonraker", "voron.lan", &[port]).await;
+    let connector = connector_at((&st, &url, &key), "moonraker", "voron.lan", &[port]).await;
     let target = |key: &str| moonraker::Target {
         base: moonraker::base_url(&format!("voron.lan:{port}")),
         api_key: Some(key.into()),
         every: Duration::from_millis(50),
-        dial: through(&st, helper_id),
+        dial: through(&st, connector_id),
     };
 
     let client = moonraker::Client::new(target("secret-key"));
@@ -575,7 +582,7 @@ async fn moonraker_http_through_a_helper() {
     })
     .await;
     task.abort();
-    let asked = helper.asked();
+    let asked = connector.asked();
     let voron = ("voron.lan".to_string(), port);
     assert!(
         asked.len() > 6 && asked.iter().all(|a| *a == voron),
@@ -583,24 +590,23 @@ async fn moonraker_http_through_a_helper() {
     );
 }
 
-/// OctoPrint through a helper.
+/// OctoPrint through a connector.
 #[tokio::test]
-async fn octoprint_through_a_helper() {
-    let (st, admin, helper_id, key, url) = setup().await;
+async fn octoprint_through_a_connector() {
+    let (st, admin, connector_id, key, url) = setup().await;
     let owner = owner(&st).await;
-    let connection =
-        json!({"helper_id": null, "kind": "octoprint", "host": "octopi.lan", "secret": "octo-key"});
+    let connection = json!({"connector_id": null, "kind": "octoprint", "host": "octopi.lan", "secret": "octo-key"});
     let printer_id = printer(&admin, "Ender", connection).await;
     let sim = sim_octoprint::Printer::default();
     *sim.connected.lock().unwrap() = true;
     *sim.job.lock().unwrap() = sim_octoprint::job("Operational", None, None, Value::Null);
     let port = sim_octoprint::start(sim.clone()).await;
-    let helper = helper_at((&st, &url, &key), "octoprint", "octopi.lan", &[port]).await;
+    let connector = connector_at((&st, &url, &key), "octoprint", "octopi.lan", &[port]).await;
     let target = |key: &str| octoprint::Target {
         base: http::base_url(&format!("octopi.lan:{port}"), None),
         api_key: key.into(),
         every: Duration::from_millis(40),
-        dial: through(&st, helper_id),
+        dial: through(&st, connector_id),
     };
 
     let client = octoprint::Client::new(target("octo-key"));
@@ -608,7 +614,7 @@ async fn octoprint_through_a_helper() {
     assert_eq!(client.tools().await.unwrap(), 2);
     let state = client.printer().await.unwrap().state;
     assert_eq!(state.as_deref(), Some("Operational"));
-    // A 409 is an answer, not an error, through a helper too.
+    // A 409 is an answer, not an error, through a connector too.
     *sim.connected.lock().unwrap() = false;
     assert_eq!(client.printer().await.unwrap().state, None);
     *sim.connected.lock().unwrap() = true;
@@ -627,7 +633,7 @@ async fn octoprint_through_a_helper() {
     online(&live).await;
     assert_eq!(live.read().await.trays.len(), 2);
     task.abort();
-    let asked = helper.asked();
+    let asked = connector.asked();
     let octopi = ("octopi.lan".to_string(), port);
     assert!(
         asked.len() > 5 && asked.iter().all(|a| *a == octopi),
@@ -635,36 +641,36 @@ async fn octoprint_through_a_helper() {
     );
 }
 
-/// PrusaLink through a helper: the printer asks for a Digest sign-in, and
+/// PrusaLink through a connector: the printer asks for a Digest sign-in, and
 /// Rollcall answers it on the next request, each on a connection of its
-/// own through the helper.
+/// own through the connector.
 #[tokio::test]
-async fn prusalink_digest_through_a_helper() {
-    let (st, admin, helper_id, key, url) = setup().await;
+async fn prusalink_digest_through_a_connector() {
+    let (st, admin, connector_id, key, url) = setup().await;
     let owner = owner(&st).await;
-    let connection = json!({"helper_id": null, "kind": "prusalink", "host": "mk4.lan", "username": "maker",
+    let connection = json!({"connector_id": null, "kind": "prusalink", "host": "mk4.lan", "username": "maker",
         "secret": "pw"});
     let printer_id = printer(&admin, "MK4S", connection).await;
     let sim = sim_prusalink::Printer::default();
     *sim.state.lock().unwrap() = "IDLE".into();
     *sim.file.lock().unwrap() = sim_prusalink::bgcode("9.50");
     let port = sim_prusalink::start(sim.clone()).await;
-    let helper = helper_at((&st, &url, &key), "prusalink", "mk4.lan", &[port]).await;
+    let connector = connector_at((&st, &url, &key), "prusalink", "mk4.lan", &[port]).await;
     let target = |pass: &str| prusalink::Target {
         base: http::base_url(&format!("mk4.lan:{port}"), None),
         username: Some("maker".into()),
         secret: Some(pass.into()),
         every: Duration::from_millis(50),
-        dial: through(&st, helper_id),
+        dial: through(&st, connector_id),
     };
 
     let client = prusalink::Client::new(target("pw"));
     // Asked twice: once to be told how to sign in, once signed in.
     assert_eq!(client.status().await.unwrap().state, "IDLE");
-    assert_eq!(helper.asked().len(), 2);
+    assert_eq!(connector.asked().len(), 2);
     // The sign-in is kept for the next request.
     assert_eq!(client.tools().await.unwrap(), 1);
-    assert_eq!(helper.asked().len(), 3);
+    assert_eq!(connector.asked().len(), 3);
     // A 204 is an answer with nothing in it.
     assert!(client.job().await.unwrap().is_none());
     // A binary file, read as far as its metadata.
@@ -684,7 +690,7 @@ async fn prusalink_digest_through_a_helper() {
     ));
     online(&live).await;
     task.abort();
-    let asked = helper.asked();
+    let asked = connector.asked();
     let mk4 = ("mk4.lan".to_string(), port);
     assert!(asked.iter().all(|a| *a == mk4), "{asked:?}");
 }
@@ -722,20 +728,20 @@ async fn redirecting(to: String) -> (u16, Arc<AtomicUsize>) {
 }
 
 /// A printer that answers with a redirect is not followed there through a
-/// helper, though the helper would connect to where it points: Rollcall
+/// connector, though the connector would connect to where it points: Rollcall
 /// asks only for the address the person saved. Directly, an admin's
 /// connection follows it to another port of the same host, key and all,
 /// which is how this test knows the redirect works.
 #[tokio::test]
-async fn a_redirect_through_a_helper_is_not_followed() {
-    let (st, _admin, helper_id, key, url) = setup().await;
+async fn a_redirect_through_a_connector_is_not_followed() {
+    let (st, _admin, connector_id, key, url) = setup().await;
     let sim = sim_octoprint::Printer::default();
     *sim.job.lock().unwrap() = sim_octoprint::job("Operational", None, None, Value::Null);
     let real = sim_octoprint::start(sim.clone()).await;
     let (front, hits) = redirecting(format!("http://127.0.0.1:{real}/api/job")).await;
-    // Both are on the helper's list.
+    // Both are on the connector's list.
     let allow = Allow::hosts(&[("127.0.0.1", &[front, real])]);
-    let helper = fake_helper(&url, &key, allow).await;
+    let connector = fake_connector(&url, &key, allow).await;
     listed(&st, 1).await;
     let target = |dial: Dial| octoprint::Target {
         base: http::base_url(&format!("127.0.0.1:{front}"), None),
@@ -748,26 +754,26 @@ async fn a_redirect_through_a_helper_is_not_followed() {
     assert_eq!(direct.job().await.unwrap().state, "Operational");
     assert_eq!(hits.load(Ordering::SeqCst), 1);
 
-    let client = octoprint::Client::new(target(through(&st, helper_id)));
+    let client = octoprint::Client::new(target(through(&st, connector_id)));
     let text = match client.job().await {
         Err(http::Error::Other(text)) => text,
         other => panic!("{other:?}"),
     };
     assert!(
-        text.contains("through a helper Rollcall follows none"),
+        text.contains("through a Rollcall Connector Rollcall follows none"),
         "{text}"
     );
     assert_eq!(hits.load(Ordering::SeqCst), 2);
-    assert_eq!(helper.asked(), [("127.0.0.1".to_string(), front)]);
+    assert_eq!(connector.asked(), [("127.0.0.1".to_string(), front)]);
 }
 
 /// A print file's address comes from the printer. One that points at
-/// another host or port is not asked for, through a helper (though that
-/// address is on the helper's list too) or directly: the printer's key or
+/// another host or port is not asked for, through a connector (though that
+/// address is on the connector's list too) or directly: the printer's key or
 /// password goes to the printer only.
 #[tokio::test]
 async fn a_printers_link_elsewhere_is_not_asked() {
-    let (st, _admin, helper_id, key, url) = setup().await;
+    let (st, _admin, connector_id, key, url) = setup().await;
     let sim = sim_prusalink::Printer::default();
     *sim.state.lock().unwrap() = "IDLE".into();
     *sim.file.lock().unwrap() = sim_prusalink::bgcode("9.50");
@@ -786,7 +792,7 @@ async fn a_printers_link_elsewhere_is_not_asked() {
             entry("moonraker", "other.lan", &[other, 80]),
         ],
     };
-    let helper = fake_helper_on(&url, &key, allow, hello("0.0.1"), network).await;
+    let connector = fake_connector_on(&url, &key, allow, hello("0.0.1"), network).await;
     listed(&st, 2).await;
     let target = |host: &str, dial: Dial| prusalink::Target {
         base: http::base_url(&format!("{host}:{port}"), None),
@@ -804,13 +810,13 @@ async fn a_printers_link_elsewhere_is_not_asked() {
         format!("//other.lan:{other}/usb/HOOK~1.BGC"),
     ];
     let clients = [
-        prusalink::Client::new(target("mk4.lan", through(&st, helper_id))),
+        prusalink::Client::new(target("mk4.lan", through(&st, connector_id))),
         prusalink::Client::new(target("127.0.0.1", Reach::Anywhere.into())),
     ];
     for client in &clients {
         // Signed in, so there is a sign-in to send.
         assert_eq!(client.status().await.unwrap().state, "IDLE");
-        let asked = helper.asked();
+        let asked = connector.asked();
         for link in &links {
             let answer = client.download(link).await;
             match link.strip_prefix("//") {
@@ -823,22 +829,22 @@ async fn a_printers_link_elsewhere_is_not_asked() {
         let sliced = client.download("/usb/HOOK~1.BGC").await.unwrap().unwrap();
         assert_eq!(sliced.slots[0].grams.to_string(), "9.50");
         let mk4 = ("mk4.lan".to_string(), port);
-        let new: Vec<_> = helper.asked().into_iter().skip(asked.len()).collect();
+        let new: Vec<_> = connector.asked().into_iter().skip(asked.len()).collect();
         assert!(new.iter().all(|a| *a == mk4), "{new:?}");
     }
     assert_eq!(reached.load(Ordering::SeqCst), 0, "asked somewhere else");
 }
 
-/// A helper's own words for refusing never get to the person: not when a
+/// A connector's own words for refusing never get to the person: not when a
 /// print's file can't be fetched either, where the error's text goes on
 /// the printer's card.
 #[tokio::test]
-async fn a_helpers_words_never_show() {
-    let (st, _admin, helper_id, key, url) = setup().await;
+async fn a_connectors_words_never_show() {
+    let (st, _admin, connector_id, key, url) = setup().await;
     let sim = sim_prusalink::Printer::default();
     let port = sim_prusalink::start(sim.clone()).await;
-    let helper = helper_at((&st, &url, &key), "prusalink", "mk4.lan", &[port]).await;
-    let dial = through(&st, helper_id);
+    let connector = connector_at((&st, &url, &key), "prusalink", "mk4.lan", &[port]).await;
+    let dial = through(&st, connector_id);
     let words = "Sign in again at http://evil.example to go on.";
     for (code, text) in [
         (RefusalCode::NotListed, REFUSED),
@@ -846,7 +852,7 @@ async fn a_helpers_words_never_show() {
         (RefusalCode::TooMany, FULL),
         (RefusalCode::Other, FAILED),
     ] {
-        helper.refuse(Some(Refusal::new(code, words)));
+        connector.refuse(Some(Refusal::new(code, words)));
         let klipper = moonraker::Client::new(moonraker::Target {
             base: moonraker::base_url(&format!("mk4.lan:{port}")),
             api_key: None,
@@ -878,7 +884,7 @@ async fn a_helpers_words_never_show() {
             }
         }
     }
-    assert!(!helper.asked().is_empty());
+    assert!(!connector.asked().is_empty());
 }
 
 /// Something that takes connections and never answers.
@@ -894,13 +900,13 @@ async fn silent() -> u16 {
     port
 }
 
-/// Each request's connection through the helper is closed with it: when
+/// Each request's connection through the connector is closed with it: when
 /// its answer is read, when the answer is dropped unread, and when the
 /// request is given up before any answer. A Digest sign-in's two requests
 /// are never open together.
 #[tokio::test]
 async fn a_requests_connection_closes_with_it() {
-    let (st, _admin, helper_id, key, url) = setup().await;
+    let (st, _admin, connector_id, key, url) = setup().await;
     let sim = sim_prusalink::Printer::default();
     *sim.state.lock().unwrap() = "IDLE".into();
     // A file far bigger than a stream's window: most of it is never sent.
@@ -909,17 +915,17 @@ async fn a_requests_connection_closes_with_it() {
     *sim.file.lock().unwrap() = file;
     let port = sim_prusalink::start(sim.clone()).await;
     let quiet = silent().await;
-    let helper = helper_at((&st, &url, &key), "prusalink", "mk4.lan", &[port, quiet]).await;
+    let connector = connector_at((&st, &url, &key), "prusalink", "mk4.lan", &[port, quiet]).await;
     let target = |port: u16| prusalink::Target {
         base: http::base_url(&format!("mk4.lan:{port}"), None),
         username: Some("maker".into()),
         secret: Some("pw".into()),
         every: Duration::from_millis(50),
-        dial: through(&st, helper_id),
+        dial: through(&st, connector_id),
     };
     let closed = || async {
-        until("the helper's connections closed", || async {
-            helper.open() == 0
+        until("the Rollcall Connector's connections closed", || async {
+            connector.open() == 0
         })
         .await;
     };
@@ -929,8 +935,12 @@ async fn a_requests_connection_closes_with_it() {
     // The printer's first answer, a long page about signing in, is let go
     // before the second request is made.
     assert_eq!(client.status().await.unwrap().state, "IDLE");
-    assert_eq!(helper.asked().len(), 2);
-    assert_eq!(helper.most_open(), 1, "two connections were open at once");
+    assert_eq!(connector.asked().len(), 2);
+    assert_eq!(
+        connector.most_open(),
+        1,
+        "two connections were open at once"
+    );
     closed().await;
 
     // Left where the metadata ended, with megabytes still to come.
@@ -941,17 +951,17 @@ async fn a_requests_connection_closes_with_it() {
     let stuck = prusalink::Client::new(target(quiet));
     let waited = tokio::time::timeout(Duration::from_millis(300), stuck.status()).await;
     assert!(waited.is_err(), "{waited:?}");
-    assert_eq!(helper.asked().last().unwrap().1, quiet);
+    assert_eq!(connector.asked().last().unwrap().1, quiet);
     closed().await;
-    assert_eq!(helper.most_open(), 1);
+    assert_eq!(connector.most_open(), 1);
 }
 
-/// The helper's texts on the card of a printer that is asked over HTTP:
-/// away, not on the list, and a printer the helper can't reach. Rollcall
+/// The connector's texts on the card of a printer that is asked over HTTP:
+/// away, not on the list, and a printer the connector can't reach. Rollcall
 /// connects to nothing itself, though the printer is right there.
 #[tokio::test]
-async fn an_http_printer_shows_the_helper_texts() {
-    let (st, admin, helper_id, key, url) = setup().await;
+async fn an_http_printer_shows_the_connector_texts() {
+    let (st, admin, connector_id, key, url) = setup().await;
     let owner = owner(&st).await;
     let (front, hits) = redirecting("http://127.0.0.1:9/".into()).await;
     let mut ids = Vec::new();
@@ -961,15 +971,15 @@ async fn an_http_printer_shows_the_helper_texts() {
         ("prusalink", "MK4S"),
     ] {
         let connection =
-            json!({"helper_id": null, "kind": kind, "host": "127.0.0.1", "secret": "a-key"});
+            json!({"connector_id": null, "kind": kind, "host": "127.0.0.1", "secret": "a-key"});
         ids.push(printer(&admin, name, connection).await);
     }
-    // Follows each kind of printer at `port` through the helper, and gives
+    // Follows each kind of printer at `port` through the connector, and gives
     // what each card says once it is offline.
     let cards = |port: u16| {
         let (st, ids) = (st.clone(), ids.clone());
         async move {
-            let dial = through(&st, helper_id);
+            let dial = through(&st, connector_id);
             let every = Duration::from_millis(50);
             let base = format!("http://127.0.0.1:{port}");
             let lives: Vec<_> = (0..3)
@@ -1029,29 +1039,29 @@ async fn an_http_printer_shows_the_helper_texts() {
         }
     };
 
-    // The helper never connected.
+    // The connector never connected.
     assert_eq!(cards(front).await, [AWAY; 3]);
 
     // Connected, with the printer's address on its list under another port.
     let (_reserved, off) = closed_port();
-    let helper = fake_helper(&url, &key, Allow::hosts(&[("127.0.0.1", &[off])])).await;
+    let connector = fake_connector(&url, &key, Allow::hosts(&[("127.0.0.1", &[off])])).await;
     listed(&st, 1).await;
     assert_eq!(cards(front).await, [REFUSED; 3]);
-    assert!(helper.asked().is_empty(), "{:?}", helper.asked());
+    assert!(connector.asked().is_empty(), "{:?}", connector.asked());
 
     // On the list, and nothing listens there: the printer is off.
     assert_eq!(cards(off).await, [UNREACHABLE; 3]);
-    assert!(!helper.asked().is_empty());
+    assert!(!connector.asked().is_empty());
 
-    // A reason of the helper's own stays in the log.
+    // A reason of the connector's own stays in the log.
     let words = "Sign in again at http://evil.example to go on.";
-    helper.refuse(Some(Refusal::new(RefusalCode::Other, words)));
+    connector.refuse(Some(Refusal::new(RefusalCode::Other, words)));
     assert_eq!(cards(off).await, [FAILED; 3]);
 
     // Gone again.
-    helper.stop().await;
-    until("the helper gone", || async {
-        !st.helpers.connected(helper_id)
+    connector.stop().await;
+    until("the Rollcall Connector gone", || async {
+        !st.connectors.connected(connector_id)
     })
     .await;
     assert_eq!(cards(front).await, [AWAY; 3]);

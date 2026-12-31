@@ -25,14 +25,16 @@ pub struct Stored {
     pub cert_pin: Option<String>,
     /// Another key the printer's address showed since, which was refused.
     pub cert_seen: Option<String>,
-    /// The helper the connection goes through. None: Rollcall connects to
+    /// The connector the connection goes through. None: Rollcall connects to
     /// the printer itself.
-    pub helper_id: Option<Uuid>,
-    /// The helper it went through was removed, and no save has said since
+    #[sqlx(rename = "helper_id")]
+    pub connector_id: Option<Uuid>,
+    /// The connector it went through was removed, and no save has said since
     /// how the printer is reached now. It is off, and stays off until one
     /// does.
-    pub helper_removed: bool,
-    /// While it has lost its helper: whether it was on when the helper was
+    #[sqlx(rename = "helper_removed")]
+    pub connector_removed: bool,
+    /// While it has lost its connector: whether it was on when the connector was
     /// removed. False otherwise.
     pub enabled_before_removal: bool,
 }
@@ -53,33 +55,34 @@ impl Stored {
     }
 }
 
-/// What saving says of a helper that isn't there, or that hasn't been
+/// What saving says of a connector that isn't there, or that hasn't been
 /// paired: it was removed, perhaps while the form that names it was open.
-pub const NO_HELPER: &str = "That helper isn't in Rollcall. Choose another helper for this \
-                             printer.";
+pub const NO_CONNECTOR: &str =
+    "That Rollcall Connector isn't in Rollcall. Choose another one for this printer.";
 
 /// What saving says when it isn't said how the printer is reached.
-pub const NO_WAY: &str = "Choose a helper, or none.";
+pub const NO_WAY: &str = "Choose a Rollcall Connector, or none.";
 
-/// What saving says of a printer whose helper was removed, when the save
+/// What saving says of a printer whose connector was removed, when the save
 /// turns it on without saying how it is reached now.
-pub const CHOOSE_A_WAY: &str = "This printer's helper was removed. Choose how Rollcall reaches \
-                                it before you turn it on: through a helper, or directly.";
+pub const CHOOSE_A_WAY: &str = "This printer's Rollcall Connector was removed. Choose how \
+                                Rollcall reaches it before you turn it on: through a Rollcall \
+                                Connector, or directly.";
 
-/// What saving says when it names a helper and says `direct` too.
-pub const BOTH_WAYS: &str = "Choose a helper or a direct connection, not both.";
+/// What saving says when it names a connector and says `direct` too.
+pub const BOTH_WAYS: &str = "Choose a Rollcall Connector or a direct connection, not both.";
 
-/// The way a save names, when it names one properly: `Some(helper)`
-/// through that helper, `None` from Rollcall itself. Refused when the save
+/// The way a save names, when it names one properly: `Some(connector)`
+/// through that connector, `None` from Rollcall itself. Refused when the save
 /// doesn't say ([`NO_WAY`]), or says both ([`BOTH_WAYS`]).
 pub fn way(input: &SaveConnection) -> AppResult<Option<Uuid>> {
-    let Some(helper_id) = input.helper_id else {
+    let Some(connector_id) = input.connector_id else {
         return Err(AppError::BadRequest(NO_WAY.into()));
     };
-    if helper_id.is_some() && input.direct {
+    if connector_id.is_some() && input.direct {
         return Err(AppError::BadRequest(BOTH_WAYS.into()));
     }
-    Ok(helper_id)
+    Ok(connector_id)
 }
 
 const COLUMNS: &str = "c.printer_id, p.owner_id, c.kind, c.host, c.serial, c.username, \
@@ -152,29 +155,29 @@ pub async fn own_printer(pool: &Db, me: Uuid, printer_id: Uuid) -> AppResult<()>
 }
 
 /// Saves `me`'s printer's connection. Every save says how the printer is
-/// reached: through the helper `input.helper_id` names, or, with `null`,
+/// reached: through the connector `input.connector_id` names, or, with `null`,
 /// from Rollcall itself. One that doesn't say is refused ([`NO_WAY`]).
-/// Nothing is left as it was stored, so a connection that a helper's
+/// Nothing is left as it was stored, so a connection that a connector's
 /// removal turned off is never turned on again by a save that didn't
-/// choose its way anew, and no save takes a helper away without saying
-/// so. A helper that isn't there, or isn't paired, is refused
-/// ([`NO_HELPER`]) and nothing is saved. The saved secret stays with the
-/// printer from one helper to another, as its certificate does. It
-/// doesn't cross between a helper and Rollcall itself: see `same_side`.
+/// choose its way anew, and no save takes a connector away without saying
+/// so. A connector that isn't there, or isn't paired, is refused
+/// ([`NO_CONNECTOR`]) and nothing is saved. The saved secret stays with the
+/// printer from one connector to another, as its certificate does. It
+/// doesn't cross between a connector and Rollcall itself: see `same_side`.
 ///
-/// A connection that lost its helper (`helper_removed`) names none, like
-/// one that never had one, so for it "no helper" is what it was left with
+/// A connection that lost its connector (`connector_removed`) names none, like
+/// one that never had one, so for it "no connector" is what it was left with
 /// and not yet a choice. It is turned on only by a save that names a
-/// helper, or that says `direct` with no helper ([`CHOOSE_A_WAY`]). Such
+/// connector, or that says `direct` with no connector ([`CHOOSE_A_WAY`]). Such
 /// a save is the choice, and the connection is one like any other after
 /// it. A save that leaves it off may leave the choice for later. Whether
-/// it was on when the helper went (`enabled_before_removal`) is kept until
+/// it was on when the connector went (`enabled_before_removal`) is kept until
 /// the choice, and forgotten with it.
 pub async fn save(pool: &Db, me: Uuid, printer_id: Uuid, input: SaveConnection) -> AppResult<()> {
-    let helper_id = way(&input)?;
+    let connector_id = way(&input)?;
     // Whether this save says how the printer is reached, beyond repeating
-    // what a connection without a helper has anyway.
-    let chosen = helper_id.is_some() || input.direct;
+    // what a connection without a connector has anyway.
+    let chosen = connector_id.is_some() || input.direct;
     own_printer(pool, me, printer_id).await?;
     let host = input.host.trim().to_string();
     if host.is_empty() || host.contains(['/', ' ']) {
@@ -192,33 +195,33 @@ pub async fn save(pool: &Db, me: Uuid, printer_id: Uuid, input: SaveConnection) 
     let same_printer = existing
         .as_ref()
         .is_some_and(|e| e.kind() == Some(input.kind) && e.host.trim().eq_ignore_ascii_case(&host));
-    // It was also entered for one side: a helper's network, or Rollcall's
+    // It was also entered for one side: a connector's network, or Rollcall's
     // own. The same address can be another machine from the other side, so
-    // a save that crosses between a helper and Rollcall itself, either
-    // way, forgets the secret unless it brings one. Another helper is the
-    // same side. A connection that lost its helper names none but was a
-    // helper's, and still is, after a save that leaves it off, until a way
+    // a save that crosses between a connector and Rollcall itself, either
+    // way, forgets the secret unless it brings one. Another connector is the
+    // same side. A connection that lost its connector names none but was a
+    // connector's, and still is, after a save that leaves it off, until a way
     // is chosen: Rollcall connects to none of those itself.
-    let was_through_helper = existing
+    let was_through_connector = existing
         .as_ref()
-        .is_some_and(|e| e.helper_id.is_some() || e.helper_removed);
-    let through_helper =
-        helper_id.is_some() || (!chosen && existing.as_ref().is_some_and(|e| e.helper_removed));
-    let same_side = existing.is_some() && was_through_helper == through_helper;
+        .is_some_and(|e| e.connector_id.is_some() || e.connector_removed);
+    let through_connector = connector_id.is_some()
+        || (!chosen && existing.as_ref().is_some_and(|e| e.connector_removed));
+    let same_side = existing.is_some() && was_through_connector == through_connector;
     let keeps_secret =
         same_printer && same_side && existing.as_ref().is_some_and(Stored::has_secret);
-    // The pinned key belongs to one printer too, and that is its serial
-    // number as well: another printer at the same address has another key.
-    // The serial is compared as written. The statement below asks again of
-    // the row as it is when written: a connection may have learned a key
-    // for another address since `existing` was read, and that key must not
-    // stay with this one. The two key columns are set first there, as MySQL
-    // reads columns set earlier in the same statement. The helper is only
-    // the way to the printer, not the printer: another helper, or none,
-    // keeps the key, so changing the way there is no way to have another
-    // key learned. The secret's side is asked again of the row too, before
-    // the helper's columns are set. What was remembered of a connection
-    // that lost its helper (whether it was on) goes with the choice of a way.
+    // The pinned key belongs to one printer too, and that is its serial number
+    // as well: another printer at the same address has another key. The serial
+    // is compared as written. The statement below asks again of the row as it
+    // is when written: a connection may have learned a key for another address
+    // since `existing` was read, and that key must not stay with this one. The
+    // two key columns are set first there, as MySQL reads columns set earlier
+    // in the same statement. The connector is only the way to the printer, not
+    // the printer: another connector, or none, keeps the key, so changing the
+    // way there is no way to have another key learned. The secret's side is
+    // asked again of the row too, before the connector's columns are set. What
+    // was remembered of a connection that lost its connector (whether it was
+    // on) goes with the choice of a way.
     let keeps_pin = same_printer && existing.as_ref().is_some_and(|e| e.serial == serial);
     // As it is stored: encrypted when `SECRET_KEY` is set.
     let secret = crate::secrets::seal_opt(secret);
@@ -254,29 +257,29 @@ pub async fn save(pool: &Db, me: Uuid, printer_id: Uuid, input: SaveConnection) 
             }
         }
     }
-    // The helper is looked at and the connection written in one step. The
-    // helper's row is held meanwhile, as removing a helper holds it: a
+    // The connector is looked at and the connection written in one step. The
+    // connector's row is held meanwhile, as removing a connector holds it: a
     // removal waits for this save and then turns its connection off, or
-    // this save waits for the removal and then finds no helper.
+    // this save waits for the removal and then finds no connector.
     let mut tx = pool.begin_write().await?;
-    if let Some(helper) = helper_id {
+    if let Some(connector) = connector_id {
         let paired: Option<Uuid> = tx
             .scalar_opt(
                 q(format!(
                     "SELECT id FROM helpers WHERE id = $1 AND key_hash IS NOT NULL{}",
                     for_update(tx.backend())
                 ))
-                .bind(helper),
+                .bind(connector),
             )
             .await?;
         if paired.is_none() {
-            return Err(AppError::BadRequest(NO_HELPER.into()));
+            return Err(AppError::BadRequest(NO_CONNECTOR.into()));
         }
     }
-    // Read as the row is written, and held: a helper's removal that came
+    // Read as the row is written, and held: a connector's removal that came
     // after `existing` was read has either marked the row by now, or waits
     // for this save and marks it then.
-    let lost_helper: bool = tx
+    let lost_connector: bool = tx
         .scalar_opt(
             q(format!(
                 "SELECT helper_removed FROM printer_connections WHERE printer_id = $1{}",
@@ -286,7 +289,7 @@ pub async fn save(pool: &Db, me: Uuid, printer_id: Uuid, input: SaveConnection) 
         )
         .await?
         .unwrap_or(false);
-    if lost_helper && !chosen && input.enabled {
+    if lost_connector && !chosen && input.enabled {
         return Err(AppError::BadRequest(CHOOSE_A_WAY.into()));
     }
     if existing.is_some() {
@@ -316,9 +319,9 @@ pub async fn save(pool: &Db, me: Uuid, printer_id: Uuid, input: SaveConnection) 
             .bind(now())
             .bind(same_printer && same_side)
             .bind(keeps_pin)
-            .bind(helper_id)
-            .bind(lost_helper && !chosen)
-            .bind(helper_id.is_some() || (lost_helper && !chosen)),
+            .bind(connector_id)
+            .bind(lost_connector && !chosen)
+            .bind(connector_id.is_some() || (lost_connector && !chosen)),
         )
         .await?;
     } else {
@@ -337,7 +340,7 @@ pub async fn save(pool: &Db, me: Uuid, printer_id: Uuid, input: SaveConnection) 
             .bind(&secret)
             .bind(input.enabled)
             .bind(now())
-            .bind(helper_id),
+            .bind(connector_id),
         )
         .await?;
     }

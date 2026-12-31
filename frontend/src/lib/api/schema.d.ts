@@ -618,6 +618,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/connector/pair": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Trade a pairing code for a Rollcall Connector's key
+         * @description Called by the Rollcall Connector program, not by a person: it needs no sign-in, only the pairing code an admin was shown when adding the Rollcall Connector. The answer has the Rollcall Connector's key, this once; Rollcall keeps only its SHA-256. The key is good for the Rollcall Connector's own connection to Rollcall and for nothing else: it is no API token, and every other address answers it `401`. A code works once. A wrong code, a used one and one that has run out get the same `401`. After 5 of those in 10 minutes an address must wait, whatever code it sends then.
+         */
+        post: operations["rollcall_connectors_pair"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/connector/tunnel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A Rollcall Connector's tunnel
+         * @description Called by the Rollcall Connector program, not by a person. A paired Rollcall Connector opens a WebSocket here and keeps it open: Rollcall reaches the printers on the Rollcall Connector's list through it. It needs the Rollcall Connector's key as `Authorization: Bearer rch_...` and nothing else: no session and no API token opens it, and the key is never taken from the address or a cookie. The messages are binary frames of the tunnel's protocol (version 1), of at most 64 KiB each. The Rollcall Connector says hello first; one that speaks another version is closed with code `1002` and "This Rollcall Connector needs an update." Rollcall sends a ping every 20 seconds, and a Rollcall Connector it hears nothing from for 60 seconds is taken as gone. A Rollcall Connector has one tunnel: when it connects again, the older one is closed (`1008`), and it may connect 10 times a minute. Removing the Rollcall Connector closes it too (`1008`); a restored backup closes it with `1012`, and Rollcall stopping with `1001`, after which the Rollcall Connector connects again.
+         */
+        get: operations["rollcall_connectors_tunnel"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/connectors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The Rollcall Connectors
+         * @description A Rollcall Connector is a small program on your own network that connects out to Rollcall, so Rollcall can reach the printers there through it. Rollcall Connectors belong to the whole Rollcall, not to one account. This lists every Rollcall Connector, the ones still waiting for their pairing code too (`paired` is false; they are left out once the code has run out). A Rollcall Connector's key is never sent back. For the accounts that may connect a printer through a Rollcall Connector: admins; members too on a hosted Rollcall, and elsewhere while an admin has local network addresses on for everyone.
+         */
+        get: operations["rollcall_connectors_list"];
+        put?: never;
+        /**
+         * Add a Rollcall Connector
+         * @description Makes a Rollcall Connector that waits to be paired, and the pairing code to enter in the Rollcall Connector program. The code works once, for 10 minutes; it is shown this once, and only its SHA-256 is kept. A Rollcall Connector whose code ran out unused is dropped.
+         */
+        post: operations["rollcall_connectors_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/connectors/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a Rollcall Connector
+         * @description The Rollcall Connector's key stops working and its connection to Rollcall is closed at once. Every printer connection that went through it is turned off and left without a Rollcall Connector (`disabled` names the printers): none goes on to reach its printer another way until someone chooses one. Rollcall keeps that each lost its Rollcall Connector (`connector_removed` on the connection), and turns none of them on again until a save names another Rollcall Connector or says `direct: true`.
+         */
+        delete: operations["rollcall_connectors_remove"];
+        options?: never;
+        head?: never;
+        /** Rename a Rollcall Connector */
+        patch: operations["rollcall_connectors_rename"];
+        trace?: never;
+    };
     "/api/custom-fields": {
         parameters: {
             query?: never;
@@ -1329,91 +1414,6 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
-        trace?: never;
-    };
-    "/api/helper/pair": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Trade a pairing code for a helper's key
-         * @description Called by the helper program, not by a person: it needs no sign-in, only the pairing code an admin was shown when adding the helper. The answer has the helper's key, this once; Rollcall keeps only its SHA-256. The key is good for the helper's own connection to Rollcall and for nothing else: it is no API token, and every other address answers it `401`. A code works once. A wrong code, a used one and one that has run out get the same `401`. After 5 of those in 10 minutes an address must wait, whatever code it sends then.
-         */
-        post: operations["helpers_pair"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/helper/tunnel": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * A helper's tunnel
-         * @description Called by the helper program, not by a person. A paired helper opens a WebSocket here and keeps it open: Rollcall reaches the printers on the helper's list through it. It needs the helper's key as `Authorization: Bearer rch_...` and nothing else: no session and no API token opens it, and the key is never taken from the address or a cookie. The messages are binary frames of the tunnel's protocol (version 1), of at most 64 KiB each. The helper says hello first; one that speaks another version is closed with code `1002` and "This helper needs an update." Rollcall sends a ping every 20 seconds, and a helper it hears nothing from for 60 seconds is taken as gone. A helper has one tunnel: when it connects again, the older one is closed (`1008`), and it may connect 10 times a minute. Removing the helper closes it too (`1008`); a restored backup closes it with `1012`, and Rollcall stopping with `1001`, after which the helper connects again.
-         */
-        get: operations["helpers_tunnel"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/helpers": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * The helpers
-         * @description A helper is a small program on your own network that connects out to Rollcall, so Rollcall can reach the printers there through it. Helpers belong to the whole Rollcall, not to one account. This lists every helper, the ones still waiting for their pairing code too (`paired` is false; they are left out once the code has run out). A helper's key is never sent back. For the accounts that may connect a printer through a helper: admins; members too on a hosted Rollcall, and elsewhere while an admin has local network addresses on for everyone.
-         */
-        get: operations["helpers_list"];
-        put?: never;
-        /**
-         * Add a helper
-         * @description Makes a helper that waits to be paired, and the pairing code to enter in the helper program. The code works once, for 10 minutes; it is shown this once, and only its SHA-256 is kept. A helper whose code ran out unused is dropped.
-         */
-        post: operations["helpers_create"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/helpers/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /**
-         * Remove a helper
-         * @description The helper's key stops working and its connection to Rollcall is closed at once. Every printer connection that went through it is turned off and left without a helper (`disabled` names the printers): none goes on to reach its printer another way until someone chooses one. Rollcall keeps that each lost its helper (`helper_removed` on the connection), and turns none of them on again until a save names another helper or says `direct: true`.
-         */
-        delete: operations["helpers_remove"];
-        options?: never;
-        head?: never;
-        /** Rename a helper */
-        patch: operations["helpers_rename"];
         trace?: never;
     };
     "/api/humidity/{id}": {
@@ -3455,8 +3455,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Find the printers that announce themselves on the local network, and those on the helpers' lists
-         * @description Listens for 6 seconds for Bambu Lab printers' announcements and for Klipper (Moonraker), OctoPrint and PrusaLink over mDNS, then answers. One search runs at a time, a listen or a scan. For admins, and for others while an admin has local network addresses on for everyone. Rollcall in a container on its own network hears nothing: scan an address range instead. After those come the printers on the list of each helper that is connected, each with its `helper`: no helper is asked to look, the list is what it has sent. They are for the accounts that may connect a printer through a helper, which elsewhere than on a hosted Rollcall are the same accounts. A paired helper that shows no printer is named in `notes`, with what to do: it isn't connected, or its list is empty. A hosted Rollcall doesn't listen: once a helper is paired it answers at once, with the helpers' lists only, for admins and members.
+         * Find the printers that announce themselves on the local network, and those on the Rollcall Connectors' lists
+         * @description Listens for 6 seconds for Bambu Lab printers' announcements and for Klipper (Moonraker), OctoPrint and PrusaLink over mDNS, then answers. One search runs at a time, a listen or a scan. For admins, and for others while an admin has local network addresses on for everyone. Rollcall in a container on its own network hears nothing: scan an address range instead. After those come the printers on the list of each Rollcall Connector that is connected, each with its `connector`: no Rollcall Connector is asked to look, the list is what it has sent. They are for the accounts that may connect a printer through a Rollcall Connector, which elsewhere than on a hosted Rollcall are the same accounts. A paired Rollcall Connector that shows no printer is named in `notes`, with what to do: it isn't connected, or its list is empty. A hosted Rollcall doesn't listen: once a Rollcall Connector is paired it answers at once, with the Rollcall Connectors' lists only, for admins and members.
          */
         get: operations["printer_discovery_listen"];
         put?: never;
@@ -3533,7 +3533,7 @@ export interface paths {
         get?: never;
         /**
          * Set up or change a printer's connection
-         * @description Every save says how the printer is reached, in `helper_id`, which must be there. A helper's id: through that helper. The helper connects to the printer on its own network, so the address is one of that network and isn't held to where your account may connect from Rollcall. Who may: admins; members too on a hosted Rollcall, and elsewhere while an admin has local network addresses on for everyone; a view-only account never. `null`: Rollcall connects to the printer itself, also when the connection went through a helper before; a hosted Rollcall saves no such connection. A save that leaves `helper_id` out is refused. Changing only the helper keeps the saved secret and the certificate a Bambu Lab printer is trusted by; another kind or address forgets both, and another serial number the certificate. A save that moves the connection between a helper and Rollcall itself, either way, forgets the saved secret, also at the same address: send `secret` with it, or get the `400` of a new connection without one. A connection whose helper was removed counts as a helper's. A connection whose helper was removed (`helper_removed`) is off and names no helper. For it `helper_id: null` alone is what it was left with, not a choice: to turn it on, name a helper, or send `helper_id: null` with `direct: true` for Rollcall to connect to the printer itself. Either clears `helper_removed`. A save that leaves it off needs neither. An account that may no longer use a helper can still turn its connection through one off: a save that names the helper the connection has, with `enabled: false` and nothing else changed, is not held to who may use a helper.
+         * @description Every save says how the printer is reached, in `connector_id`, which must be there. A Rollcall Connector's id: through that one. It connects to the printer on its own network, so the address is one of that network and isn't held to where your account may connect from Rollcall. Who may: admins; members too on a hosted Rollcall, and elsewhere while an admin has local network addresses on for everyone; a view-only account never. `null`: Rollcall connects to the printer itself, also when the connection went through a Rollcall Connector before; a hosted Rollcall saves no such connection. A save that leaves `connector_id` out is refused. Changing only the Rollcall Connector keeps the saved secret and the certificate a Bambu Lab printer is trusted by; another kind or address forgets both, and another serial number the certificate. A save that moves the connection between a Rollcall Connector and Rollcall itself, either way, forgets the saved secret, also at the same address: send `secret` with it, or get the `400` of a new connection without one. A connection whose Rollcall Connector was removed counts as going through one. A connection whose Rollcall Connector was removed (`connector_removed`) is off and names no Rollcall Connector. For it `connector_id: null` alone is what it was left with, not a choice: to turn it on, name a Rollcall Connector, or send `connector_id: null` with `direct: true` for Rollcall to connect to the printer itself. Either clears `connector_removed`. A save that leaves it off needs neither. An account that may no longer use a Rollcall Connector can still turn its connection through one off: a save that names the Rollcall Connector the connection has, with `enabled: false` and nothing else changed, is not held to who may use a Rollcall Connector.
          */
         put: operations["printer_connections_save"];
         post?: never;
@@ -5470,11 +5470,11 @@ export interface components {
             name: string;
             version: string;
         };
-        /** @description The helper a printer's connection goes through. */
-        ConnectionHelper: {
+        /** @description The Rollcall Connector a printer's connection goes through. */
+        ConnectionConnector: {
             /** Format: uuid */
             id: string;
-            /** @description The helper's name in Rollcall. */
+            /** @description The Rollcall Connector's name in Rollcall. */
             name: string;
         };
         /**
@@ -5482,6 +5482,44 @@ export interface components {
          * @enum {string}
          */
         ConnectionKind: "bambu" | "moonraker" | "prusalink" | "octoprint";
+        /**
+         * @description A Rollcall Connector: a small program on someone's own network that connects
+         *     out to Rollcall, so Rollcall can reach the printers there through it. It
+         *     belongs to the whole Rollcall, not to one account. Its key is never sent
+         *     back.
+         */
+        Connector: {
+            /** @description Whether it is connected right now. */
+            connected: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: date-time
+             * @description When it last connected or was heard from. None: never.
+             */
+            last_seen_at: string | null;
+            name: string;
+            /** @description False while it waits for its pairing code to be entered. */
+            paired: boolean;
+            /**
+             * @description What the Rollcall Connector runs on, as it said the last time it
+             *     connected. None until it has connected.
+             */
+            platform: string | null;
+            /**
+             * Format: int32
+             * @description The version of the tunnel's protocol it spoke the last time it
+             *     connected.
+             */
+            protocol: number | null;
+            /**
+             * @description The Rollcall Connector's own version, as it said the last time it
+             *     connected.
+             */
+            version: string | null;
+        };
         /** @description `POST /api/account/tokens`. */
         CreateApiToken: {
             /**
@@ -6434,14 +6472,14 @@ export interface components {
         Finish: "matte" | "glossy" | "silk" | "translucent" | "sparkle" | "glow" | "marble" | "wood" | "carbon";
         /**
          * @description A printer found, to fill in a connection with: on the network Rollcall
-         *     is on, or on a helper's list.
+         *     is on, or on a Rollcall Connector's list.
          */
         FoundPrinter: {
-            helper: components["schemas"]["ConnectionHelper"] | null;
+            connector: components["schemas"]["ConnectionConnector"] | null;
             /**
-             * @description What goes in the connection's address: an IP address, with the port
-             *     when it isn't the one this kind of printer usually has. With a
-             *     `helper`, an address on the helper's network, which may be a name.
+             * @description What goes in the connection's address: an IP address, with the port when
+             *     it isn't the one this kind of printer usually has. With a `connector`, an
+             *     address on the Rollcall Connector's network, which may be a name.
              */
             host: string;
             kind: components["schemas"]["ConnectionKind"];
@@ -6452,7 +6490,7 @@ export interface components {
             serial: string | null;
             /**
              * @description One of your printers already has a connection to it: one at this
-             *     address that goes the same way (through this `helper`, or from
+             *     address that goes the same way (through this `connector`, or from
              *     Rollcall itself), or for a Bambu Lab printer one with this serial
              *     number.
              */
@@ -6474,41 +6512,6 @@ export interface components {
              * @description None while the heater is off.
              */
             target_c: number | null;
-        };
-        /**
-         * @description A helper: a small program on someone's own network that connects out to
-         *     Rollcall, so Rollcall can reach the printers there through it. It
-         *     belongs to the whole Rollcall, not to one account. Its key is never
-         *     sent back.
-         */
-        Helper: {
-            /** @description Whether it is connected right now. */
-            connected: boolean;
-            /** Format: date-time */
-            created_at: string;
-            /** Format: uuid */
-            id: string;
-            /**
-             * Format: date-time
-             * @description When it last connected or was heard from. None: never.
-             */
-            last_seen_at: string | null;
-            name: string;
-            /** @description False while it waits for its pairing code to be entered. */
-            paired: boolean;
-            /**
-             * @description What the helper runs on, as it said the last time it connected.
-             *     None until it has connected.
-             */
-            platform: string | null;
-            /**
-             * Format: int32
-             * @description The version of the tunnel's protocol it spoke the last time it
-             *     connected.
-             */
-            protocol: number | null;
-            /** @description The helper's own version, as it said the last time it connected. */
-            version: string | null;
         };
         /**
          * @description One change in the Shop's history: who made it (an account, or `via`
@@ -7532,6 +7535,11 @@ export interface components {
         NewApiToken: components["schemas"]["ApiToken"] & {
             secret: string;
         };
+        /** @description A Rollcall Connector to add. */
+        NewConnector: {
+            /** @description What to call it, like where it runs: 200 characters at most. */
+            name: string;
+        };
         /**
          * @description `POST /api/orders/{id}/credits`: one kind of credit at a time: `items`
          *     and `shipping`, an `amount`, or `tax_only`.
@@ -7664,11 +7672,6 @@ export interface components {
             spec_source?: components["schemas"]["SpecSource"];
             /** Format: double */
             typical_tare_g?: number | null;
-        };
-        /** @description A helper to add. */
-        NewHelper: {
-            /** @description What to call it, like where it runs: 200 characters at most. */
-            name: string;
         };
         /**
          * @description `POST /api/spools/{id}/humidity` and `POST /api/locations/{id}/humidity`.
@@ -8810,36 +8813,36 @@ export interface components {
             /** Format: double */
             width_in: number;
         };
-        /** @description What a helper sends to trade its pairing code for its key. */
-        PairHelper: {
+        /** @description What a Rollcall Connector sends to trade its pairing code for its key. */
+        PairConnector: {
             /**
              * @description The pairing code as it was typed: any case, with or without its
              *     dashes.
              */
             code: string;
             /**
-             * @description What the helper calls itself. Rollcall keeps the name the helper
+             * @description What the Rollcall Connector calls itself. Rollcall keeps the name it
              *     was added with.
              */
             name?: string;
-            /** @description What the helper runs on, like `linux-x86_64`. */
+            /** @description What the Rollcall Connector runs on, like `linux-x86_64`. */
             platform: string;
-            /** @description The helper's own version. */
+            /** @description The Rollcall Connector's own version. */
             version: string;
         };
-        /** @description A paired helper's key. It is only ever returned here. */
-        PairedHelper: {
+        /** @description A paired Rollcall Connector's key. It is only ever returned here. */
+        PairedConnector: {
             /** Format: uuid */
-            helper_id: string;
+            connector_id: string;
             /**
-             * @description The key the helper connects with from now on: `rch_` and 64 more
-             *     characters.
+             * @description The key the Rollcall Connector connects with from now on: `rch_` and 64
+             *     more characters.
              */
             key: string;
         };
         /**
-         * @description A helper that was just added, with the pairing code to enter in it.
-         *     The code is only ever returned here, and nothing prints it.
+         * @description A Rollcall Connector that was just added, with the pairing code to enter in
+         *     it. The code is only ever returned here, and nothing prints it.
          */
         PairingCode: {
             /** @description The code, like `7KQ2-MX9P-4TRD`. It works once. */
@@ -8851,7 +8854,7 @@ export interface components {
             expires_at: string;
             /**
              * Format: uuid
-             * @description The helper that waits for this code.
+             * @description The Rollcall Connector that waits for this code.
              */
             id: string;
         };
@@ -9444,24 +9447,24 @@ export interface components {
              *     the printer connects. None before that, and for other printers.
              */
             certificate: string | null;
+            connector: components["schemas"]["ConnectionConnector"] | null;
+            /**
+             * @description The Rollcall Connector this connection went through was removed, and
+             *     nobody has chosen since how the printer is reached now. The connection is
+             *     off, and a save turns it on again only when it names a Rollcall Connector
+             *     or says `direct: true`.
+             */
+            connector_removed: boolean;
             enabled: boolean;
             /**
-             * @description While its helper was removed: whether the connection was on before.
-             *     The form uses it to tick Connected.
+             * @description While its Rollcall Connector was removed: whether the connection was on
+             *     before. The form uses it to tick Connected.
              */
             enabled_before_removal: boolean;
             has_secret: boolean;
-            helper: components["schemas"]["ConnectionHelper"] | null;
             /**
-             * @description The helper this connection went through was removed, and nobody has
-             *     chosen since how the printer is reached now. The connection is off,
-             *     and a save turns it on again only when it names a helper or says
-             *     `direct: true`.
-             */
-            helper_removed: boolean;
-            /**
-             * @description The printer's address. With a `helper`, it is an address on the
-             *     helper's network, as the helper's list has it.
+             * @description The printer's address. With a `connector`, it is an address on the
+             *     Rollcall Connector's network, as its list has it.
              */
             host: string;
             kind: components["schemas"]["ConnectionKind"];
@@ -9874,16 +9877,16 @@ export interface components {
             /** @description Its version, without the `v`: `0.2.0`. */
             version: string;
         };
-        /** @description What removing a helper turned off. */
-        RemovedHelper: {
+        /** @description What removing a Rollcall Connector turned off. */
+        RemovedConnector: {
             /**
-             * @description The printers whose connections went through the helper. Each is
-             *     turned off, and left without a helper.
+             * @description The printers whose connections went through the Rollcall Connector. Each
+             *     is turned off, and left without a Rollcall Connector.
              */
             disabled: string[];
         };
-        /** @description A helper's new name. */
-        RenameHelper: {
+        /** @description A Rollcall Connector's new name. */
+        RenameConnector: {
             name: string;
         };
         /** @description A filament to buy again. */
@@ -10043,37 +10046,38 @@ export interface components {
         /** @description `PUT /api/printers/{id}/connection`. */
         SaveConnection: {
             /**
-             * @description True, with `helper_id: null`: Rollcall connecting to the printer
-             *     itself is what was chosen. Needed only to turn on a connection
-             *     whose helper was removed (`helper_removed`), where `helper_id: null`
-             *     alone would be what the connection was left with, not a choice.
-             *     Anywhere else it changes nothing. Refused together with a helper.
+             * Format: uuid
+             * @description How the printer is reached, which every save says: the Rollcall Connector
+             *     to connect through (`GET /api/connectors`), or `null` for Rollcall to
+             *     connect to the printer itself, also when the connection went through a
+             *     Rollcall Connector before. A save that leaves it out is refused, so that
+             *     one written before there were Rollcall Connectors can't take one away
+             *     without meaning to.
+             */
+            connector_id: string | null;
+            /**
+             * @description True, with `connector_id: null`: Rollcall connecting to the printer
+             *     itself is what was chosen. Needed only to turn on a connection whose
+             *     Rollcall Connector was removed (`connector_removed`), where
+             *     `connector_id: null` alone would be what the connection was left with,
+             *     not a choice. Anywhere else it changes nothing. Refused together with a
+             *     Rollcall Connector.
              */
             direct?: boolean;
             enabled?: boolean;
             /**
-             * Format: uuid
-             * @description How the printer is reached, which every save says: the helper to
-             *     connect through (`GET /api/helpers`), or `null` for Rollcall to
-             *     connect to the printer itself, also when the connection went
-             *     through a helper before. A save that leaves it out is refused, so
-             *     that one written before there were helpers can't take a helper
-             *     away without meaning to.
-             */
-            helper_id: string | null;
-            /**
-             * @description The printer's address. With a `helper_id`, an address on the
-             *     helper's network, as the helper's list has it: Rollcall doesn't
+             * @description The printer's address. With a `connector_id`, an address on the
+             *     Rollcall Connector's network, as its list has it: Rollcall doesn't
              *     check it against where this account may connect, and never connects
              *     to it itself.
              */
             host: string;
             kind: components["schemas"]["ConnectionKind"];
             /**
-             * @description The access code, password or API key. Leave it out to keep the one
-             *     saved before. That one is kept only while the kind and the address
-             *     stay the same and the connection stays with a helper, or stays
-             *     without one.
+             * @description The access code, password or API key. Leave it out to keep the one saved
+             *     before. That one is kept only while the kind and the address stay the
+             *     same and the connection stays with a Rollcall Connector, or stays without
+             *     one.
              */
             secret?: string | null;
             serial?: string | null;
@@ -12940,6 +12944,236 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    rollcall_connectors_pair: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PairConnector"];
+            };
+        };
+        responses: {
+            /** @description The Rollcall Connector's key. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairedConnector"];
+                };
+            };
+            /** @description The code is wrong, was used, or has run out. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Too many wrong codes from this address. `Retry-After` says how long to wait. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    rollcall_connectors_tunnel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The WebSocket is open. */
+            101: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not a WebSocket request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No key, or not the key of a paired Rollcall Connector. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Too many wrong keys from this address (a right key is never held up by them), or this Rollcall Connector connects too often: more than 10 times a minute, or with 2 connections open that haven't said hello. `Retry-After` says how long to wait. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    rollcall_connectors_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Connector"][];
+                };
+            };
+            /** @description A view-only account, a member while only admins may use a Rollcall Connector, or then an admin's API token without full access. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    rollcall_connectors_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewConnector"];
+            };
+        };
+        responses: {
+            /** @description The Rollcall Connector's id and its pairing code. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairingCode"];
+                };
+            };
+            /** @description No name, or one of more than 200 characters. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    rollcall_connectors_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemovedConnector"];
+                };
+            };
+            /** @description No such Rollcall Connector. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    rollcall_connectors_rename: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenameConnector"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Connector"];
+                };
+            };
+            /** @description No name, or one of more than 200 characters. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such Rollcall Connector. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     custom_fields_list: {
         parameters: {
             query?: never;
@@ -14250,236 +14484,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Health"];
-                };
-            };
-            default: components["responses"]["Error"];
-        };
-    };
-    helpers_pair: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PairHelper"];
-            };
-        };
-        responses: {
-            /** @description The helper's key. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PairedHelper"];
-                };
-            };
-            /** @description The code is wrong, was used, or has run out. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description Too many wrong codes from this address. `Retry-After` says how long to wait. */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            default: components["responses"]["Error"];
-        };
-    };
-    helpers_tunnel: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The WebSocket is open. */
-            101: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Not a WebSocket request. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description No key, or not the key of a paired helper. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description Too many wrong keys from this address (a right key is never held up by them), or this helper connects too often: more than 10 times a minute, or with 2 connections open that haven't said hello. `Retry-After` says how long to wait. */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            default: components["responses"]["Error"];
-        };
-    };
-    helpers_list: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Helper"][];
-                };
-            };
-            /** @description A view-only account, a member while only admins may use a helper, or then an admin's API token without full access. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            default: components["responses"]["Error"];
-        };
-    };
-    helpers_create: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["NewHelper"];
-            };
-        };
-        responses: {
-            /** @description The helper's id and its pairing code. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PairingCode"];
-                };
-            };
-            /** @description No name, or one of more than 200 characters. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            default: components["responses"]["Error"];
-        };
-    };
-    helpers_remove: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RemovedHelper"];
-                };
-            };
-            /** @description No such helper. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            default: components["responses"]["Error"];
-        };
-    };
-    helpers_rename: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RenameHelper"];
-            };
-        };
-        responses: {
-            /** @description OK. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Helper"];
-                };
-            };
-            /** @description No name, or one of more than 200 characters. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description No such helper. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
                 };
             };
             default: components["responses"]["Error"];
@@ -18208,7 +18212,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description On a hosted Rollcall that has no paired helper: there is nowhere to find a printer. */
+            /** @description On a hosted Rollcall that has no paired Rollcall Connector: there is nowhere to find a printer. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -18269,7 +18273,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description On a hosted Rollcall, which scans nothing: no helper is asked to scan either. */
+            /** @description On a hosted Rollcall, which scans nothing: no Rollcall Connector is asked to scan either. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -18408,7 +18412,7 @@ export interface operations {
                     "application/json": components["schemas"]["PrinterConnection"];
                 };
             };
-            /** @description Something in the connection isn't right; `helper_id` is left out; a helper is named together with `direct: true`; the helper named isn't there (any more) or isn't paired yet; the connection's helper was removed and the save turns it on without naming a helper or saying `direct: true`; or this Rollcall is hosted and `helper_id` is `null`: there printers connect through a Rollcall helper. */
+            /** @description Something in the connection isn't right; `connector_id` is left out; a Rollcall Connector is named together with `direct: true`; the Rollcall Connector named isn't there (any more) or isn't paired yet; the connection's Rollcall Connector was removed and the save turns it on without naming a Rollcall Connector or saying `direct: true`; or this Rollcall is hosted and `connector_id` is `null`: there printers connect through a Rollcall Connector. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -18417,7 +18421,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description The address is one your account may not connect to from Rollcall. A member while only admins may use a helper gets 403 for a save with a helper, unless it only turns the connection off; a view-only account can't save at all. */
+            /** @description The address is one your account may not connect to from Rollcall. A member while only admins may use a Rollcall Connector gets 403 for a save with a Rollcall Connector, unless it only turns the connection off; a view-only account can't save at all. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -18474,7 +18478,7 @@ export interface operations {
                     "application/json": components["schemas"]["PrinterConnection"];
                 };
             };
-            /** @description On a hosted Rollcall, for a connection that names no helper: Rollcall connects to no printer itself there. */
+            /** @description On a hosted Rollcall, for a connection that names no Rollcall Connector: Rollcall connects to no printer itself there. */
             400: {
                 headers: {
                     [name: string]: unknown;

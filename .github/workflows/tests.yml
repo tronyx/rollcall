@@ -17,9 +17,9 @@ on:
   workflow_dispatch:
 
 # Every job can only read the repository, except the ones that need more:
-# docker and publish, and docker-helper and publish-helper for the helper's
+# docker and publish, and docker-connector and publish-connector for the Rollcall Connector's
 # image (push the image to the GitHub Container Registry; the docker jobs
-# also upload their scans to the Security tab, and publish-helper signs with
+# also upload their scans to the Security tab, and publish-connector signs with
 # the run's identity, id-token), and rebuild-latest (starts a run).
 #
 # Actions from anyone but GitHub are pinned to a commit, not a tag, since a
@@ -76,12 +76,12 @@ jobs:
         with:
           dockerfile: Dockerfile
           config: .hadolint.yaml
-      - name: Lint the helper's Dockerfile
+      - name: Lint the Rollcall Connector's Dockerfile
         uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
         with:
-          dockerfile: Dockerfile.helper
+          dockerfile: Dockerfile.connector
           config: .hadolint.yaml
-      # The helper is released with Rollcall and carries its version, and
+      # The Rollcall Connector is released with Rollcall and carries its version, and
       # the npm lock files repeat their package's (see the script for the
       # files).
       - name: Check the versions match
@@ -247,13 +247,13 @@ jobs:
         env:
           TEST_DATABASE_URL: ${{ matrix.url }}
           OCR_TEST_MODELS: ${{ runner.temp }}/ocr-models
-      # The run above builds the helper with "test-plain", which Rollcall's
+      # The run above builds the Rollcall Connector with "test-plain", which Rollcall's
       # tests turn on (backend/Cargo.toml) and Cargo then turns on for the
       # whole workspace. The image builds it without, so its tests run that
       # way too, or a test that fails only without the feature would pass.
-      - name: Test the helper on its own
+      - name: Test the Rollcall Connector on its own
         if: matrix.db == 'postgres'
-        run: cargo test --locked -p rollcall-helper
+        run: cargo test --locked -p rollcall-connector
       # How full the tests left the server's disk, to see it coming.
       - name: Show the database server's disk use
         if: always() && matrix.db != 'sqlite' && steps.tests.outcome != 'skipped'
@@ -319,14 +319,14 @@ jobs:
       - run: npm test
       - run: npm run build
 
-  # The Rollcall Helper's own page (helper-ui/), which the helper serves:
+  # The Rollcall Connector's own page (connector-ui/), which the Rollcall Connector serves:
   # its own packages and lock file, tested like the frontend.
-  helper-ui:
-    name: Helper page (SvelteKit)
+  connector-ui:
+    name: Rollcall Connector page (SvelteKit)
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: helper-ui
+        working-directory: connector-ui
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -335,7 +335,7 @@ jobs:
         with:
           node-version: 26
           cache: npm
-          cache-dependency-path: helper-ui/package-lock.json
+          cache-dependency-path: connector-ui/package-lock.json
       - run: npm ci
       - run: npm run lint
       - run: npm run check
@@ -345,7 +345,7 @@ jobs:
   # Known vulnerabilities in what Rollcall is built from: the crates in
   # backend/Cargo.lock, checked against the RustSec advisory database, and
   # the npm packages in frontend/package-lock.json and
-  # helper-ui/package-lock.json. Trivy, in the docker job, only knows the
+  # connector-ui/package-lock.json. Trivy, in the docker job, only knows the
   # image's Debian packages.
   #
   # It fails on a finding, on a pull request as on the Monday run (which
@@ -387,9 +387,9 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: frontend
         run: npm audit --audit-level=high
-      - name: Audit the helper page's npm packages
+      - name: Audit the Rollcall Connector page's npm packages
         if: ${{ !cancelled() }}
-        working-directory: helper-ui
+        working-directory: connector-ui
         run: npm audit --audit-level=high
 
   docker:
@@ -613,11 +613,11 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # The Rollcall Helper's image (Dockerfile.helper), built, tested and
+  # The Rollcall Connector's image (Dockerfile.connector), built, tested and
   # scanned like Rollcall's in the docker job above, and pushed by digest
-  # under the same rules for publish-helper to tag and sign.
-  docker-helper:
-    name: Helper image (${{ matrix.arch }})
+  # under the same rules for publish-connector to tag and sign.
+  docker-connector:
+    name: Rollcall Connector image (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -632,7 +632,7 @@ jobs:
       packages: write
       security-events: write
     env:
-      IMAGE: rollcall-helper:ci
+      IMAGE: rollcall-connector:ci
       # The same pin as the docker job; Dependabot can't update it.
       TRIVY: aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
       # The same rule as the docker job's.
@@ -651,22 +651,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The image builds the helper on its own (cargo build -p
-      # rollcall-helper), which leaves out "test-plain": a tunnel and pairing
+      # The image builds the Rollcall Connector on its own (cargo build -p
+      # rollcall-connector), which leaves out "test-plain": a tunnel and pairing
       # without TLS, for Rollcall's tests only. This asks Cargo for the same
       # build's features and fails if that one is among them. Cargo reads
       # the crates' manifests only; nothing is compiled. The answer is the
       # same for both architectures, so it's asked once.
-      - name: Check the helper is built without test-plain
+      - name: Check the Rollcall Connector is built without test-plain
         if: matrix.arch == 'amd64'
         working-directory: backend
         run: |
           rustup toolchain install stable --profile minimal
           rustup default stable
-          features=$(cargo tree --locked -p rollcall-helper -e features,normal,build -i rollcall-helper)
+          features=$(cargo tree --locked -p rollcall-connector -e features,normal,build -i rollcall-connector)
           echo "$features"
           if grep -q 'feature "test-plain"' <<<"$features"; then
-            echo "::error::The image's build of rollcall-helper has the test-plain feature"
+            echo "::error::The image's build of rollcall-connector has the test-plain feature"
             exit 1
           fi
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -687,7 +687,7 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: Dockerfile.helper
+          file: Dockerfile.connector
           pull: true
           no-cache: true
           labels: |
@@ -696,21 +696,21 @@ jobs:
             org.opencontainers.image.documentation=https://docs.rollcallapp.dev/
           outputs: |
             type=docker,name=${{ env.IMAGE }}
-            type=image,"name=${{ env.DOCKERHUB == 'true' && 'tronyx/rollcall-helper,' || '' }}ghcr.io/tronyx/rollcall-helper",push-by-digest=true,name-canonical=true,push=${{ env.PUBLISH }}
+            type=image,"name=${{ env.DOCKERHUB == 'true' && 'tronyx/rollcall-connector,' || '' }}ghcr.io/tronyx/rollcall-connector",push-by-digest=true,name-canonical=true,push=${{ env.PUBLISH }}
       # Starts the image like a new install, with a new volume, and checks
       # that it writes its setup code and certificate's fingerprint to the
       # log, serves its page and API over HTTPS, runs as its own user and
       # keeps its files in the volume across a restart.
       - name: Run the image like a user
         run: |
-          fingerprint() { docker logs helper 2>&1 | grep -oE 'certificate fingerprint ([0-9A-F]{2}:){31}[0-9A-F]{2}' | tail -1; }
+          fingerprint() { docker logs connector 2>&1 | grep -oE 'certificate fingerprint ([0-9A-F]{2}:){31}[0-9A-F]{2}' | tail -1; }
           up() { for _ in $(seq 60); do curl -fsSk https://localhost:8443/api/session && break; sleep 1; done; echo; }
-          docker volume create helper-data
-          # With the limits docker/helper/compose.yml sets.
-          docker run -d --name helper --cap-drop ALL --security-opt no-new-privileges --read-only \
-            -p 8443:8443 -v helper-data:/data "$IMAGE"
+          docker volume create connector-data
+          # With the limits docker/connector/compose.yml sets.
+          docker run -d --name connector --cap-drop ALL --security-opt no-new-privileges --read-only \
+            -p 8443:8443 -v connector-data:/data "$IMAGE"
           up
-          log=$(docker logs helper 2>&1)
+          log=$(docker logs connector 2>&1)
           grep -qE 'setup code [2-9A-Z]{4}-[2-9A-Z]{4}-[2-9A-Z]{4}' <<<"$log"
           first=$(fingerprint)
           test -n "$first"
@@ -720,25 +720,25 @@ jobs:
           grep -q '"setup_needed":true' <<<"$body"
           test "$(curl -sk -o /dev/null -w '%{http_code}' https://localhost:8443/api/state)" = "401"
           body=$(curl -fsSk https://localhost:8443/)
-          grep -q '<title>Rollcall Helper</title>' <<<"$body"
+          grep -q '<title>Rollcall Connector</title>' <<<"$body"
           # Not root: the image's own user, which owns what it wrote.
-          docker exec helper grep -Eq '^Uid:[[:space:]]+10001[[:space:]]+10001[[:space:]]' /proc/1/status
+          docker exec connector grep -Eq '^Uid:[[:space:]]+10001[[:space:]]+10001[[:space:]]' /proc/1/status
           for f in state.json tls/cert.pem tls/key.pem; do
-            test "$(docker exec helper stat -c %u:%g "/data/$f")" = 10001:10001
+            test "$(docker exec connector stat -c %u:%g "/data/$f")" = 10001:10001
           done
-          test "$(docker exec helper stat -c %a /data/tls/key.pem)" = 600
+          test "$(docker exec connector stat -c %a /data/tls/key.pem)" = 600
           # Stops cleanly when Docker asks, and keeps its certificate.
-          docker stop helper
-          test "$(docker inspect -f '{{.State.ExitCode}}' helper)" = 0
-          docker start helper
+          docker stop connector
+          test "$(docker inspect -f '{{.State.ExitCode}}' connector)" = 0
+          docker start connector
           up
           test "$(fingerprint)" = "$first"
       # The setup code is blanked out: the log of a public repository's run
       # is public, and the code is a secret wherever it is written.
-      - name: Helper log
+      - name: Rollcall Connector log
         if: always()
         run: |
-          docker logs helper 2>&1 | tail -50 \
+          docker logs connector 2>&1 | tail -50 \
             | sed -E 's/(setup code )[2-9A-Z]{4}-[2-9A-Z]{4}-[2-9A-Z]{4}/\1XXXX-XXXX-XXXX/' || true
       # As in the docker job, filed under a category of its own.
       - name: Scan for vulnerabilities
@@ -754,7 +754,7 @@ jobs:
         uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: ${{ runner.temp }}/trivy.sarif
-          category: trivy-helper-${{ matrix.arch }}
+          category: trivy-connector-${{ matrix.arch }}
       - name: Fail on fixable critical vulnerabilities
         if: steps.trivy.outcome == 'success'
         run: |
@@ -765,7 +765,7 @@ jobs:
         run: |
           echo "::error::The vulnerability scan didn't finish, so this image isn't published"
           exit 1
-      - name: Save the pushed digest for the publish-helper job
+      - name: Save the pushed digest for the publish-connector job
         if: env.PUBLISH == 'true'
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
@@ -776,7 +776,7 @@ jobs:
       - if: env.PUBLISH == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: helper-digest-${{ matrix.arch }}
+          name: connector-digest-${{ matrix.arch }}
           path: ${{ runner.temp }}/digests/*
           if-no-files-found: error
           retention-days: 1
@@ -1111,24 +1111,24 @@ jobs:
             docker buildx imagetools inspect "$repo:$TAG"
           done
 
-  # Publishes the tested helper images like publish does Rollcall's, as
-  # ghcr.io/tronyx/rollcall-helper and tronyx/rollcall-helper with the same
+  # Publishes the tested Rollcall Connector images like publish does Rollcall's, as
+  # ghcr.io/tronyx/rollcall-connector and tronyx/rollcall-connector with the same
   # tags, then signs each registry's image with cosign. The signature is
   # keyless: it is made with this run's GitHub identity (id-token: write),
   # which names this workflow and branch, and is recorded in Sigstore's
   # public log. Anyone can check it, for example:
   #
-  #   cosign verify ghcr.io/tronyx/rollcall-helper:develop \
+  #   cosign verify ghcr.io/tronyx/rollcall-connector:develop \
   #     --certificate-identity https://github.com/tronyx/rollcall/.github/workflows/tests.yml@refs/heads/develop \
   #     --certificate-oidc-issuer https://token.actions.githubusercontent.com
   #
   # The first push makes the GHCR package, which GitHub makes private: make
   # it public in its settings, and give tronyx/rollcall the Admin role
   # under Manage Actions access for preview-cleanup.yml. Docker Hub needs
-  # the tronyx/rollcall-helper repository to exist.
-  publish-helper:
-    name: Publish the helper's Docker image
-    needs: [lint, helper-ui, docker-helper, newest]
+  # the tronyx/rollcall-connector repository to exist.
+  publish-connector:
+    name: Publish the Rollcall Connector's Docker image
+    needs: [lint, connector-ui, docker-connector, newest]
     if: >-
       needs.newest.outputs.current == 'true'
       && github.repository == 'tronyx/rollcall'
@@ -1142,7 +1142,7 @@ jobs:
       packages: write
       id-token: write
     concurrency:
-      group: publish-helper-${{ github.ref_name }}
+      group: publish-connector-${{ github.ref_name }}
       cancel-in-progress: false
     env:
       DOCKERHUB: ${{ secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
@@ -1155,7 +1155,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: backend/Cargo.toml
           sparse-checkout-cone-mode: false
-      # Rollcall's version, which the helper's is kept equal to (the lint
+      # Rollcall's version, which the Rollcall Connector's is kept equal to (the lint
       # job checks it).
       - name: Read the version
         run: |
@@ -1164,7 +1164,7 @@ jobs:
           echo "VERSION=$version" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: helper-digest-*
+          pattern: connector-digest-*
           path: ${{ runner.temp }}/digests
           merge-multiple: true
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -1209,8 +1209,8 @@ jobs:
           echo "Tagging $TAG"
           digests=(*)
           test "${#digests[@]}" -eq 2 || { echo "::error::Expected 2 digests, got: ${digests[*]}"; exit 1; }
-          repos=(ghcr.io/tronyx/rollcall-helper)
-          if [ "$DOCKERHUB" = true ]; then repos+=(tronyx/rollcall-helper); fi
+          repos=(ghcr.io/tronyx/rollcall-connector)
+          if [ "$DOCKERHUB" = true ]; then repos+=(tronyx/rollcall-connector); fi
           for repo in "${repos[@]}"; do
             tags=(-t "$repo:$TAG")
             # A release is also tagged with its version, so it can be pinned.
@@ -1218,8 +1218,8 @@ jobs:
             # What the tag names now, to go back to if signing fails.
             previous=$(docker buildx imagetools inspect "$repo:$TAG" --format '{{json .Manifest}}' 2>/dev/null | jq -r '.digest // empty' || true)
             docker buildx imagetools create "${tags[@]}" \
-              --annotation "index:org.opencontainers.image.title=rollcall-helper" \
-              --annotation "index:org.opencontainers.image.description=Rollcall Helper: reaches the 3D printers on your own network for Rollcall." \
+              --annotation "index:org.opencontainers.image.title=rollcall-connector" \
+              --annotation "index:org.opencontainers.image.description=Rollcall Connector: reaches the 3D printers on your own network for Rollcall." \
               --annotation "index:org.opencontainers.image.source=$SOURCE" \
               --annotation "index:org.opencontainers.image.url=https://rollcallapp.dev" \
               --annotation "index:org.opencontainers.image.documentation=https://docs.rollcallapp.dev/" \

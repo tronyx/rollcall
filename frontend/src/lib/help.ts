@@ -144,8 +144,8 @@ export const HELP = {
 		doc: 'printers/#setting-it-up'
 	},
 
-	'helpers.name': {
-		text: 'Only a label for your list, such as where the helper runs: Garage, or Workshop PC. You can change it later.'
+	'connectors.name': {
+		text: 'Only a label for your list, such as where the Rollcall Connector runs: Garage, or Workshop PC. You can change it later.'
 	},
 
 	// Settings › Your account and Accounts
@@ -278,15 +278,15 @@ export const HELP = {
 		doc: 'prints/#-straight-from-octoprint'
 	},
 	'conn.find': {
-		text: 'Rollcall listens for about 6 seconds for printers on your network, and adds the printers on your connected helpers’ lists. Picking one fills in its address, its helper if it has one, and a Bambu Lab printer’s serial number. You still enter its code, password or key.',
+		text: 'Rollcall listens for about 6 seconds for printers on your network, and adds those on the lists of connected Rollcall Connectors. Picking one fills in its address, how it is reached and a Bambu Lab printer’s serial number. You still enter its code, password or key.',
 		hosted:
-			'Shows the printers on the lists of your helpers that are connected. Picking one fills in its kind, address and helper, and a Bambu Lab printer’s serial number. You still enter the access code, password or API key, and nothing is saved until you save.',
+			'Shows the printers on the lists of your connected Rollcall Connectors. Picking one fills in its kind, address, Rollcall Connector and a Bambu Lab printer’s serial number. You still enter the access code, password or API key, and nothing is saved until you save.',
 		doc: 'prints/#-finding-printers'
 	},
 	'conn.through': {
-		text: 'Directly: Rollcall connects to the printer itself, so the printer must be on Rollcall’s network. A helper: a small program on the printer’s own network connects to it for Rollcall, and the printer must be on its list. Helpers are added in Settings › Apps and printers.',
+		text: 'Directly: Rollcall connects to the printer itself, so the printer must be on Rollcall’s network. A Rollcall Connector: a small program on the printer’s own network connects to it for Rollcall, and the printer must be on its list. Add one in Settings › Apps and printers.',
 		hosted:
-			'The helper that connects to the printer for Rollcall: a small program on the printer’s own network. The printer must be on that helper’s list. An admin adds helpers in Settings › Apps and printers.'
+			'The Rollcall Connector that connects to the printer for Rollcall: a small program on the printer’s own network. The printer must be on its list. An admin adds one in Settings › Apps and printers.'
 	},
 	'conn.find.range': {
 		text: 'The addresses to try, for printers Rollcall can’t hear, as in Docker without host networking. A network no larger than a /24 (192.168.1.0/24), a first and last address (192.168.1.20-192.168.1.40) or one address. Local network addresses only.',

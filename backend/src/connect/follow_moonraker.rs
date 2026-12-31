@@ -23,8 +23,8 @@ use uuid::Uuid;
 
 /// `dial`: how the printer's connections are opened. Directly, that is as
 /// far as the owner may connect: short of an admin's reach, every
-/// connection checks where it goes. Through a helper, all of them are the
-/// helper's.
+/// connection checks where it goes. Through a connector, all of them are the
+/// connector's.
 pub(super) async fn run(
     pool: Db,
     events: Events,
@@ -55,7 +55,7 @@ fn moonraker_reason(host: &str, e: &moonraker::Error) -> String {
              and port are right."
         ),
         moonraker::Error::Other(e) => format!("Lost the connection to Moonraker: {e}"),
-        moonraker::Error::Helper { shown } => (*shown).into(),
+        moonraker::Error::Connector { shown } => (*shown).into(),
     }
 }
 

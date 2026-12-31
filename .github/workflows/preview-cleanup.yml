@@ -1,7 +1,7 @@
 name: Preview cleanup
 
 # Removes the "preview-<name>" image tags (see tests.yml), Rollcall's and the
-# Rollcall Helper's, when their preview/<name> branch is deleted, so old test
+# Rollcall Connector's, when their preview/<name> branch is deleted, so old test
 # images don't pile up.
 #
 # A delete event runs the copy of this file on the default branch
@@ -52,7 +52,7 @@ jobs:
       # carries develop, latest or a release version is somebody else's
       # image and stays.
       #
-      # The helper's images are also signed (see publish-helper in
+      # The Rollcall Connector's images are also signed (see publish-connector in
       # tests.yml). cosign keeps a signature in the same package, under a
       # tag named after the index's digest (sha256-<hex>, or sha256-<hex>.sig
       # in cosign's older format); those versions, and the untagged ones
@@ -122,9 +122,9 @@ jobs:
           }
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           (delete_tag rollcall)
-          (delete_tag rollcall-helper)
+          (delete_tag rollcall-connector)
       # Best effort: a Docker Hub token without delete rights only gets a
-      # warning, since the GHCR tags are already gone by now. The helper's
+      # warning, since the GHCR tags are already gone by now. The Rollcall Connector's
       # signature stays there, under its own sha256-<hex> tag.
       - name: Delete the tags from Docker Hub
         if: env.DOCKERHUB == 'true'
@@ -140,7 +140,7 @@ jobs:
             exit 0
           fi
           echo "::add-mask::$jwt"
-          for repo in tronyx/rollcall tronyx/rollcall-helper; do
+          for repo in tronyx/rollcall tronyx/rollcall-connector; do
             code=$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE \
               -H "Authorization: JWT $jwt" \
               "https://hub.docker.com/v2/repositories/$repo/tags/$TAG") || code=000

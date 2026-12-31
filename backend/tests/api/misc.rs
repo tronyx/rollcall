@@ -45,7 +45,7 @@ async fn serves_frontend_with_spa_fallback() {
             },
             ocr: Default::default(),
         };
-        let helpers = rollcall::helpers::Tunnels::new();
+        let connectors = rollcall::connectors::Tunnels::new();
         let state = AppState {
             pool: pool.clone(),
             scraper: Arc::new(test_scraper()),
@@ -57,14 +57,14 @@ async fn serves_frontend_with_spa_fallback() {
             printers: rollcall::connect::Connections::new(
                 pool.clone(),
                 Default::default(),
-                helpers.clone(),
+                connectors.clone(),
             ),
             notify: rollcall::notify::Notifier::new(pool.clone(), None),
             logging: rollcall::logging::Logging::detached(Default::default()),
             setup_code: None,
             rates: rollcall::repo::rates::Fetcher::new("http://127.0.0.1:9/no-rates-in-tests"),
             discovery: Arc::new(rollcall::discover::Discovery::fixed(Default::default())),
-            helpers,
+            connectors,
         };
         let web = rollcall::web::WebApp::load(&dir, base).unwrap();
         let app = routes::router(state, &config, Some(web));
@@ -250,7 +250,7 @@ async fn metrics_for_prometheus() {
         Method::PUT,
         &format!("/printers/{pid}/connection"),
         Some(
-            json!({ "helper_id": null, "kind": "moonraker", "host": "192.0.2.1", "enabled": true }),
+            json!({ "connector_id": null, "kind": "moonraker", "host": "192.0.2.1", "enabled": true }),
         ),
     )
     .await;

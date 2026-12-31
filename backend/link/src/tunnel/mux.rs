@@ -5,11 +5,11 @@
 //! `Stream<Item = Result<Vec<u8>, E>>`. Each message is one [`Frame`].
 //!
 //! There are two ends. The **server** end ([`Mux::server`]) opens streams with
-//! [`Mux::open`]; only it can. The **helper** end ([`Mux::helper`]) is given a
-//! function that connects to an address, and for each stream the server opens
-//! it calls that function and relays bytes between the stream and what the
-//! function returned, or says why it refused. Each end is run by a [`Driver`],
-//! a future that reads and writes the channel until the tunnel is over.
+//! [`Mux::open`]; only it can. The **connector** end ([`Mux::connector`]) is
+//! given a function that connects to an address, and for each stream the server
+//! opens it calls that function and relays bytes between the stream and what the
+//! function returned, or says why it refused. Each end is run by a [`Driver`], a
+//! future that reads and writes the channel until the tunnel is over.
 //!
 //! ## What keeps one end from hurting the other
 //!
@@ -53,14 +53,14 @@ use super::frame::{
     protocol_of, valid_host,
 };
 
-/// How long [`Mux::open`] waits for the helper to say the stream is open.
+/// How long [`Mux::open`] waits for the connector to say the stream is open.
 pub const OPEN_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long [`accept`] and [`greet`] wait for the other side's first frame.
 pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
-/// The reason a helper gives for refusing a stream past [`MAX_STREAMS`].
-pub const TOO_MANY: &str = "This helper has too many connections open.";
+/// The reason a connector gives for refusing a stream past [`MAX_STREAMS`].
+pub const TOO_MANY: &str = "This Rollcall Connector has too many connections open.";
 
-/// Helper: how long a stream the server closed is kept for a printer that
+/// Connector: how long a stream the server closed is kept for a printer that
 /// isn't taking what is left for it.
 pub const DRAIN_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -77,12 +77,12 @@ const QUEUE_LIMIT: usize = 1024;
 /// tasks run.
 const BUDGET: usize = 32;
 
-/// What a helper connects a stream to: a TCP connection, in practice.
+/// What a connector connects a stream to: a TCP connection, in practice.
 pub trait Io: AsyncRead + AsyncWrite + Unpin + Send {}
 
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> Io for T {}
 
-/// What the helper's connect function returns.
+/// What the connector's connect function returns.
 pub type BoxIo = Box<dyn Io>;
 
 type Dial = Pin<Box<dyn Future<Output = Result<BoxIo, Refusal>> + Send>>;
@@ -90,24 +90,27 @@ type Dial = Pin<Box<dyn Future<Output = Result<BoxIo, Refusal>> + Send>>;
 /// Why a stream wasn't opened.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OpenError {
-    /// The helper wouldn't, or couldn't, connect: the kind of reason, and
+    /// The connector wouldn't, or couldn't, connect: the kind of reason, and
     /// its reason in words.
     Refused(Refusal),
     /// The tunnel is over.
     Gone,
     /// This tunnel already has as many streams as it may.
     TooMany,
-    /// The helper didn't answer within [`OPEN_TIMEOUT`].
+    /// The connector didn't answer within [`OPEN_TIMEOUT`].
     Timeout,
 }
 
 impl fmt::Display for OpenError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Refused(reason) => write!(f, "the helper refused: {reason}"),
-            Self::Gone => write!(f, "the helper isn't connected"),
-            Self::TooMany => write!(f, "too many connections are open through the helper"),
-            Self::Timeout => write!(f, "the helper didn't answer in time"),
+            Self::Refused(reason) => write!(f, "the Rollcall Connector refused: {reason}"),
+            Self::Gone => write!(f, "the Rollcall Connector isn't connected"),
+            Self::TooMany => write!(
+                f,
+                "too many connections are open through the Rollcall Connector"
+            ),
+            Self::Timeout => write!(f, "the Rollcall Connector didn't answer in time"),
         }
     }
 }
@@ -153,7 +156,7 @@ impl fmt::Display for Handshake {
 
 impl std::error::Error for Handshake {}
 
-/// The server's half of the first frames: reads the helper's `Hello` and, if
+/// The server's half of the first frames: reads the connector's `Hello` and, if
 /// it speaks our protocol, answers `Welcome`.
 ///
 /// On [`Handshake::Protocol`] nothing has been sent: the caller still has the
@@ -175,7 +178,7 @@ where
     Ok(hello)
 }
 
-/// The helper's half of the first frames: sends `hello` (as protocol
+/// The connector's half of the first frames: sends `hello` (as protocol
 /// [`PROTOCOL`], whatever it says) and waits for the server's `Welcome`.
 pub async fn greet<S, R, E>(sink: &mut S, stream: &mut R, hello: Hello) -> Result<(), Handshake>
 where
@@ -225,9 +228,9 @@ where
 
 /// One stream, as one end of the tunnel knows it.
 struct Slot {
-    /// Server: who waits for the helper to say it is open.
+    /// Server: who waits for the connector to say it is open.
     opening: Option<oneshot::Sender<Result<(), OpenError>>>,
-    /// Helper: the connect function is still running.
+    /// Connector: the connect function is still running.
     dialing: bool,
     /// Bytes received and not yet read: never more than [`INITIAL_CREDIT`] of
     /// them. The memory under them grows by doubling, so it can be up to
@@ -240,7 +243,7 @@ struct Slot {
     reader: Option<Waker>,
     /// The other end closed the stream.
     ended: bool,
-    /// Helper: woken when the other end closes the stream.
+    /// Connector: woken when the other end closes the stream.
     watcher: Option<Waker>,
     /// How many more bytes this end may send.
     may_send: u32,
@@ -280,9 +283,9 @@ struct Shared {
     streams: BTreeMap<u32, Slot>,
     /// Frames to send that aren't a stream's bytes, oldest first.
     queue: VecDeque<Frame>,
-    /// Whether this end sends lists: the helper's does.
+    /// Whether this end sends lists: the connector's does.
     lists: bool,
-    /// Helper: a list to send. Only the newest is kept.
+    /// Connector: a list to send. Only the newest is kept.
     list: Option<Vec<ListEntry>>,
     /// Woken when there is something to send.
     driver: Option<Waker>,
@@ -371,7 +374,7 @@ pub struct TunnelEnded;
 
 impl fmt::Display for TunnelEnded {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("the helper's connection ended")
+        f.write_str("the Rollcall Connector's connection ended")
     }
 }
 
@@ -491,7 +494,7 @@ impl Stream {
             .is_some_and(|slot| slot.ended)
     }
 
-    /// Helper: the connection is made. False if the server gave up meanwhile.
+    /// Connector: the connection is made. False if the server gave up meanwhile.
     fn accept(&self) -> bool {
         let mut s = lock(&self.shared);
         match s.streams.get_mut(&self.id) {
@@ -504,7 +507,7 @@ impl Stream {
         }
     }
 
-    /// Helper: the connection wasn't made.
+    /// Connector: the connection wasn't made.
     fn refuse(self, refusal: Refusal) {
         let mut s = lock(&self.shared);
         if s.streams.remove(&self.id).is_some_and(|slot| slot.live()) {
@@ -629,7 +632,7 @@ impl AsyncWrite for Stream {
 
 // --- The server's handle ----------------------------------------------------
 
-/// The server's end of a tunnel: opens streams through the helper.
+/// The server's end of a tunnel: opens streams through the connector.
 ///
 /// Cheap to clone; every clone is the same tunnel.
 #[derive(Clone)]
@@ -647,7 +650,7 @@ impl fmt::Debug for Mux {
 
 impl Mux {
     /// The server's end, over a channel on which [`accept`] already read the
-    /// helper's `hello`. The tunnel works while the driver is polled: spawn
+    /// connector's `hello`. The tunnel works while the driver is polled: spawn
     /// it, or await it. Dropping the driver ends the tunnel.
     pub fn server<S, R, E>(sink: S, stream: R, hello: Hello) -> (Mux, Driver<S, R>)
     where
@@ -670,7 +673,7 @@ impl Mux {
         (mux, driver)
     }
 
-    /// The helper's end, over a channel on which [`greet`] was already
+    /// The connector's end, over a channel on which [`greet`] was already
     /// welcomed. For each stream the server opens, `on_open` is called with
     /// the address and port; what it returns is joined to the stream, or its
     /// error is the reason the server is given. `on_open` decides what may be
@@ -678,7 +681,7 @@ impl Mux {
     ///
     /// The connections run as tasks of the runtime the driver is polled on,
     /// and end with the driver.
-    pub fn helper<S, R, E, F, Fut>(sink: S, stream: R, on_open: F) -> Driver<S, R>
+    pub fn connector<S, R, E, F, Fut>(sink: S, stream: R, on_open: F) -> Driver<S, R>
     where
         S: Sink<Vec<u8>> + Unpin,
         R: Messages<Item = Result<Vec<u8>, E>> + Unpin,
@@ -688,7 +691,7 @@ impl Mux {
         Driver {
             sink,
             stream,
-            role: Role::Helper(Helper {
+            role: Role::Connector(Connector {
                 on_open: Box::new(move |host, port| Box::pin(on_open(host, port))),
                 tasks: JoinSet::new(),
                 running: HashMap::new(),
@@ -698,13 +701,13 @@ impl Mux {
         }
     }
 
-    /// Asks the helper to connect to `host:port` and gives the stream once it
-    /// has. The address goes to the helper as it is: nothing is resolved or
+    /// Asks the connector to connect to `host:port` and gives the stream once it
+    /// has. The address goes to the connector as it is: nothing is resolved or
     /// connected to on this side.
     pub async fn open(&self, host: &str, port: u16) -> Result<Stream, OpenError> {
         if !valid_host(host) {
             return Err(OpenError::Refused(Refusal::other(
-                "That address isn't one a helper can connect to.",
+                "That address isn't one a Rollcall Connector can connect to.",
             )));
         }
         let (answer, answered) = oneshot::channel();
@@ -741,14 +744,14 @@ impl Mux {
         }
     }
 
-    /// The helper's list of approved printers, as it last sent it: empty
+    /// The connector's list of approved printers, as it last sent it: empty
     /// until it has. Already cleaned and cut to the protocol's limits; what a
     /// kind or an address means is for the caller to check.
     pub fn list(&self) -> watch::Receiver<Vec<ListEntry>> {
         self.list.clone()
     }
 
-    /// Whether the helper has sent a list yet. Until it has, what it serves
+    /// Whether the connector has sent a list yet. Until it has, what it serves
     /// isn't known: an empty [`Mux::list`] then doesn't mean it serves
     /// nothing.
     pub fn has_list(&self) -> bool {
@@ -757,7 +760,7 @@ impl Mux {
         self.list.has_changed().unwrap_or(true)
     }
 
-    /// What the helper said about itself when it connected.
+    /// What the connector said about itself when it connected.
     pub fn hello(&self) -> Hello {
         (*self.hello).clone()
     }
@@ -788,7 +791,7 @@ fn new_shared(lists: bool) -> Lock {
     }))
 }
 
-/// Tells the server what is on the helper's list.
+/// Tells the server what is on the connector's list.
 #[derive(Clone)]
 pub struct Lists(Lock);
 
@@ -810,10 +813,10 @@ impl Lists {
 
 enum Role {
     Server { list: watch::Sender<Vec<ListEntry>> },
-    Helper(Helper),
+    Connector(Connector),
 }
 
-struct Helper {
+struct Connector {
     on_open: Box<dyn Fn(String, u16) -> Dial + Send>,
     /// One task per stream: the dial, then the relay. Dropped, they stop.
     tasks: JoinSet<u32>,
@@ -836,8 +839,8 @@ pub struct Driver<S, R> {
 }
 
 impl<S, R> Driver<S, R> {
-    /// The handle that sends the helper's list of approved printers. Only a
-    /// helper's driver sends anything through it.
+    /// The handle that sends the connector's list of approved printers. Only a
+    /// connector's driver sends anything through it.
     pub fn lists(&self) -> Lists {
         Lists(self.guard.0.clone())
     }
@@ -912,8 +915,8 @@ where
                 "too many frames are waiting to be sent".to_string(),
             ));
         }
-        if let Role::Helper(helper) = &mut self.role {
-            helper.reap(cx);
+        if let Role::Connector(connector) = &mut self.role {
+            connector.reap(cx);
         }
 
         let mut written = 0;
@@ -984,15 +987,15 @@ where
                 if let Some(answer) = slot.opening.take() {
                     s.streams.remove(&id);
                     let _ = answer.send(Err(OpenError::Refused(Refusal::other(
-                        "The helper closed the connection before it opened.",
+                        "The Rollcall Connector closed the connection before it opened.",
                     ))));
                 } else if slot.dialing || slot.closing {
                     // Nobody is reading or writing it: nothing to keep.
                     wake(&mut slot.reader);
                     wake(&mut slot.writer);
                     s.streams.remove(&id);
-                    if let Role::Helper(helper) = role
-                        && let Some(task) = helper.running.remove(&id)
+                    if let Role::Connector(connector) = role
+                        && let Some(task) = connector.running.remove(&id)
                     {
                         task.abort();
                     }
@@ -1023,8 +1026,8 @@ where
             (Frame::List { entries }, Role::Server { list }) => {
                 list.send_replace(entries);
             }
-            (Frame::Open { id, host, port }, Role::Helper(helper)) => {
-                if helper.last_id.is_some_and(|last| id <= last) {
+            (Frame::Open { id, host, port }, Role::Connector(connector)) => {
+                if connector.last_id.is_some_and(|last| id <= last) {
                     s.send(Frame::Refused {
                         id,
                         code: RefusalCode::Other,
@@ -1032,7 +1035,7 @@ where
                     });
                     return Ok(());
                 }
-                helper.last_id = Some(id);
+                connector.last_id = Some(id);
                 if !s.has_room() {
                     s.send(Frame::Refused {
                         id,
@@ -1049,9 +1052,9 @@ where
                     id,
                 };
                 drop(s);
-                let dial = (helper.on_open)(host, port);
-                let task = helper.tasks.spawn(serve(stream, dial));
-                helper.running.insert(id, task);
+                let dial = (connector.on_open)(host, port);
+                let task = connector.tasks.spawn(serve(stream, dial));
+                connector.running.insert(id, task);
             }
             (Frame::Hello(_) | Frame::Welcome { .. } | Frame::Open { .. }, Role::Server { .. })
             | (
@@ -1060,14 +1063,14 @@ where
                 | Frame::Opened { .. }
                 | Frame::Refused { .. }
                 | Frame::List { .. },
-                Role::Helper(_),
+                Role::Connector(_),
             ) => return Err("a frame this side doesn't take".to_string()),
         }
         Ok(())
     }
 }
 
-impl Helper {
+impl Connector {
     /// Forgets the tasks that are done.
     fn reap(&mut self, cx: &mut Context<'_>) {
         while let Poll::Ready(Some(done)) = self.tasks.poll_join_next(cx) {
@@ -1129,7 +1132,7 @@ fn next_frame(s: &mut Shared) -> Option<Frame> {
     Some(Frame::Data { id, bytes })
 }
 
-/// Helper: one stream, from the dial to its end. Gives the stream's id.
+/// Connector: one stream, from the dial to its end. Gives the stream's id.
 async fn serve(stream: Stream, dial: Dial) -> u32 {
     let id = stream.id;
     match dial.await {
@@ -1143,7 +1146,7 @@ async fn serve(stream: Stream, dial: Dial) -> u32 {
     id
 }
 
-/// Copies both ways between a stream and what the helper connected it to.
+/// Copies both ways between a stream and what the connector connected it to.
 ///
 /// It is over when the server's bytes have all gone to the printer and the
 /// server closed, when the printer hangs up (the stream is then closed both
@@ -1332,7 +1335,7 @@ mod tests {
         }
     }
 
-    // --- A server and a helper joined by two pipes -------------------------
+    // --- A server and a connector joined by two pipes -------------------------
 
     fn hello() -> Hello {
         Hello {
@@ -1343,7 +1346,7 @@ mod tests {
         }
     }
 
-    /// What the helper dialled: the address, and the printer's end of it.
+    /// What the connector dialled: the address, and the printer's end of it.
     type Dialled = (String, u16, DuplexStream);
     type Dial = Pin<Box<dyn Future<Output = Result<BoxIo, Refusal>> + Send>>;
 
@@ -1352,7 +1355,7 @@ mod tests {
         printers: mpsc::UnboundedReceiver<Dialled>,
         lists: Lists,
         server: JoinHandle<Ended>,
-        helper: JoinHandle<Ended>,
+        connector: JoinHandle<Ended>,
     }
 
     impl Rig {
@@ -1368,30 +1371,31 @@ mod tests {
         }
     }
 
-    /// A helper whose every dial succeeds and hands the test the printer's end.
+    /// A connector whose every dial succeeds and hands the test the printer's
+    /// end.
     fn rig() -> Rig {
         rig_refusing(|_, _| None)
     }
 
     /// The same, but `refuse` may answer a dial with a reason not to.
     fn rig_refusing(refuse: impl Fn(&str, u16) -> Option<Refusal> + Send + 'static) -> Rig {
-        let (to_helper, from_server) = pipe(4);
-        let (to_server, from_helper) = pipe(4);
+        let (to_connector, from_server) = pipe(4);
+        let (to_server, from_connector) = pipe(4);
         let (dialled, printers) = mpsc::unbounded_channel();
-        let helper = Mux::helper(to_server, from_server, dialer(dialled, refuse));
-        let lists = helper.lists();
-        let (mux, server) = Mux::server(to_helper, from_helper, hello());
+        let connector = Mux::connector(to_server, from_server, dialer(dialled, refuse));
+        let lists = connector.lists();
+        let (mux, server) = Mux::server(to_connector, from_connector, hello());
         Rig {
             mux,
             printers,
             lists,
             server: tokio::spawn(server),
-            helper: tokio::spawn(helper),
+            connector: tokio::spawn(connector),
         }
     }
 
     /// The printer's end holds little, so a printer that doesn't read stops
-    /// the helper's writes at once.
+    /// the connector's writes at once.
     fn dialer(
         dialled: mpsc::UnboundedSender<Dialled>,
         refuse: impl Fn(&str, u16) -> Option<Refusal> + Send + 'static,
@@ -1461,9 +1465,9 @@ mod tests {
     }
 
     fn raw_server() -> Raw {
-        let (to_helper, from_server) = pipe(64);
-        let (to_server, from_helper) = pipe(64);
-        let (mux, server) = Mux::server(to_helper, from_helper, hello());
+        let (to_connector, from_server) = pipe(64);
+        let (to_server, from_connector) = pipe(64);
+        let (mux, server) = Mux::server(to_connector, from_connector, hello());
         Raw {
             mux,
             server: tokio::spawn(server),
@@ -1473,7 +1477,7 @@ mod tests {
     }
 
     impl Raw {
-        /// Opens a stream, answering as a helper would.
+        /// Opens a stream, answering as a connector would.
         async fn open(&mut self) -> (u32, Stream) {
             let mux = self.mux.clone();
             let opening = tokio::spawn(async move { mux.open("192.168.1.20", 8883).await });
@@ -1515,14 +1519,14 @@ mod tests {
         assert!(at_printer == up, "what the printer got differs");
         assert!(at_server == down, "what the server got differs");
         assert_eq!(rig.mux.hello(), hello());
-        assert!(!rig.server.is_finished() && !rig.helper.is_finished());
+        assert!(!rig.server.is_finished() && !rig.connector.is_finished());
     }
 
     #[tokio::test]
     async fn a_refused_open_says_why() {
         let mut rig = rig_refusing(|_, port| match port {
             22 => Some(Refusal::not_listed(
-                "That printer isn't on this helper's list.",
+                "That printer isn't on this Rollcall Connector's list.",
             )),
             23 => Some(Refusal::unreachable("connection refused")),
             24 => Some(Refusal::other("no")),
@@ -1533,7 +1537,7 @@ mod tests {
             (
                 22,
                 RefusalCode::NotListed,
-                "That printer isn't on this helper's list.",
+                "That printer isn't on this Rollcall Connector's list.",
             ),
             (23, RefusalCode::Unreachable, "connection refused"),
             (24, RefusalCode::Other, "no"),
@@ -1541,7 +1545,8 @@ mod tests {
             let refused = rig.mux.open("192.168.1.20", port).await.unwrap_err();
             assert_eq!(refused, OpenError::Refused(Refusal::new(code, reason)));
         }
-        // An address no helper could be sent is refused before it goes anywhere.
+        // An address no connector could be sent is refused before it goes
+        // anywhere.
         for bad in ["", "a\nb", &"h".repeat(MAX_HOST + 1)] {
             assert!(matches!(
                 rig.mux.open(bad, 80).await.unwrap_err(),
@@ -1698,7 +1703,7 @@ mod tests {
         assert!(got == sent);
 
         // The server drops a stream whose other end is stuck writing into a
-        // full window: the helper lets go of the printer.
+        // full window: the connector lets go of the printer.
         let (mut stream, printer) = rig.open("192.168.1.20", 8883).await;
         let (mut printer_read, mut printer_write) = tokio::io::split(printer);
         let stuck =
@@ -1726,7 +1731,7 @@ mod tests {
         let (mut stream, mut printer) = rig.open("192.168.1.20", 8883).await;
         printer.write_all(b"half").await.unwrap();
         assert_eq!(read_exactly(&mut stream, 4).await, b"half");
-        rig.helper.abort();
+        rig.connector.abort();
         let mut got = Vec::new();
         let ended = timeout(SOON, stream.read_to_end(&mut got))
             .await
@@ -1762,22 +1767,22 @@ mod tests {
             OpenError::TooMany
         );
 
-        // ...and a helper asked for one all the same refuses it.
-        let (mut to_helper, from_server) = pipe(64);
-        let (to_server, mut from_helper) = pipe(64);
+        // ...and a connector asked for one all the same refuses it.
+        let (mut to_connector, from_server) = pipe(64);
+        let (to_server, mut from_connector) = pipe(64);
         let (dialled, mut printers) = mpsc::unbounded_channel();
-        let helper = tokio::spawn(Mux::helper(
+        let connector = tokio::spawn(Mux::connector(
             to_server,
             from_server,
             dialer(dialled, |_, _| None),
         ));
         for id in 1..=MAX_STREAMS as u32 + 1 {
-            send(&mut to_helper, open_frame(id)).await;
+            send(&mut to_connector, open_frame(id)).await;
         }
         let mut opened = Vec::new();
         let mut refused = Vec::new();
         for _ in 0..MAX_STREAMS + 1 {
-            match next(&mut from_helper).await {
+            match next(&mut from_connector).await {
                 Frame::Opened { id } => opened.push(id),
                 Frame::Refused { id, code, reason } => refused.push((id, code, reason)),
                 other => panic!("an unexpected {other:?}"),
@@ -1795,15 +1800,15 @@ mod tests {
         );
 
         // Closing one makes room; an id used before is refused.
-        send(&mut to_helper, Frame::Close { id: 1 }).await;
-        send(&mut to_helper, open_frame(40)).await;
-        assert_eq!(next(&mut from_helper).await, Frame::Opened { id: 40 });
-        send(&mut to_helper, open_frame(5)).await;
+        send(&mut to_connector, Frame::Close { id: 1 }).await;
+        send(&mut to_connector, open_frame(40)).await;
+        assert_eq!(next(&mut from_connector).await, Frame::Opened { id: 40 });
+        send(&mut to_connector, open_frame(5)).await;
         assert!(matches!(
-            next(&mut from_helper).await,
+            next(&mut from_connector).await,
             Frame::Refused { id: 5, .. }
         ));
-        assert!(!helper.is_finished());
+        assert!(!connector.is_finished());
         let mut dials = 0;
         while printers.try_recv().is_ok() {
             dials += 1;
@@ -1816,8 +1821,9 @@ mod tests {
         let mut raw = raw_server();
 
         // (A stream the server never asked for is another matter: see
-        // `a_frame_for_a_stream_never_asked_for_ends_the_tunnel`. A helper
-        // ignores those too: `a_helper_ignores_frames_for_a_stream_it_doesnt_have`.)
+        // `a_frame_for_a_stream_never_asked_for_ends_the_tunnel`. A connector
+        // ignores those too:
+        // `a_connector_ignores_frames_for_a_stream_it_doesnt_have`.)
         let (id, mut stream) = raw.open().await;
         send(
             &mut raw.to_server,
@@ -1881,7 +1887,7 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(50)).await;
         assert!(!raw.server.is_finished());
         assert!(raw.from_server.0.lock().unwrap().queue.is_empty());
-        // One byte more, and this helper isn't keeping to the protocol.
+        // One byte more, and this connector isn't keeping to the protocol.
         send(&mut raw.to_server, Frame::Data { id, bytes: vec![7] }).await;
         let ended = timeout(SOON, raw.server).await.unwrap().unwrap();
         assert!(matches!(ended, Ended::Protocol(_)), "{ended:?}");
@@ -1986,22 +1992,22 @@ mod tests {
             let ended = timeout(SOON, raw.server).await.unwrap().unwrap();
             assert!(matches!(ended, Ended::Protocol(_)), "{ended:?}");
         }
-        // And for the helper.
+        // And for the connector.
         for bad in [
             vec![200],
             Frame::Opened { id: 1 }.encode(),
             Frame::List { entries: vec![] }.encode(),
         ] {
-            let (mut to_helper, from_server) = pipe(64);
-            let (to_server, _from_helper) = pipe(64);
+            let (mut to_connector, from_server) = pipe(64);
+            let (to_server, _from_connector) = pipe(64);
             let (dialled, _printers) = mpsc::unbounded_channel();
-            let helper = tokio::spawn(Mux::helper(
+            let connector = tokio::spawn(Mux::connector(
                 to_server,
                 from_server,
                 dialer(dialled, |_, _| None),
             ));
-            to_helper.send(bad).await.unwrap();
-            let ended = timeout(SOON, helper).await.unwrap().unwrap();
+            to_connector.send(bad).await.unwrap();
+            let ended = timeout(SOON, connector).await.unwrap().unwrap();
             assert!(matches!(ended, Ended::Protocol(_)), "{ended:?}");
         }
     }
@@ -2050,7 +2056,7 @@ mod tests {
             OpenError::Timeout
         );
         assert_eq!(before.elapsed(), OPEN_TIMEOUT);
-        // The helper is told to stop trying, and the slot is free again.
+        // The connector is told to stop trying, and the slot is free again.
         let Frame::Open { id, .. } = next(&mut raw.from_server).await else {
             panic!("not an open");
         };
@@ -2060,8 +2066,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_close_stops_a_dial_in_progress() {
-        let (mut to_helper, from_server) = pipe(64);
-        let (to_server, from_helper) = pipe(64);
+        let (mut to_connector, from_server) = pipe(64);
+        let (to_server, from_connector) = pipe(64);
         let (started, mut starts) = mpsc::unbounded_channel();
         // A dial that never ends, and says when it was dropped.
         struct Dropped(mpsc::UnboundedSender<&'static str>);
@@ -2070,7 +2076,7 @@ mod tests {
                 let _ = self.0.send("dropped");
             }
         }
-        let helper = tokio::spawn(Mux::helper(to_server, from_server, move |_, _| {
+        let connector = tokio::spawn(Mux::connector(to_server, from_server, move |_, _| {
             let started = started.clone();
             async move {
                 let _guard = Dropped(started.clone());
@@ -2078,16 +2084,16 @@ mod tests {
                 std::future::pending::<Result<BoxIo, Refusal>>().await
             }
         }));
-        send(&mut to_helper, open_frame(1)).await;
+        send(&mut to_connector, open_frame(1)).await;
         assert_eq!(timeout(SOON, starts.recv()).await.unwrap(), Some("started"));
-        send(&mut to_helper, Frame::Close { id: 1 }).await;
+        send(&mut to_connector, Frame::Close { id: 1 }).await;
         assert_eq!(timeout(SOON, starts.recv()).await.unwrap(), Some("dropped"));
         // Nothing is said about a stream the server gave up on.
-        send(&mut to_helper, open_frame(2)).await;
+        send(&mut to_connector, open_frame(2)).await;
         assert_eq!(timeout(SOON, starts.recv()).await.unwrap(), Some("started"));
         tokio::time::sleep(Duration::from_millis(50)).await;
-        assert!(from_helper.0.lock().unwrap().queue.is_empty());
-        assert!(!helper.is_finished());
+        assert!(from_connector.0.lock().unwrap().queue.is_empty());
+        assert!(!connector.is_finished());
     }
 
     #[tokio::test]
@@ -2100,7 +2106,7 @@ mod tests {
             Ended::Stopped
         );
         assert_eq!(
-            timeout(SOON, rig.helper).await.unwrap().unwrap(),
+            timeout(SOON, rig.connector).await.unwrap().unwrap(),
             Ended::Closed
         );
         assert_eq!(
@@ -2108,7 +2114,7 @@ mod tests {
             OpenError::Gone
         );
         assert!(stream.write_all(b"x").await.is_err());
-        // The helper let go of the printer.
+        // The connector let go of the printer.
         let mut rest = Vec::new();
         timeout(SOON, printer.read_to_end(&mut rest))
             .await
@@ -2119,18 +2125,18 @@ mod tests {
     #[tokio::test]
     async fn the_handshake_checks_the_protocol() {
         // Both ends agree.
-        let (mut to_helper, mut from_server) = pipe(4);
-        let (mut to_server, mut from_helper) = pipe(4);
+        let (mut to_connector, mut from_server) = pipe(4);
+        let (mut to_server, mut from_connector) = pipe(4);
         let (accepted, greeted) = tokio::join!(
-            accept(&mut to_helper, &mut from_helper),
+            accept(&mut to_connector, &mut from_connector),
             greet(&mut to_server, &mut from_server, hello()),
         );
         assert_eq!(accepted, Ok(hello()));
         assert_eq!(greeted, Ok(()));
 
-        // A helper from the future: refused, and not welcomed.
-        let (mut to_helper, from_server) = pipe(4);
-        let (mut to_server, mut from_helper) = pipe(4);
+        // A connector from the future: refused, and not welcomed.
+        let (mut to_connector, from_server) = pipe(4);
+        let (mut to_server, mut from_connector) = pipe(4);
         send(
             &mut to_server,
             Frame::Hello(Hello {
@@ -2140,7 +2146,7 @@ mod tests {
         )
         .await;
         assert_eq!(
-            accept(&mut to_helper, &mut from_helper).await,
+            accept(&mut to_connector, &mut from_connector).await,
             Err(Handshake::Protocol(2))
         );
         assert!(from_server.0.lock().unwrap().queue.is_empty());
@@ -2148,24 +2154,24 @@ mod tests {
         // Anything but a hello first.
         send(&mut to_server, Frame::Close { id: 1 }).await;
         assert_eq!(
-            accept(&mut to_helper, &mut from_helper).await,
+            accept(&mut to_connector, &mut from_connector).await,
             Err(Handshake::Unexpected)
         );
         to_server.send(vec![1, 2]).await.unwrap();
         assert_eq!(
-            accept(&mut to_helper, &mut from_helper).await,
+            accept(&mut to_connector, &mut from_connector).await,
             Err(Handshake::Unexpected)
         );
         drop(to_server);
         assert_eq!(
-            accept(&mut to_helper, &mut from_helper).await,
+            accept(&mut to_connector, &mut from_connector).await,
             Err(Handshake::Closed)
         );
 
         // A server that welcomes with another version.
-        let (mut to_helper, mut from_server) = pipe(4);
-        let (mut to_server, _from_helper) = pipe(4);
-        send(&mut to_helper, Frame::Welcome { protocol: 3 }).await;
+        let (mut to_connector, mut from_server) = pipe(4);
+        let (mut to_server, _from_connector) = pipe(4);
+        send(&mut to_connector, Frame::Welcome { protocol: 3 }).await;
         assert_eq!(
             greet(&mut to_server, &mut from_server, hello()).await,
             Err(Handshake::Protocol(3))
@@ -2174,10 +2180,10 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_silent_handshake_times_out() {
-        let (mut to_helper, _from_server) = pipe(4);
-        let (_to_server, mut from_helper) = pipe(4);
+        let (mut to_connector, _from_server) = pipe(4);
+        let (_to_server, mut from_connector) = pipe(4);
         assert_eq!(
-            accept(&mut to_helper, &mut from_helper).await,
+            accept(&mut to_connector, &mut from_connector).await,
             Err(Handshake::Timeout)
         );
     }
@@ -2210,7 +2216,7 @@ mod tests {
                 .expect("a stream hangs")
                 .unwrap();
         }
-        assert!(!rig.server.is_finished() && !rig.helper.is_finished());
+        assert!(!rig.server.is_finished() && !rig.connector.is_finished());
     }
     /// What the server wrote before it closed reaches the printer whole,
     /// even when the printer says something before it reads.
@@ -2272,13 +2278,13 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_printer_that_stops_reading_is_let_go_of() {
         // The server closed, and the printer never takes what is left for it:
-        // the helper gives up after a while, and the slot is free again.
+        // the connector gives up after a while, and the slot is free again.
         let mut rig = rig();
         let (mut stream, printer) = rig.open("192.168.1.20", 990).await;
         stream.write_all(&pattern(100_000, 1)).await.unwrap();
         stream.shutdown().await.unwrap();
         let (mut printer_read, mut printer_write) = tokio::io::split(printer);
-        // The helper's end of the printer goes: writing to it fails.
+        // The connector's end of the printer goes: writing to it fails.
         tokio::time::sleep(DRAIN_TIMEOUT + Duration::from_secs(1)).await;
         assert!(printer_write.write_all(b"x").await.is_err());
         let mut rest = Vec::new();
@@ -2296,7 +2302,7 @@ mod tests {
         };
         opening.abort();
         assert_eq!(next(&mut raw.from_server).await, Frame::Close { id });
-        // The helper's late answer is for nobody, and nothing is kept of it.
+        // The connector's late answer is for nobody, and nothing is kept of it.
         send(&mut raw.to_server, Frame::Opened { id }).await;
         send(
             &mut raw.to_server,
@@ -2314,7 +2320,7 @@ mod tests {
     }
 
     /// A stream that is dropped is closed there and then: its `Close` is
-    /// in the queue before anything asked for afterwards, so the helper
+    /// in the queue before anything asked for afterwards, so the connector
     /// hears of the end of one stream before the start of the next and
     /// never counts both. Whoever wants that order has to drop the stream
     /// itself first, and not leave it to a task that is only being stopped.
@@ -2407,11 +2413,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_helper_ignores_frames_for_a_stream_it_doesnt_have() {
-        let (mut to_helper, from_server) = pipe(64);
-        let (to_server, mut from_helper) = pipe(64);
+    async fn a_connector_ignores_frames_for_a_stream_it_doesnt_have() {
+        let (mut to_connector, from_server) = pipe(64);
+        let (to_server, mut from_connector) = pipe(64);
         let (dialled, mut printers) = mpsc::unbounded_channel();
-        let helper = tokio::spawn(Mux::helper(
+        let connector = tokio::spawn(Mux::connector(
             to_server,
             from_server,
             dialer(dialled, |_, _| None),
@@ -2424,13 +2430,13 @@ mod tests {
             Frame::Window { id: 9, credit: 5 },
             Frame::Close { id: 9 },
         ] {
-            send(&mut to_helper, frame).await;
+            send(&mut to_connector, frame).await;
         }
-        send(&mut to_helper, open_frame(1)).await;
-        assert_eq!(next(&mut from_helper).await, Frame::Opened { id: 1 });
+        send(&mut to_connector, open_frame(1)).await;
+        assert_eq!(next(&mut from_connector).await, Frame::Opened { id: 1 });
         let (_, _, mut printer) = printers.recv().await.unwrap();
         send(
-            &mut to_helper,
+            &mut to_connector,
             Frame::Data {
                 id: 1,
                 bytes: b"abc".to_vec(),
@@ -2438,17 +2444,17 @@ mod tests {
         )
         .await;
         assert_eq!(read_exactly(&mut printer, 3).await, b"abc");
-        assert!(!helper.is_finished());
+        assert!(!connector.is_finished());
     }
 
     #[tokio::test]
     async fn a_server_that_cant_send_stops_opening() {
-        // Nobody reads what the server sends. Streams the helper answers
+        // Nobody reads what the server sends. Streams the connector answers
         // early for are opened and dropped, so an `Open` and a `Close` wait
         // for each: at some point no more are started.
-        let (to_helper, _from_server) = pipe(1);
-        let (mut to_server, from_helper) = pipe(64);
-        let (mux, server) = Mux::server(to_helper, from_helper, hello());
+        let (to_connector, _from_server) = pipe(1);
+        let (mut to_server, from_connector) = pipe(64);
+        let (mux, server) = Mux::server(to_connector, from_connector, hello());
         let server = tokio::spawn(server);
         let mut opened = 0;
         let refused = loop {
@@ -2470,19 +2476,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_helper_that_cant_send_ends_the_tunnel() {
+    async fn a_connector_that_cant_send_ends_the_tunnel() {
         // The server asks and asks, and never reads the answers.
-        let (mut to_helper, from_server) = pipe(64);
-        let (to_server, _from_helper) = pipe(1);
-        let helper = tokio::spawn(Mux::helper(to_server, from_server, |_, _| async {
+        let (mut to_connector, from_server) = pipe(64);
+        let (to_server, _from_connector) = pipe(1);
+        let connector = tokio::spawn(Mux::connector(to_server, from_server, |_, _| async {
             Err::<BoxIo, _>(Refusal::other("no"))
         }));
         for id in 1..=QUEUE_LIMIT as u32 + 100 {
-            if to_helper.send(open_frame(id).encode()).await.is_err() {
+            if to_connector.send(open_frame(id).encode()).await.is_err() {
                 break;
             }
         }
-        let ended = timeout(SOON, helper).await.unwrap().unwrap();
+        let ended = timeout(SOON, connector).await.unwrap().unwrap();
         assert!(matches!(ended, Ended::Protocol(_)), "{ended:?}");
     }
 
@@ -2490,9 +2496,9 @@ mod tests {
     async fn a_server_has_no_list_to_send() {
         let mut rig = rig();
         // The server's driver gives the handle too; it does nothing there.
-        let (to_helper, mut from_server) = pipe(4);
-        let (_to_server, from_helper) = pipe(4);
-        let (_mux, server) = Mux::server(to_helper, from_helper, hello());
+        let (to_connector, mut from_server) = pipe(4);
+        let (_to_server, from_connector) = pipe(4);
+        let (_mux, server) = Mux::server(to_connector, from_connector, hello());
         server.lists().set(vec![]);
         let server = tokio::spawn(server);
         tokio::time::sleep(Duration::from_millis(50)).await;
@@ -2518,29 +2524,29 @@ mod tests {
             longer.extend_from_slice(b"more");
             longer
         }] {
-            let (mut to_helper, _from_server) = pipe(4);
-            let (mut to_server, mut from_helper) = pipe(4);
+            let (mut to_connector, _from_server) = pipe(4);
+            let (mut to_server, mut from_connector) = pipe(4);
             let protocol = u16::from_be_bytes([hello[1], hello[2]]);
             to_server.send(hello).await.unwrap();
             assert_eq!(
-                accept(&mut to_helper, &mut from_helper).await,
+                accept(&mut to_connector, &mut from_connector).await,
                 Err(Handshake::Protocol(protocol))
             );
         }
         // The same for a welcome.
-        let (mut to_helper, mut from_server) = pipe(4);
-        let (mut to_server, _from_helper) = pipe(4);
-        to_helper.send(vec![2, 0, 4, 1, 1]).await.unwrap();
+        let (mut to_connector, mut from_server) = pipe(4);
+        let (mut to_server, _from_connector) = pipe(4);
+        to_connector.send(vec![2, 0, 4, 1, 1]).await.unwrap();
         assert_eq!(
             greet(&mut to_server, &mut from_server, hello()).await,
             Err(Handshake::Protocol(4))
         );
         // This protocol's own hello must still be whole.
-        let (mut to_helper, _from_server) = pipe(4);
-        let (mut to_server, mut from_helper) = pipe(4);
+        let (mut to_connector, _from_server) = pipe(4);
+        let (mut to_server, mut from_connector) = pipe(4);
         to_server.send(vec![1, 0, 1]).await.unwrap();
         assert_eq!(
-            accept(&mut to_helper, &mut from_helper).await,
+            accept(&mut to_connector, &mut from_connector).await,
             Err(Handshake::Unexpected)
         );
     }

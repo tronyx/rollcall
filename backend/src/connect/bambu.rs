@@ -866,7 +866,7 @@ pub struct Target {
     pub mqtt_port: u16,
     pub ftps_port: u16,
     /// How the connections are opened: from Rollcall, as far as the
-    /// printer's owner may connect, or through a helper. Both the MQTT and
+    /// printer's owner may connect, or through a connector. Both the MQTT and
     /// the FTPS connections go this way and check where they go (see
     /// `Dial::tcp`).
     pub dial: Dial,
