@@ -448,10 +448,10 @@
 		<button
 			type="button"
 			onclick={() => onBuyAgain(spool)}
-			aria-label="{spool.is_refill ? 'Refill' : 'Add spool(s)'}: {spool.color_name}"
+			aria-label="{spool.is_refill ? 'Add refill(s)' : 'Add spool(s)'}: {spool.color_name}"
 			class="{btn} relative z-10 btn-strong"
 		>
-			{spool.is_refill ? 'Refill' : 'Add spool(s)'}
+			{spool.is_refill ? 'Add refill(s)' : 'Add spool(s)'}
 		</button>
 	{:else if notLoaded && loading}
 		<LoadIntoPrinter {spool} onplaced={placed} oncancel={() => (loading = false)} />

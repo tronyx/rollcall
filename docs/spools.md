@@ -98,7 +98,7 @@ If you have several of the same spool, such as two 1 kg rolls, set **How many sp
 
 It asks only what changes from one purchase to the next: how many spools, the weight of each, the price, the date and the lot number. The filament, the empty spool weight, the shop and the currency come from the spool you started from.
 
-For filament that came as a refill the button says **Refill**: the new entry is a refill too, for the same reusable spool and its empty weight.
+For filament that came as a refill the button says **Add refill(s)**: the new entry is a refill too, for the same reusable spool and its empty weight.
 
 Several spools stay one entry with a count. If you already have a sealed entry of that filament, the new spools join it without asking, so sealed stock of one filament stays one card: the entry you started from when it's sealed, otherwise your oldest sealed entry of it. Their price adds to that entry's. Opened spools stay entries of their own.
 
