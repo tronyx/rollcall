@@ -1,3 +1,0 @@
-### Added
-
-- **Rollcall Connectors**: an admin can add a Rollcall Connector under Settings › Apps and printers. A Rollcall Connector is a small program on your own network that connects out to Rollcall, so Rollcall can reach the printers there through it. Adding one gives a pairing code to enter in the Rollcall Connector program, with this Rollcall's address; the code works once, for 10 minutes. The card lists each Rollcall Connector with what it runs on, its version and when it was last seen, and an admin can rename or remove one. Once printers can connect through a Rollcall Connector, removing it turns those printers off until you choose another way to reach them. The Rollcall Connector program itself, and connecting printers through it, come later.
