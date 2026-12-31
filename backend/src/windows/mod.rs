@@ -1,10 +1,13 @@
 //! Rollcall as a Windows service: `rollcall service …`, which the installer
 //! and the icon run. `service` is the service itself, `setup` installs and
 //! removes it, `settings` is its settings file, `acl` says who may read its
-//! folder and `firewall` who may reach it.
+//! folder and `firewall` who may reach it, `listen` keeps its port its own,
+//! and `guard` is for the commands an administrator runs.
 
 mod acl;
 mod firewall;
+mod guard;
+pub mod listen;
 mod service;
 mod settings;
 mod setup;
@@ -19,13 +22,20 @@ const USAGE: &str = "Use one of:
   rollcall service setup-code           show the code that the first account needs
   rollcall service prepare-update       stop the service and make a backup
   rollcall service remove [--forget]    remove the service, and with --forget its data
+  rollcall service cli COMMAND          reset-password USERNAME, backup or restore FILE
 All of them need an administrator.";
 
 /// `rollcall service ARGS`. A failure is one line, for an installer to show.
 pub fn command(args: &[String]) -> anyhow::Result<()> {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let done = match args.as_slice() {
-        ["run", settings] => service::dispatch(settings.as_ref()),
+    if let ["run", settings] = args.as_slice() {
+        return finish(service::dispatch(settings.as_ref()));
+    }
+    finish(guard::follow_no_links().and_then(|()| administrate(&args)))
+}
+
+fn administrate(args: &[&str]) -> anyhow::Result<()> {
+    match args {
         ["install"] => setup::install(false),
         ["install", "--phone"] => setup::install(true),
         ["phone", "on"] => setup::phone(true),
@@ -37,8 +47,12 @@ pub fn command(args: &[String]) -> anyhow::Result<()> {
         ["prepare-update"] => setup::prepare_update(),
         ["remove"] => setup::remove(false),
         ["remove", "--forget"] => setup::remove(true),
+        ["cli", command @ ..] => setup::cli(command),
         _ => Err(anyhow::anyhow!("{USAGE}")),
-    };
+    }
+}
+
+fn finish(done: anyhow::Result<()>) -> anyhow::Result<()> {
     if let Err(e) = done {
         eprintln!("{e:#}");
         std::process::exit(1);

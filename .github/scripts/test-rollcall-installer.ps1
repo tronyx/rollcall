@@ -99,6 +99,10 @@ try {
     New-Item $logs -ItemType Directory -Force | Out-Null
     Assert (-not (Test-Path $data) -and -not (Test-Path $app)) 'nothing of it was here'
 
+    Write-Host '--- In another folder'
+    Assert ((Install elsewhere "/DIR=$logs\elsewhere") -ne 0) 'it refuses a folder others could change'
+    Assert (-not (Test-Path "$logs\elsewhere\rollcall.exe")) 'and puts nothing there'
+
     Write-Host '--- Install, as someone would'
     $held = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 8080)
     $held.ExclusiveAddressUse = $true
