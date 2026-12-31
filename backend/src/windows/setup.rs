@@ -443,23 +443,14 @@ fn wait_until_it_answers(
     bind: SocketAddr,
     base: &str,
 ) -> Result<()> {
-    let url = format!("http://{}{base}/api/health", settings::local(bind));
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?;
-    // Straight to this PC, whatever proxy it uses.
-    let client = reqwest::Client::builder()
-        .no_proxy()
-        .timeout(Duration::from_secs(5))
-        .build()?;
+    let answers = health(format!("http://{}{base}/api/health", settings::local(bind)))?;
     let started = Instant::now();
     while started.elapsed() < START_WAIT {
         // Asked only once the service says it listens: until then another
         // program could answer at that port.
         match service.query_status()?.current_state {
             ServiceState::Running => {
-                let answer = runtime.block_on(client.get(&url).send());
-                if answer.is_ok_and(|a| a.status().is_success()) {
+                if answers() {
                     return Ok(());
                 }
             }
@@ -479,6 +470,23 @@ fn wait_until_it_answers(
 fn why(data: &Path) -> String {
     let logs = data.join(settings::LOGS);
     last_error(&logs).unwrap_or_else(|| format!("its log is in {}.", logs.display()))
+}
+
+/// Asks `url` whether Rollcall is well, each time it is called.
+fn health(url: String) -> Result<impl Fn() -> bool> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    // Straight to this PC, whatever proxy it uses.
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(5))
+        .build()?;
+    Ok(move || {
+        // The request is made inside the runtime too: its time limit needs one.
+        let answer = runtime.block_on(async { client.get(&url).send().await });
+        answer.is_ok_and(|a| a.status().is_success())
+    })
 }
 
 /// How much of the log's end is looked at, and the most a message says of it.
@@ -632,6 +640,30 @@ impl Drop for Undo {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn it_asks_whether_rollcall_is_well() {
+        use std::io::Write;
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let answers = health(format!("http://{}/", server.local_addr().unwrap())).unwrap();
+        let serve = std::thread::spawn(move || {
+            for said in ["200 OK", "503 Service Unavailable"] {
+                let (mut stream, _) = server.accept().unwrap();
+                let mut asked = [0; 1024];
+                assert!(stream.read(&mut asked).unwrap() > 0);
+                write!(
+                    stream,
+                    "HTTP/1.1 {said}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                )
+                .unwrap();
+            }
+        });
+        assert!(answers());
+        assert!(!answers());
+        serve.join().unwrap();
+        // Nobody listens any more.
+        assert!(!answers());
+    }
 
     #[test]
     fn a_port_in_use_is_passed_over() {
