@@ -81,6 +81,11 @@ export interface HelperState {
 export interface Session {
 	setup_needed: boolean;
 	signed_in: boolean;
+	/**
+	 * The helper is an app on this computer: its page has no password, and
+	 * is opened from the app's icon.
+	 */
+	local?: boolean;
 }
 
 export type NewEntry =
@@ -107,10 +112,18 @@ export function onSignedOut(fn: (() => void) | null) {
 	signedOut = fn;
 }
 
+/**
+ * An app's session, which the page keeps itself, for this tab: a cookie
+ * would go to every program on this computer that serves a page.
+ */
+const SESSION_KEY = 'helper-session';
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
 	const headers: Record<string, string> = { accept: 'application/json' };
 	if (method !== 'GET') headers['x-requested-with'] = REQUESTED_WITH;
 	if (body !== undefined) headers['content-type'] = 'application/json';
+	const kept = sessionStorage.getItem(SESSION_KEY);
+	if (kept) headers['x-helper-session'] = kept;
 	const res = await fetch(`/api${path}`, {
 		method,
 		headers,
@@ -144,6 +157,11 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 
 export const api = {
 	session: () => request<Session>('GET', '/session'),
+	/** Swaps the code an app opened the page with for a session. */
+	open: async (code: string) => {
+		const { session } = await request<{ session: string }>('POST', '/open', { code });
+		sessionStorage.setItem(SESSION_KEY, session);
+	},
 	setup: (code: string, password: string) => request<null>('POST', '/setup', { code, password }),
 	login: (password: string) => request<null>('POST', '/login', { password }),
 	logout: () => request<null>('POST', '/logout'),

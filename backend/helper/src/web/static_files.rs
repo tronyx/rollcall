@@ -74,6 +74,27 @@ pub fn router(dir: &Path) -> Router {
             None
         }
     };
+    serve(files)
+}
+
+/// [`router`], for a page built into the program: each file's path, with
+/// `/` between folders, and what is in it.
+pub fn embedded(files: &[(&str, &'static [u8])]) -> Router {
+    let files: HashMap<String, File> = files
+        .iter()
+        .map(|(key, body)| {
+            let file = File::new(key, Bytes::from_static(body)).expect("a built page's file");
+            ((*key).to_owned(), file)
+        })
+        .collect();
+    serve(
+        files
+            .contains_key("index.html")
+            .then(|| Files(Arc::new(files))),
+    )
+}
+
+fn serve(files: Option<Files>) -> Router {
     Router::new().fallback(move |method: Method, uri: Uri, headers: HeaderMap| {
         let files = files.clone();
         async move {
@@ -151,8 +172,38 @@ fn load(dir: &Path) -> io::Result<HashMap<String, File>> {
     Ok(files)
 }
 
+impl File {
+    /// The file at `key`, a path with `/` between folders.
+    fn new(key: &str, body: Bytes) -> Result<File, axum::http::header::InvalidHeaderValue> {
+        let mime = mime_guess::from_path(key).first_or_octet_stream();
+        let csp = if key.ends_with(".html") {
+            let policy = page_csp(&String::from_utf8_lossy(&body));
+            Some(HeaderValue::from_str(&policy)?)
+        } else {
+            None
+        };
+        let mut hasher = DefaultHasher::new();
+        body.hash(&mut hasher);
+        let etag = HeaderValue::from_str(&format!("\"{:016x}\"", hasher.finish()))?;
+        let mime = if mime.type_() == mime_guess::mime::TEXT
+            || mime.subtype() == mime_guess::mime::JAVASCRIPT
+            || mime.subtype() == mime_guess::mime::JSON
+        {
+            format!("{mime}; charset=utf-8")
+        } else {
+            mime.to_string()
+        };
+        Ok(File {
+            body,
+            mime: HeaderValue::from_str(&mime)?,
+            etag,
+            immutable: key.starts_with("_app/immutable/"),
+            csp,
+        })
+    }
+}
+
 fn read_dir(root: &Path, dir: &Path, files: &mut HashMap<String, File>) -> io::Result<()> {
-    let bad = |error: axum::http::header::InvalidHeaderValue| io::Error::other(error);
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
         let path = entry.path();
@@ -167,35 +218,8 @@ fn read_dir(root: &Path, dir: &Path, files: &mut HashMap<String, File>) -> io::R
             .map(|c| c.as_os_str().to_string_lossy())
             .collect::<Vec<_>>()
             .join("/");
-        let body = std::fs::read(&path)?;
-        let mime = mime_guess::from_path(&path).first_or_octet_stream();
-        let csp = match path.extension().and_then(|e| e.to_str()) {
-            Some("html") => Some(
-                HeaderValue::from_str(&page_csp(&String::from_utf8_lossy(&body))).map_err(bad)?,
-            ),
-            _ => None,
-        };
-        let mut hasher = DefaultHasher::new();
-        body.hash(&mut hasher);
-        let etag = HeaderValue::from_str(&format!("\"{:016x}\"", hasher.finish())).map_err(bad)?;
-        let mime = if mime.type_() == mime_guess::mime::TEXT
-            || mime.subtype() == mime_guess::mime::JAVASCRIPT
-            || mime.subtype() == mime_guess::mime::JSON
-        {
-            format!("{mime}; charset=utf-8")
-        } else {
-            mime.to_string()
-        };
-        files.insert(
-            key.clone(),
-            File {
-                body: body.into(),
-                mime: HeaderValue::from_str(&mime).map_err(bad)?,
-                etag,
-                immutable: key.starts_with("_app/immutable/"),
-                csp,
-            },
-        );
+        let file = File::new(&key, std::fs::read(&path)?.into()).map_err(io::Error::other)?;
+        files.insert(key, file);
     }
     Ok(())
 }
@@ -228,6 +252,36 @@ mod tests {
         assert_eq!(base64(b"fo"), "Zm8=");
         assert_eq!(base64(b"foo"), "Zm9v");
         assert_eq!(base64(b"foobar"), "Zm9vYmFy");
+    }
+
+    #[tokio::test]
+    async fn a_page_built_in_is_served_as_one_from_a_folder() {
+        use tower::ServiceExt;
+        let page: &[u8] = b"<script>alert(1)</script>";
+        let app = embedded(&[("index.html", page), ("_app/immutable/a.js", b"a()")]);
+        let get = |path: &str| {
+            let req = axum::http::Request::builder().uri(path);
+            app.clone().oneshot(req.body(Body::empty()).unwrap())
+        };
+        let res = get("/").await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(
+            res.headers()[header::CONTENT_TYPE],
+            "text/html; charset=utf-8"
+        );
+        let csp = res.headers()[header::CONTENT_SECURITY_POLICY]
+            .to_str()
+            .unwrap();
+        assert!(csp.contains("'sha256-bhHHL3z2vDgxUt0W3dWQOrprscmda2Y5pLsLg4GF+pI='"));
+        let res = get("/_app/immutable/a.js").await.unwrap();
+        assert!(
+            res.headers()[header::CACHE_CONTROL]
+                .to_str()
+                .unwrap()
+                .ends_with("immutable")
+        );
+        let res = get("/_app/immutable/none.js").await.unwrap();
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
     }
 
     #[test]

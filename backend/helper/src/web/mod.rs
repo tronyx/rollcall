@@ -1,16 +1,21 @@
 //! The helper's own page: HTTPS on port 8443 with a certificate it makes
 //! itself ([`cert`]), a password and sessions ([`auth`]), the page's own
 //! API ([`api`]), and the built page's files ([`static_files`]).
+//!
+//! A helper that is an app on someone's own computer has the same page on
+//! that computer only, with neither certificate nor password ([`local`]).
 
 pub mod api;
 pub mod auth;
 pub mod cert;
+pub mod local;
 mod server;
 pub mod static_files;
 
 pub use api::Api;
 pub use auth::Auth;
-pub use server::{listen, serve};
+pub use local::Local;
+pub use server::{listen, listen_local, serve, serve_local};
 
 use axum::{
     Json, Router,
@@ -40,6 +45,21 @@ pub fn app(auth: Auth, api: Api, ui: &Path) -> Router {
         .layer(middleware::from_fn_with_state(auth.clone(), auth::guard))
         .with_state(auth);
     api.fallback_service(static_files::router(ui))
+        .layer(middleware::map_response(security_headers))
+}
+
+/// The page for this computer only: its API behind [`local::guard`], and
+/// the page's files from `ui` for every other path. All of it answers to
+/// the page's own address only.
+pub fn local_app(local: Local, api: Api, ui: Router) -> Router {
+    let api = local::routes()
+        .merge(api::routes().with_state(api))
+        .route("/api/{*rest}", any(no_such_route))
+        .layer(axum::extract::DefaultBodyLimit::max(MAX_BODY))
+        .layer(middleware::from_fn_with_state(local.clone(), local::guard))
+        .with_state(local.clone());
+    api.fallback_service(ui)
+        .layer(middleware::from_fn_with_state(local, local::own_address))
         .layer(middleware::map_response(security_headers))
 }
 

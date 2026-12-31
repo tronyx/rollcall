@@ -2,7 +2,16 @@
 	import { api, errorText } from '../api.ts';
 	import Message from './Message.svelte';
 
-	let { name: saved, onchange }: { name: string; onchange: () => unknown } = $props();
+	let {
+		name: saved,
+		password = true,
+		onchange
+	}: {
+		name: string;
+		/** Whether the page has a password to change. */
+		password?: boolean;
+		onchange: () => unknown;
+	} = $props();
 	const uid = $props.id();
 
 	// What is typed, kept while the page asks for the state again.
@@ -88,49 +97,51 @@
 		<button type="submit" disabled={naming} class="btn-outline">Save name</button>
 	</form>
 
-	<form onsubmit={changePassword} class="space-y-3">
-		<h2 class="font-semibold">Change password</h2>
-		<input type="text" autocomplete="username" value="rollcall-helper" hidden readonly />
-		<div>
-			<label for="{uid}-current" class="field-label">Current password</label>
-			<input
-				id="{uid}-current"
-				type="password"
-				bind:value={current}
-				autocomplete="current-password"
-				required
-				class="field mt-1 w-full"
-			/>
-		</div>
-		<div class="grid gap-3 sm:grid-cols-2">
+	{#if password}
+		<form onsubmit={changePassword} class="space-y-3">
+			<h2 class="font-semibold">Change password</h2>
+			<input type="text" autocomplete="username" value="rollcall-helper" hidden readonly />
 			<div>
-				<label for="{uid}-new" class="field-label">New password</label>
+				<label for="{uid}-current" class="field-label">Current password</label>
 				<input
-					id="{uid}-new"
+					id="{uid}-current"
 					type="password"
-					bind:value={next}
-					autocomplete="new-password"
-					required
-					minlength="12"
-					maxlength="200"
-					class="field mt-1 w-full"
-				/>
-			</div>
-			<div>
-				<label for="{uid}-again" class="field-label">New password again</label>
-				<input
-					id="{uid}-again"
-					type="password"
-					bind:value={again}
-					autocomplete="new-password"
+					bind:value={current}
+					autocomplete="current-password"
 					required
 					class="field mt-1 w-full"
 				/>
 			</div>
-		</div>
-		<p class="text-xs text-slate-500 dark:text-slate-400">At least 12 characters.</p>
-		{#if passwordError}<Message kind="error">{passwordError}</Message>{/if}
-		{#if changed}<Message kind="success">{changed}</Message>{/if}
-		<button type="submit" disabled={changing} class="btn-outline">Change password</button>
-	</form>
+			<div class="grid gap-3 sm:grid-cols-2">
+				<div>
+					<label for="{uid}-new" class="field-label">New password</label>
+					<input
+						id="{uid}-new"
+						type="password"
+						bind:value={next}
+						autocomplete="new-password"
+						required
+						minlength="12"
+						maxlength="200"
+						class="field mt-1 w-full"
+					/>
+				</div>
+				<div>
+					<label for="{uid}-again" class="field-label">New password again</label>
+					<input
+						id="{uid}-again"
+						type="password"
+						bind:value={again}
+						autocomplete="new-password"
+						required
+						class="field mt-1 w-full"
+					/>
+				</div>
+			</div>
+			<p class="text-xs text-slate-500 dark:text-slate-400">At least 12 characters.</p>
+			{#if passwordError}<Message kind="error">{passwordError}</Message>{/if}
+			{#if changed}<Message kind="success">{changed}</Message>{/if}
+			<button type="submit" disabled={changing} class="btn-outline">Change password</button>
+		</form>
+	{/if}
 </section>

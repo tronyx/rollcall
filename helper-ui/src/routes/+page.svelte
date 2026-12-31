@@ -12,7 +12,9 @@
 	/** How often the page asks for the state while it can be seen. */
 	const POLL_MS = 5_000;
 
-	let screen = $state<'loading' | 'failed' | 'setup' | 'login' | 'main'>('loading');
+	let screen = $state<'loading' | 'failed' | 'closed' | 'setup' | 'login' | 'main'>('loading');
+	/** An app on this computer: no password, and opened from its icon. */
+	let local = $state(false);
 	let helper = $state<HelperState | null>(null);
 	let error = $state<string | null>(null);
 	let loginNotice = $state<string | null>(null);
@@ -26,12 +28,29 @@
 		screen === 'loading' || (screen === 'main' && helper === null) ? null : screen
 	);
 
-	async function start() {
+	/**
+	 * The code the app opened the page with, taken out of the address: it
+	 * works once, so it is no use there.
+	 */
+	function takeCode(): string | null {
+		const code = /^#open=(.+)$/.exec(location.hash)?.[1] ?? null;
+		if (code) history.replaceState(history.state, '', location.pathname + location.search);
+		return code;
+	}
+
+	async function start(code: string | null = null) {
 		screen = 'loading';
 		error = null;
 		try {
+			// One already used or too old leaves the session as it was.
+			if (code)
+				await api.open(code).catch((e) => {
+					if (!(e instanceof ApiError)) throw e;
+				});
 			const session = await api.session();
-			if (session.setup_needed) screen = 'setup';
+			local = session.local ?? false;
+			if (local && !session.signed_in) screen = 'closed';
+			else if (session.setup_needed) screen = 'setup';
 			else if (session.signed_in) await enter();
 			else screen = 'login';
 		} catch (e) {
@@ -61,7 +80,7 @@
 	}
 
 	function signedOut(notice: string | null) {
-		screen = 'login';
+		screen = local ? 'closed' : 'login';
 		helper = null;
 		error = null;
 		unpairing = 'no';
@@ -70,7 +89,7 @@
 
 	onMount(() => {
 		onSignedOut(() => signedOut('You were signed out. Sign in again.'));
-		start();
+		start(takeCode());
 		return () => onSignedOut(null);
 	});
 
@@ -143,7 +162,7 @@
 				{/if}
 			</div>
 		</div>
-		{#if screen === 'main'}
+		{#if screen === 'main' && !local}
 			<button type="button" class="btn-outline shrink-0" disabled={signingOut} onclick={signOut}>
 				Sign out
 			</button>
@@ -156,7 +175,13 @@
 		{:else if screen === 'failed'}
 			<h1 class="text-lg font-semibold" tabindex="-1">The page couldn't load</h1>
 			<Message kind="error">{error}</Message>
-			<button type="button" class="btn-outline" onclick={start}>Try again</button>
+			<button type="button" class="btn-outline" onclick={() => start()}>Try again</button>
+		{:else if screen === 'closed'}
+			<h1 class="text-lg font-semibold" tabindex="-1">Open this page from the icon</h1>
+			<Message>
+				Choose Open Rollcall Helper from the Rollcall Helper icon, near the clock on the taskbar.
+				You can close this tab.
+			</Message>
 		{:else if screen === 'setup'}
 			<Setup ondone={enter} />
 		{:else if screen === 'login'}
@@ -226,9 +251,9 @@
 					{/if}
 				</section>
 
-				<Printers list={helper.list} suggestions={helper.suggestions} onchange={refresh} />
+				<Printers list={helper.list} suggestions={helper.suggestions} {local} onchange={refresh} />
 
-				<Settings name={helper.name} onchange={refresh} />
+				<Settings name={helper.name} password={!local} onchange={refresh} />
 
 				<p class="text-center text-xs text-slate-500 dark:text-slate-400">
 					Version {helper.version}

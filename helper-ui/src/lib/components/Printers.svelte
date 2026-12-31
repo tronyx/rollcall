@@ -14,8 +14,15 @@
 	let {
 		list,
 		suggestions,
+		local = false,
 		onchange
-	}: { list: Entry[]; suggestions: Suggestion[]; onchange: () => unknown } = $props();
+	}: {
+		list: Entry[];
+		suggestions: Suggestion[];
+		/** The helper is an app on this computer, behind Windows Firewall. */
+		local?: boolean;
+		onchange: () => unknown;
+	} = $props();
 	const uid = $props.id();
 
 	/** The port each kind usually answers on; Bambu Lab's are fixed. */
@@ -233,6 +240,11 @@
 				{/each}
 			</ul>
 		</div>
+	{:else if local && !list.length}
+		<p class="text-sm text-slate-600 dark:text-slate-400">
+			No printers found yet. Windows Firewall can keep this app from hearing them. You can scan a
+			range or add a printer by its address below.
+		</p>
 	{/if}
 
 	<form onsubmit={add} class="space-y-3">
