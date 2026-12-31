@@ -1098,7 +1098,6 @@ jobs:
           ROLLCALL_COMMIT: ${{ github.sha }}
           ROLLCALL_BRANCH: ${{ github.ref_name }}
         run: |
-<<<<<<< HEAD
           cargo build --release --locked -p rollcall -p rollcall-windows-tray
           for exe in rollcall.exe rollcall-windows-tray.exe; do
             if grep -aqi 'vcruntime140' "target/release/$exe"; then
@@ -1106,12 +1105,6 @@ jobs:
               exit 1
             fi
           done
-=======
-          cargo build --release --locked -p rollcall
-          if grep -aqi 'vcruntime140' target/release/rollcall.exe; then
-            echo "::error::The server needs a C runtime that Windows doesn't have"
-            exit 1
-          fi
       # Before what is tried out below, so that a failure there doesn't cost
       # the next run half an hour.
       - if: steps.cache.outputs.cache-hit != 'true'
@@ -1123,7 +1116,6 @@ jobs:
             ~/.cargo/git/db
             backend/target
           key: ${{ steps.cache.outputs.cache-primary-key }}
->>>>>>> windows-service
       - name: Install, use, update and remove its service
         shell: pwsh
         run: .github\scripts\test-rollcall-service.ps1 backend\target\release\rollcall.exe frontend\build
