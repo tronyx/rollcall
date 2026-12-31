@@ -20,8 +20,7 @@ const AWAY: &str = "The Rollcall Connector this printer connects through isn't c
                     Check that it's running on your network.";
 /// What it says when it isn't on its connector's list.
 const REFUSED: &str = "The Rollcall Connector refused to connect to this printer. Add the \
-                       printer to the Rollcall Connector's list on the Rollcall Connector's \
-                       page.";
+                       printer to its list, on the Rollcall Connector's page.";
 /// What a member is told while only admins may use a connector.
 const ADMINS_ONLY: &str = "Only an admin can connect printers through a Rollcall Connector \
                            while local network addresses are off for everyone else.";

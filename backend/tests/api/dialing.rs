@@ -23,8 +23,7 @@ const AWAY: &str = "The Rollcall Connector this printer connects through isn't c
                     Check that it's running on your network.";
 /// What it says when the connector wouldn't open the connection.
 const REFUSED: &str = "The Rollcall Connector refused to connect to this printer. Add the \
-                       printer to the Rollcall Connector's list on the Rollcall Connector's \
-                       page.";
+                       printer to its list, on the Rollcall Connector's page.";
 
 /// What it says when the connector reached for the printer and got no answer.
 const UNREACHABLE: &str = "The Rollcall Connector couldn't reach this printer. Check that the \

@@ -28,8 +28,7 @@ use uuid::Uuid;
 
 /// What a printer's card says when it isn't on its connector's list.
 const REFUSED: &str = "The Rollcall Connector refused to connect to this printer. Add the \
-                       printer to the Rollcall Connector's list on the Rollcall Connector's \
-                       page.";
+                       printer to its list, on the Rollcall Connector's page.";
 
 /// The connector's connection without TLS, counting how often it is made.
 struct Counted(Arc<AtomicUsize>);
