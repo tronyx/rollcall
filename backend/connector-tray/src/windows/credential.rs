@@ -21,6 +21,14 @@ impl Credential {
             name: crate::text::NAME.to_owned(),
         }
     }
+
+    /// One of a test's own, never the app's.
+    #[cfg(test)]
+    pub fn named(name: &str) -> Credential {
+        Credential {
+            name: name.to_owned(),
+        }
+    }
 }
 
 fn failed(action: &'static str) -> StateError {
@@ -108,9 +116,7 @@ mod tests {
     #[test]
     fn a_key_goes_in_and_comes_out() {
         // A name of its own: never the app's.
-        let kept = Credential {
-            name: format!("Rollcall Connector test {}", std::process::id()),
-        };
+        let kept = Credential::named(&format!("Rollcall Connector test {}", std::process::id()));
         assert_eq!(kept.get().unwrap(), None);
         kept.clear().unwrap();
         kept.set("first").unwrap();
