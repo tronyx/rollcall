@@ -379,7 +379,7 @@ async fn api_needs_session_and_header() {
     let page = page();
     let signed_in = page.set_up().await;
     // No cookie, or one that isn't a session.
-    for cookie in [None, Some("helper_session=00"), Some("other=1")] {
+    for cookie in [None, Some("__Host-helper_session=00"), Some("other=1")] {
         let response = send(&page.app, request("POST", "/api/logout", None, cookie)).await;
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{cookie:?}");
         let response = send(&page.app, request("GET", "/api/nothing", None, cookie)).await;
@@ -463,7 +463,7 @@ async fn cookie_is_secure_httponly_strict() {
     let set = response.headers()[header::SET_COOKIE].to_str().unwrap();
     let mut parts = set.split(';').map(str::trim);
     let (name, value) = parts.next().unwrap().split_once('=').unwrap();
-    assert_eq!(name, "helper_session");
+    assert_eq!(name, "__Host-helper_session");
     // 32 random bytes.
     assert_eq!(value.len(), 64, "{set}");
     assert!(value.bytes().all(|b| b.is_ascii_hexdigit()), "{set}");
@@ -490,7 +490,7 @@ async fn cookie_is_secure_httponly_strict() {
     .await;
     assert_eq!(out.status(), StatusCode::NO_CONTENT);
     let cleared = out.headers()[header::SET_COOKIE].to_str().unwrap();
-    assert!(cleared.starts_with("helper_session=;"), "{cleared}");
+    assert!(cleared.starts_with("__Host-helper_session=;"), "{cleared}");
     assert!(
         cleared.to_ascii_lowercase().contains("max-age=0"),
         "{cleared}"

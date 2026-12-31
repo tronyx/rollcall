@@ -40,6 +40,11 @@ services:
     image: ghcr.io/tronyx/rollcall-helper:latest
     restart: unless-stopped
     network_mode: host
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges
+    read_only: true
     volumes:
       - helper-data:/data
 
