@@ -475,9 +475,9 @@ mod tests {
         let events = rollcall::events::Events::default();
         // As the live updates do: an answer that goes on until the server
         // stops.
-        let app = axum::Router::new().route("/live", {
+        let app = axum::Router::new().fallback({
             let events = events.clone();
-            axum::routing::get(move || async move {
+            move || async move {
                 axum::body::Body::from_stream(futures_util::stream::unfold(true, move |first| {
                     let events = events.clone();
                     async move {
@@ -488,7 +488,7 @@ mod tests {
                         Some((Ok::<_, std::io::Error>("open"), false))
                     }
                 }))
-            })
+            }
         });
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let at = listener.local_addr().unwrap();
