@@ -36,7 +36,8 @@ function Invoke-Program([string]$Path, [string[]]$Arguments) {
     }
     Assert ($process.ExitCode -eq 0) "$(Split-Path $Path -Leaf) $Arguments ends with 0 ($($process.ExitCode))"
 }
-function Get-App { @(Get-Process $name -ErrorAction SilentlyContinue) }
+function Get-App { Get-Process $name -ErrorAction SilentlyContinue }
+function Get-AppCount { @(Get-AppCount) }
 function Get-Startup { (Get-ItemProperty $run).PSObject.Properties[$name].Value }
 function Test-Startup { $null -ne (Get-Item $run).GetValue($name) }
 function Test-Key { [bool](cmdkey /list | Select-String -SimpleMatch "target=$name" -Quiet) }
@@ -49,7 +50,7 @@ function Uninstall([string[]]$More) {
     Invoke-Program "$app\unins000.exe" ($silent + $More)
     # The uninstaller finishes from a copy of itself.
     Wait-Until { -not (Test-Path $app) } 'its folder is gone'
-    Assert ((Get-App).Count -eq 0) 'it stopped'
+    Assert ((Get-AppCount) -eq 0) 'it stopped'
     Assert (-not (Test-Startup)) "it doesn't start at sign-in any more"
     Assert (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\$name.lnk")) 'its Start menu entry is gone'
 }
@@ -62,7 +63,7 @@ try {
     Assert (Test-Path $exe) 'the app is there'
     Assert (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\$name.lnk") 'it has a Start menu entry'
     Assert ((Get-Startup) -ceq "`"$exe`" --background") 'it starts at sign-in'
-    Assert ((Get-App).Count -eq 0) "a silent install doesn't start it"
+    Assert ((Get-AppCount) -eq 0) "a silent install doesn't start it"
 
     Write-Host '--- Start'
     Start-Process $exe '--background'
@@ -83,7 +84,7 @@ try {
     cmdkey "/generic:$name" /user:connector /pass:not-a-key | Out-Null
     Assert (Test-Key) 'there is a key'
     Invoke-Program $Setup ($silent + "/LOG=$env:TEMP\update.log")
-    Wait-Until { (Get-App).Count -eq 1 -and (Get-App).Id -ne $before } 'the new one runs'
+    Wait-Until { (Get-AppCount) -eq 1 -and (Get-App).Id -ne $before } 'the new one runs'
     Assert (-not (Test-Startup)) 'an update leaves "Start when I sign in" off'
 
     Write-Host '--- Uninstall while it runs, keeping the settings'
@@ -95,7 +96,7 @@ try {
     Invoke-Program $Setup ($silent + "/LOG=$env:TEMP\again.log")
     Assert (Test-Startup) 'a new install starts it at sign-in again'
     Start-Process $exe '--background'
-    Wait-Until { (Get-App).Count -eq 1 } 'it runs'
+    Wait-Until { (Get-AppCount) -eq 1 } 'it runs'
     Uninstall @('/FORGET')
     Assert (-not (Test-Path $data)) 'the settings are gone'
     Assert (-not (Test-Key)) 'the key is gone'
