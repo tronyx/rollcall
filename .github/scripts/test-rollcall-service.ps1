@@ -37,7 +37,7 @@ function Invoke-Service([string[]]$Arguments) {
 function Assert-Service([string[]]$Arguments) {
     Assert ((Invoke-Service $Arguments).Code -eq 0) "rollcall service $Arguments works"
 }
-function Get-State { (Get-Service Rollcall -ErrorAction SilentlyContinue).Status }
+function Get-State { Get-Service Rollcall -ErrorAction SilentlyContinue | ForEach-Object Status }
 function Get-Where { Get-Content "$data\public\status.json" -Raw | ConvertFrom-Json }
 function Get-Url { "http://127.0.0.1:$((Get-Where).port)" }
 function Test-Health {
