@@ -83,6 +83,8 @@ pub const NOT_BACKED_UP: &[(&str, &str)] = &[
     // and drops any connector in the backup whose key is on it, so a backup
     // made before a removal can't make a revoked key work again.
     ("removed_helper_keys", "*"),
+    // Which slices came from a connector in the last two days.
+    ("helper_slices", "*"),
 ];
 
 /// The tables a backup holds, parents before children. Sessions are left
@@ -142,6 +144,7 @@ pub const TABLES: &[Table] = &[
             ("created_by", Kind::Uuid),
             ("created_at", Kind::Time),
             ("last_seen_at", Kind::Time),
+            ("slices_owner_id", Kind::Uuid),
         ],
     },
     Table {

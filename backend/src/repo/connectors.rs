@@ -23,6 +23,7 @@ struct Row {
     protocol: Option<i32>,
     created_at: DateTime<Utc>,
     last_seen_at: Option<DateTime<Utc>>,
+    slices_owner_id: Option<Uuid>,
 }
 
 impl From<Row> for Connector {
@@ -38,11 +39,13 @@ impl From<Row> for Connector {
             paired: r.key_hash.is_some(),
             // Only the tunnels know: whoever shows the connector fills it in.
             connected: false,
+            slices_owner_id: r.slices_owner_id,
         }
     }
 }
 
-const COLUMNS: &str = "id, name, key_hash, platform, version, protocol, created_at, last_seen_at";
+const COLUMNS: &str = "id, name, key_hash, platform, version, protocol, created_at, \
+                       last_seen_at, slices_owner_id";
 
 /// Whether two hashes are the same, in a time that doesn't depend on where
 /// they first differ.
@@ -240,6 +243,51 @@ pub async fn rename(pool: &Db, id: Uuid, name: &str) -> AppResult<()> {
         q("UPDATE helpers SET name = $2 WHERE id = $1")
             .bind(id)
             .bind(name),
+    )
+    .await?;
+    Ok(())
+}
+
+/// Sets whose slices the connector's are; None takes none from it.
+pub async fn set_slices_owner(pool: &Db, id: Uuid, owner: Option<Uuid>) -> AppResult<()> {
+    pool.run(
+        q("UPDATE helpers SET slices_owner_id = $2 WHERE id = $1")
+            .bind(id)
+            .bind(owner),
+    )
+    .await?;
+    Ok(())
+}
+
+/// How long the id of a slice a connector sent is remembered: longer than a
+/// connector keeps trying to send one.
+const SLICE_IDS: chrono::Duration = chrono::Duration::hours(48);
+
+/// Whether the connector sent the slice `slice` before. Forgets its old ones.
+pub async fn has_slice(pool: &Db, id: Uuid, slice: Uuid, at: DateTime<Utc>) -> AppResult<bool> {
+    pool.run(
+        q("DELETE FROM helper_slices WHERE helper_id = $1 AND received_at < $2")
+            .bind(id)
+            .bind(at - SLICE_IDS),
+    )
+    .await?;
+    Ok(pool
+        .scalar(
+            q("SELECT EXISTS (SELECT 1 FROM helper_slices WHERE helper_id = $1 AND slice_id = $2)")
+                .bind(id)
+                .bind(slice),
+        )
+        .await?)
+}
+
+/// Remembers that the connector's slice `slice` was taken, at `at`.
+pub async fn took_slice(pool: &Db, id: Uuid, slice: Uuid, at: DateTime<Utc>) -> AppResult<()> {
+    let insert = "INSERT INTO helper_slices (helper_id, slice_id, received_at) VALUES ($1, $2, $3)";
+    pool.run(
+        q(insert_ignore(pool.backend(), insert))
+            .bind(id)
+            .bind(slice)
+            .bind(at),
     )
     .await?;
     Ok(())

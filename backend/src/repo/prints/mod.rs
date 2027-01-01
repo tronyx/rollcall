@@ -12,7 +12,7 @@ pub use from_printer::{
     reprint_of, runs, same_name_runs,
 };
 pub use queries::{DEFAULT_PAGE, MAX_PAGE, get, list, page};
-pub use slices::{again, create, mark_printing, printed, slicer_has, temp_name};
+pub use slices::{again, create, create_late, mark_printing, printed, slicer_has, temp_name};
 use slices::{drop_old_slices, insert, same_job, waiting_slice};
 use slots::{MAX_SLOTS, Taking, log_slot, undo_slot};
 pub use slots::{add_slot, assign, match_spool, not_ran_out, remove_slot, undo, undo_event};

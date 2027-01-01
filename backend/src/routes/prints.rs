@@ -69,7 +69,7 @@ struct CreateQuery {
 }
 
 /// The print's name from a file name: "Benchy_PLA_1h2m.gcode" → "Benchy_PLA_1h2m".
-fn print_name(raw: Option<&str>) -> String {
+pub(super) fn print_name(raw: Option<&str>) -> String {
     let base = raw
         .unwrap_or("")
         .rsplit(['/', '\\'])

@@ -654,6 +654,9 @@ export const api = {
 	createConnector: (name: string) => request<PairingCode>('POST', '/connectors', { name }),
 	renameConnector: (id: string, name: string) =>
 		request<Connector>('PATCH', `/connectors/${id}`, { name }),
+	/** Whose slices it sends; null takes none from it. */
+	setSlicesOwner: (id: string, owner: string | null) =>
+		request<Connector>('PATCH', `/connectors/${id}`, { slices_owner_id: owner }),
 	/** Turns off every printer connection that went through it; `disabled` names the printers. */
 	deleteConnector: (id: string) => request<RemovedConnector>('DELETE', `/connectors/${id}`),
 	users: () => request<User[]>('GET', '/users'),

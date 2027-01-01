@@ -5,7 +5,7 @@
 //! A Rollcall Connector's key signs nothing in. It is kept in the Rollcall
 //! Connectors' own table, which neither the session, the API tokens nor the
 //! Spoolman tokens are read from, so every address but the Rollcall Connector's
-//! tunnel answers it like any unknown secret.
+//! tunnel and the one it sends slices to ([`super::connector_slices`]) answers it like any unknown secret.
 
 use crate::openapi::area;
 use crate::{
@@ -16,7 +16,7 @@ use crate::{
     events::{self, Change},
     models::{
         Connector, NewConnector, PairConnector, PairedConnector, PairingCode, RemovedConnector,
-        RenameConnector, Role, User,
+        Role, UpdateConnector, User,
     },
     ratelimit::{Limiter, bucket, too_many},
     repo::{accounts, connections, connectors},
@@ -145,9 +145,13 @@ async fn tell_owners(s: &AppState, printers: &[Uuid]) {
     }
 }
 
-/// `connector` with whether it is connected right now.
-fn shown(s: &AppState, mut connector: Connector) -> Connector {
+/// `connector` as `me` sees it: with whether it is connected right now, and
+/// whose slices it sends only for an admin or that account.
+fn shown(s: &AppState, me: &User, mut connector: Connector) -> Connector {
     connector.connected = s.connectors.connected(connector.id);
+    connector.slices_owner_id = connector
+        .slices_owner_id
+        .filter(|owner| me.is_admin || *owner == me.id);
     connector
 }
 
@@ -176,7 +180,7 @@ async fn list(
 ) -> AppResult<Json<Vec<Connector>>> {
     check_may_use(&s, &me, rights).await?;
     let all = connectors::listed(&s.pool, now()).await?;
-    Ok(Json(all.into_iter().map(|h| shown(&s, h)).collect()))
+    Ok(Json(all.into_iter().map(|h| shown(&s, &me, h)).collect()))
 }
 
 #[utoipa::path(
@@ -221,27 +225,49 @@ async fn create(
 #[utoipa::path(
     patch,
     path = "/connectors/{id}",
-    summary = "Rename a Rollcall Connector",
+    summary = "Rename a Rollcall Connector, or choose whose slices it sends",
+    description = "What is left out stays. With a `slices_owner_id`, the slices the slicer \
+                   script hands to this Rollcall Connector wait on that account's Prints page; \
+                   with `null`, as it starts, Rollcall takes none from it.",
     responses(
         (status = 200, body = Connector),
-        (status = 400, description = "No name, or one of more than 200 characters.", body = crate::openapi::ApiError),
+        (status = 400, description = "No name, one of more than 200 characters, or an account that doesn't exist or is view-only.", body = crate::openapi::ApiError),
         (status = 404, description = "No such Rollcall Connector.", body = crate::openapi::ApiError),
     ),
     security(("session" = ["admin"]), ("token" = ["admin"])),
 )]
 async fn rename(
     State(s): State<AppState>,
-    _: Admin,
+    Admin(me): Admin,
     headers: HeaderMap,
     Path(id): Path<Uuid>,
-    Json(body): Json<RenameConnector>,
+    Json(body): Json<UpdateConnector>,
 ) -> AppResult<Json<Connector>> {
-    connectors::rename(&s.pool, id, &body.name).await?;
+    // All of it is checked before any of it is kept.
+    connectors::get(&s.pool, id).await?;
+    if let Some(Some(owner)) = body.slices_owner_id {
+        match accounts::find(&s.pool, owner).await? {
+            Some(user) if user.role != Role::Viewer => {}
+            Some(_) => {
+                return Err(AppError::BadRequest(
+                    "A view-only account can't have slices logged under it.".into(),
+                ));
+            }
+            None => return Err(AppError::BadRequest("There's no such account.".into())),
+        }
+    }
+    if let Some(name) = &body.name {
+        connectors::rename(&s.pool, id, name).await?;
+    }
+    if let Some(owner) = body.slices_owner_id {
+        connectors::set_slices_owner(&s.pool, id, owner).await?;
+        tracing::info!(connector = %id, by = %me.id, on = owner.is_some(), "whose slices a Rollcall Connector sends was changed");
+    }
     let connector = connectors::get(&s.pool, id).await?;
     // The name a connected connector is listed under.
     s.connectors.renamed(id, &connector.name);
     tell(&s, events::client_id(&headers)).await;
-    Ok(Json(shown(&s, connector)))
+    Ok(Json(shown(&s, &me, connector)))
 }
 
 #[utoipa::path(
@@ -296,8 +322,9 @@ async fn remove(
                    sign-in, only the pairing code an admin was shown when adding the Rollcall \
                    Connector. The answer has the Rollcall Connector's key, this once; Rollcall \
                    keeps only its SHA-256. The key is good for the Rollcall Connector's own \
-                   connection to Rollcall and for nothing else: it is no API token, and every \
-                   other address answers it `401`. A code works once. A wrong code, a used one \
+                   connection to Rollcall, for sending slices once an admin has chosen an \
+                   account for them, and for nothing else: it is no API token, and every other \
+                   address answers it `401`. A code works once. A wrong code, a used one \
                    and one that has run out get the same `401`. After 5 of those in 10 minutes \
                    an address must wait, whatever code it sends then.",
     responses(
