@@ -750,6 +750,11 @@ pub const TABLES: &[Table] = &[
             ("printer_slot", Kind::I16),
             ("printer_slot_label", Kind::Text),
             ("estimated_grams", Kind::Dec),
+            ("split_from", Kind::I16),
+            ("emptied_event_id", Kind::I64),
+            ("split_spool_id", Kind::Uuid),
+            ("ran_out_was_sealed", Kind::Bool),
+            ("finished_was_sealed", Kind::Bool),
         ],
     },
     Table {

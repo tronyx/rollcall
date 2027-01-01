@@ -1,8 +1,8 @@
 import { asset } from '$app/paths';
 import type { Spool } from '#lib/api/types.ts';
 import { grams, money, valueLeft } from '#lib/util/format.ts';
-import { toHsl } from '#lib/util/colorAdvice.ts';
-import { swatchLook } from '#lib/util/swatch.ts';
+import { colorDots } from '#lib/util/colorDots.ts';
+import { NO_COLOR, swatchLook } from '#lib/util/swatch.ts';
 
 /** The card's size: the shape social sites show link previews in. */
 const W = 1200;
@@ -63,7 +63,7 @@ async function signature(ctx: CanvasRenderingContext2D) {
  */
 function colorDisc(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, s: Spool) {
 	const look = swatchLook(s);
-	const colors = look.colors.length ? look.colors : ['#64748b'];
+	const colors = look.colors.length ? look.colors : [NO_COLOR];
 	const n = colors.length;
 	const circle = () => {
 		ctx.beginPath();
@@ -225,13 +225,7 @@ export async function inventoryCard(spools: Spool[], title = 'My filament'): Pro
 	];
 	ctx.fillText(fit(ctx, parts.join(' · '), W - 112), 56, 152);
 
-	// A dot per spool, by color around the wheel, greys last.
-	const key = (s: Spool) => {
-		const h = toHsl(s.color_hex);
-		if (!h) return 1e6;
-		return h[1] < 0.15 ? 1e5 + (1 - h[2]) : h[0];
-	};
-	const dots = [...stock].sort((a, b) => key(a) - key(b)).slice(0, 48);
+	const { dots, more } = colorDots(stock, 48);
 	// Bigger dots for a smaller stock, in up to three rows.
 	const r = dots.length <= 12 ? 40 : dots.length <= 30 ? 30 : 26;
 	const cols = Math.floor((W - 112 + 12) / (r * 2 + 12));
@@ -245,6 +239,15 @@ export async function inventoryCard(spools: Spool[], title = 'My filament'): Pro
 		ctx.strokeStyle = 'rgba(255,255,255,0.25)';
 		ctx.stroke();
 	});
+	if (more > 0) {
+		// 48 dots leave the end of the third row free.
+		const mx = 56 + (dots.length % cols) * (r * 2 + 12);
+		const my = 230 + r + Math.floor(dots.length / cols) * (r * 2 + 12);
+		ctx.fillStyle = DIM;
+		ctx.font = `500 22px ${FONT}`;
+		const label = `+ ${more} more ${more === 1 ? 'color' : 'colors'}`;
+		ctx.fillText(fit(ctx, label, W - 56 - mx), mx, my + 8);
+	}
 
 	// The materials with the most filament.
 	const byMaterial = new Map<string, number>();
