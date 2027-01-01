@@ -82,6 +82,11 @@ function Get-Wizard {
 function Get-Shown($Wizard) {
     $Wizard.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | Where-Object { -not $_.Current.IsOffscreen }
 }
+# The icon's message box.
+function Get-Message {
+    $named = [Windows.Automation.PropertyCondition]::new($ui::NameProperty, 'Rollcall')
+    $ui::RootElement.FindAll('Children', $named) | Where-Object { $_.Current.ClassName -eq '#32770' }
+}
 function Get-Button([string]$Name) {
     $wizard = Get-Wizard
     if ($wizard) {
@@ -149,8 +154,10 @@ try {
     Wait-Until { @(Get-Icon).Count -eq 1 } 'the icon is there'
     Assert ((Get-Item $run).GetValue('Rollcall') -ceq "`"$icon`" --background") 'it starts at sign-in, for everyone'
     Assert (Test-Path $shortcut) 'there is a Start menu entry'
+    Wait-Until { (Get-Process msedge, chrome, firefox -ErrorAction SilentlyContinue) -or (Get-Message) } 'it opens something'
     Start-Sleep 3
     Save-Picture 3-opened
+    Assert (-not (Get-Message)) 'which is a browser and not a message'
     Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force
 
     Write-Host '--- An account and something of its own'

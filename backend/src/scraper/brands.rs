@@ -92,13 +92,29 @@ pub fn canonicalize(raw: &str) -> String {
         })
 }
 
-/// First known brand mentioned anywhere in `text` (used on titles).
+/// The known brand `text` names first (used on titles). Later ones are often
+/// what it works with ("SUNLU PETG, suitable for Bambu Lab").
 pub fn find_in_text(text: &str) -> Option<&'static str> {
     let lower = text.to_ascii_lowercase();
     KNOWN
         .iter()
         .filter(|(alias, _, _)| alias.len() >= 4)
-        .find(|(alias, _, _)| lower.contains(alias))
+        .filter_map(|(alias, canon, _)| Some((lower.find(alias)?, *canon)))
+        .min_by_key(|(at, _)| *at)
+        .map(|(_, canon)| canon)
+}
+
+/// The known brand that `text` starts with, as a whole word.
+pub fn at_start(text: &str) -> Option<&'static str> {
+    let lower = text.to_ascii_lowercase();
+    KNOWN
+        .iter()
+        .filter(|(alias, _, _)| alias.len() >= 4)
+        .find(|(alias, _, _)| {
+            lower
+                .strip_prefix(alias)
+                .is_some_and(|rest| !rest.starts_with(char::is_alphanumeric))
+        })
         .map(|(_, canon, _)| *canon)
 }
 

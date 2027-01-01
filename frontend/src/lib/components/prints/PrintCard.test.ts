@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Print, PrintSlot, Spool } from '#lib/api/types.ts';
 import type { PrintsView } from '#lib/state/printsView.svelte.ts';
 import { makeSpool } from '#lib/testing/fixtures.ts';
+import { fakeServer } from '#lib/testing/server.ts';
 import PrintCard from './PrintCard.svelte';
 
 beforeAll(() => {
@@ -88,12 +89,17 @@ function fakeView(open: boolean, choices: Spool[], picked: Record<number, string
 		busy: null,
 		typed: {},
 		picked: {},
-		remember: {},
 		ready: () => [],
 		choicesFor: () => choices,
 		gramsOf: (_p: Print, s: PrintSlot) => s.grams,
 		spoolFor: (_p: Print, s: PrintSlot) => picked[s.slot] ?? choices[0]?.id,
-		short: () => null
+		short: () => null,
+		remember: {},
+		spools: choices,
+		act: vi.fn(async (_k: string, fn: () => unknown) => {
+			await fn();
+			return true;
+		})
 	} as unknown as PrintsView;
 }
 
@@ -191,5 +197,55 @@ describe('a print from more than one lot', () => {
 			print: print({ slots: [taken(lotA), slot(2, {})] })
 		});
 		expect(screen.queryByText(/different lots/)).toBeNull();
+	});
+});
+
+describe('a filament whose spool ran out partway', () => {
+	/** The nth filament's row: the innermost list items (the card is one too). */
+	const row = (n: number) =>
+		screen.getAllByRole('listitem').filter((li) => !li.querySelector('li'))[n];
+
+	it('offers the split on a logged filament, and not on a skipped one or a slice', () => {
+		const { unmount } = render(PrintCard, {
+			view: fakeView(true, [lotA, lotB]),
+			print: print({ slots: [taken(lotA), slot(2, { status: 'skipped' })] })
+		});
+		expect(screen.getAllByRole('button', { name: 'Ran out partway' })).toHaveLength(1);
+		unmount();
+		render(PrintCard, {
+			view: fakeView(true, [lotA, lotB]),
+			print: print({ awaiting_print: true, slots: [slot(1, {})] })
+		});
+		expect(screen.queryByRole('button', { name: 'Ran out partway' })).toBeNull();
+	});
+
+	it('undoes the split from its last part, and splits only that one again', async () => {
+		const asked = fakeServer(() => ({}));
+		const first = { ...taken(lotA), grams: 80 };
+		const last = { ...taken(lotB), slot: 2, grams: 20, split_from: 1 };
+		const view = fakeView(true, [lotA, lotB]);
+		view.notice = 'Split it.';
+		render(PrintCard, {
+			view,
+			print: print({ slots: [first, last] })
+		});
+		expect(within(row(0)).queryByRole('button', { name: 'Undo split' })).toBeNull();
+		expect(within(row(0)).queryByRole('button', { name: 'Ran out partway' })).toBeNull();
+		expect(within(row(1)).getByRole('button', { name: 'Ran out partway' })).toBeTruthy();
+		// Both rows are the same slot of the printer.
+		expect(row(1).textContent).toContain('Filament 1');
+		await fireEvent.click(within(row(1)).getByRole('button', { name: 'Undo split' }));
+		expect(asked).toEqual([{ method: 'DELETE', path: '/prints/p1/slots/2/split', body: null }]);
+		expect(view.notice).toBeNull();
+		vi.unstubAllGlobals();
+	});
+
+	it("doesn't offer to remove a part that waits", () => {
+		render(PrintCard, {
+			view: fakeView(true, [lotA, lotB]),
+			print: print({ slots: [taken(lotA), slot(2, { split_from: 1 })] })
+		});
+		expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
+		expect(screen.getByRole('button', { name: 'Undo split' })).toBeTruthy();
 	});
 });

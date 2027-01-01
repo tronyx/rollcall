@@ -140,6 +140,7 @@ import type {
 	SlicerAccuracy,
 	StorageUse,
 	AssignSlot,
+	SplitSlot,
 	SlicerProfile,
 	PhotoOwner,
 	MachineOwner,
@@ -1328,6 +1329,12 @@ export const api = {
 		request<Print>('PUT', `/prints/${id}/slots/${slot}`, body),
 	undoPrintSlot: (id: string, slot: number) =>
 		request<Print>('POST', `/prints/${id}/slots/${slot}/undo`),
+	/** Splits a filament between the spool that ran out and the one that finished the print. */
+	splitPrintSlot: (id: string, slot: number, body: SplitSlot) =>
+		request<Print>('POST', `/prints/${id}/slots/${slot}/split`, body),
+	/** Puts a split back together; `slot` is the part with `split_from`. */
+	unsplitPrintSlot: (id: string, slot: number) =>
+		request<Print>('DELETE', `/prints/${id}/slots/${slot}/split`),
 	/** Adds a filament the slicer or printer didn't report, waiting for its grams. */
 	addPrintSlot: (id: string) => request<Print>('POST', `/prints/${id}/slots`),
 	/** Takes a filament that isn't logged off a print. */
