@@ -2,7 +2,7 @@
 
 [← All documentation](README.md)
 
-All settings are environment variables. For development, copy [`.env.example`](../.env.example) to `backend/.env`.
+All settings are environment variables. For development, copy [`.env.example`](../.env.example) to `backend/.env`. Rollcall reads them from a file when `ROLLCALL_SETTINGS` names one.
 
 Any variable can instead be read from a file: set `NAME_FILE` to the file's path, such as `DATABASE_URL_FILE=/run/secrets/database_url`. That's how [Docker secrets](#-docker-secrets) work. When both are set, the file wins.
 
@@ -30,6 +30,10 @@ Any variable can instead be read from a file: set `NAME_FILE` to the file's path
 | `METRICS_TOKEN` | unset | Turns on the Prometheus endpoint at `/metrics`, for requests that send this token. See [metrics](metrics-and-webhooks.md#-metrics) |
 | `EXCHANGE_RATES_URL` | `https://api.frankfurter.dev/v1/latest` | Where Rollcall fetches the daily [exchange rates](settings.md#-exchange-rates) from: an `http://` or `https://` address that answers like Frankfurter's v1 does. Anything else stops Rollcall at start-up. Turn the fetch off under **Settings › Exchange rates** |
 | `UPDATE_CHECK` | `true` | Once a day, ask GitHub whether a newer build of the image or download is out, and tell admins at the top of each page. **Settings › About Rollcall** shows the result and checks again on request. It sends no data about your install, only the build's commit. `false` turns it off. Builds you make yourself never check |
+| `ROLLCALL_SETTINGS` | unset | A file with settings, one `NAME=value` on a line. Its settings win over the environment's, and no `.env` is read then. Rollcall doesn't start when it can't read the file |
+| `SETUP_CODE_PATH` | unset | A file Rollcall also writes the first account's setup code to, and deletes once that account exists. The code is in the log either way. Keep the file where only an administrator can read it |
+| `STATUS_PATH` | unset | A file Rollcall writes its port, its sub-path and whether other devices can open it to when it starts, for other programs on the same machine. [Rollcall on Windows](windows.md) uses it |
+| `ROLLCALL_INSTALL` | unset | How this Rollcall was installed, for **Settings › About Rollcall**. The Windows installer sets it to `windows`; leave it as it is |
 | `ROLLCALL_HOSTED` | `false` | `true` when a hosting service runs this Rollcall for other people. Rollcall then connects only to internet addresses, for every account, and doesn't connect to printers itself or look for them; printers there connect through a [Rollcall Connector](prints.md#-printers-through-a-rollcall-connector). Nothing in Rollcall can change it. See [a hosted Rollcall](#-a-hosted-rollcall) |
 | `PUID`, `PGID` | `10001` | The user and group IDs the image runs Rollcall as. See [Docker](docker.md#-the-container) |
 | `RUST_LOG` | unset | Log levels in [`tracing`'s own form](https://docs.rs/tracing-subscriber/latest/tracing_subscriber/filter/struct.EnvFilter.html), such as `rollcall=debug,sqlx=info`. Set, it decides the level instead of `LOG_LEVEL`, and **Settings › Logging** can't change it |

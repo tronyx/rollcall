@@ -26,6 +26,7 @@ pub mod models;
 pub mod net;
 pub mod notify;
 pub mod openapi;
+pub mod phone;
 pub mod ratelimit;
 pub mod repo;
 pub mod routes;
@@ -33,6 +34,7 @@ pub mod scraper;
 pub mod secrets;
 pub mod site;
 pub mod spoolman;
+pub mod status_file;
 pub mod tax;
 pub mod update;
 pub mod web;
@@ -67,9 +69,9 @@ pub struct AppState {
     pub logging: Arc<logging::Logging>,
     /// The code that creating the first account asks for, made at start-up
     /// when there was no account and written to the log
-    /// ([`auth::new_setup_code`]). `None` when there were accounts already,
+    /// ([`auth::SetupCode`]). `None` when there were accounts already,
     /// and in tests that don't set one.
-    pub setup_code: Option<Arc<str>>,
+    pub setup_code: Option<auth::SetupCode>,
     /// The daily exchange-rates fetch, which Settings › Exchange rates can
     /// run now or wake early.
     pub rates: Arc<repo::rates::Fetcher>,

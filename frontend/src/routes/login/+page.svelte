@@ -140,7 +140,9 @@
 						/>
 						<span class="mt-1 block text-xs text-slate-500 dark:text-slate-400">
 							Rollcall wrote it to its log when it started: run
-							<code>docker compose logs rollcall</code>, or look in the service's log.
+							<code>docker compose logs rollcall</code>, or look in the service's log. On Windows,
+							right-click the Rollcall icon near the clock and choose
+							<strong>Show the setup code</strong>.
 						</span>
 					</label>
 				{/if}

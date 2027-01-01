@@ -74,6 +74,7 @@ pub const NOT_BACKED_UP: &[(&str, &str)] = &[
     ("printer_connections", "job_logged"),
     ("printer_connections", "job_started_at"),
     ("printer_connections", "job_trays"),
+    ("printer_connections", "job_stops"),
     // A connector's pairing code, good for ten minutes. A connector that was
     // still waiting to be paired has nothing else, and a restore drops it.
     ("helpers", "code_hash"),
@@ -750,6 +751,14 @@ pub const TABLES: &[Table] = &[
             ("printer_slot", Kind::I16),
             ("printer_slot_label", Kind::Text),
             ("estimated_grams", Kind::Dec),
+            ("split_from", Kind::I16),
+            ("emptied_event_id", Kind::I64),
+            ("split_spool_id", Kind::Uuid),
+            ("ran_out_was_sealed", Kind::Bool),
+            ("finished_was_sealed", Kind::Bool),
+            ("ran_out_at", Kind::I16),
+            ("ran_out_again_at", Kind::I16),
+            ("ran_out_spool_id", Kind::Uuid),
         ],
     },
     Table {

@@ -3356,6 +3356,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/phone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Where a phone on your network opens Rollcall
+         * @description Only for Rollcall installed on Windows with its installer. Elsewhere it is 404: Rollcall can't tell which address leads to it from outside a container or a server.
+         */
+        get: operations["updates_on_a_phone"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/photos": {
         parameters: {
             query?: never;
@@ -3799,6 +3819,41 @@ export interface paths {
         post?: never;
         /** Take a filament off a print */
         delete: operations["prints_remove_slot"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/prints/{id}/slots/{slot}/ran-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Say that a filament's spool didn't run out */
+        delete: operations["prints_not_ran_out"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/prints/{id}/slots/{slot}/split": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Split a filament between the spool that ran out and the one that finished the print */
+        post: operations["prints_split"];
+        /** Undo a split: both spools and the filament are as they were */
+        delete: operations["prints_unsplit"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4913,7 +4968,10 @@ export interface components {
             /** @description The database: its kind and the server's own version. */
             database: string;
             database_version: string | null;
-            /** @description `docker` or `native`, as far as Rollcall can tell. */
+            /**
+             * @description `docker`, `windows` (the service its installer makes) or `native`,
+             *     as far as Rollcall can tell.
+             */
             install: string;
             /** @description The operating system and processor: `linux x86_64`. */
             platform: string;
@@ -8986,6 +9044,19 @@ export interface components {
              */
             surcharge_pct: number;
         };
+        /** @description How a phone reaches Rollcall. */
+        Phone: {
+            /**
+             * @description Its addresses on the local network, such as
+             *     `http://192.168.1.20:8080/`, the likeliest one first.
+             */
+            addresses: string[];
+            /**
+             * @description Whether other devices can open it. When not, it listens on its own
+             *     PC only, and `addresses` is empty.
+             */
+            network: boolean;
+        };
         /** @description A photo you uploaded. Exactly one of the owner ids is set. */
         Photo: {
             caption: string | null;
@@ -9335,8 +9406,37 @@ export interface components {
              */
             profile_filament_id: string | null;
             profile_name: string | null;
+            /**
+             * Format: int32
+             * @description The percent the spool put in then ran out at too, when it did. After
+             *     the split it is on the new part, which can be split again there.
+             */
+            ran_out_again_at: number | null;
+            /**
+             * Format: int32
+             * @description For a waiting filament whose spool the printer showed running out:
+             *     the percent of the print it was at. An estimate to confirm with
+             *     `POST /api/prints/{id}/slots/{slot}/split`, or to turn down with
+             *     `DELETE /api/prints/{id}/slots/{slot}/ran-out`; nothing is taken off
+             *     a spool by it. `spool_id` is then the spool that finished the print,
+             *     when that is known.
+             */
+            ran_out_at: number | null;
+            /**
+             * Format: uuid
+             * @description With `ran_out_at`, the spool that ran out, when that is known.
+             */
+            ran_out_spool_id: string | null;
             /** Format: int32 */
             slot: number;
+            /**
+             * Format: int32
+             * @description For the part of a filament that a second spool gave after the first
+             *     ran out partway: the slot it was split from. Its grams and that
+             *     slot's add up to what the filament used. The parts of one filament
+             *     are listed together, in the order they were printed.
+             */
+            split_from: number | null;
             spool: components["schemas"]["PrintSpool"] | null;
             /** Format: uuid */
             spool_id: string | null;
@@ -10662,8 +10762,8 @@ export interface components {
         SlicerProfile: {
             /**
              * @description The color, as `#RRGGBB`, this preset is the filament in; empty for
-             *     any color. Set when you pick a spool for a print; a preset exported
-             *     from Rollcall is for any color.
+             *     any color. A preset for any color only takes from a spool of the
+             *     print's color.
              */
             color_hex?: string;
             /** Format: uuid */
@@ -10672,6 +10772,47 @@ export interface components {
         };
         /** @enum {string} */
         SpecSource: "manual" | "scraped" | "llm";
+        /**
+         * @description `POST /api/prints/{id}/slots/{slot}/split`: a spool ran out partway and
+         *     another finished the print. What the filament took is given back, then
+         *     each spool gives its own part.
+         */
+        SplitSlot: {
+            /**
+             * @description Whether the spool that ran out is empty now: what Rollcall still had
+             *     on it goes, as a correction and not as filament the print used. Of an
+             *     entry of several spools, only the one in use. Defaults to true.
+             */
+            emptied?: boolean | null;
+            /**
+             * Format: double
+             * @description The grams the spool that finished it gave: more than 0 and less than
+             *     the filament's grams. The one that ran out gave the rest.
+             */
+            finished_grams: number;
+            /**
+             * Format: uuid
+             * @description The spool that finished the print.
+             */
+            finished_spool_id: string;
+            /**
+             * Format: double
+             * @description The grams the filament used in all, for one that doesn't have them
+             *     yet.
+             */
+            grams?: number | null;
+            /**
+             * Format: uuid
+             * @description The spool that ran out. Left out, the one the filament was taken
+             *     from; needed for a filament that waits for its spool.
+             */
+            ran_out_spool_id?: string | null;
+            /**
+             * @description For a filament that waits for its spool: remember its slicer preset
+             *     as the filament of the spool that ran out. Defaults to true.
+             */
+            remember?: boolean | null;
+        };
         /** @description `POST /api/spools/batch`: one change to several spools. */
         SpoolBatch: components["schemas"]["BatchChange"] & {
             ids: string[];
@@ -17966,6 +18107,36 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    updates_on_a_phone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Phone"];
+                };
+            };
+            /** @description This Rollcall isn't an install on Windows. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     photos_list: {
         parameters: {
             query?: {
@@ -19026,6 +19197,82 @@ export interface operations {
         };
     };
     prints_remove_slot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                slot: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Print"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    prints_not_ran_out: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                slot: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Print"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    prints_split: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                slot: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SplitSlot"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Print"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    prints_unsplit: {
         parameters: {
             query?: never;
             header?: never;

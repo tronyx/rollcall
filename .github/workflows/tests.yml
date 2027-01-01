@@ -1010,10 +1010,10 @@ jobs:
           restore-keys: cargo-connector-windows-
       - name: Lint
         working-directory: backend
-        run: cargo clippy --locked -p rollcall-connector-tray --all-targets -- -D warnings
+        run: cargo clippy --locked -p rollcall-connector-tray -p rollcall-windows-app --all-targets -- -D warnings
       - name: Test
         working-directory: backend
-        run: cargo test --locked -p rollcall-connector -p rollcall-connector-tray -p rollcall-link
+        run: cargo test --locked -p rollcall-connector -p rollcall-connector-tray -p rollcall-link -p rollcall-windows-app
       - name: Build the app
         working-directory: backend
         run: |
@@ -1038,6 +1038,117 @@ jobs:
         with:
           name: native-connector-windows-x86_64
           path: dist/RollcallConnector-Setup-x86_64.exe
+          if-no-files-found: error
+
+  # Rollcall itself on Windows (backend/src/windows): its unit tests there, and
+  # its service and its installer, which are installed, used, updated and
+  # removed. Neither program is signed. native-release publishes the installer
+  # that was tested here.
+  rollcall-windows:
+    name: Rollcall for Windows
+    runs-on: windows-2025
+    timeout-minutes: 90
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # Some tests compare files of the repository byte for byte.
+      - name: Keep line endings as they are
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      # With the placeholder base path, like the Docker image, so BASE_PATH works.
+      - name: Build the web interface
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          MSYS_NO_PATHCONV=1 ROLLCALL_BUILD_BASE=/__rollcall_base__ npm run build
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+      - id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            backend/target
+          key: cargo-rollcall-windows-${{ hashFiles('backend/Cargo.lock') }}
+          restore-keys: cargo-rollcall-windows-
+      - name: Lint
+        working-directory: backend
+        run: cargo clippy --locked -p rollcall -p rollcall-windows-tray --lib --bins -- -D warnings
+      - name: Test
+        working-directory: backend
+        env:
+          TEST_DATABASE_URL: "sqlite:"
+        run: cargo test --locked -p rollcall -p rollcall-windows-tray --lib --bins
+      - name: Build the server and the icon
+        id: build
+        working-directory: backend
+        env:
+          ROLLCALL_COMMIT: ${{ github.sha }}
+          ROLLCALL_BRANCH: ${{ github.ref_name }}
+        run: |
+          cargo build --release --locked -p rollcall -p rollcall-windows-tray
+          for exe in rollcall.exe rollcall-windows-tray.exe; do
+            if grep -aqi 'vcruntime140' "target/release/$exe"; then
+              echo "::error::$exe needs a C runtime that Windows doesn't have"
+              exit 1
+            fi
+          done
+      # Before what is tried out below, so that a failure there doesn't cost
+      # the next run half an hour.
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            backend/target
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+      - name: Install, use, update and remove its service
+        shell: pwsh
+        run: .github\scripts\test-rollcall-service.ps1 backend\target\release\rollcall.exe frontend\build
+      # Inno Setup comes with GitHub's Windows runners.
+      # Also when the service's test failed: its own says more of what's wrong.
+      - name: Build the installer
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $version = (Select-String '^version = "(.+)"' backend\Cargo.toml | Select-Object -First 1).Matches.Groups[1].Value
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DVersion=$version" `
+            "/DServer=backend\target\release\rollcall.exe" "/DIcon=backend\target\release\rollcall-windows-tray.exe" `
+            "/DWeb=frontend\build" packaging\windows\rollcall.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Install, use, update and uninstall it
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: .github\scripts\test-rollcall-installer.ps1 dist\RollcallSetup-x86_64.exe pictures
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: rollcall-windows-pictures
+          path: pictures
+          if-no-files-found: ignore
+          retention-days: 7
+      # "native-", so native-release fetches it with the other downloads.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-rollcall-windows-x86_64
+          path: dist/RollcallSetup-x86_64.exe
           if-no-files-found: error
 
   # Whether this run's commit is still the newest on its branch. Two quick
@@ -1338,7 +1449,7 @@ jobs:
   # checks.
   native-release:
     name: Publish the native downloads
-    needs: [lint, backend, frontend, docker, native, native-freebsd, connector-ui, connector-windows, newest]
+    needs: [lint, backend, frontend, docker, native, native-freebsd, connector-ui, connector-windows, rollcall-windows, newest]
     # FreeBSD may be skipped on develop (see native-freebsd), which would
     # skip this job too without !cancelled(); so each job it needs is checked.
     if: >-
@@ -1350,6 +1461,7 @@ jobs:
       && needs.native.result == 'success'
       && needs.connector-ui.result == 'success'
       && needs.connector-windows.result == 'success'
+      && needs.rollcall-windows.result == 'success'
       && (needs.native-freebsd.result == 'success'
           || (needs.native-freebsd.result == 'skipped' && github.ref_name == 'develop'))
       && needs.newest.result == 'success'
@@ -1360,7 +1472,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      # For the installer's attestation.
+      # For the installers' attestation.
       id-token: write
       attestations: write
     concurrency:
@@ -1372,6 +1484,10 @@ jobs:
       TAG: ${{ github.ref_name == 'main' && 'latest' || 'develop-build' }}
       SHA: ${{ github.sha }}
       BRANCH: ${{ github.ref_name }}
+      WINDOWS: >-
+        RollcallSetup-x86_64.exe installs [Rollcall on a Windows PC](https://docs.rollcallapp.dev/windows/), and
+        RollcallConnector-Setup-x86_64.exe is the [Rollcall Connector](https://docs.rollcallapp.dev/connector/)
+        for Windows. Neither is signed, so Windows warns you when you open them.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1386,7 +1502,7 @@ jobs:
           pattern: native-*
           path: dist
           merge-multiple: true
-      - name: Attest the installer
+      - name: Attest the installers
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: dist/*.exe
@@ -1395,8 +1511,7 @@ jobs:
         run: |
           sha256sum -- *.tar.gz *.exe | tee SHA256SUMS
           notes="Built from $BRANCH at ${SHA:0:7} on $(date -u +%Y-%m-%d). Install it with the guide: https://docs.rollcallapp.dev/native-install/"
-          connector="RollcallConnector-Setup-x86_64.exe is the [Rollcall Connector](https://docs.rollcallapp.dev/connector/) for Windows. This app isn't signed, so Windows warns you when you open it."
-          notes+=$'\n\n'"$connector"
+          notes+=$'\n\n'"$WINDOWS"
           if gh release view "$TAG" >/dev/null 2>&1; then
             # Move the tag to this commit, then replace the files.
             gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$TAG" -f sha="$SHA" -F force=true >/dev/null
@@ -1432,7 +1547,7 @@ jobs:
           image="ghcr.io/$GH_REPO:$version"
           printf '\nDocker: %s. Native downloads are below; see the [install guide](https://docs.rollcallapp.dev/native-install/).\n' \
             "\`$image\`" >> notes.md
-          printf '\n%s\n' "RollcallConnector-Setup-x86_64.exe is the [Rollcall Connector](https://docs.rollcallapp.dev/connector/) for Windows. This app isn't signed, so Windows warns you when you open it." >> notes.md
+          printf '\n%s\n' "$WINDOWS" >> notes.md
           flags=(--latest=false)
           title="Rollcall $version"
           case "$version" in 0.*) flags+=(--prerelease); title="$title (beta)" ;; esac

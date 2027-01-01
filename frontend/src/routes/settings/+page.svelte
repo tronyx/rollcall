@@ -52,6 +52,16 @@
 		{ id: 'data-kept', label: 'Data kept', icon: 'clock' },
 		{ id: 'exchange-rates', label: 'Exchange rates', icon: 'exchange' }
 	];
+	// Only a Rollcall installed on Windows knows the address phones open it at.
+	const phone: Section = { id: 'phone', label: 'Use on your phone', icon: 'phone' };
+	let onWindows = $state(false);
+	$effect(() => {
+		if (!session.user?.is_admin) return;
+		api.about().then(
+			(a) => (onWindows = a.details?.install === 'windows'),
+			() => {}
+		);
+	});
 	// A view-only account gets the sections it can use: the rest only change
 	// things, which it can't. In Locations it sees what is shared with it.
 	const FOR_VIEWERS = ['appearance', 'locations', 'account', 'assistants', 'spoolman'];
@@ -62,7 +72,9 @@
 			title: 'Your settings',
 			items: viewOnly() ? mine.filter((s) => FOR_VIEWERS.includes(s.id)) : mine
 		},
-		...(session.user?.is_admin ? [{ title: 'Server', items: server }] : []),
+		...(session.user?.is_admin
+			? [{ title: 'Server', items: onWindows ? [phone, ...server] : server }]
+			: []),
 		{ title: 'Rollcall', items: about }
 	]);
 	const all = $derived(groups.flatMap((g) => g.items));
@@ -110,6 +122,7 @@
 		'custom-fields': 'Your own fields on every spool, to fill in and filter by.',
 		export: 'Download your spools as a CSV file, or for HueForge.',
 		accounts: 'The accounts on this server, their roles and their passwords.',
+		phone: 'Open Rollcall on a phone or tablet on your home network.',
 		materials: 'What each material starts with, such as its density and how long it stays dry.',
 		'reusable-spools': 'The spools you put refills on, and what each weighs empty.',
 		backups: 'Make a backup of every account, spool, setting and photo, or restore one.',
@@ -355,6 +368,11 @@
 				<section class="card">
 					{#await import('#lib/components/IntegrationsSettings.svelte') then { default: IntegrationsSettings }}<IntegrationsSettings
 							part="home-assistant"
+						/>{:catch}<LoadFailed inline />{/await}
+				</section>
+			{:else if active === 'phone'}
+				<section class="card">
+					{#await import('#lib/components/PhoneSettings.svelte') then { default: PhoneSettings }}<PhoneSettings
 						/>{:catch}<LoadFailed inline />{/await}
 				</section>
 			{:else if active === 'logging'}

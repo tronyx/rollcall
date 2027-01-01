@@ -9,6 +9,9 @@ release raises all of these together:
     backend/connector/Cargo.toml the connector, which tells Rollcall its version
     backend/connector-tray/Cargo.toml
                                  the connector as an app for Windows
+    backend/windows-app/Cargo.toml
+    backend/windows-tray/Cargo.toml
+                                 what the programs for Windows share
     frontend/package.json        Rollcall's web interface
     connector-ui/package.json    the connector's page
     and both package-lock.json files, which repeat their package.json's version
@@ -28,6 +31,8 @@ FILES = [
     "backend/link/Cargo.toml",
     "backend/connector/Cargo.toml",
     "backend/connector-tray/Cargo.toml",
+    "backend/windows-app/Cargo.toml",
+    "backend/windows-tray/Cargo.toml",
     "frontend/package.json",
     "frontend/package-lock.json",
     "connector-ui/package.json",

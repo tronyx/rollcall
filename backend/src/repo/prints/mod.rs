@@ -3,18 +3,20 @@ mod from_printer;
 mod queries;
 mod slices;
 mod slots;
+mod split;
 
 use by_hand::BY_HAND;
 pub use by_hand::{log_by_hand, log_several_by_hand};
 pub use from_printer::{
-    UsedTray, create_from_printer, create_needing_grams, estimate, next_run, reprint_of, runs,
-    same_name_runs,
+    RanOut, RanOuts, UsedTray, create_from_printer, create_needing_grams, estimate, next_run,
+    reprint_of, runs, same_name_runs,
 };
 pub use queries::{DEFAULT_PAGE, MAX_PAGE, get, list, page};
 pub use slices::{again, create, mark_printing, printed, slicer_has, temp_name};
 use slices::{drop_old_slices, insert, same_job, waiting_slice};
 use slots::{MAX_SLOTS, Taking, log_slot, undo_slot};
-pub use slots::{add_slot, assign, match_spool, remove_slot, undo, undo_event};
+pub use slots::{add_slot, assign, match_spool, not_ran_out, remove_slot, undo, undo_event};
+pub use split::{split, unsplit};
 
 use crate::{
     db::{Db, now, q, upsert},
@@ -37,9 +39,11 @@ async fn price_power(pool: &Db, id: Uuid) -> AppResult<()> {
 /// as `coalesce(finished_at, created_at)`, and indexes it with the owner.
 pub(crate) const PRINTED_AT: &str = "p.printed_at";
 
-/// Removes a print, giving back the filament it took.
+/// Removes a print, giving back the filament it took, and what was left on
+/// a spool that ran out during it.
 pub async fn delete(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
     get(pool, me, id).await?;
+    split::undo_all_emptied(pool, me, id).await?;
     let slots: Vec<i16> = pool
         .column(
             q("SELECT slot FROM print_slots WHERE print_id = $1 AND status = 'logged'").bind(id),
@@ -57,25 +61,38 @@ pub async fn delete(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
     Ok(())
 }
 
-/// Records that a slicer preset is this filament (on export from Rollcall).
+/// Records that a slicer preset is this filament, in its color or in any (on
+/// export from Rollcall).
 pub async fn save_profile(pool: &Db, me: Uuid, p: &SlicerProfile) -> AppResult<SlicerProfile> {
     let name = p.name.trim();
     if name.is_empty() {
         return Err(AppError::BadRequest("name must not be empty".into()));
     }
+    let color = match p.color_hex.trim() {
+        "" => String::new(),
+        c => crate::gcode::hex_color(c)
+            .ok_or_else(|| AppError::BadRequest("color_hex must be a color as #RRGGBB".into()))?,
+    };
     super::filaments::access(pool, me, p.filament_id).await?;
     let sql = upsert(
         pool.backend(),
         "INSERT INTO slicer_profiles (name, color_hex, filament_id, owner_id, updated_at) \
-         VALUES ($1, '', $2, $3, $4)",
+         VALUES ($1, $2, $3, $4, $5)",
         "owner_id, name, color_hex",
         &["filament_id", "updated_at"],
     );
-    pool.run(q(sql).bind(name).bind(p.filament_id).bind(me).bind(now()))
-        .await?;
+    pool.run(
+        q(sql)
+            .bind(name)
+            .bind(color.as_str())
+            .bind(p.filament_id)
+            .bind(me)
+            .bind(now()),
+    )
+    .await?;
     Ok(SlicerProfile {
         name: name.to_string(),
-        color_hex: String::new(),
+        color_hex: color,
         filament_id: p.filament_id,
     })
 }

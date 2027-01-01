@@ -201,7 +201,16 @@ pub(super) async fn log_used_on_tools(
         format!("{name} (stopped at {percent}%)")
     };
     prints::create_from_printer(
-        pool, owner, printer_id, key, &title, used, plate, &spools, finished,
+        pool,
+        owner,
+        printer_id,
+        key,
+        &title,
+        used,
+        plate,
+        &spools,
+        finished,
+        &Default::default(),
     )
     .await
     .map_err(|e| e.to_string())?;

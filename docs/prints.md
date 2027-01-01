@@ -119,6 +119,28 @@ Things to know:
 - The access code is one of Rollcall's [saved passwords and tokens](configuration.md#-saved-passwords-and-tokens): kept encrypted, and in backups that way, so a restore on a server with the same key brings it back. Without that key, or with encryption turned off, enter it again after restoring. Enter it again too when you change the printer's address: a saved code is never sent to a new address.
 - The script and the connection work together: the script's slice waits, and the printer's report prints it (or replaces it, when the printer shared its own file), so nothing is logged twice. Only a script line with `--printed` logs the print at once, and then the printer logs it again; leave `--printed` out for a connected printer.
 
+#### When a spool runs out
+
+If a spool ran out during a print, the print waits on the Prints page with an **estimate** tag, such as **Ran out at 82%, about 40.61 g**. Nothing is taken from a spool until you answer:
+
+- **Check and split** opens the split, filled in. Correct it if you need to, then choose **Split it**. If Rollcall doesn't know which spool you put in, it asks.
+- **It didn't run out** drops the estimate. Then pick the spool and take the filament as usual.
+
+Rollcall offers this for a finished print when:
+
+- The printer paused and said that the filament ran out.
+- The printer paused, and the spool in the slot it printed from was changed during the pause or after it, by you or by its RFID tag.
+- The AMS moved on to another slot by itself, in a print of one filament. With several filaments, use **Ran out partway** yourself.
+
+After you put in a new spool, pick it under **Spools in the printer** before the print ends.
+
+Things to know:
+
+- If the new spool ran out too, split the first part, then use **Split this part** on the second.
+- A print that failed or was cancelled gets no offer.
+- The percent is the printer's and may differ a little from the slicer's, so the grams are an estimate.
+- This is tested with a simulated printer, not yet with a real one. If a spool ran out and no offer came, please [open an issue](https://github.com/tronyx/rollcall/issues) with the error code the printer showed.
+
 ### 🔐 Bambu Lab certificates
 
 A Bambu Lab printer shows a certificate when Rollcall connects, which holds the printer's public key, and it proves that it has the private half of that key. Rollcall remembers the key the first time it connects, once the printer has proved it holds it. Every time after, on both the MQTT port (8883) and the file server (990), Rollcall checks that the printer still has the same key. It does so while the encrypted connection is being set up, before it sends the serial number or the access code. From then on, a device that shows another key gets neither.
@@ -305,8 +327,8 @@ When you pick the spool for a filament on the **Prints** page, the box **Next ti
 
 On the next print, for each filament:
 
-1. Rollcall looks for the preset remembered in the print's color. A color counts as the same when it's within a few shades, so a slicer's `#00AE42` matches a spool saved as `#00AF43`, but Bambu Green doesn't match Mistletoe Green.
-2. Failing that, a preset you [exported from Rollcall](filament-care.md#-export-to-your-slicer) counts for any color, but only takes from a spool of the print's color.
+1. Rollcall looks for the preset remembered in the print's color, from a spool you picked or a [slicer profile](filament-care.md#-slicer-profiles) you downloaded. A color counts as the same when it's within a few shades, so a slicer's `#00AE42` matches a spool saved as `#00AF43`, but Bambu Green doesn't match Mistletoe Green.
+2. Failing that, a preset with [tuned settings you exported](filament-care.md#-export-to-your-slicer) counts for any color, but only takes from a spool of the print's color.
 3. If that filament has exactly one open spool (active or drying), or no open spool and exactly one sealed one, the grams come off it by themselves.
 4. Otherwise, such as a color it hasn't seen, or two open spools of that filament, the print waits under **Needs a spool** for you to pick.
 
@@ -317,6 +339,13 @@ Untick the box for a one-off, such as a spool you're trying once, so the next pr
 - For each filament the print uses, Rollcall looks up the slicer preset in the print's color, [as above](#-how-rollcall-picks-the-spool). If that gives one spool, the grams are taken from it, as a **print** in its weight history.
 - Otherwise the print waits under **Needs a spool**, and the dashboard says how many prints are waiting. Pick the spool, or **Skip** a filament you didn't use. The list puts the likeliest spools first: the preset's filament, then the same material, then the closest color.
 - **Undo** puts one filament back on its spool. **Didn't print it…** deletes the print and puts back everything it took.
+- When a spool runs out partway and another finishes the print, use **Ran out partway** on that filament. Enter the percent the printer showed when it stopped, or the grams from either spool; the rest follows. Each spool then gives its own part. If the print was logged on the new spool, pick the one that ran out. **Undo split** puts both spools back as they were.
+  - **is empty now** (on by default) marks the old spool as empty. What Rollcall still had on it counts as other use, not as used by the print. For an entry of several spools, only the one in use is emptied.
+  - The percent is of the whole print. With more than one filament it's a rougher guess, so enter the grams if you know them.
+  - If the new spool runs out too, split its part again. Undo the splits last first.
+  - **Undo** on one part puts back only that part. To remove a part or change its grams, undo the split first.
+  - A connected Bambu Lab printer can fill it in for you: see [when a spool runs out](#when-a-spool-runs-out).
+  - After one of the spools is merged into another entry, the split can't be undone.
 - The same upload twice within 10 minutes counts once, also when both arrive at the same moment. A connected printer's prints show which printer they came from.
 - A print's date is when it finished: when the printer reported it done, or when you marked a waiting slice as printed. A slice that still waits shows when it was sliced.
 - **+ Add from G-code** adds a G-code file by hand, for a print sliced on another computer. It counts as printed, so it takes its filament straight away. A whole G-code file can be up to 256 MB; Rollcall reads it as it arrives and keeps only the few lines that say what the print used.
@@ -345,7 +374,7 @@ Rollcall finds the objects on the plate, less any you skipped, from a Bambu Lab 
 
 ![A print opened on the Prints page: Pieces on the plate with 11 objects on the plate and Use as pieces, and a line saying 1 object skipped at 12%, about 0.8 g less](images/print-pieces.png)
 
-**Print again** logs the same print once more and takes the same grams from the same spools, for a part you print more than once. A filament whose spool was never picked waits under **Needs a spool** as usual.
+**Print again** logs the same print once more and takes the same grams from the same spools, for a part you print more than once. A filament whose spool was never picked waits under **Needs a spool** as usual. A filament that was split is one again, taken from the spool that finished it.
 
 **Mark failed** marks a print that didn't come out. Its filament still counts as used, since it came off the spool, and the Stats page shows how much went to failed prints. A connected printer's print that stopped early is marked failed by itself; **✕ Failed** undoes that if it was on purpose. Under a failed print, **Why it failed** says what went wrong: it came off the bed, spaghetti, a clog, a layer shift, warping, the filament, power or the connection, or something else, with a short note if you like. Nothing is picked for you.
 

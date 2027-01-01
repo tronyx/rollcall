@@ -1,0 +1,36 @@
+[package]
+name = "rollcall-windows-tray"
+version = "0.11.0"
+edition = "2024"
+rust-version = "1.94"
+description = "Rollcall's icon near the Windows clock, beside its service"
+license = "AGPL-3.0-or-later"
+homepage = "https://rollcallapp.dev"
+repository = "https://github.com/tronyx/rollcall"
+publish = false
+
+[lib]
+name = "rollcall_windows_tray"
+
+[[bin]]
+name = "rollcall-windows-tray"
+path = "src/main.rs"
+
+# What doesn't touch Windows itself is built and tested on every system, so
+# that the workspace's checks cover it. The app is for Windows only.
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+# The icon, one instance at a time, and running something as an administrator.
+rollcall-windows-app = { path = "../windows-app" }
+# Whether the service runs.
+windows-service = "0.8"
+# What kind of network Windows has this one for. The version the two above
+# already bring.
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Com"] }
+
+[build-dependencies]
+# The program's icon, version and manifest.
+winresource = "0.1"

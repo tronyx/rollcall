@@ -206,6 +206,33 @@ async fn one_slicer_preset_in_many_colors() {
     )
     .await;
     assert_eq!(p["slots"][0]["status"], "pending");
+
+    // A profile for every color of a product is saved once for each, and a
+    // print takes from the spool in its own.
+    let save = |color: &str, spool: &Value| {
+        let body = json!({
+            "name": "X PLA @P3C",
+            "color_hex": color,
+            "filament_id": spool["filament_id"],
+        });
+        let app = app.clone();
+        async move { call(&app, Method::PUT, "/slicer-profiles", Some(body)).await }
+    };
+    let (status, saved) = save("#00ae42", &green).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["color_hex"], "#00AE42");
+    assert_eq!(save("#000000", &black).await.0, StatusCode::OK);
+    for (file, color, id) in [
+        ("Every1.gcode", "#00AE42", &green_id),
+        ("Every2.gcode", "#000000", &black_id),
+    ] {
+        let (_, p) = post_gcode(&app, file, &preset_gcode("X PLA @P3C", color, "5")).await;
+        assert_eq!(p["slots"][0]["spool_id"], id.as_str(), "{p}");
+    }
+    for wrong in ["green", "a€€"] {
+        let (status, _) = save(wrong, &green).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{wrong}");
+    }
 }
 
 /// A print's pieces on the plate are set by hand, cleared with null, kept
@@ -696,7 +723,10 @@ async fn several_filaments_logged_by_hand_as_one_print() {
 }
 
 /// Sends these requests at the same moment, each from its own task.
-async fn at_once(app: &Router, requests: Vec<(Method, String, Option<Value>)>) -> Vec<StatusCode> {
+pub(crate) async fn at_once(
+    app: &Router,
+    requests: Vec<(Method, String, Option<Value>)>,
+) -> Vec<StatusCode> {
     let start = Arc::new(tokio::sync::Barrier::new(requests.len()));
     let tasks: Vec<_> = requests
         .into_iter()

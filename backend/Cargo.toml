@@ -1,6 +1,6 @@
 [package]
 name = "rollcall"
-version = "0.10.0"
+version = "0.11.0"
 edition = "2024"
 rust-version = "1.94"
 description = "Self-hosted 3D printer filament inventory"
@@ -13,7 +13,7 @@ publish = false
 # This folder is the workspace's root: the crates beside Rollcall share its
 # Cargo.lock, its build folder and the profiles at the end of this file.
 [workspace]
-members = [".", "link", "connector", "connector-tray"]
+members = [".", "link", "connector", "connector-tray", "windows-app", "windows-tray"]
 resolver = "3"
 
 [dependencies]
@@ -92,6 +92,10 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 utoipa = { version = "6", features = ["axum_extras", "chrono", "uuid", "decimal_float"] }
 utoipa-axum = "0.3"
 
+# This PC's addresses on its network; already in the tree through
+# `rollcall-link`.
+if-addrs = "0.15"
+
 # Plumbing
 thiserror = "2"
 anyhow = "1"
@@ -115,6 +119,24 @@ tracing-appender = "0.2"
 ring = "0.17"
 # The usual certificate authorities, for an MQTT broker over TLS.
 webpki-roots = "1"
+
+# Rollcall as a Windows service (`src/windows`): the service itself, and the
+# permissions of its folders.
+[target.'cfg(windows)'.dependencies]
+windows-service = "0.8"
+# A port no other program can take over. Already in the tree through tokio.
+socket2 = { version = "0.6", features = ["all"] }
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Services",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+] }
 
 [dev-dependencies]
 rust_decimal_macros = "1"

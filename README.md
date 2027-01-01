@@ -15,7 +15,7 @@ Rollcall is a self-hosted home for your 3D printing: the filament you own, the p
 
 Add a spool by pasting a store link, searching the community catalogs, taking a photo of its label for Rollcall to read, scanning its barcode or pasting an order email. Connect your Bambu Lab, Klipper, Prusa or OctoPrint printers, add the slicer script where a printer doesn't share its grams, and each print is taken off the spool it used, with what it cost in filament and power. Rollcall tells you when a spool runs low, needs drying or should be reordered, prints QR labels and writes NFC tags, and shares locations with the other people in your workshop.
 
-It runs as one Docker image or a plain service, on PostgreSQL, MySQL/MariaDB or SQLite, with scheduled backups, notifications, Home Assistant sensors and an API.
+It runs as one Docker image, a plain service or [an app for Windows](docs/windows.md), on PostgreSQL, MySQL/MariaDB or SQLite, with scheduled backups, notifications, Home Assistant sensors and an API.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/dashboard-dark.png">
@@ -52,7 +52,7 @@ docker compose up -d
 
 Open <http://localhost:8080> and create the first account, which is the admin, with the setup code from `docker compose logs rollcall`. Rollcall sets up its database tables when it starts.
 
-Without Docker, Rollcall runs as a service on Linux or FreeBSD: see [Installing without Docker](docs/native-install.md). To build it yourself, see [From source](docs/installation.md#-from-source).
+Without Docker, Rollcall runs on a Windows PC with [an installer](docs/windows.md), or as a service on [Linux or FreeBSD](docs/native-install.md). To build it yourself, see [From source](docs/installation.md#-from-source).
 
 If Rollcall isn't on the same network as your printers, the [Rollcall Connector](docs/connector.md) lets it reach them. It runs in Docker or as [an app for Windows](docs/connector.md#-on-windows).
 
@@ -63,6 +63,7 @@ If Rollcall isn't on the same network as your printers, the [Rollcall Connector]
 | [✨ Features](docs/features.md) | Everything Rollcall does |
 | [🧭 Tour of the app](docs/tour.md) | Each page, with screenshots |
 | [📦 Installation](docs/installation.md) | Docker Compose, other databases, and building from source |
+| [🪟 Rollcall on Windows](docs/windows.md) | An installer for your PC, and using it from your phone at home |
 | [🖥️ Installing without Docker](docs/native-install.md) | A service on Linux or FreeBSD |
 | [🏠 The Rollcall Connector](docs/connector.md) | Reaching your printers from a Rollcall on another network, with Docker or the Windows app |
 | [🚀 Usage](docs/usage.md) | How each part of Rollcall works, and the API |
@@ -95,4 +96,6 @@ Releases up to 0.4.0 came out under the MIT license, and copies of those stay un
 
 The Rollcall name and logo aren't covered by the license. Forks are welcome, but please give yours a name and logo of its own.
 
-The community filament catalog is the [Open Filament Database](https://openfilamentdatabase.org/), © OpenFilamentCollective, [SpoolmanDB](https://github.com/Donkie/SpoolmanDB), © Donkie, and the [Rollcall Filament Database](https://github.com/tronyx/rollcalldb), © tronyx, all under the MIT license. Rollcall downloads them when it runs and doesn't include a copy.
+The community filament catalog is the [Open Filament Database](https://openfilamentdatabase.org/), © OpenFilamentCollective, [SpoolmanDB](https://github.com/Donkie/SpoolmanDB), © Donkie, and the [Rollcall Filament Database](https://github.com/tronyx/rollcalldb), © tronyx, all under the MIT license. Rollcall downloads them when it runs and doesn't include a copy, apart from which slicer presets the Open Filament Database links to a filament.
+
+Slicer profiles are filled in from the filament presets of [Bambu Studio](https://github.com/bambulab/BambuStudio), © Bambu Lab, and [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer), © its contributors, both under the GNU Affero General Public License, version 3. Rollcall includes [a copy of their values](frontend/src/lib/slicer-data/README.md).

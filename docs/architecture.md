@@ -49,15 +49,17 @@ rollcall/
 │   │   ├── docs.yml             # builds the docs site (MkDocs) and publishes it on GitHub Pages
 │   │   ├── preview-cleanup.yml  # removes a preview-<name> image tag when its preview/ branch is deleted
 │   │   └── dockerhub-description.yml
-│   ├── scripts/                 # test-native-install.sh, test-windows-installer.ps1
+│   ├── scripts/                 # test-native-install.sh, test-windows-installer.ps1, test-rollcall-service.ps1, test-rollcall-installer.ps1
 │   ├── mkdocs/                  # the docs site's hooks (GitHub-style anchors) and requirements
 │   ├── ISSUE_TEMPLATE/          # bug report and feature request forms
 │   └── CONTRIBUTING.md, SECURITY.md, SPONSORS.md, CODE_OF_CONDUCT.md, FUNDING.yml, dependabot.yml
 ├── backend/
-│   ├── Cargo.toml               # Rollcall's crate, and the workspace of all four: Rollcall (.), link, connector and connector-tray
+│   ├── Cargo.toml               # Rollcall's crate, and the workspace of all six: Rollcall (.), link, connector, connector-tray, windows-app and windows-tray
 │   ├── link/                    # rollcall-link: what Rollcall and the Rollcall Connector share: the tunnel's protocol, finding printers, TLS to a printer, the setup and pairing codes
 │   ├── connector/               # rollcall-connector: the Rollcall Connector, which holds a tunnel to Rollcall and connects only to the printers on its list; its page's server in src/web/
 │   ├── connector-tray/          # rollcall-connector-tray: the Rollcall Connector as an app for Windows, with an icon near the clock and the page built in
+│   ├── windows-app/             # rollcall-windows-app: what the programs for Windows share: the icon, one running app at a time, starting at sign-in
+│   ├── windows-tray/            # rollcall-windows-tray: Rollcall's icon near the clock on Windows
 │   ├── migrations/
 │   │   ├── postgres/            # numbered migrations, applied in order
 │   │   ├── sqlite/              # the same changes for SQLite
@@ -180,6 +182,7 @@ rollcall/
 │       │   ├── drawings/        # Rollcall's drawings of printer and dryer models, and which model a name means
 │       │   ├── actions/         # small Svelte actions: focus, fading a scrolled edge
 │       │   ├── help.ts          # the short explanations behind each ? beside a field, with their docs links
+│       │   ├── slicer-data/     # Bambu Studio's and OrcaSlicer's generic presets for Bambu Lab printers, made by scripts/slicer-presets.py
 │       │   ├── state/           # live updates, the shared lists (locations, materials, brands), what the spool page, dashboard and prints page show, installing as an app
 │       │   ├── testing/         # a spool and a stand-in server for the component tests
 │       │   ├── theme.ts         # the theme, light or dark, and workshop mode saved in the browser
@@ -192,11 +195,12 @@ rollcall/
 ├── docker/connector/            # the Rollcall Connector's example compose.yml, and its README for Docker Hub
 ├── docker-compose.yml           # postgres:18 (+ healthcheck, volume); app service under a "full" profile
 ├── .env.example
-├── packaging/                   # native install: install.sh, systemd unit, FreeBSD rc.d script, settings file, `rollcall` command; the Rollcall Connector's Windows installer in windows/
+├── packaging/                   # native install: install.sh, systemd unit, FreeBSD rc.d script, settings file, `rollcall` command; the Windows installers of Rollcall and the Rollcall Connector in windows/
 ├── scripts/seed-dev.sh          # sample data through the API
 ├── scripts/package-native.sh    # packs a native download (server + web interface + packaging/)
 ├── scripts/changelog.py         # checks the entries in changelog.d/, and moves them into CHANGELOG.md for a release
 ├── scripts/versions.py          # checks that Rollcall, link, the Rollcall Connector and its page carry the same version
+├── scripts/slicer-presets.py    # builds frontend/src/lib/slicer-data from a release of Bambu Studio and OrcaSlicer
 ├── scripts/spoolz.py            # builds backend/data/spoolz.json, the empty spool weights by brand, from spoolz
 ├── changelog.d/                 # one file per change for the next release (see changelog.d/README.md)
 ├── docs/                        # these pages (also published as the docs site), and openapi.json, the API's description

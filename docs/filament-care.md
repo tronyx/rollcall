@@ -1,6 +1,21 @@
-# 💧 Tuned settings, humidity and drying
+# 💧 Slicer profiles, tuned settings, humidity and drying
 
 [← Usage](usage.md) · [All documentation](README.md)
+
+## 📄 Slicer profiles
+
+**Slicer profile**, on the spool page, gives you the filament as a profile for **Bambu Studio** or **OrcaSlicer**, without tuning it first. Select **Make a profile**, pick your printer, and select **Download .json**. Then, in the slicer, choose **File › Import › Import Configs…** and pick the file.
+
+- **Printer** starts on your default printer. If Rollcall can't tell which Bambu Lab model it is from its name or model, pick the **Model**. Set the printer's model on the [equipment page](printers.md#-printers-and-equipment) to skip that next time.
+- **Nozzle** starts on the printer's size.
+- Each value says where it's from. Your [tuned settings](#-tuned-settings) come first: the ones for this printer and nozzle size, then for this printer, then for any printer with this nozzle size, then for any printer. Next comes the brand's own preset, if the slicers have one for this filament, and then the filament's own values, with the middle of a range. The slicer's own generic preset for the material fills in the rest, such as cooling and start G-code.
+- OrcaSlicer and Bambu Studio come with presets for many filaments of Bambu Lab and other brands, such as eSUN PLA+ and PolyLite PETG. Rollcall takes their temperatures, max volumetric speed, flow ratio and fan, whichever slicer and printer you pick, and the section names the preset. It looks for the same brand and the same words in the product's name, in any order, and uses none if it isn't sure. A preset made for one printer is only used on that printer. On a Bambu Lab printer, the speed is never higher than the slicers' fastest preset for the material there. With a 0.2 mm nozzle, a speed meant for 0.4 mm isn't used.
+- For a Bambu Lab printer, the profile is complete and builds on nothing else, so Bambu Studio offers it when you pick a filament for an AMS slot. For other printers, OrcaSlicer's generic preset for the material is what it builds on. OrcaSlicer 2.5.5 doesn't have the P3C, so a profile for one works that way too.
+- One profile covers every color of the filament. It's named after the product, printer and nozzle size, such as `eSUN PLA+ @Bambu Lab P3C 0.4 nozzle`. Importing it again replaces the one you had, if you say yes when the slicer asks.
+- When the slicer has no preset for the material on that printer and nozzle, such as silk PLA with a 0.2 mm nozzle, the section says so.
+- People you share the spool with can download it too, for their own printers.
+
+Rollcall includes the presets, so this works offline. It also remembers the profile's name together with the filament's color, so [prints](prints.md#-prints-from-your-slicer) in that color are taken from your spool of it. You can use the one profile for every color you have: select **Download .json** once on a spool of each color, or pick the spool on the Prints page the first time.
 
 ## 🎯 Tuned settings
 
@@ -19,8 +34,9 @@ The filament's temperatures and speeds are the maker's ranges. **Tuned settings*
 Select **Export** on a set of tuned settings to download it as a filament preset for **OrcaSlicer** or **Bambu Studio**. Then, in the slicer, choose **File › Import › Import Configs…** and pick the file.
 
 - **Preset name**: the filament and the printer, and the nozzle size for settings that have one ("@X1C 0.6 nozzle"), ending in "(Rollcall)". Change it if you like. The preset's notes say which nozzle it was dialed in with.
-- **Based on**: the slicer's own generic preset for the material, such as `Generic PLA @System` in OrcaSlicer, or `Generic PLA @BBL A1` in Bambu Studio for an A1. The preset keeps everything else from it, such as cooling and start G-code. Rollcall suggests one from the material and the printer's name or model. If your slicer doesn't have that preset, it skips the import, so pick one it has, or leave the field empty for a standalone preset.
-- The preset gets the nozzle and first-layer temperatures, the bed temperature for the textured and smooth PEI plates, max volumetric speed, flow ratio, pressure advance, retraction, fan, the maker's temperature range, the brand, type, color, diameter, and density. Empty tuned values use the maker's, as the summary shows. Print speed and drying have no filament setting in the slicers, so they aren't exported.
+- **For a Bambu Lab printer**, the file is a complete profile for that printer and nozzle size, and builds on nothing else in your slicer. Bambu Studio offers it when you pick a filament for an AMS slot, under the part of the name before the `@`. A name without an `@` gets the printer added, because the AMS list needs it. The form names the slicer's own preset that the other settings, such as cooling and start G-code, are filled in from. The nozzle size is the one the settings are for, or else the printer's.
+- **Based on**, for other printers and for **Any printer**: the slicer's own generic preset for the material, such as `Generic PLA @System` in OrcaSlicer. You also see this field for a Bambu Lab printer when the slicer has no preset for the material, nozzle size or printer: OrcaSlicer 2.5.5 doesn't have the P3C, for one. The preset keeps everything else from it, such as cooling and start G-code. Rollcall suggests one from the material, the printer's name or model, and the nozzle size: the one the settings are for, or else the printer's. The field stays empty when the slicer has no preset for them, such as silk PLA with a 0.2 mm nozzle in Bambu Studio. If your slicer doesn't have that preset, it skips the import, so pick one it has, or leave the field empty for a standalone preset.
+- The preset gets the nozzle and first-layer temperatures, the bed temperature for the textured and smooth PEI plates, max volumetric speed, flow ratio, pressure advance, retraction, fan, the maker's temperature range, the brand, type, color, diameter, and density. Empty tuned values use the ones of the [brand's own preset](#-slicer-profiles), if there is one, and then the maker's, as the summary shows. Print speed and drying have no filament setting in the slicers, so they aren't exported.
 - Rollcall remembers which slicer you picked last.
 - Rollcall also remembers the preset name, so [prints](prints.md#-prints-from-your-slicer) made with it are taken from this filament's spool.
 

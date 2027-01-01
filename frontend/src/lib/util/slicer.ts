@@ -11,6 +11,25 @@ export const SLICERS: { id: Slicer; name: string }[] = [
 	{ id: 'bambu', name: 'Bambu Studio' }
 ];
 
+const SAVED = 'rollcall.slicer';
+
+/** The slicer picked last in this browser. */
+export function savedSlicer(): Slicer {
+	try {
+		return localStorage.getItem(SAVED) === 'bambu' ? 'bambu' : 'orca';
+	} catch {
+		return 'orca';
+	}
+}
+
+export function rememberSlicer(slicer: Slicer) {
+	try {
+		localStorage.setItem(SAVED, slicer);
+	} catch {
+		// Remembering the choice is only a convenience.
+	}
+}
+
 interface MaterialInfo {
 	/** The slicer's filament_type. */
 	type: string;
@@ -18,15 +37,60 @@ interface MaterialInfo {
 	orca: string;
 	/** Bambu Studio's generic preset name, without the "@BBL <printer>" part. */
 	bambu: string;
-	/** Bambu printers that have their own generic preset, as in "Generic PLA @BBL A1". */
-	bambuPrinters: string[];
-	/** Bambu Studio also has the plain name (for the X1, X1E and P1S). */
-	bambuPlain: boolean;
+	/**
+	 * Bambu Studio's generic presets for it, as "<printer>" or "<printer> <nozzle>":
+	 * "X2D 0.4" is "Generic PLA @BBL X2D 0.4 nozzle". No printer is the plain
+	 * "Generic PLA".
+	 */
+	bambuPresets: string[];
+	/** The one the X1, P1 and X1E use when they have none of their own. */
+	bambuShared: '' | 'X1C';
 	density: number;
 }
 
-const MOST = ['A1', 'A1M', 'A2L', 'H2C', 'H2D', 'H2DP', 'H2S', 'H3C', 'P1P', 'P2S', 'P3C', 'X2D'];
-const ENG = ['A1', 'H2C', 'H2D', 'H2DP', 'P1P', 'P2S', 'X1E', 'X2D'];
+// Which generic presets Bambu Studio has (resources/profiles/BBL, 2.9.2).
+const small = (printer: string) => `${printer} 0.2`.trim();
+/** Adds the 0.2 mm preset of each printer. */
+const withSmall = (presets: string[]) => [
+	...presets,
+	...[...new Set(presets.map((p) => p.split(' ')[0]))].map(small)
+];
+// The X2D and H2C have one for 0.4 mm, apart from the one for 0.6 and 0.8 mm.
+const EVERYDAY = [
+	'',
+	'A1',
+	'A1M',
+	'A2L',
+	'H2C',
+	'H2C 0.4',
+	'H2D',
+	'H2DP',
+	'H2S',
+	'H3C',
+	'P1P',
+	'P2S',
+	'P3C',
+	'X2D',
+	'X2D 0.4'
+];
+const EVERYDAY_SMALL = withSmall(EVERYDAY);
+// The H2S, H3C and P3C have only one named for 0.4 mm, for 0.6 and 0.8 mm too.
+const ENGINEERING = [
+	'',
+	'A1',
+	'H2C',
+	'H2C 0.4',
+	'H2D',
+	'H2DP',
+	'H2S 0.4',
+	'H3C 0.4',
+	'P1P',
+	'P2S',
+	'P3C 0.4',
+	'X2D',
+	'X2D 0.4'
+];
+const ENGINEERING_SMALL = withSmall(ENGINEERING);
 
 // Rollcall's material codes (backend/migrations/0001_initial_schema.sql).
 const MATERIALS: Record<string, MaterialInfo> = {
@@ -34,120 +98,135 @@ const MATERIALS: Record<string, MaterialInfo> = {
 		type: 'PLA',
 		orca: 'Generic PLA @System',
 		bambu: 'Generic PLA',
-		bambuPrinters: MOST,
-		bambuPlain: true,
+		bambuPresets: EVERYDAY_SMALL,
+		bambuShared: '',
 		density: 1.24
 	},
 	'PLA+': {
 		type: 'PLA',
 		orca: 'Generic PLA @System',
 		bambu: 'Generic PLA',
-		bambuPrinters: MOST,
-		bambuPlain: true,
+		bambuPresets: EVERYDAY_SMALL,
+		bambuShared: '',
 		density: 1.23
 	},
 	'PLA-SILK': {
 		type: 'PLA',
 		orca: 'Generic PLA Silk @System',
 		bambu: 'Generic PLA Silk',
-		bambuPrinters: MOST,
-		bambuPlain: true,
+		bambuPresets: EVERYDAY,
+		bambuShared: '',
 		density: 1.24
 	},
 	'PLA-MATTE': {
 		type: 'PLA',
 		orca: 'Generic PLA Matte @System',
 		bambu: 'Generic PLA',
-		bambuPrinters: MOST,
-		bambuPlain: true,
+		bambuPresets: EVERYDAY_SMALL,
+		bambuShared: '',
 		density: 1.3
 	},
 	'PLA-CF': {
 		type: 'PLA-CF',
 		orca: 'Generic PLA-CF @System',
 		bambu: 'Generic PLA-CF',
-		bambuPrinters: MOST,
-		bambuPlain: true,
+		bambuPresets: EVERYDAY,
+		bambuShared: '',
 		density: 1.3
 	},
 	PETG: {
 		type: 'PETG',
 		orca: 'Generic PETG @System',
 		bambu: 'Generic PETG',
-		bambuPrinters: MOST,
-		bambuPlain: true,
+		bambuPresets: EVERYDAY_SMALL,
+		bambuShared: '',
 		density: 1.27
 	},
 	'PETG-CF': {
 		type: 'PETG-CF',
 		orca: 'Generic PETG-CF @System',
 		bambu: 'Generic PETG-CF',
-		bambuPrinters: [...MOST, 'X1C'],
-		bambuPlain: false,
+		bambuPresets: ['X1C', ...EVERYDAY.slice(1)],
+		bambuShared: 'X1C',
 		density: 1.3
 	},
 	ABS: {
 		type: 'ABS',
 		orca: 'Generic ABS @System',
 		bambu: 'Generic ABS',
-		bambuPrinters: ENG,
-		bambuPlain: true,
+		bambuPresets: [...ENGINEERING_SMALL, 'X1E', 'X1E 0.2'],
+		bambuShared: '',
 		density: 1.04
 	},
 	ASA: {
 		type: 'ASA',
 		orca: 'Generic ASA @System',
 		bambu: 'Generic ASA',
-		bambuPrinters: ENG,
-		bambuPlain: true,
+		bambuPresets: [...ENGINEERING_SMALL, 'X1E', 'X1E 0.2'],
+		bambuShared: '',
 		density: 1.07
 	},
 	TPU: {
 		type: 'TPU',
 		orca: 'Generic TPU @System',
 		bambu: 'Generic TPU',
-		bambuPrinters: MOST,
-		bambuPlain: true,
+		bambuPresets: [...EVERYDAY, 'H3C 0.6', 'H3C 0.8', 'P3C 0.6', 'P3C 0.8'],
+		bambuShared: '',
 		density: 1.21
 	},
 	PA: {
 		type: 'PA',
 		orca: 'Generic PA @System',
 		bambu: 'Generic PA',
-		bambuPrinters: ['A1', 'H2C', 'H2D', 'H2DP', 'P1P', 'P2S', 'X2D'],
-		bambuPlain: true,
+		bambuPresets: ENGINEERING,
+		bambuShared: '',
 		density: 1.14
 	},
 	'PA-CF': {
 		type: 'PA-CF',
 		orca: 'Generic PA-CF @System',
 		bambu: 'Generic PA-CF',
-		bambuPrinters: ENG,
-		bambuPlain: true,
+		bambuPresets: [...ENGINEERING, 'X1E'],
+		bambuShared: '',
 		density: 1.2
 	},
 	PC: {
 		type: 'PC',
 		orca: 'Generic PC @System',
 		bambu: 'Generic PC',
-		bambuPrinters: [...MOST.filter((p) => p !== 'A1M' && p !== 'A2L'), 'P1S', 'X1E'],
-		bambuPlain: true,
+		bambuPresets: withSmall([
+			'',
+			...EVERYDAY.slice(1).filter((p) => p !== 'A1M' && p !== 'A2L'),
+			'P1S',
+			'X1E'
+		]),
+		bambuShared: '',
 		density: 1.2
 	},
 	HIPS: {
 		type: 'HIPS',
 		orca: 'Generic HIPS @System',
 		bambu: 'Generic HIPS',
-		bambuPrinters: ['A1', 'A1M', 'A2L', 'H2C', 'H2D', 'H2DP', 'P2S', 'X1C', 'X2D'],
-		bambuPlain: false,
+		bambuPresets: withSmall([
+			'X1C',
+			'A1M',
+			'A2L',
+			...ENGINEERING.filter((p) => p !== '' && p !== 'P1P')
+		]),
+		bambuShared: 'X1C',
 		density: 1.04
 	},
 	PVA: {
 		type: 'PVA',
 		orca: 'Generic PVA @System',
 		bambu: 'Generic PVA',
-		bambuPrinters: ['A1', 'A1M', 'A2L', 'H2C', 'H2D', 'H2DP', 'P1P', 'P2S', 'X2D'],
-		bambuPlain: true,
+		bambuPresets: [
+			...ENGINEERING,
+			'A1M',
+			'A2L',
+			...['', 'A1', 'A1M', 'A2L', 'H2C', 'P1P', 'P2S', 'X2D'].map(small)
+		],
+		bambuShared: '',
 		density: 1.23
 	}
 };
@@ -175,17 +254,57 @@ export function bambuPrinterCode(text: string): string | null {
 	return rules.find(([re]) => re.test(t))?.[1] ?? null;
 }
 
-/** The slicer's generic preset to build on, or '' when there's no good match. */
-export function suggestBase(slicer: Slicer, materialCode: string, printer: Printer | null): string {
+/** "Generic PLA @BBL X2D 0.4 nozzle" for "X2D 0.4", and "Generic PLA @0.2 nozzle" for "0.2". */
+function bambuPresetName(m: MaterialInfo, preset: string): string {
+	if (!preset) return m.bambu;
+	const printer = /^[A-Z]/.test(preset) ? 'BBL ' : '';
+	const nozzle = /(^| )\d\.\d$/.test(preset) ? ' nozzle' : '';
+	return `${m.bambu} @${printer}${preset}${nozzle}`;
+}
+
+/** "Generic PLA" for PLA+: what both slicers call it for a Bambu Lab printer. */
+export function genericName(materialCode: string): string | null {
+	return MATERIALS[materialCode.toUpperCase()]?.bambu ?? null;
+}
+
+export const NOZZLE_SIZES = [0.2, 0.4, 0.6, 0.8];
+
+/** The nozzle size the slicers have presets for that's nearest to this one. */
+export function nearestNozzle(size: number): number {
+	return NOZZLE_SIZES.reduce((best, n) => (Math.abs(n - size) < Math.abs(best - size) ? n : best));
+}
+
+/**
+ * The slicer's generic preset to build on, or '' when there's no good match.
+ * `nozzleMm` is the size the settings are for. Without one, it's the printer's.
+ */
+export function suggestBase(
+	slicer: Slicer,
+	materialCode: string,
+	printer: Printer | null,
+	nozzleMm: number | null = null
+): string {
 	const m = MATERIALS[materialCode.toUpperCase()];
 	if (!m) return '';
 	if (slicer === 'orca') return m.orca;
-	const code = printer ? bambuPrinterCode(`${printer.model ?? ''} ${printer.name}`) : null;
-	if (code && m.bambuPrinters.includes(code)) return `${m.bambu} @BBL ${code}`;
-	// The plain generic presets are for the X1, X1E and P1S. For "any printer",
-	// they're the closest thing to a default.
-	if (m.bambuPlain && (!printer || (code && ['X1C', 'X1E', 'P1S'].includes(code)))) return m.bambu;
-	return '';
+
+	const size = nozzleMm ?? printer?.nozzle_diameter_mm ?? 0.4;
+	const nozzle = nearestNozzle(size);
+	const find = (code: string): string => {
+		// The one for this size, then the printer's main one. Neither of the
+		// others covers 0.2 mm.
+		const names = [`${code} ${nozzle}`.trim()];
+		if (nozzle !== 0.2) names.push(code, `${code} 0.4`.trim());
+		const preset = names.find((n) => m.bambuPresets.includes(n));
+		return preset === undefined ? '' : bambuPresetName(m, preset);
+	};
+
+	// For "any printer", the plain presets are the closest thing to a default.
+	if (!printer) return m.bambuShared === '' ? find('') : '';
+	const code = bambuPrinterCode(`${printer.model ?? ''} ${printer.name}`);
+	if (!code) return '';
+	if (m.bambuPresets.some((p) => p.split(' ')[0] === code)) return find(code);
+	return ['X1C', 'X1E', 'P1S', 'P1P'].includes(code) ? find(m.bambuShared) : '';
 }
 
 /** Every generic preset we know of for this slicer and material, for the base picker. */
@@ -193,10 +312,7 @@ export function baseOptions(slicer: Slicer, materialCode: string): string[] {
 	const m = MATERIALS[materialCode.toUpperCase()];
 	if (!m) return [];
 	if (slicer === 'orca') return [m.orca];
-	return [
-		...(m.bambuPlain ? [m.bambu] : []),
-		...m.bambuPrinters.map((p) => `${m.bambu} @BBL ${p}`)
-	];
+	return m.bambuPresets.map((p) => bambuPresetName(m, p));
 }
 
 /**
@@ -247,6 +363,8 @@ export interface ProfileInput {
 	filament: Filament;
 	/** The tuned values; empty ones fall back to the filament's. */
 	tuned: TunedValues;
+	/** What the brand's own preset in the slicers has. */
+	brand?: Settings;
 	notes?: string | null;
 }
 
@@ -254,20 +372,39 @@ export interface ProfileInput {
 export interface ProfileValue {
 	label: string;
 	value: string;
-	/** Where it came from. */
-	from: 'tuned' | 'maker';
+	/** Where it came from: you, the brand's own preset in the slicers, or the filament. */
+	from: 'tuned' | 'brand' | 'maker';
 }
 
-/** The preset's values: tuned first, then the filament's maker values. */
+/** Settings by the slicer's name, with one value or one for each type of extruder. */
+export type Settings = Record<string, string[]>;
+
+/** Two values of a setting as one text: "60 to 80", or "60" when they're the same. */
+export function pair(a: string | undefined, b: string | undefined, between: string): string | null {
+	if (a === undefined || b === undefined || a === b) return b ?? a ?? null;
+	return `${a}${between}${b}`;
+}
+
+/** The preset's values: tuned first, then the brand's own preset, then the filament's maker values. */
 export function profileValues(
 	filament: Filament,
-	tuned: TunedValues
+	tuned: TunedValues,
+	brand: Settings = {}
 ): Record<string, ProfileValue> {
 	const out: Record<string, ProfileValue> = {};
+	const b = (key: string) => brand[key]?.[0];
+	const brands: Record<string, string | null> = {
+		nozzle: pair(b('nozzle_temperature'), undefined, ''),
+		first_layer: pair(b('nozzle_temperature_initial_layer'), undefined, ''),
+		bed: pair(b('textured_plate_temp'), b('hot_plate_temp'), ' and '),
+		volumetric: pair(b('filament_max_volumetric_speed'), undefined, ''),
+		flow: pair(b('filament_flow_ratio'), undefined, ''),
+		fan: pair(b('fan_min_speed'), b('fan_max_speed'), ' to ')
+	};
 	const put = (key: string, label: string, t: number | null, m: number | null, unit = '') => {
-		const v = t ?? m;
-		if (v != null)
-			out[key] = { label, value: `${str(v)}${unit}`, from: t != null ? 'tuned' : 'maker' };
+		const from = t != null ? 'tuned' : brands[key] ? 'brand' : 'maker';
+		const v = t != null ? str(t) : (brands[key] ?? (m != null ? str(m) : null));
+		if (v !== null) out[key] = { label, value: `${v}${unit}`, from };
 	};
 	const nozzle = mid(filament.nozzle_temp_min_c, filament.nozzle_temp_max_c);
 	put('nozzle', 'Nozzle', tuned.nozzle_temp_c, nozzle, '°C');
@@ -299,9 +436,64 @@ export function slicerFilamentType(code: string): string | undefined {
 	return MATERIALS[code.toUpperCase()]?.type;
 }
 
+/**
+ * What a preset sets for a filament, by the slicer's name for it: tuned first,
+ * then the brand's own preset, then the maker's.
+ */
+export function settingValues(f: Filament, t: TunedValues, brand: Settings = {}): Settings {
+	const nozzle = mid(f.nozzle_temp_min_c, f.nozzle_temp_max_c);
+	const bed = mid(f.bed_temp_min_c, f.bed_temp_max_c);
+	const tuned: Record<string, number | null> = {
+		nozzle_temperature: t.nozzle_temp_c,
+		nozzle_temperature_initial_layer: t.first_layer_nozzle_temp_c ?? t.nozzle_temp_c,
+		hot_plate_temp: t.bed_temp_c,
+		hot_plate_temp_initial_layer: t.bed_temp_c,
+		textured_plate_temp: t.bed_temp_c,
+		textured_plate_temp_initial_layer: t.bed_temp_c,
+		filament_max_volumetric_speed: t.max_volumetric_speed_mm3_s,
+		filament_flow_ratio: t.flow_ratio,
+		pressure_advance: t.pressure_advance,
+		enable_pressure_advance: t.pressure_advance != null ? 1 : null,
+		filament_retraction_length: t.retraction_length_mm,
+		filament_retraction_speed: t.retraction_speed_mm_s,
+		fan_min_speed: t.fan_speed_pct,
+		fan_max_speed: t.fan_speed_pct
+	};
+	const maker: Record<string, number | null> = {
+		nozzle_temperature: nozzle,
+		nozzle_temperature_initial_layer: nozzle,
+		nozzle_temperature_range_low: f.nozzle_temp_min_c,
+		nozzle_temperature_range_high: f.nozzle_temp_max_c,
+		hot_plate_temp: bed,
+		hot_plate_temp_initial_layer: bed,
+		textured_plate_temp: bed,
+		textured_plate_temp_initial_layer: bed,
+		filament_diameter: f.diameter_mm,
+		filament_density: f.density_g_cm3
+	};
+	const filled = (values: Record<string, number | null>): Settings =>
+		Object.fromEntries(
+			Object.entries(values).flatMap(([key, v]) => (v == null ? [] : [[key, [str(v)]]]))
+		);
+	return { ...filled(maker), ...brand, ...filled(tuned) };
+}
+
+// What an OrcaSlicer preset that builds on another gives for each extruder type.
+const ORCA_PER_VARIANT = [
+	'filament_max_volumetric_speed',
+	'filament_flow_ratio',
+	'filament_retraction_length',
+	'filament_retraction_speed'
+];
+
+/** The notes as each slicer keeps them. */
+export function notesValue(slicer: Slicer, notes: string): string | string[] {
+	return slicer === 'orca' ? [notes] : notes;
+}
+
 /** The preset as the slicer's JSON. Every value is a list of strings, as in the slicer's own files. */
 export function buildProfile(input: ProfileInput): Record<string, unknown> {
-	const { slicer, filament: f, tuned: t } = input;
+	const { slicer, filament: f } = input;
 	const m = MATERIALS[f.material_code.toUpperCase()];
 	const p: Record<string, unknown> = {
 		type: 'filament',
@@ -315,46 +507,16 @@ export function buildProfile(input: ProfileInput): Record<string, unknown> {
 	};
 	if (m) p.filament_type = [m.type];
 	if (f.color_hex) p.filament_colour = [f.color_hex.toUpperCase()];
-	p.filament_diameter = [str(f.diameter_mm)];
-	const density = f.density_g_cm3 ?? m?.density;
-	if (density) p.filament_density = [str(density)];
+	if (m) p.filament_density = [str(m.density)];
 
-	const one = (v: number | null) => (v == null ? undefined : [str(v)]);
-	// Values the slicer keeps per extruder type.
-	let variants = false;
-	const perVariant = (v: number | null) => {
-		if (v == null) return undefined;
-		if (slicer === 'bambu') return [str(v)];
-		variants = true;
-		return ORCA_VARIANTS.map(() => str(v));
-	};
-
-	const nozzle = t.nozzle_temp_c ?? mid(f.nozzle_temp_min_c, f.nozzle_temp_max_c);
-	const first = t.first_layer_nozzle_temp_c ?? nozzle;
-	const bed = t.bed_temp_c ?? mid(f.bed_temp_min_c, f.bed_temp_max_c);
-	const values: Record<string, string[] | undefined> = {
-		nozzle_temperature: one(nozzle),
-		nozzle_temperature_initial_layer: one(first),
-		nozzle_temperature_range_low: one(f.nozzle_temp_min_c),
-		nozzle_temperature_range_high: one(f.nozzle_temp_max_c),
-		hot_plate_temp: one(bed),
-		hot_plate_temp_initial_layer: one(bed),
-		textured_plate_temp: one(bed),
-		textured_plate_temp_initial_layer: one(bed),
-		filament_max_volumetric_speed: perVariant(t.max_volumetric_speed_mm3_s),
-		filament_flow_ratio: perVariant(t.flow_ratio),
-		pressure_advance: one(t.pressure_advance),
-		enable_pressure_advance: t.pressure_advance != null ? ['1'] : undefined,
-		filament_retraction_length: perVariant(t.retraction_length_mm),
-		filament_retraction_speed: perVariant(t.retraction_speed_mm_s),
-		fan_min_speed: one(t.fan_speed_pct),
-		fan_max_speed: one(t.fan_speed_pct)
-	};
-	for (const [k, v] of Object.entries(values)) if (v) p[k] = v;
-	if (variants) p.filament_extruder_variant = ORCA_VARIANTS;
+	for (const [key, value] of Object.entries(settingValues(f, input.tuned, input.brand))) {
+		const perVariant = slicer === 'orca' && ORCA_PER_VARIANT.includes(key);
+		p[key] = perVariant ? ORCA_VARIANTS.map(() => value[0]) : [value[0]];
+		if (perVariant) p.filament_extruder_variant = ORCA_VARIANTS;
+	}
 
 	const notes = input.notes?.trim();
-	if (notes) p.filament_notes = slicer === 'orca' ? [notes] : notes;
+	if (notes) p.filament_notes = notesValue(slicer, notes);
 	return p;
 }
 

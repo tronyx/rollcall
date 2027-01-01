@@ -474,6 +474,12 @@ async fn taking_a_printer_off_the_list_closes_what_is_open_to_it() {
     );
     let gone = entry(ConnectionKind::Moonraker, "127.0.0.1", &[gone_port]);
     let kept = entry(ConnectionKind::Moonraker, "127.0.0.1", &[kept_port]);
+    // The printers are real sockets, so this runs on the real clock. The
+    // connector counts its wait from just before it connects, and a call is
+    // noted just after: on a busy machine, two calls can be noted a little
+    // closer together than the tries were. So the wait is measured from before
+    // the first try.
+    let started = Instant::now();
     let mut connector = Connector::start_with(true, vec![gone.clone(), kept.clone()], true);
     let first = connector.call().await;
     let mut tunnel = Tunnel::accept(first.io).await;
@@ -512,7 +518,7 @@ async fn taking_a_printer_off_the_list_closes_what_is_open_to_it() {
     let second = tokio::time::timeout(Duration::from_secs(15), connector.call())
         .await
         .expect("connected again");
-    assert!(second.at >= first.at + FIRST_WAIT);
+    assert!(second.at >= started + FIRST_WAIT);
     let mut tunnel = Tunnel::accept(second.io).await;
     assert_eq!(tunnel.list().await.len(), 2);
     let mut again = tunnel.mux.open("127.0.0.1", kept_port).await.unwrap();

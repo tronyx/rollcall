@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import type { Filament, TunedValues } from '../api/types';
-import { addableTargets, emptyValues, formatValue, setFields, TUNED_FIELDS } from './tuned';
+import type { Filament, TunedSettings, TunedValues } from '../api/types';
+import {
+	addableTargets,
+	emptyValues,
+	formatValue,
+	pickTuned,
+	setFields,
+	TUNED_FIELDS
+} from './tuned';
 
 const field = (key: string) => TUNED_FIELDS.find((f) => f.key === key)!;
 
@@ -40,5 +47,28 @@ describe('tuned settings', () => {
 			anyPrinter: false,
 			printers: [{ id: 'b' }]
 		});
+	});
+});
+
+describe('pickTuned', () => {
+	const row = (id: string, printer_id: string | null, nozzle_diameter_mm: number | null) =>
+		({ id, printer_id, nozzle_diameter_mm }) as TunedSettings;
+	const rows = [
+		row('any', null, null),
+		row('any 0.6', null, 0.6),
+		row('p', 'p', null),
+		row('p 0.4', 'p', 0.4)
+	];
+	const pick = (printer: string | null, nozzle: number) => pickTuned(rows, printer, nozzle)?.id;
+
+	it('takes the closest: this printer first, then this nozzle size', () => {
+		expect(pick('p', 0.4)).toBe('p 0.4');
+		expect(pick('p', 0.6)).toBe('p');
+		expect(pick('other', 0.6)).toBe('any 0.6');
+		expect(pick('other', 0.4)).toBe('any');
+		expect(pick(null, 0.6)).toBe('any 0.6');
+	});
+	it("never takes another printer's, or another size's", () => {
+		expect(pickTuned([row('q', 'q', null), row('big', null, 0.8)], 'p', 0.4)).toBeNull();
 	});
 });

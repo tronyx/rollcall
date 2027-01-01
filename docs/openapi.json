@@ -106,7 +106,7 @@
             ]
           },
           "install": {
-            "description": "`docker` or `native`, as far as Rollcall can tell.",
+            "description": "`docker`, `windows` (the service its installer makes) or `native`,\nas far as Rollcall can tell.",
             "type": "string"
           },
           "platform": {
@@ -10215,6 +10215,27 @@
         ],
         "type": "object"
       },
+      "Phone": {
+        "description": "How a phone reaches Rollcall.",
+        "properties": {
+          "addresses": {
+            "description": "Its addresses on the local network, such as\n`http://192.168.1.20:8080/`, the likeliest one first.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "network": {
+            "description": "Whether other devices can open it. When not, it listens on its own\nPC only, and `addresses` is empty.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "addresses",
+          "network"
+        ],
+        "type": "object"
+      },
       "Photo": {
         "description": "A photo you uploaded. Exactly one of the owner ids is set.",
         "properties": {
@@ -10945,9 +10966,41 @@
               "null"
             ]
           },
+          "ran_out_again_at": {
+            "description": "The percent the spool put in then ran out at too, when it did. After\nthe split it is on the new part, which can be split again there.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "ran_out_at": {
+            "description": "For a waiting filament whose spool the printer showed running out:\nthe percent of the print it was at. An estimate to confirm with\n`POST /api/prints/{id}/slots/{slot}/split`, or to turn down with\n`DELETE /api/prints/{id}/slots/{slot}/ran-out`; nothing is taken off\na spool by it. `spool_id` is then the spool that finished the print,\nwhen that is known.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "ran_out_spool_id": {
+            "description": "With `ran_out_at`, the spool that ran out, when that is known.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "slot": {
             "format": "int32",
             "type": "integer"
+          },
+          "split_from": {
+            "description": "For the part of a filament that a second spool gave after the first\nran out partway: the slot it was split from. Its grams and that\nslot's add up to what the filament used. The parts of one filament\nare listed together, in the order they were printed.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "spool": {
             "oneOf": [
@@ -11001,7 +11054,11 @@
           "printer_slot_label",
           "profile_filament_id",
           "profile_name",
+          "ran_out_again_at",
+          "ran_out_at",
+          "ran_out_spool_id",
           "slot",
+          "split_from",
           "spool",
           "spool_id",
           "status",
@@ -14103,7 +14160,7 @@
         "description": "`PUT /api/slicer-profiles`: this slicer preset is this filament.",
         "properties": {
           "color_hex": {
-            "description": "The color, as `#RRGGBB`, this preset is the filament in; empty for\nany color. Set when you pick a spool for a print; a preset exported\nfrom Rollcall is for any color.",
+            "description": "The color, as `#RRGGBB`, this preset is the filament in; empty for\nany color. A preset for any color only takes from a spool of the\nprint's color.",
             "type": "string"
           },
           "filament_id": {
@@ -14127,6 +14184,56 @@
           "llm"
         ],
         "type": "string"
+      },
+      "SplitSlot": {
+        "description": "`POST /api/prints/{id}/slots/{slot}/split`: a spool ran out partway and\nanother finished the print. What the filament took is given back, then\neach spool gives its own part.",
+        "properties": {
+          "emptied": {
+            "description": "Whether the spool that ran out is empty now: what Rollcall still had\non it goes, as a correction and not as filament the print used. Of an\nentry of several spools, only the one in use. Defaults to true.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "finished_grams": {
+            "description": "The grams the spool that finished it gave: more than 0 and less than\nthe filament's grams. The one that ran out gave the rest.",
+            "format": "double",
+            "type": "number"
+          },
+          "finished_spool_id": {
+            "description": "The spool that finished the print.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "grams": {
+            "description": "The grams the filament used in all, for one that doesn't have them\nyet.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "ran_out_spool_id": {
+            "description": "The spool that ran out. Left out, the one the filament was taken\nfrom; needed for a filament that waits for its spool.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "remember": {
+            "description": "For a filament that waits for its spool: remember its slicer preset\nas the filament of the spool that ran out. Defaults to true.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "finished_spool_id",
+          "finished_grams"
+        ],
+        "type": "object"
       },
       "SpoolBatch": {
         "allOf": [
@@ -17211,7 +17318,7 @@
       "name": "AGPL-3.0-or-later"
     },
     "title": "Rollcall API",
-    "version": "0.10.0"
+    "version": "0.11.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -28933,6 +29040,53 @@
         ]
       }
     },
+    "/api/phone": {
+      "get": {
+        "description": "Only for Rollcall installed on Windows with its installer. Elsewhere it is 404: Rollcall can't tell which address leads to it from outside a container or a server.",
+        "operationId": "updates_on_a_phone",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Phone"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "This Rollcall isn't an install on Windows."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "admin"
+            ]
+          },
+          {
+            "token": [
+              "admin"
+            ]
+          }
+        ],
+        "summary": "Where a phone on your network opens Rollcall",
+        "tags": [
+          "Updates"
+        ]
+      }
+    },
     "/api/photos": {
       "get": {
         "operationId": "photos_list",
@@ -31092,6 +31246,182 @@
           }
         ],
         "summary": "Choose the spool for one of a print's filaments, and log it",
+        "tags": [
+          "Prints"
+        ]
+      }
+    },
+    "/api/prints/{id}/slots/{slot}/ran-out": {
+      "delete": {
+        "operationId": "prints_not_ran_out",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "slot",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Print"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Say that a filament's spool didn't run out",
+        "tags": [
+          "Prints"
+        ]
+      }
+    },
+    "/api/prints/{id}/slots/{slot}/split": {
+      "delete": {
+        "operationId": "prints_unsplit",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "slot",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Print"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Undo a split: both spools and the filament are as they were",
+        "tags": [
+          "Prints"
+        ]
+      },
+      "post": {
+        "operationId": "prints_split",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "slot",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SplitSlot"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Print"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Split a filament between the spool that ran out and the one that finished the print",
         "tags": [
           "Prints"
         ]

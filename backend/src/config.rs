@@ -1,5 +1,9 @@
 use anyhow::{Context, Result};
-use std::{env, path::PathBuf, time::Duration};
+use std::{
+    env,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -47,6 +51,12 @@ pub struct Config {
     pub llm: Option<LlmConfig>,
     pub catalog: CatalogConfig,
     pub ocr: OcrConfig,
+    /// A file the setup code is written to while there is no account
+    /// (`SETUP_CODE_PATH`), for an installer to show it.
+    pub setup_code_path: Option<PathBuf>,
+    /// A file that says where Rollcall listens, written once it does
+    /// (`STATUS_PATH`): see [`crate::status_file`].
+    pub status_path: Option<PathBuf>,
 }
 
 /// Where the text-reading (OCR) model files come from and are kept.
@@ -241,7 +251,15 @@ impl Config {
             .map(PathBuf::from)
             .unwrap_or_else(|| CatalogConfig::default().cache);
 
+        let path = |name: &str| -> Result<Option<PathBuf>> {
+            Ok(var(name)?
+                .filter(|p| !p.trim().is_empty())
+                .map(PathBuf::from))
+        };
+
         Ok(Self {
+            setup_code_path: path("SETUP_CODE_PATH")?,
+            status_path: path("STATUS_PATH")?,
             database_url,
             database_max_connections: number(
                 "DATABASE_MAX_CONNECTIONS",
@@ -315,6 +333,58 @@ impl Config {
             },
         })
     }
+}
+
+/// Reads the settings into the environment: from `file`, or the one that
+/// `ROLLCALL_SETTINGS` names, or else a `.env` in this folder or one above
+/// it, if there is any.
+///
+/// A named file has to be readable, wins over what the environment already
+/// has, and is the only one: a `.env` that happens to lie where a command is
+/// run adds nothing to it.
+pub fn load_settings(file: Option<&Path>) -> Result<()> {
+    let named = env::var_os("ROLLCALL_SETTINGS").filter(|p| !p.is_empty());
+    let Some(file) = file.or(named.as_deref().map(Path::new)) else {
+        dotenvy::dotenv().ok();
+        return Ok(());
+    };
+    let wrong = |e| settings_error(file, e);
+    dotenvy::from_path_override(file).map_err(wrong)?;
+    let mut names = Vec::new();
+    for line in dotenvy::from_path_iter(file).map_err(wrong)? {
+        names.push(line.map_err(wrong)?.0);
+    }
+    for name in &names {
+        // `NAME_FILE` wins over `NAME`, so one from elsewhere would win over
+        // this file.
+        let from_a_file = format!("{name}_FILE");
+        if !names.contains(&from_a_file) {
+            // SAFETY: nothing else reads the environment yet, as for the
+            // settings just put in it.
+            unsafe { env::remove_var(from_a_file) };
+        }
+    }
+    Ok(())
+}
+
+/// What is wrong with a settings file, without its values: a line can hold a
+/// password, and what the error has of the line may be only its value.
+pub fn settings_error(file: &Path, error: dotenvy::Error) -> anyhow::Error {
+    let what = match error {
+        dotenvy::Error::LineParse(part, _) => {
+            let part = part.trim();
+            let line = std::fs::read_to_string(file)
+                .ok()
+                .and_then(|text| text.lines().position(|l| l.trim().ends_with(part)));
+            let which = line.map_or("a line in it".into(), |n| format!("line {}", n + 1));
+            format!(
+                "{which} can't be read. A line is NAME=value, and a value with spaces or \
+                 special characters is in double quotes"
+            )
+        }
+        other => other.to_string(),
+    };
+    anyhow::anyhow!("The settings file {}: {what}", file.display())
 }
 
 /// A setting that is a number. One that isn't is left at its default, and
@@ -418,6 +488,38 @@ fn env_flag(name: &str) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_settings_file_that_cant_be_read_is_an_error_that_names_it() {
+        let file = std::env::temp_dir().join(format!("rollcall-env-{}", uuid::Uuid::new_v4()));
+        let why = |file: &Path| load_settings(Some(file)).unwrap_err().to_string();
+        assert!(why(&file).contains(file.to_str().unwrap()));
+
+        // And says where it is wrong without what the line has.
+        for wrong in ["ROLLCALL_TEST_A=a secret=word", "a secret word"] {
+            std::fs::write(&file, format!("ROLLCALL_TEST_B=\"fine\"\n{wrong}\n")).unwrap();
+            let error = why(&file);
+            assert!(error.contains("line 2 can't be read"), "{error}");
+            assert!(!error.contains("secret"), "{error}");
+        }
+        std::fs::remove_file(&file).unwrap();
+    }
+
+    #[test]
+    fn a_settings_file_wins_over_the_environment() {
+        let file = std::env::temp_dir().join(format!("rollcall-env-{}", uuid::Uuid::new_v4()));
+        std::fs::write(&file, "ROLLCALL_TEST_C=this\nROLLCALL_TEST_D_FILE=that\n").unwrap();
+        // SAFETY: names of this test alone.
+        unsafe {
+            env::set_var("ROLLCALL_TEST_C", "other");
+            env::set_var("ROLLCALL_TEST_C_FILE", "other");
+        }
+        load_settings(Some(&file)).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(env::var("ROLLCALL_TEST_C").unwrap(), "this");
+        assert!(env::var_os("ROLLCALL_TEST_C_FILE").is_none());
+        assert_eq!(env::var("ROLLCALL_TEST_D_FILE").unwrap(), "that");
+    }
 
     #[test]
     fn rollcall_hosted_is_true_false_or_an_error() {

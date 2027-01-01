@@ -783,7 +783,10 @@ async fn an_older_backup_remembers_no_connection_as_on() {
 }
 
 /// Restores `files` as a backup upload: the status and the answer.
-async fn restore_upload(app: &Router, files: &[(String, Vec<u8>)]) -> (StatusCode, String) {
+pub(crate) async fn restore_upload(
+    app: &Router,
+    files: &[(String, Vec<u8>)],
+) -> (StatusCode, String) {
     let req = Request::builder()
         .method(Method::POST)
         .uri("/admin/restore")
@@ -799,7 +802,7 @@ async fn restore_upload(app: &Router, files: &[(String, Vec<u8>)]) -> (StatusCod
 /// A backup's data edited as text, so its tables stay in the order they
 /// were written in (a backup made since 0.8.0 is restored a row at a time
 /// in that order), without its own list of contents.
-fn edit_data(zip: &[u8], edit: impl Fn(String) -> String) -> Vec<(String, Vec<u8>)> {
+pub(crate) fn edit_data(zip: &[u8], edit: impl Fn(String) -> String) -> Vec<(String, Vec<u8>)> {
     unzip(zip)
         .into_iter()
         .filter(|(n, _)| n != "manifest.json")
@@ -1374,7 +1377,7 @@ async fn backup_moves_between_databases() {
 }
 
 /// Every entry of a backup file, by name.
-fn unzip(bytes: &[u8]) -> Vec<(String, Vec<u8>)> {
+pub(crate) fn unzip(bytes: &[u8]) -> Vec<(String, Vec<u8>)> {
     use std::io::Read;
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
     (0..zip.len())
@@ -2938,7 +2941,7 @@ fn tables_of(zip: &[u8]) -> Value {
 }
 
 /// Makes a backup: the zip's bytes.
-async fn backup_zip(app: &Router, backups: &std::path::Path) -> Vec<u8> {
+pub(crate) async fn backup_zip(app: &Router, backups: &std::path::Path) -> Vec<u8> {
     let (status, file) = call(app, Method::POST, "/admin/backups", None).await;
     assert_eq!(status, StatusCode::CREATED, "{file}");
     std::fs::read(backups.join(file["name"].as_str().unwrap())).unwrap()

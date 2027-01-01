@@ -8,6 +8,7 @@
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Filament, Printer, TunedSettings, TunedValues } from '#lib/api/types.ts';
 	import { dayOf } from '#lib/util/format.ts';
+	import { loadBrands, matchBrand, type BrandData } from '#lib/util/brand-profiles.ts';
 	import { hasTuned, nozzleLabel } from '#lib/util/care.ts';
 	import {
 		addableTargets,
@@ -22,10 +23,20 @@
 		downloadProfile,
 		profileName,
 		profileValues,
+		rememberSlicer,
+		savedSlicer,
 		SLICERS,
 		suggestBase,
 		type Slicer
 	} from '#lib/util/slicer.ts';
+	import {
+		bambuMachine,
+		findPreset,
+		loadPresets,
+		standaloneName,
+		standaloneProfile,
+		type PresetData
+	} from '#lib/util/slicer-presets.ts';
 
 	let {
 		filament,
@@ -186,36 +197,83 @@
 	let slicer = $state<Slicer>(savedSlicer());
 	let base = $state('');
 	let presetName = $state('');
-
-	function savedSlicer(): Slicer {
-		try {
-			return localStorage.getItem('rollcall.slicer') === 'bambu' ? 'bambu' : 'orca';
-		} catch {
-			return 'orca';
-		}
-	}
+	// The slicers' own presets, each slicer's read when it's first needed. Null
+	// while it's being read, or when that failed.
+	let presetData = $state.raw<Partial<Record<Slicer, PresetData | null>>>({});
+	let reading = $state(false);
+	/** The brands' own presets. Without them, the export has what you tuned and the filament's values. */
+	let brands = $state.raw<BrandData | null>(null);
 
 	const printerOf = (row: TunedSettings) => printers.find((p) => p.id === row.printer_id) ?? null;
+
+	/** The slicer's name for a Bambu Lab printer, whose profile stands alone. */
+	function machineOf(row: TunedSettings) {
+		const p = printerOf(row);
+		return p && bambuMachine(`${p.model ?? ''} ${p.name}`);
+	}
+
+	/** The preset a stand-alone profile is filled in from, or null to build on one in the slicer. */
+	function standaloneFor(row: TunedSettings) {
+		const machine = machineOf(row);
+		const data = presetData[slicer];
+		if (!machine || !data) return null;
+		return findPreset(data, filament.material_code, machine, nozzleOf(row));
+	}
+
+	const nozzleOf = (row: TunedSettings) =>
+		row.nozzle_diameter_mm ?? printerOf(row)?.nozzle_diameter_mm ?? 0.4;
+
+	/** What the brand's own preset in the slicers has, for the values you didn't tune. */
+	function brandFor(row: TunedSettings) {
+		const variants = standaloneFor(row)?.settings.filament_extruder_variant;
+		return brands
+			? matchBrand(brands, filament, machineOf(row), nozzleOf(row), variants)?.settings
+			: undefined;
+	}
+
+	async function readPresets(s: Slicer) {
+		if (presetData[s]) return;
+		reading = true;
+		let data: PresetData | null = null;
+		try {
+			data = await loadPresets(s);
+		} catch {
+			// The export then builds on the slicer's own preset.
+		}
+		presetData = { ...presetData, [s]: data };
+		if (slicer === s) reading = false;
+	}
 
 	function startExport(row: TunedSettings) {
 		exportingId = row.id;
 		confirmDelete = null;
 		pickSlicer(slicer, row);
 		presetName = profileName(filament, printerOf(row), row.nozzle_diameter_mm);
+		readBrands();
+	}
+
+	async function readBrands() {
+		try {
+			brands ??= await loadBrands();
+		} catch {
+			// The export is made without them.
+		}
 	}
 
 	function pickSlicer(s: Slicer, row: TunedSettings) {
 		slicer = s;
-		try {
-			localStorage.setItem('rollcall.slicer', s);
-		} catch {
-			// Remembering the choice is only a convenience.
-		}
-		base = suggestBase(s, filament.material_code, printerOf(row));
+		rememberSlicer(s);
+		base = suggestBase(s, filament.material_code, printerOf(row), row.nozzle_diameter_mm);
+		reading = false;
+		if (machineOf(row)) readPresets(s);
 	}
 
 	function exportRow(row: TunedSettings) {
-		const name = presetName.trim() || profileName(filament, printerOf(row), row.nozzle_diameter_mm);
+		const preset = standaloneFor(row);
+		const brand = brandFor(row);
+		const typed =
+			presetName.trim() || profileName(filament, printerOf(row), row.nozzle_diameter_mm);
+		const name = preset ? standaloneName(typed, preset.printer) : typed;
 		const notes = [
 			`Exported from Rollcall: ${filament.brand_name} ${filament.product_name ?? filament.material_code} ${filament.color_name}.`,
 			row.nozzle_diameter_mm != null ? `Dialed in with a ${row.nozzle_diameter_mm} mm nozzle.` : '',
@@ -225,7 +283,9 @@
 			.join('\n')
 			.trim();
 		downloadProfile(
-			buildProfile({ slicer, name, base: base.trim(), filament, tuned: row, notes }),
+			preset
+				? standaloneProfile({ preset, name, filament, tuned: row, brand, notes })
+				: buildProfile({ slicer, name, base: base.trim(), filament, tuned: row, brand, notes }),
 			name
 		);
 		// So prints with this preset are taken from this filament's spool.
@@ -349,7 +409,8 @@
 {/snippet}
 
 {#snippet exporter(row: TunedSettings)}
-	{@const values = Object.values(profileValues(filament, row))}
+	{@const values = Object.values(profileValues(filament, row, brandFor(row)))}
+	{@const standalone = standaloneFor(row)}
 	<div class="mt-3 space-y-3 rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50">
 		<p class="text-sm font-semibold">Export as a slicer filament preset</p>
 		<div class="flex gap-1" role="radiogroup" aria-label="Slicer">
@@ -369,24 +430,36 @@
 			<span class="field-label">Preset name</span>
 			<input type="text" bind:value={presetName} class="field mt-1 w-full" />
 		</label>
-		<label class="block">
-			<span class="field-label">Based on</span>
-			<input
-				type="text"
-				list="base-presets-{row.id}"
-				bind:value={base}
-				placeholder="None: a standalone preset"
-				class="field mt-1 w-full"
-			/>
-			<datalist id="base-presets-{row.id}">
-				{#each baseOptions(slicer, filament.material_code) as b (b)}<option value={b}
-					></option>{/each}
-			</datalist>
-			<span class="mt-1 block text-xs text-slate-500 dark:text-slate-400">
-				The slicer's own preset to start from. It must exist in your slicer, or the slicer skips the
-				import. Leave it empty for a standalone preset.
-			</span>
-		</label>
+		{#if reading}
+			<p class="text-xs text-slate-500 dark:text-slate-400" role="status">
+				Reading the slicer's presets…
+			</p>
+		{:else if standalone}
+			<p class="text-xs text-slate-500 dark:text-slate-400">
+				A complete profile for the <strong>{standalone.printer}</strong>, which you can also pick
+				for an AMS slot. Anything not listed here is from the slicer's own
+				<strong>{standalone.name}</strong>.
+			</p>
+		{:else}
+			<label class="block">
+				<span class="field-label">Based on</span>
+				<input
+					type="text"
+					list="base-presets-{row.id}"
+					bind:value={base}
+					placeholder="None: a standalone preset"
+					class="field mt-1 w-full"
+				/>
+				<datalist id="base-presets-{row.id}">
+					{#each baseOptions(slicer, filament.material_code) as b (b)}<option value={b}
+						></option>{/each}
+				</datalist>
+				<span class="mt-1 block text-xs text-slate-500 dark:text-slate-400">
+					The slicer's own preset to start from. It must exist in your slicer, or the slicer skips
+					the import. Leave it empty for a standalone preset.
+				</span>
+			</label>
+		{/if}
 		{#if values.length}
 			<dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-0.5 text-xs">
 				{#each values as v (v.label)}
@@ -395,6 +468,8 @@
 						<span class="tabular-nums">{v.value}</span>
 						{#if v.from === 'maker'}<span class="text-slate-500 dark:text-slate-400">
 								(maker)
+							</span>{:else if v.from === 'brand'}<span class="text-slate-500 dark:text-slate-400">
+								(the brand's preset)
 							</span>{/if}
 					</dd>
 				{/each}
@@ -413,7 +488,7 @@
 			>
 				Close
 			</button>
-			<button type="button" onclick={() => exportRow(row)} class="btn-primary">
+			<button type="button" onclick={() => exportRow(row)} disabled={reading} class="btn-primary">
 				Download .json
 			</button>
 		</div>
