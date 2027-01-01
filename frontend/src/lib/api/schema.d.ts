@@ -3804,6 +3804,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/prints/{id}/slots/{slot}/split": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Split a filament between the spool that ran out and the one that finished the print */
+        post: operations["prints_split"];
+        /** Undo a split: both spools and the filament are as they were */
+        delete: operations["prints_unsplit"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/prints/{id}/slots/{slot}/undo": {
         parameters: {
             query?: never;
@@ -9337,6 +9355,14 @@ export interface components {
             profile_name: string | null;
             /** Format: int32 */
             slot: number;
+            /**
+             * Format: int32
+             * @description For the part of a filament that a second spool gave after the first
+             *     ran out partway: the slot it was split from. Its grams and that
+             *     slot's add up to what the filament used. The parts of one filament
+             *     are listed together, in the order they were printed.
+             */
+            split_from: number | null;
             spool: components["schemas"]["PrintSpool"] | null;
             /** Format: uuid */
             spool_id: string | null;
@@ -10672,6 +10698,47 @@ export interface components {
         };
         /** @enum {string} */
         SpecSource: "manual" | "scraped" | "llm";
+        /**
+         * @description `POST /api/prints/{id}/slots/{slot}/split`: a spool ran out partway and
+         *     another finished the print. What the filament took is given back, then
+         *     each spool gives its own part.
+         */
+        SplitSlot: {
+            /**
+             * @description Whether the spool that ran out is empty now: what Rollcall still had
+             *     on it goes, as a correction and not as filament the print used. Of an
+             *     entry of several spools, only the one in use. Defaults to true.
+             */
+            emptied?: boolean | null;
+            /**
+             * Format: double
+             * @description The grams the spool that finished it gave: more than 0 and less than
+             *     the filament's grams. The one that ran out gave the rest.
+             */
+            finished_grams: number;
+            /**
+             * Format: uuid
+             * @description The spool that finished the print.
+             */
+            finished_spool_id: string;
+            /**
+             * Format: double
+             * @description The grams the filament used in all, for one that doesn't have them
+             *     yet.
+             */
+            grams?: number | null;
+            /**
+             * Format: uuid
+             * @description The spool that ran out. Left out, the one the filament was taken
+             *     from; needed for a filament that waits for its spool.
+             */
+            ran_out_spool_id?: string | null;
+            /**
+             * @description For a filament that waits for its spool: remember its slicer preset
+             *     as the filament of the spool that ran out. Defaults to true.
+             */
+            remember?: boolean | null;
+        };
         /** @description `POST /api/spools/batch`: one change to several spools. */
         SpoolBatch: components["schemas"]["BatchChange"] & {
             ids: string[];
@@ -19026,6 +19093,58 @@ export interface operations {
         };
     };
     prints_remove_slot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                slot: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Print"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    prints_split: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                slot: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SplitSlot"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Print"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    prints_unsplit: {
         parameters: {
             query?: never;
             header?: never;
