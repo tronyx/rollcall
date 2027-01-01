@@ -14,6 +14,7 @@ const script = readFileSync('static/rollcall-print.py', 'utf8');
 it('puts the address and the token in the settings file, not in the line', () => {
 	render(SlicerScriptHelp);
 	expect(screen.getByText(/Rollcall Connector on your network/)).toBeTruthy();
+	expect(screen.getByText('--connector', { selector: 'code' })).toBeTruthy();
 	const link = screen.getByText('rollcall-print.json', { selector: 'a' });
 	expect(link.getAttribute('download')).toBe('rollcall-print.json');
 	const href = link.getAttribute('href') ?? '';
