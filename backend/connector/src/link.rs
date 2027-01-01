@@ -14,6 +14,7 @@
 use crate::list::{self, Gate};
 use crate::pair;
 use crate::relay::{self, Controls};
+use crate::slices::Slices;
 use crate::state::{Store, is_key};
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{Sink, SinkExt, Stream, StreamExt};
@@ -58,6 +59,8 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 const UPGRADE_TIMEOUT: Duration = Duration::from_secs(15);
 /// How long a close waits for Rollcall to take it.
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
+/// How long the tunnel waits for the slices kept here to go first.
+const SLICES_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// What the connector's page says while the connector waits to connect again.
 pub mod reason {
@@ -357,7 +360,21 @@ pub async fn run(
     status: watch::Sender<LinkStatus>,
     shutdown: CancellationToken,
 ) {
-    hold(store, transport, status, shutdown, Reach::default()).await;
+    hold(store, transport, status, shutdown, Reach::default(), None).await;
+}
+
+/// [`run`] for a connector that takes slices: those waiting go to Rollcall
+/// before each tunnel opens, so that they are there before the prints the
+/// printers report through it.
+pub async fn run_with_slices(
+    store: Arc<Store>,
+    transport: Arc<dyn Transport>,
+    status: watch::Sender<LinkStatus>,
+    shutdown: CancellationToken,
+    slices: Arc<Slices>,
+) {
+    let reach = Reach::default();
+    hold(store, transport, status, shutdown, reach, Some(slices)).await;
 }
 
 /// Tests only: [`run`] for a connector whose printers are pretend ones on
@@ -369,7 +386,8 @@ pub async fn run_with_loopback_for_tests(
     status: watch::Sender<LinkStatus>,
     shutdown: CancellationToken,
 ) {
-    hold(store, transport, status, shutdown, Reach { loopback: true }).await;
+    let reach = Reach { loopback: true };
+    hold(store, transport, status, shutdown, reach, None).await;
 }
 
 async fn hold(
@@ -378,6 +396,7 @@ async fn hold(
     status: watch::Sender<LinkStatus>,
     shutdown: CancellationToken,
     reach: Reach,
+    slices: Option<Arc<Slices>>,
 ) {
     let mut changes = store.changes();
     let mut backoff = Backoff::new();
@@ -411,6 +430,12 @@ async fn hold(
             }
         };
         status.send_replace(LinkStatus::Connecting);
+        if let Some(slices) = &slices {
+            tokio::select! {
+                () = shutdown.cancelled() => return,
+                _ = tokio::time::timeout(SLICES_TIMEOUT, slices.flush()) => {}
+            }
+        }
         tried = Some(Instant::now());
         let end = session(
             &store,
