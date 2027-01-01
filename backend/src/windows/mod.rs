@@ -18,6 +18,8 @@ const NAME: &str = "Rollcall";
 const USAGE: &str = "Use one of:
   rollcall service install [--phone]    install the service, or update it
   rollcall service phone on|off         let other devices at home open Rollcall, or not
+  rollcall service start|stop|restart   start or stop it
+  rollcall service setup-code           show the code that the first account needs
   rollcall service prepare-update       stop the service and make a backup
   rollcall service remove [--forget]    remove the service, and with --forget its data
   rollcall service cli COMMAND          reset-password USERNAME, backup or restore FILE
@@ -38,6 +40,10 @@ fn administrate(args: &[&str]) -> anyhow::Result<()> {
         ["install", "--phone"] => setup::install(true),
         ["phone", "on"] => setup::phone(true),
         ["phone", "off"] => setup::phone(false),
+        ["start"] => setup::turn(false, true),
+        ["stop"] => setup::turn(true, false),
+        ["restart"] => setup::turn(true, true),
+        ["setup-code"] => setup::setup_code().map(|code| println!("{code}")),
         ["prepare-update"] => setup::prepare_update(),
         ["remove"] => setup::remove(false),
         ["remove", "--forget"] => setup::remove(true),

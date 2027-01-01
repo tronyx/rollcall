@@ -139,11 +139,25 @@ try {
     Assert ($port.Protocol -eq 'TCP' -and $port.LocalPort -eq '8081') 'the web page''s port is open'
     Assert ((Get-NetFirewallRule -DisplayName $printerRule | Get-NetFirewallPortFilter).Protocol -eq 'UDP') 'printers are heard'
 
+    Write-Host '--- Its other commands'
+    $said = Invoke-Service setup-code
+    Assert ($said.Code -eq 0 -and $said.Said -match (Get-Content $code -Raw).Trim()) 'an administrator can see the setup code'
+    Assert-Service stop
+    Assert ((Get-State) -eq 'Stopped') 'it is stopped'
+    Assert-Service start
+    Wait-Until { Test-Health } 'and started'
+    $before = Get-Program
+    Assert-Service restart
+    Wait-Until { (Get-Program) -notin 0, $before -and (Test-Health) } 'and restarted'
+
     Write-Host '--- The first account'
     $body = @{ username = 'tester'; password = $password; setup_code = (Get-Content $code -Raw).Trim() } | ConvertTo-Json
     $made = Invoke-WebRequest "$(Get-Url)/api/auth/register" -Method Post -ContentType application/json -Body $body -SessionVariable session
     Assert ($made.StatusCode -eq 201) 'its setup code makes an account'
     Assert (-not (Test-Path $code)) 'and is gone then'
+    $phone = (Invoke-WebRequest "$(Get-Url)/api/phone" -WebSession $session).Content | ConvertFrom-Json
+    Assert ($phone.network -and $phone.addresses.Count -ge 1 -and $phone.addresses[0] -match '^http://\d+\.\d+\.\d+\.\d+:8081/$') "it knows its address ($($phone.addresses))"
+    Assert ((Invoke-WebRequest "$(Get-Url)/api/about" -WebSession $session).Content -match '"install":"windows"') 'and that it is installed on Windows'
 
     Write-Host '--- A crash'
     $before = Get-Program

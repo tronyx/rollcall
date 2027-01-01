@@ -2454,6 +2454,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "if-addrs",
  "image",
  "lettre",
  "md-5",
@@ -2575,6 +2576,18 @@ dependencies = [
  "tracing",
  "tray-icon",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "rollcall-windows-tray"
+version = "0.10.0"
+dependencies = [
+ "rollcall-windows-app",
+ "serde",
+ "serde_json",
+ "windows-service",
+ "windows-sys 0.61.2",
+ "winresource",
 ]
 
 [[package]]

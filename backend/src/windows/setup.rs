@@ -135,6 +135,35 @@ pub fn phone(on: bool) -> Result<()> {
     })
 }
 
+/// `start`, `stop` and `restart`.
+pub fn turn(off: bool, on: bool) -> Result<()> {
+    let service = open(&manager()?)?.context(NOT_INSTALLED)?;
+    if off {
+        stop(&service)?;
+    }
+    if !on {
+        return Ok(());
+    }
+    let (data, file) = trusted()?;
+    let (bind, base) = settings::listens(&settings::read(&file)?)?;
+    start(&service)?;
+    wait_until_it_answers(&service, &data, bind, &base)
+}
+
+/// `setup-code`: the code that creating the first account asks for.
+pub fn setup_code() -> Result<String> {
+    // Says who may do this, where the file would only say no.
+    manager()?;
+    let (data, _) = trusted()?;
+    match std::fs::read_to_string(data.join(settings::SETUP_CODE_FILE)) {
+        Ok(code) => Ok(code.trim().to_string()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            bail!("There is no setup code: Rollcall has an account already, or hasn't started yet.")
+        }
+        Err(e) => Err(e).context("The setup code can't be read"),
+    }
+}
+
 /// `prepare-update`: stops the service, so that its files can be replaced,
 /// and makes a backup. When that fails, the version that is there runs again.
 pub fn prepare_update() -> Result<()> {

@@ -54,11 +54,12 @@ rollcall/
 │   ├── ISSUE_TEMPLATE/          # bug report and feature request forms
 │   └── CONTRIBUTING.md, SECURITY.md, SPONSORS.md, CODE_OF_CONDUCT.md, FUNDING.yml, dependabot.yml
 ├── backend/
-│   ├── Cargo.toml               # Rollcall's crate, and the workspace of all five: Rollcall (.), link, connector, connector-tray and windows-app
+│   ├── Cargo.toml               # Rollcall's crate, and the workspace of all six: Rollcall (.), link, connector, connector-tray, windows-app and windows-tray
 │   ├── link/                    # rollcall-link: what Rollcall and the Rollcall Connector share: the tunnel's protocol, finding printers, TLS to a printer, the setup and pairing codes
 │   ├── connector/               # rollcall-connector: the Rollcall Connector, which holds a tunnel to Rollcall and connects only to the printers on its list; its page's server in src/web/
 │   ├── connector-tray/          # rollcall-connector-tray: the Rollcall Connector as an app for Windows, with an icon near the clock and the page built in
 │   ├── windows-app/             # rollcall-windows-app: what the programs for Windows share: the icon, one running app at a time, starting at sign-in
+│   ├── windows-tray/            # rollcall-windows-tray: Rollcall's icon near the clock on Windows
 │   ├── migrations/
 │   │   ├── postgres/            # numbered migrations, applied in order
 │   │   ├── sqlite/              # the same changes for SQLite

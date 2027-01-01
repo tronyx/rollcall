@@ -13,7 +13,7 @@ publish = false
 # This folder is the workspace's root: the crates beside Rollcall share its
 # Cargo.lock, its build folder and the profiles at the end of this file.
 [workspace]
-members = [".", "link", "connector", "connector-tray", "windows-app"]
+members = [".", "link", "connector", "connector-tray", "windows-app", "windows-tray"]
 resolver = "3"
 
 [dependencies]
@@ -91,6 +91,10 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 # (see `src/openapi.rs`): a route and its description are registered together.
 utoipa = { version = "6", features = ["axum_extras", "chrono", "uuid", "decimal_float"] }
 utoipa-axum = "0.3"
+
+# This PC's addresses on its network; already in the tree through
+# `rollcall-link`.
+if-addrs = "0.15"
 
 # Plumbing
 thiserror = "2"

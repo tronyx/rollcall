@@ -3,11 +3,13 @@
 	import { api } from '#lib/api/client.ts';
 	import type { UpdateStatus } from '#lib/api/types.ts';
 	import { dayOf } from '#lib/util/format.ts';
+	import { howToUpdate } from '#lib/util/howInstalled.ts';
 	import { onMount } from 'svelte';
 
 	// Dismissing hides this newer build; the next one shows again.
 	const KEY = 'rollcall.update-dismissed';
 	let status = $state<UpdateStatus | null>(null);
+	let install = $state<string | undefined>();
 	let dismissed = $state<string | null>(null);
 
 	onMount(() => {
@@ -18,7 +20,14 @@
 		}
 		api
 			.updateStatus()
-			.then((s) => (status = s))
+			.then(async (s) => {
+				if (s.newer || s.release_newer)
+					install = await api.about().then(
+						(a) => a.details?.install,
+						() => undefined
+					);
+				status = s;
+			})
 			.catch(() => {});
 	});
 
@@ -68,7 +77,7 @@
 		<p class="min-w-0 flex-1">
 			<span class="font-semibold">{newer.what}</span>{newer.detail}{newer.day
 				? ` (${dayOf(newer.day)})`
-				: ''}. Pull the new image or download, then restart.
+				: ''}. {howToUpdate(install)}
 		</p>
 		<a
 			href={newer.url}

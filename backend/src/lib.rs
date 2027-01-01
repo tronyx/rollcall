@@ -26,6 +26,7 @@ pub mod models;
 pub mod net;
 pub mod notify;
 pub mod openapi;
+pub mod phone;
 pub mod ratelimit;
 pub mod repo;
 pub mod routes;

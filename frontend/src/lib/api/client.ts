@@ -25,6 +25,7 @@ import type {
 	UpdateExchangeRates,
 	UpdateStatus,
 	About,
+	Phone,
 	ServerTime,
 	BackupCheck,
 	BackupFile,
@@ -622,6 +623,8 @@ export const api = {
 	updateStatus: () => request<UpdateStatus>('GET', '/update'),
 	checkForUpdates: () => request<UpdateStatus>('POST', '/update/check'),
 	about: () => request<About>('GET', '/about'),
+	/** Only from a Rollcall installed on Windows; 404 elsewhere. */
+	phone: () => request<Phone>('GET', '/phone'),
 	/**
 	 * The server's clock, for countdowns; see `state/serverClock.ts`. Given up
 	 * on before it would show as slow on the page.

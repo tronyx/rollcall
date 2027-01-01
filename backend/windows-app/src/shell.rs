@@ -11,7 +11,8 @@ use windows_sys::Win32::UI::Shell::{
     SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW, ShellExecuteW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    MB_ICONERROR, MB_OK, MB_SETFOREGROUND, MessageBoxW, SW_HIDE, SW_SHOWNORMAL,
+    IDYES, MB_ICONERROR, MB_ICONINFORMATION, MB_ICONQUESTION, MB_OK, MB_SETFOREGROUND, MB_YESNO,
+    MESSAGEBOX_RESULT, MESSAGEBOX_STYLE, MessageBoxW, SW_SHOWNORMAL,
 };
 
 /// Opens a file or a web address with whatever the user opens it with.
@@ -34,8 +35,23 @@ pub fn open(what: &str) -> bool {
     done as usize > 32
 }
 
-/// Says `text` in a window of the app's, and waits until it is closed.
+/// Says that something went wrong in a window of the app's, and waits until
+/// it is closed.
 pub fn message(app: &App, text: &str) {
+    window(app, text, MB_OK | MB_ICONERROR);
+}
+
+/// The same for something that didn't go wrong.
+pub fn tell(app: &App, text: &str) {
+    window(app, text, MB_OK | MB_ICONINFORMATION);
+}
+
+/// Asks a question. True for Yes.
+pub fn ask(app: &App, text: &str) -> bool {
+    window(app, text, MB_YESNO | MB_ICONQUESTION) == IDYES
+}
+
+fn window(app: &App, text: &str, kind: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
     let (text, title) = (wide(text), wide(app.name));
     // SAFETY: both texts end in a zero.
     unsafe {
@@ -43,9 +59,9 @@ pub fn message(app: &App, text: &str) {
             std::ptr::null_mut(),
             text.as_ptr(),
             title.as_ptr(),
-            MB_OK | MB_ICONERROR | MB_SETFOREGROUND,
+            kind | MB_SETFOREGROUND,
         )
-    };
+    }
 }
 
 /// Runs `exe` as an administrator, which Windows asks the user about, waits
@@ -68,8 +84,8 @@ pub fn run_elevated(exe: &Path, args: &[&str]) -> io::Result<u32> {
     info.lpVerb = verb.as_ptr();
     info.lpFile = file.as_ptr();
     info.lpParameters = args.as_ptr();
-    // No console window.
-    info.nShow = SW_HIDE;
+    // It may have something to say.
+    info.nShow = SW_SHOWNORMAL;
     // SAFETY: the texts end in a zero and live until the call is over.
     if unsafe { ShellExecuteExW(&mut info) } == 0 {
         return Err(io::Error::last_os_error());
@@ -96,7 +112,7 @@ pub fn said_no(error: &io::Error) -> bool {
 /// One text of `args`, which the program that is started reads as the same
 /// arguments again (the rules of `CommandLineToArgvW`, which Rust's own
 /// `std::env::args` follows).
-fn command_line(args: &[&str]) -> String {
+pub(crate) fn command_line(args: &[&str]) -> String {
     let mut line = String::new();
     for arg in args {
         if !line.is_empty() {
