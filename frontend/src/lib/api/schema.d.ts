@@ -629,9 +629,29 @@ export interface paths {
         put?: never;
         /**
          * Trade a pairing code for a Rollcall Connector's key
-         * @description Called by the Rollcall Connector program, not by a person: it needs no sign-in, only the pairing code an admin was shown when adding the Rollcall Connector. The answer has the Rollcall Connector's key, this once; Rollcall keeps only its SHA-256. The key is good for the Rollcall Connector's own connection to Rollcall and for nothing else: it is no API token, and every other address answers it `401`. A code works once. A wrong code, a used one and one that has run out get the same `401`. After 5 of those in 10 minutes an address must wait, whatever code it sends then.
+         * @description Called by the Rollcall Connector program, not by a person: it needs no sign-in, only the pairing code an admin was shown when adding the Rollcall Connector. The answer has the Rollcall Connector's key, this once; Rollcall keeps only its SHA-256. The key is good for the Rollcall Connector's own connection to Rollcall, for sending slices once an admin has chosen an account for them, and for nothing else: it is no API token, and every other address answers it `401`. A code works once. A wrong code, a used one and one that has run out get the same `401`. After 5 of those in 10 minutes an address must wait, whatever code it sends then.
          */
         post: operations["rollcall_connectors_pair"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/connector/slice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pass on a slice from the slicer script
+         * @description Called by the Rollcall Connector program, not by a person, with its key as `Authorization: Bearer rch_...`. The slice waits on the Prints page of the account an admin chose for the Rollcall Connector (`slices_owner_id`), as one from the slicer script does, and takes no filament by itself. A slice sent again with the same `id` within 48 hours is logged once, and one is passed over when a newer slice of the same name waits.
+         */
+        post: operations["rollcall_connectors_slice"];
         delete?: never;
         options?: never;
         head?: never;
@@ -699,7 +719,10 @@ export interface paths {
         delete: operations["rollcall_connectors_remove"];
         options?: never;
         head?: never;
-        /** Rename a Rollcall Connector */
+        /**
+         * Rename a Rollcall Connector, or choose whose slices it sends
+         * @description What is left out stays. With a `slices_owner_id`, the slices the slicer script hands to this Rollcall Connector wait on that account's Prints page; with `null`, as it starts, Rollcall takes none from it.
+         */
         patch: operations["rollcall_connectors_rename"];
         trace?: never;
     };
@@ -5573,10 +5596,36 @@ export interface components {
              */
             protocol: number | null;
             /**
+             * Format: uuid
+             * @description The account the slices it sends are logged under, which an admin
+             *     chooses. None: it may send none. Only an admin sees another account
+             *     here.
+             */
+            slices_owner_id: string | null;
+            /**
              * @description The Rollcall Connector's own version, as it said the last time it
              *     connected.
              */
             version: string | null;
+        };
+        /** @description A slice the slicer script handed to a Rollcall Connector. */
+        ConnectorSlice: {
+            /** @description The G-code's comment lines that say what the print uses: at most 64 KB. */
+            gcode: string;
+            /**
+             * Format: uuid
+             * @description Made by the script, and the same each time this slice is sent: one
+             *     Rollcall has already is logged once.
+             */
+            id: string;
+            /** @description The file name the slicer saves; the extension is dropped. */
+            name: string;
+            /**
+             * Format: date-time
+             * @description When it was sliced. Counted as now when it's in the future, and as 24
+             *     hours ago when it's longer ago.
+             */
+            sliced_at: string;
         };
         /** @description `POST /api/account/tokens`. */
         CreateApiToken: {
@@ -9985,10 +10034,6 @@ export interface components {
              */
             disabled: string[];
         };
-        /** @description A Rollcall Connector's new name. */
-        RenameConnector: {
-            name: string;
-        };
         /** @description A filament to buy again. */
         Reorder: {
             color_hex: string | null;
@@ -11556,6 +11601,16 @@ export interface components {
              * @description Left out, it stays; null takes the limit away.
              */
             storage_quota_mb?: number | null;
+        };
+        /** @description What to change about a Rollcall Connector. What is left out stays. */
+        UpdateConnector: {
+            name?: string | null;
+            /**
+             * Format: uuid
+             * @description The account to log the slices it sends under, or `null` to take none
+             *     from it. Not a view-only account.
+             */
+            slices_owner_id?: string | null;
         };
         /** @description A change to Settings › Exchange rates. */
         UpdateExchangeRates: {
@@ -13128,6 +13183,81 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    rollcall_connectors_slice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectorSlice"];
+            };
+        };
+        responses: {
+            /** @description Rollcall had it, or a newer slice of the same name waits. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It waits to be printed. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It can't be read, or uses no filament. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No key, or not the key of a paired Rollcall Connector. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description `slices_off`: no account is chosen for this Rollcall Connector, or one that may not use Rollcall Connectors. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description More than 64 KB of G-code lines. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description More than 60 slices a minute or 1,000 a day, or too many wrong keys from this address. `Retry-After` says how long to wait. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     rollcall_connectors_tunnel: {
         parameters: {
             query?: never;
@@ -13281,7 +13411,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["RenameConnector"];
+                "application/json": components["schemas"]["UpdateConnector"];
             };
         };
         responses: {
@@ -13294,7 +13424,7 @@ export interface operations {
                     "application/json": components["schemas"]["Connector"];
                 };
             };
-            /** @description No name, or one of more than 200 characters. */
+            /** @description No name, one of more than 200 characters, or an account that doesn't exist or is view-only. */
             400: {
                 headers: {
                     [name: string]: unknown;

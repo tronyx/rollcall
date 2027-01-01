@@ -8,6 +8,7 @@ use crate::{
     gcode::SlicedPrint,
     models::{Print, PrintOutcome, PrintSlotStatus},
 };
+use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -31,6 +32,46 @@ pub async fn create(
     sliced: &SlicedPrint,
     printed: bool,
 ) -> AppResult<(Print, bool)> {
+    create_at(pool, me, name, sliced, printed, now()).await
+}
+
+/// Records a slice that a connector kept for a while: it waits, as one from
+/// [`create`] does, from when it was sliced. None when the same model was
+/// sliced again since and that slice waits: this one is out of date, as it
+/// would be had they come in order.
+pub async fn create_late(
+    pool: &Db,
+    me: Uuid,
+    name: &str,
+    sliced: &SlicedPrint,
+    at: DateTime<Utc>,
+) -> AppResult<Option<Print>> {
+    let since: Vec<String> = pool
+        .column(
+            q("SELECT name FROM prints \
+               WHERE owner_id = $1 AND awaiting_print AND created_at > $2")
+            .bind(me)
+            .bind(at),
+        )
+        .await?;
+    if since
+        .iter()
+        .any(|n| n.to_lowercase() == name.to_lowercase())
+    {
+        return Ok(None);
+    }
+    let (print, _) = create_at(pool, me, name, sliced, false, at).await?;
+    Ok(Some(print))
+}
+
+async fn create_at(
+    pool: &Db,
+    me: Uuid,
+    name: &str,
+    sliced: &SlicedPrint,
+    printed: bool,
+    at: DateTime<Utc>,
+) -> AppResult<(Print, bool)> {
     drop_old_slices(pool, me).await?;
     let fingerprint = fingerprint(name, sliced);
     let created = insert(
@@ -46,6 +87,7 @@ pub async fn create(
         !printed,
         None,
         &RanOuts::new(),
+        at,
     )
     .await?;
     if created.1 && !printed {
@@ -774,6 +816,8 @@ pub(super) async fn insert(
     ran_s: Option<i64>,
     // The filaments a spool ran out on partway.
     ran_out: &RanOuts,
+    // When it was sliced or printed: now, but for a slice that came late.
+    at: DateTime<Utc>,
 ) -> AppResult<(Print, bool)> {
     if sliced.slots.is_empty() {
         return Err(AppError::BadRequest(
@@ -785,7 +829,6 @@ pub(super) async fn insert(
     // the same moment (a slicer script run twice, a retry) would otherwise
     // find no earlier copy both times, and be logged twice.
     crate::repo::settings::lock_account(&mut tx, me).await?;
-    let at = now();
     let existing: Option<Uuid> = tx
         .scalar_opt(
             q(format!(
@@ -918,6 +961,7 @@ pub async fn again(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Print> {
         false,
         None,
         &RanOuts::new(),
+        now(),
     )
     .await?;
     pool.run(

@@ -170,6 +170,13 @@ pub async fn password_hash(pool: &Db, id: Uuid) -> AppResult<String> {
         .ok_or(AppError::NotFound("user"))
 }
 
+/// The account with this id, if there still is one.
+pub async fn find(pool: &Db, id: Uuid) -> AppResult<Option<User>> {
+    Ok(pool
+        .opt(q(format!("SELECT {USER_COLUMNS} FROM users WHERE id = $1")).bind(id))
+        .await?)
+}
+
 pub async fn find_by_username(pool: &Db, username: &str) -> AppResult<Option<User>> {
     Ok(pool
         .opt(

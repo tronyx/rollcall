@@ -331,6 +331,11 @@ async fn connectors_are_backed_up_without_codes() {
     connectors::seen(&pool, connector, "linux-arm64", "0.1.0", 1, now())
         .await
         .unwrap();
+    let tester = rollcall::repo::accounts::find_by_username(&pool, "tester").await;
+    let owner = tester.unwrap().unwrap().id;
+    connectors::set_slices_owner(&pool, connector, Some(owner))
+        .await
+        .unwrap();
     let waiting = pending(&pool, "Garage", "7KQ2-MX9P-4TRD").await;
     let printer = bambu_printer(&app, "X1C").await;
     pool.run(
@@ -349,6 +354,9 @@ async fn connectors_are_backed_up_without_codes() {
     // else, its printer was moved off it, and another was added. (One
     // removed since doesn't come back: see `tunnel.rs`.)
     connectors::rename(&pool, connector, "Barn").await.unwrap();
+    connectors::set_slices_owner(&pool, connector, None)
+        .await
+        .unwrap();
     connectors::seen(&pool, connector, "linux-x86_64", "0.2.0", 2, now())
         .await
         .unwrap();
@@ -379,6 +387,7 @@ async fn connectors_are_backed_up_without_codes() {
     assert_eq!((h.id, h.name.as_str()), (connector, "Workshop"));
     assert_eq!(h.platform.as_deref(), Some("linux-arm64"));
     assert_eq!(h.protocol, Some(1));
+    assert_eq!(h.slices_owner_id, Some(owner));
     assert!(h.paired);
     let c = connections::get(&pool, printer).await.unwrap().unwrap();
     assert_eq!(c.connector_id, Some(connector));

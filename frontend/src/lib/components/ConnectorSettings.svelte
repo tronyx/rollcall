@@ -5,7 +5,7 @@
 	import { autofocus } from '#lib/actions/focus.ts';
 	import { copyText } from '#lib/util/clipboard.ts';
 	import { api, ApiError, BASE_PATH } from '#lib/api/client.ts';
-	import type { Connector, PairingCode } from '#lib/api/types.ts';
+	import type { Connector, PairingCode, User } from '#lib/api/types.ts';
 	import { dateTime } from '#lib/util/format.ts';
 	import { codeClock, connectorAddress, onlyThisComputer } from '#lib/util/connectors.ts';
 	import { onLiveChange } from '#lib/state/live.ts';
@@ -25,6 +25,8 @@
 	const admin = $derived(session.user?.is_admin ?? false);
 
 	let connectors = $state<Connector[]>([]);
+	/** The accounts slices can be logged under, for an admin; you first. */
+	let accounts = $state<User[]>([]);
 	/** `ok` once the list is here; `hidden` when this account may not use connectors. */
 	let shown = $state<'loading' | 'ok' | 'hidden' | 'failed'>('loading');
 	let name = $state('');
@@ -66,8 +68,21 @@
 	/** Said once to a screen reader, which isn't told each second. */
 	const soon = $derived(!!created && synced && left > 0 && left <= 60);
 
+	/** The accounts to choose from. Without them the card works, but for that choice. */
+	async function loadAccounts() {
+		const users = await api.users().catch(() => null);
+		if (!users) return;
+		const me = session.user?.id;
+		accounts = users
+			// One chosen before it was made view-only still shows as chosen.
+			.filter((u) => u.role !== 'viewer' || connectors.some((h) => h.slices_owner_id === u.id))
+			.sort((a, b) => Number(b.id === me) - Number(a.id === me));
+	}
+
 	async function load() {
 		connectors = await api.connectors();
+		// Not waited for: the list is complete without it.
+		if (admin && connectors.length) void loadAccounts();
 		if (!created) return;
 		const mine = connectors.find((h) => h.id === created?.id);
 		if (mine?.paired) {
@@ -205,6 +220,21 @@
 			stopRename(id);
 		} catch (err) {
 			error = message(err, 'Could not rename the Rollcall Connector.');
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function setSlicesOwner(h: Connector, select: HTMLSelectElement) {
+		const owner = select.value || null;
+		busy = true;
+		error = null;
+		try {
+			const saved = await api.setSlicesOwner(h.id, owner);
+			connectors = connectors.map((x) => (x.id === h.id ? saved : x));
+		} catch (err) {
+			select.value = h.slices_owner_id ?? '';
+			error = message(err, 'Could not change whose slices it sends.');
 		} finally {
 			busy = false;
 		}
@@ -413,6 +443,32 @@
 								</div>
 							{/if}
 						</div>
+						{#if admin && h.paired && accounts.length}
+							<div class="mt-2 flex flex-wrap items-center gap-2">
+								<span class="flex items-center gap-1">
+									<label for="{uid}-slices-{h.id}" class="text-xs">Log its slices under</label>
+									<Help id="connectors.slices" label="Log its slices under" />
+								</span>
+								<select
+									id="{uid}-slices-{h.id}"
+									class="field"
+									value={h.slices_owner_id ?? ''}
+									disabled={busy}
+									onchange={(e) => setSlicesOwner(h, e.currentTarget)}
+								>
+									<option value="">Nobody</option>
+									{#each accounts as u (u.id)}
+										<option value={u.id}>
+											{u.username}{u.id === session.user?.id
+												? ' (you)'
+												: u.role === 'viewer'
+													? ' (view only)'
+													: ''}
+										</option>
+									{/each}
+								</select>
+							</div>
+						{/if}
 						{#if admin && renaming === h.id}
 							<form onsubmit={(e) => rename(e, h.id)} class="mt-2 flex flex-wrap gap-2">
 								<input

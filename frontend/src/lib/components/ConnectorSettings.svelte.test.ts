@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Connector } from '#lib/api/types.ts';
+import type { Connector, User } from '#lib/api/types.ts';
 import { makeUser } from '#lib/testing/fixtures.ts';
 import { fakeServer, refusal, type Asked } from '#lib/testing/server.ts';
 import { resetServerClock } from '#lib/state/serverClock.ts';
@@ -40,6 +40,7 @@ const connector = (over: Partial<Connector> = {}): Connector => ({
 	platform: 'linux-x86_64',
 	version: '0.1.0',
 	protocol: 1,
+	slices_owner_id: null,
 	last_seen_at: '2026-12-20T10:00:00Z',
 	created_at: '2026-12-01T10:00:00Z',
 	...over
@@ -52,7 +53,12 @@ const connector = (over: Partial<Connector> = {}): Connector => ({
  */
 function server(
 	start: Connector[] = [connector()],
-	{ disabled = [] as string[], ahead = 0, refuse = (() => null) as (a: Asked) => unknown } = {}
+	{
+		disabled = [] as string[],
+		ahead = 0,
+		refuse = (() => null) as (a: Asked) => unknown,
+		users = [] as User[]
+	} = {}
 ) {
 	let list = [...start];
 	const asked = fakeServer((a: Asked) => {
@@ -60,6 +66,7 @@ function server(
 		if (no) return no;
 		if (a.path === '/time') return { now: new Date(Date.now() + ahead).toISOString() };
 		if (a.path === '/connectors' && a.method === 'GET') return list;
+		if (a.path === '/users') return users;
 		if (a.path === '/connectors' && a.method === 'POST') {
 			const { name } = a.body as { name: string };
 			list = [
@@ -82,8 +89,8 @@ function server(
 		}
 		const id = a.path.replace('/connectors/', '');
 		if (a.method === 'PATCH') {
-			const { name } = a.body as { name: string };
-			list = list.map((h) => (h.id === id ? { ...h, name } : h));
+			const change = a.body as Partial<Connector>;
+			list = list.map((h) => (h.id === id ? { ...h, ...change } : h));
 			return list.find((h) => h.id === id);
 		}
 		if (a.method === 'DELETE') {
@@ -380,6 +387,72 @@ describe('Settings › Apps and printers: Rollcall Connectors', () => {
 		expect(screen.getByText(/ran out/).closest('[role="status"]')).toBeTruthy();
 		expect(screen.queryByText('The pairing code runs out in 1 minute.')).toBeNull();
 		await waitFor(() => expect(screen.queryByText('Workshop')).toBeNull());
+	});
+
+	describe('whose slices it sends', () => {
+		const me = makeUser('admin');
+		const mel = { ...makeUser('member'), id: 'u-mel', username: 'mel' };
+		const vic = { ...makeUser('viewer'), id: 'u-vic', username: 'vic' };
+		const choice = async () =>
+			(await screen.findByLabelText('Log its slices under')) as HTMLSelectElement;
+		const offered = (s: HTMLSelectElement) => [...s.options].map((o) => o.text.trim());
+
+		it('is nobody at first, and an admin chooses, their own account first', async () => {
+			const { asked } = server([connector()], { users: [mel, vic, me] });
+			render(ConnectorSettings);
+			const select = await choice();
+			expect(select.value).toBe('');
+			expect(offered(select)).toEqual(['Nobody', `${me.username} (you)`, 'mel']);
+
+			await fireEvent.change(select, { target: { value: 'u-mel' } });
+			await waitFor(() => expect(select.disabled).toBe(false));
+			expect(select.value).toBe('u-mel');
+			await fireEvent.change(select, { target: { value: '' } });
+			await waitFor(() => expect(asked.filter((a) => a.method === 'PATCH')).toHaveLength(2));
+			expect(asked.filter((a) => a.method === 'PATCH').map((a) => a.body)).toEqual([
+				{ slices_owner_id: 'u-mel' },
+				{ slices_owner_id: null }
+			]);
+		});
+
+		it('goes back to what it was when that is refused', async () => {
+			server([connector({ slices_owner_id: 'u-mel' })], {
+				users: [me, mel],
+				refuse: (a) =>
+					a.method === 'PATCH' ? refusal(400, 'bad_request', 'No such account.') : null
+			});
+			render(ConnectorSettings);
+			const select = await choice();
+			expect(select.value).toBe('u-mel');
+			await fireEvent.change(select, { target: { value: me.id } });
+			expect(await screen.findByText('No such account.')).toBeTruthy();
+			expect(select.value).toBe('u-mel');
+		});
+
+		it('still shows an account that is view-only now', async () => {
+			server([connector({ slices_owner_id: 'u-vic' })], { users: [me, mel, vic] });
+			render(ConnectorSettings);
+			const select = await choice();
+			expect(select.value).toBe('u-vic');
+			expect(offered(select)).toContain('vic (view only)');
+		});
+
+		it('is no choice for a member, or before the Rollcall Connector is paired', async () => {
+			session.user = makeUser('member');
+			const { asked } = server([connector()], { users: [me] });
+			const { unmount } = render(ConnectorSettings);
+			await screen.findByText('Garage');
+			expect(screen.queryByLabelText('Log its slices under')).toBeNull();
+			expect(asked.some((a) => a.path === '/users')).toBe(false);
+			unmount();
+
+			session.user = me;
+			server([connector({ paired: false })], { users: [me] });
+			render(ConnectorSettings);
+			await screen.findByText('Garage');
+			await settle();
+			expect(screen.queryByLabelText('Log its slices under')).toBeNull();
+		});
 	});
 
 	it('renames a Rollcall Connector', async () => {
