@@ -35,6 +35,34 @@ describe('the Find it and slicer dropdowns', () => {
 		outside.remove();
 	});
 
+	it("Find it: asks once for the maker's page, and lists it", async () => {
+		const url = 'https://acme.test/products/pla?variant=1';
+		const asked = fakeServer(() => ({ page: { url, this_color: true } }));
+		render(FindItMenu, { what: { terms: 'Acme PLA Red' }, filamentId: 'f1' });
+		expect(asked).toEqual([]);
+		const button = screen.getByRole('button', { name: 'Find it' });
+		await fireEvent.pointerEnter(button);
+		await fireEvent.focus(button);
+		await fireEvent.click(button);
+		const link = await screen.findByRole('link', { name: /Maker's page/ });
+		expect(link.getAttribute('href')).toBe(url);
+		expect(link.textContent).toContain('this color');
+		expect(asked.map((a) => a.path)).toEqual(['/filaments/f1/maker-page']);
+	});
+
+	it("Find it: works without the maker's page, and asks again next time", async () => {
+		const asked = fakeServer(() => refusal(500, 'internal', 'No'));
+		render(FindItMenu, { what: { terms: 'Acme PLA Red' }, filamentId: 'f1' });
+		const button = screen.getByRole('button', { name: 'Find it' });
+		await fireEvent.click(button);
+		expect(screen.getByRole('link', { name: /Amazon/ })).toBeTruthy();
+		await waitFor(() => expect(asked.length).toBe(1));
+		await new Promise((done) => setTimeout(done));
+		await fireEvent.click(button);
+		await waitFor(() => expect(asked.length).toBe(2));
+		expect(screen.queryByRole('link', { name: /Maker's page/ })).toBeNull();
+	});
+
 	it('Slicer: Escape from a slicer closes the list and focuses the arrow', async () => {
 		const file = { id: 'f1', url: '/api/model-files/f1' } as unknown as ModelFile;
 		render(SlicerMenu, { file, onerror: () => {} });

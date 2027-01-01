@@ -4,6 +4,18 @@
 
 Rollcall is one container (the API server with the web interface built in) plus a database: PostgreSQL, SQLite, or MySQL/MariaDB. SQLite is a single file in a volume, so it needs no second container. PostgreSQL is the one the examples use and the one Rollcall was first built on; all three run the same tests.
 
+## 🧭 Which one do I need?
+
+Most people need only Rollcall.
+
+| Where Rollcall runs | What to install |
+| --- | --- |
+| On the same network as your printers | **Rollcall.** It connects to your printers itself. |
+| Somewhere else, such as a rented server | **Rollcall** there, and the [Rollcall Connector](connector.md) on a computer at home, so Rollcall can reach your printers. |
+| Anywhere, and you don't connect any printers | **Rollcall.** |
+
+The Rollcall Connector doesn't include Rollcall and does nothing without one. Both come as a Docker image and as an installer for Windows.
+
 ## 📋 Requirements
 
 - To run it: Docker with Docker Compose, or, without Docker, a [Windows PC](windows.md) (64-bit Windows 10 or 11), or [Linux (x86_64 or aarch64) or FreeBSD](native-install.md).

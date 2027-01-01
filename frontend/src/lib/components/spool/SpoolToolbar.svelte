@@ -53,6 +53,7 @@
 					vendor: spool.vendor,
 					sourceUrl: filament?.source_url
 				}}
+				filamentId={spool.filament_id}
 			/>
 			<NfcWriteButton
 				spoolId={spool.id}

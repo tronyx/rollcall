@@ -45,6 +45,7 @@ export type FilamentSpecs = S['FilamentSpecs'];
 export type FilamentLook = Pick<S['NewFilament'], 'color_hexes' | 'multi_color' | 'finish'>;
 export type NewFilament = S['NewFilament'];
 export type Filament = S['Filament'];
+export type MakerPage = S['MakerPage'];
 export type UpdateFilament = S['NewFilament'];
 export type UpdateSpool = S['UpdateSpool'];
 export type CreateSpool = S['CreateSpool'];
