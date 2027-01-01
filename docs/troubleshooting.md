@@ -92,12 +92,12 @@ When the slicer runs post-processing scripts depends on the slicer and the print
 To see what the script says, export a G-code file and run the script's line on it yourself. In PowerShell, put `&` in front of the line, since it starts with a quoted path:
 
 ```powershell
-& "C:\Path\To\python.exe" "C:\Path\To\rollcall-print.py" --url http://rollcall.local:8080 --token rc_... "C:\Path\To\print.gcode"
+& "C:\Path\To\python.exe" "C:\Path\To\rollcall-print.py" "C:\Path\To\print.gcode"
 ```
 
 ## 🧾 The slicer script says HTTP 401
 
-The script needs an API token. Create one under **Settings › Your account** and add `--token` with it to the script's line in the slicer, or set `ROLLCALL_TOKEN`.
+The script needs an API token. Create one under **Settings › Your account** and put it in `rollcall-print.json`, next to the script.
 
 ## 🔌 A Bambu Lab printer won't connect
 

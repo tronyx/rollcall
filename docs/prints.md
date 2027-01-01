@@ -306,18 +306,20 @@ Things to know:
 
 ### Set up the slicer script once
 
-1. On the **Prints** page, open **Log prints from your slicer with a script** and download `rollcall-print.py`. It needs Python 3 and nothing else.
-2. Create an [API token](accounts.md#-api-tokens) under **Settings › Your account**, and copy it. Leave it on **Read and write**: the script adds prints, so a read-only token is refused.
-3. In the slicer's process settings, under **Others › Post-processing Scripts**, add the line the page shows, with the script's path and your token. For example:
+1. On the **Prints** page, open **Log prints from your slicer with a script**. Download `rollcall-print.py` and `rollcall-print.json` into the same folder. The script needs Python 3 and nothing else. The second file is its settings, with your Rollcall's address.
+2. Create an [API token](accounts.md#-api-tokens) under **Settings › Your account**, and copy it. Leave it on **Read and write**: the script adds prints, so a read-only token is refused. Open `rollcall-print.json` in a text editor and put the token in place of `PASTE-YOUR-TOKEN-HERE`.
+3. In the slicer's process settings, under **Others › Post-processing Scripts**, add the line the page shows, with the real paths. For example:
 
    ```text
-   "/usr/bin/python3" "/home/me/rollcall-print.py" --url http://rollcall.local:8080 --token rc_...
+   "/usr/bin/python3" "/home/me/rollcall-print.py"
    ```
 
-   On Windows, use the full path to `python.exe`. Save the process preset so every print uses it. Instead of `--token`, you can set the `ROLLCALL_TOKEN` environment variable.
+   On Windows, use the full path to `python.exe`. Save the process preset so every print uses it.
 4. Tell Rollcall which filament each slicer preset is. Either [export the preset](filament-care.md#-export-to-your-slicer) from Rollcall and use it in the slicer, or pick the spool on the **Prints** page the first time a preset shows up in a color. Rollcall remembers it after that, as [below](#-how-rollcall-picks-the-spool).
 
-The script sends only the slicer's comment lines, a few kilobytes, and never changes the G-code. If Rollcall can't be reached, the script says so and lets the slicer finish the export.
+The script sends only the lines Rollcall reads (the grams, the print time and the presets' names), and never changes the G-code. If Rollcall can't be reached, the script says so and lets the slicer finish the export.
+
+**Don't put the token in the slicer's line.** Slicers save that line in every G-code and project file (3MF), so anyone you share one with can read it. If your line has `--token`, delete that token in Rollcall, put a new one in `rollcall-print.json`, and take `--url` and `--token` out of the line. Files you already saved keep the old token, so deleting it is what makes them safe. `--url`, `--token` and the `ROLLCALL_TOKEN` environment variable still work, and win over the file.
 
 ### 🎯 How Rollcall picks the spool
 
