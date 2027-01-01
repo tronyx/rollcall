@@ -2,7 +2,7 @@ use crate::slices::Slices;
 use crate::slices::tests::paired;
 use crate::state::tests::Dir;
 use crate::web::Api;
-use crate::web::slices::{MAX_COMPUTERS, MAX_GCODE, Taking};
+use crate::web::slices::{MAX_BODY, MAX_COMPUTERS, MAX_GCODE, Taking};
 use crate::web::tests::{HOME, Page, json_of, message, page_with, request, request_from, send};
 use axum::body::Body;
 use axum::extract::ConnectInfo;
@@ -240,4 +240,32 @@ async fn without_slices_there_is_no_such_address() {
     assert_eq!(send(&page.app, asked).await.status(), StatusCode::NOT_FOUND);
     let state = json_of(send(&page.app, request("GET", "/api/state", None, Some(&cookie))).await);
     assert_eq!(state.await["slices"], Value::Null);
+}
+
+#[tokio::test]
+async fn an_app_on_this_computer_answers_in_a_line() {
+    let dir = Dir::new();
+    let store = paired(&dir, "http://127.0.0.1:1");
+    let slices = Slices::plain_for_tests(store.clone()).unwrap();
+    let taking = Taking::local(store.clone(), slices.clone());
+    let answer = |body: &str| -> Value {
+        let line = taking.answer(body.as_bytes());
+        assert!(line.ends_with('\n') && line.lines().count() == 1, "{line}");
+        serde_json::from_str(&line).unwrap()
+    };
+    let good = slice("Dragon.gcode").to_string();
+    assert_eq!(answer(&good), json!({ "status": 202 }));
+    assert_eq!(slices.status().waiting, 1);
+    assert_eq!(taking.state()["local"], json!(true));
+    assert_eq!(answer("{}")["status"], json!(400));
+    assert_eq!(answer(&" ".repeat(MAX_BODY + 1))["status"], json!(413));
+    store.set_key(None).unwrap();
+    let refused = answer(&good);
+    assert_eq!(refused["status"], json!(409));
+    assert!(
+        refused["message"]
+            .as_str()
+            .unwrap()
+            .contains("isn't paired")
+    );
 }

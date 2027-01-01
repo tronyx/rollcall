@@ -13,6 +13,7 @@ afterEach(() => {
 
 const pc = { id: 'c1', name: 'Workshop PC', added: '2027-01-01T10:00:00Z' };
 const state = (over: Partial<State> = {}): State => ({
+	local: false,
 	computers: [],
 	waiting: 0,
 	why: null,
@@ -81,6 +82,20 @@ describe('Slices', () => {
 		expect(writes(asked)).toEqual([]);
 		await fireEvent.click(screen.getByRole('button', { name: 'Yes, remove' }));
 		await waitFor(() => expect(writes(asked)).toEqual(['DELETE /api/computers/c1']));
+	});
+
+	it('shows the line to copy in an app on this computer, and no computers', async () => {
+		const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error());
+		vi.stubGlobal('navigator', { clipboard: { writeText } });
+		render(Slices, { slices: state({ local: true }), onchange: vi.fn() });
+		expect(screen.queryByRole('button', { name: 'Add a computer' })).toBeNull();
+		const line = String.raw`"C:\Path\To\python.exe" "C:\Path\To\rollcall-print.py" --connector`;
+		expect(screen.getByText(line)).toBeTruthy();
+		await fireEvent.click(screen.getByRole('button', { name: 'Copy the line' }));
+		expect(await screen.findByText('Copied.')).toBeTruthy();
+		expect(writeText).toHaveBeenCalledWith(line);
+		await fireEvent.click(screen.getByRole('button', { name: 'Copy the line' }));
+		expect(await screen.findByText(/couldn't be copied/)).toBeTruthy();
 	});
 
 	it('says how many wait and why, the last one sent and one that was dropped', () => {

@@ -358,7 +358,7 @@ describe('as an app on this computer', () => {
 });
 
 describe('slices', () => {
-	const slices = { computers: [], waiting: 2, why: null, last: null, dropped: null };
+	const slices = { local: false, computers: [], waiting: 2, why: null, last: null, dropped: null };
 
 	it('are shown when it takes them, and unpairing says how many go', async () => {
 		connector(signedIn, () => makeState({ slices }));

@@ -36,7 +36,9 @@ pub const MAX_COMPUTERS: usize = 32;
 /// The most of a slice's lines, as in Rollcall.
 const MAX_GCODE: usize = 64 * 1024;
 /// The largest request: those lines as JSON, and the rest.
-const MAX_BODY: usize = 2 * MAX_GCODE + 8 * 1024;
+pub const MAX_BODY: usize = 2 * MAX_GCODE + 8 * 1024;
+/// Stands for a request that was larger.
+const TOO_MUCH: &[u8] = &[0; MAX_BODY + 1];
 /// The longest file name kept, in characters.
 const MAX_FILE: usize = 200;
 /// Wrong codes an address gets in [`WRONG_WINDOW`]. Counted apart from wrong
@@ -46,18 +48,40 @@ const WRONG_WINDOW: Duration = Duration::from_secs(10 * 60);
 /// Slices a computer may send in a minute.
 const A_MINUTE: u32 = 60;
 
+/// Why a slice wasn't taken.
+enum Refused {
+    /// Too many: how long to wait.
+    Wait(Duration),
+    Because(StatusCode, &'static str, &'static str),
+    /// The log says why.
+    Failed,
+}
+
 /// What the routes here share.
 pub struct Taking {
     store: Arc<Store>,
     pub(crate) slices: Arc<Slices>,
     /// The page's certificate, for the script to know this connector by.
-    fingerprint: String,
+    /// None for an app on someone's own computer, which takes slices from
+    /// that computer only and another way.
+    fingerprint: Option<String>,
     wrong: Limiter<IpAddr>,
     minute: Limiter<Uuid>,
 }
 
 impl Taking {
+    /// For computers on the network, with a code each.
     pub fn new(store: Arc<Store>, slices: Arc<Slices>, fingerprint: String) -> Arc<Taking> {
+        Taking::with(store, slices, Some(fingerprint))
+    }
+
+    /// For the computer the connector is an app on: slices come through
+    /// [`Taking::answer`].
+    pub fn local(store: Arc<Store>, slices: Arc<Slices>) -> Arc<Taking> {
+        Taking::with(store, slices, None)
+    }
+
+    fn with(store: Arc<Store>, slices: Arc<Slices>, fingerprint: Option<String>) -> Arc<Taking> {
         Arc::new(Taking {
             store,
             slices,
@@ -82,6 +106,70 @@ impl Taking {
         computers.iter().find(|c| c.code_hash == hash).map(|c| c.id)
     }
 
+    /// Keeps the slice in `body`, from `computer`.
+    fn hand_over(&self, computer: Uuid, body: &[u8]) -> Result<(), Refused> {
+        self.minute
+            .take(computer, Instant::now())
+            .map_err(Refused::Wait)?;
+        let too_large = Refused::Because(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "too_large",
+            "That's more than a slice has.",
+        );
+        if body.len() > MAX_BODY {
+            return Err(too_large);
+        }
+        let bad = |code, message| Refused::Because(StatusCode::BAD_REQUEST, code, message);
+        let body: SliceBody =
+            serde_json::from_slice(body).map_err(|_| bad("bad_request", "That isn't a slice."))?;
+        if body.gcode.len() > MAX_GCODE {
+            return Err(too_large);
+        }
+        let name = discover::clean_to(&body.name, MAX_FILE);
+        // Rollcall does the real reading.
+        let uses = body.gcode.lines().any(|line| {
+            ["; filament used", "; total filament", "; filament:"]
+                .iter()
+                .any(|start| line.starts_with(start))
+        });
+        if name.is_empty() || !uses {
+            return Err(bad(
+                "no_filament",
+                "That file doesn't say how much filament it uses.",
+            ));
+        }
+        let slice = Slice {
+            id: body.id,
+            name,
+            sliced_at: body.sliced_at,
+            gcode: body.gcode,
+        };
+        self.slices.add(slice, computer).map_err(|e| match e {
+            AddError::NotPaired => Refused::Because(
+                StatusCode::CONFLICT,
+                "not_paired",
+                "This Rollcall Connector isn't paired with Rollcall.",
+            ),
+            AddError::NotSaved(e) => {
+                tracing::error!(error = %e, "a slice couldn't be kept");
+                Refused::Failed
+            }
+        })
+    }
+
+    /// What the script on this computer is told for `body`, the slice as
+    /// JSON: one line of JSON, with the status a web answer would have and,
+    /// for anything but 202, why.
+    pub fn answer(&self, body: &[u8]) -> String {
+        let (status, message) = match self.hand_over(Uuid::nil(), body) {
+            Ok(()) => return format!("{}\n", json!({ "status": 202 })),
+            Err(Refused::Wait(_)) => (429, "Too many slices. Try again in a minute."),
+            Err(Refused::Because(status, _, message)) => (status.as_u16(), message),
+            Err(Refused::Failed) => (500, "The Rollcall Connector's log says what went wrong."),
+        };
+        format!("{}\n", json!({ "status": status, "message": message }))
+    }
+
     /// For the page's state.
     pub(crate) fn state(&self) -> Value {
         let status = self.slices.status();
@@ -93,6 +181,7 @@ impl Taking {
             .map(|c| json!({ "id": c.id, "name": c.name, "added": super::api::rfc3339(c.added) }))
             .collect();
         json!({
+            "local": self.fingerprint.is_none(),
             "computers": computers,
             "waiting": status.waiting,
             "why": status.why,
@@ -154,56 +243,14 @@ async fn take(
             Err(wait) => too_many(wait),
         };
     };
-    if let Err(wait) = taking.minute.take(computer, now) {
-        return too_many(wait);
-    }
-    let too_large = || {
-        error(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            "too_large",
-            "That's more than a slice has.",
-        )
-    };
-    let Ok(body) = axum::body::to_bytes(req.into_body(), MAX_BODY).await else {
-        return too_large();
-    };
-    let Ok(body) = serde_json::from_slice::<SliceBody>(&body) else {
-        return error(
-            StatusCode::BAD_REQUEST,
-            "bad_request",
-            "That isn't a slice.",
-        );
-    };
-    if body.gcode.len() > MAX_GCODE {
-        return too_large();
-    }
-    let name = discover::clean_to(&body.name, MAX_FILE);
-    // Rollcall does the real reading.
-    let uses = body.gcode.lines().any(|line| {
-        ["; filament used", "; total filament", "; filament:"]
-            .iter()
-            .any(|start| line.starts_with(start))
-    });
-    if name.is_empty() || !uses {
-        return error(
-            StatusCode::BAD_REQUEST,
-            "no_filament",
-            "That file doesn't say how much filament it uses.",
-        );
-    }
-    let slice = Slice {
-        id: body.id,
-        name,
-        sliced_at: body.sliced_at,
-        gcode: body.gcode,
-    };
-    match taking.slices.add(slice, computer) {
+    // One byte more than fits tells that it doesn't.
+    let body = axum::body::to_bytes(req.into_body(), MAX_BODY).await;
+    let body = body.as_deref().unwrap_or(TOO_MUCH);
+    match taking.hand_over(computer, body) {
         Ok(()) => StatusCode::ACCEPTED.into_response(),
-        Err(e @ AddError::NotPaired) => error(StatusCode::CONFLICT, "not_paired", &e.to_string()),
-        Err(AddError::NotSaved(e)) => {
-            tracing::error!(error = %e, "a slice couldn't be kept");
-            failed()
-        }
+        Err(Refused::Wait(wait)) => too_many(wait),
+        Err(Refused::Because(status, code, message)) => error(status, code, message),
+        Err(Refused::Failed) => failed(),
     }
 }
 
