@@ -696,7 +696,10 @@ async fn several_filaments_logged_by_hand_as_one_print() {
 }
 
 /// Sends these requests at the same moment, each from its own task.
-async fn at_once(app: &Router, requests: Vec<(Method, String, Option<Value>)>) -> Vec<StatusCode> {
+pub(crate) async fn at_once(
+    app: &Router,
+    requests: Vec<(Method, String, Option<Value>)>,
+) -> Vec<StatusCode> {
     let start = Arc::new(tokio::sync::Barrier::new(requests.len()));
     let tasks: Vec<_> = requests
         .into_iter()

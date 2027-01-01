@@ -41,6 +41,8 @@ const NATURAL_NAME = /\b(?:natural|nature|neutral|uncolou?red|unpigmented)\b/i;
 export const NATURAL_COLOR = '#EDE6D6';
 /** A faint cool tint for clear filament, drawn see-through. */
 export const CLEAR_COLOR = '#BBD8EA';
+/** What a shared picture draws for a filament whose color isn't known. */
+export const NO_COLOR = '#64748B';
 
 /**
  * How see-through a translucent filament is drawn, from its TD (HueForge

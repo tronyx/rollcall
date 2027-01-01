@@ -670,10 +670,19 @@ fn url_layer(url: &Url) -> Draft {
         })
         .collect::<Vec<_>>()
         .join(" ");
+    // On a marketplace, the product's words often start with the brand.
+    let brand = url.host_str().and_then(brands::from_host).or_else(|| {
+        url.path_segments()?
+            .find_map(|segment| brands::at_start(&segment.replace(['-', '_', '+'], " ")))
+    });
     Draft {
-        brand_name: url.host_str().and_then(brands::from_host).map(String::from),
+        brand_name: brand.map(String::from),
         material_code: heuristics::detect_material(&titled).map(String::from),
         color_name: colors::find_in_title(&titled),
+        // A link writes 1.75mm as "1-75mm".
+        diameter_mm: heuristics::detect_diameter(
+            &titled.replace("1 75", "1.75").replace("2 85", "2.85"),
+        ),
         ..Default::default()
     }
 }
@@ -708,8 +717,24 @@ fn finalize(d: &mut Draft, sources: &mut BTreeMap<String, FieldSource>, material
             }
             _ => title,
         };
+        // "Filament Refill 1.75mm,1kg,Oak": the size and color have fields of
+        // their own.
+        let sizeless = heuristics::without_sizes(name);
+        let name = if sizeless == name {
+            sizeless
+        } else {
+            sizeless
+                .split(", ")
+                .filter(|part| {
+                    d.color_name
+                        .as_deref()
+                        .is_none_or(|color| !part.eq_ignore_ascii_case(color))
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
         if !name.is_empty() {
-            d.product_name = Some(name.to_string());
+            d.product_name = Some(name);
             sources.insert("product_name".into(), FieldSource::Derived);
         }
     }
@@ -756,6 +781,11 @@ fn normalize(d: &mut Draft, materials: &[String]) {
         d.material_code = crate::materials::normalize_code(&code)
             .filter(|c| materials.contains(c))
             .or_else(|| crate::materials::from_text(&code));
+    }
+    // Shops sell sizes as colors: "1000g Oak".
+    if let Some(color) = d.color_name.take() {
+        let color = heuristics::without_sizes(&color);
+        d.color_name = (!color.is_empty()).then_some(color);
     }
     if let Some(hex) = d.color_hex.take() {
         d.color_hex = crate::models::normalize_hex(&hex);
@@ -857,6 +887,46 @@ mod tests {
         assert_eq!(d.brand_name.as_deref(), Some("Bambu Lab"));
         assert_eq!(d.material_code.as_deref(), Some("PETG"));
         assert_eq!(d.color_name.as_deref(), Some("Black"));
+    }
+
+    /// A listing that names the printers it suits, with the size in its
+    /// color and title.
+    const REFILL: &str = "https://www.amazon.com/SUNLU-Filament-1-75mm-Suitable-Dimensional-dp-B0H5Q97JKG/dp/B0H5Q97JKG?th=1";
+
+    #[test]
+    fn a_blocked_marketplace_link_still_gives_its_brand_and_diameter() {
+        let d = url_layer(&Url::parse(REFILL).unwrap());
+        assert_eq!(d.brand_name.as_deref(), Some("SUNLU"));
+        assert_eq!(d.diameter_mm, Some(rust_decimal::Decimal::new(175, 2)));
+        // A brand further on is one it works with, or something else.
+        let d = url_layer(
+            &Url::parse("https://www.amazon.com/PLA-Refill-for-Bambu-Lab/dp/B000TEST").unwrap(),
+        );
+        assert_eq!(d.brand_name, None);
+    }
+
+    #[test]
+    fn sizes_are_no_part_of_a_color_or_product_name() {
+        let page = |title: &str| {
+            format!(
+                r#"<span id="productTitle">{title}</span>
+                <div id="productOverview_feature_div"><table>
+                <tr><td>Color</td><td>1000g Oak</td></tr></table></div>
+                <div id="feature-bullets"><ul><li>SUNLU PETG Refill</li></ul></div>"#
+            )
+        };
+        let (d, _) = run(REFILL, &page("SUNLU Filament Refill 1.75mm,1kg,Oak"));
+        assert_eq!(d.color_name.as_deref(), Some("Oak"));
+        assert_eq!(d.product_name.as_deref(), Some("Filament Refill"));
+        assert_eq!(d.material_code.as_deref(), Some("PETG"));
+        assert_eq!(d.nominal_weight_g, Some(rust_decimal::Decimal::from(1000)));
+
+        // No brand line: the title's first brand is the maker.
+        let (d, _) = run(
+            REFILL,
+            &page("SUNLU Filament Refill 1.75mm,1kg,Oak | Suitable for Bambu Lab Filament"),
+        );
+        assert_eq!(d.brand_name.as_deref(), Some("SUNLU"));
     }
 
     /// A material and a finish, as the extractors might have left them.

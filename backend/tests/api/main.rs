@@ -63,6 +63,7 @@ mod shelf;
 mod ship_with_tracking;
 mod shop_invites;
 mod shop_members;
+mod split_slots;
 mod spool_tags;
 mod spoolman;
 mod spools;
