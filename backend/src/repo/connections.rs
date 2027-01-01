@@ -6,7 +6,7 @@ use crate::{
     models::{ConnectionKind, PrinterSlot, SaveConnection, SpoolStatus, trim_opt},
     repo::spools,
 };
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use uuid::Uuid;
 
 /// A connection as stored, secret included. Never sent to a browser.
@@ -468,6 +468,7 @@ pub async fn set_job(pool: &Db, printer_id: Uuid, key: &str, logged: bool) -> Ap
         UPDATE printer_connections
         SET job_started_at = CASE WHEN job_key = $2 THEN job_started_at ELSE $4 END,
             job_trays = CASE WHEN job_key = $2 THEN job_trays ELSE NULL END,
+            job_stops = CASE WHEN job_key = $2 THEN job_stops ELSE NULL END,
             job_key = $2, job_logged = $3
         WHERE printer_id = $1
         "#)
@@ -489,6 +490,7 @@ pub async fn start_job(pool: &Db, printer_id: Uuid, key: &str) -> AppResult<()> 
         UPDATE printer_connections
         SET job_started_at = CASE WHEN job_key = $2 AND NOT job_logged THEN job_started_at ELSE $3 END,
             job_trays = CASE WHEN job_key = $2 AND NOT job_logged THEN job_trays ELSE NULL END,
+            job_stops = CASE WHEN job_key = $2 AND NOT job_logged THEN job_stops ELSE NULL END,
             job_key = $2, job_logged = false
         WHERE printer_id = $1
         "#)
@@ -525,6 +527,59 @@ pub async fn job_trays(pool: &Db, printer_id: Uuid, key: &str) -> AppResult<Opti
         )
         .await?
         .flatten())
+}
+
+/// Keeps where the printer's job paused or changed trays (JSON), over what
+/// was kept before. Only for the job it is on, while that isn't logged.
+pub async fn set_job_stops(pool: &Db, printer_id: Uuid, key: &str, stops: &str) -> AppResult<()> {
+    pool.run(
+        q("UPDATE printer_connections SET job_stops = $3 \
+           WHERE printer_id = $1 AND job_key = $2 AND NOT job_logged")
+        .bind(printer_id)
+        .bind(key)
+        .bind(stops),
+    )
+    .await?;
+    Ok(())
+}
+
+/// Where the printer's job paused or changed trays, if that was kept and
+/// the job isn't logged yet.
+pub async fn job_stops(pool: &Db, printer_id: Uuid, key: &str) -> AppResult<Option<String>> {
+    Ok(pool
+        .scalar_opt(
+            q("SELECT job_stops FROM printer_connections \
+               WHERE printer_id = $1 AND job_key = $2 AND NOT job_logged")
+            .bind(printer_id)
+            .bind(key),
+        )
+        .await?
+        .flatten())
+}
+
+/// Those of `spools` that are still there and that the account can change.
+pub async fn editable_spools(
+    pool: &Db,
+    me: Uuid,
+    spools: impl IntoIterator<Item = Uuid>,
+) -> AppResult<HashSet<Uuid>> {
+    let mut out = HashSet::new();
+    for id in spools {
+        let ok: bool = pool
+            .scalar(
+                q(format!(
+                    "SELECT EXISTS (SELECT 1 FROM spools s WHERE s.id = $1 AND {})",
+                    super::spool_editable("s.owner_id", "s.location_id", "$2")
+                ))
+                .bind(id)
+                .bind(me),
+            )
+            .await?;
+        if ok {
+            out.insert(id);
+        }
+    }
+    Ok(out)
 }
 
 /// How long the printer's current job has run, when Rollcall saw it start.
@@ -672,7 +727,7 @@ async fn place(
     if !(0..=255).contains(&slot) {
         return Err(AppError::BadRequest("no such slot".into()));
     }
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_write().await?;
     let was: Option<Uuid> = tx
         .scalar_opt(
             q("SELECT spool_id FROM printer_slots WHERE printer_id = $1 AND slot = $2")
