@@ -4,6 +4,34 @@ The notable changes to Rollcall, newest first.
 
 Rollcall uses [semantic versioning](https://semver.org). Each release is a merge of `develop` into `main`, with its own [GitHub release](https://github.com/tronyx/rollcall/releases) and Docker image tag (such as `:0.1.0`). Versions before 1.0 are betas: things can still change between them. Changes waiting on `develop` are in [changelog.d/](changelog.d/), one file each, until the next release lists them here.
 
+## 0.11.0 (beta), 2027-01-01
+
+### Added
+
+- **Rollcall for Windows**: Rollcall can run as a Windows service, which starts with the PC and keeps running while nobody is signed in. `rollcall service install` sets it up, and the installer does that for you.
+- **Settings file**: `ROLLCALL_SETTINGS` names a file with Rollcall's settings, in place of a `.env` in the folder Rollcall is started from.
+- **The Rollcall icon for Windows**: an icon near the clock says whether Rollcall is running, opens it, starts, stops and restarts it, and shows the setup code until there is an account.
+- **Settings › Use on your phone**, in a Rollcall installed on Windows: the address to open on your phone, with a QR code. `GET /api/phone` answers with it for admins.
+- **An installer for Rollcall on Windows**, `RollcallSetup-x86_64.exe`: it installs Rollcall as a service with an icon near the clock, opens it to the phones on your home network if you want that, and shows the setup code for the first account. Running a newer one makes a backup and updates. It isn't signed, so Windows warns you when you open it.
+- **A guide to [Rollcall on Windows](docs/windows.md)**: installing it, opening it on your phone, updates, backups, a forgotten password and uninstalling. The settings `ROLLCALL_SETTINGS`, `SETUP_CODE_PATH`, `STATUS_PATH` and `ROLLCALL_INSTALL` are in [Configuration](docs/configuration.md).
+- **Prints page**: when a spool runs out partway and another finishes the print, **Ran out partway** splits the filament between the two. Enter the percent where it stopped, or the grams, and each spool gives its own part. The spool that ran out is marked empty, and what Rollcall still had on it isn't counted as used by the print. **Undo split** puts both spools back.
+- **Prints page**: a connected Bambu Lab printer now shows when a spool ran out partway. The print waits with the split filled in, as in **Ran out at 82%, about 40.61 g**. Rollcall offers it when the printer said the filament ran out, when you changed the spool in the slot during a pause or after it, or when the AMS moved on to another slot by itself in a print of one filament. **Check and split** lets you correct it first; **It didn't run out** goes back to taking the filament from one spool. Nothing is taken until you confirm.
+- **Slicer profiles**: the spool page makes a ready-made profile of any filament for Bambu Studio or OrcaSlicer, for your printer and nozzle size, without tuning it first. It uses your tuned settings where you have them, then the brand's own preset where OrcaSlicer or Bambu Studio has one for the filament, as they do for eSUN PLA+ and PolyLite PETG, then the filament's own values, then the slicer's generic preset, and shows where each one is from. Exported tuned settings use the brand's values too. Bambu Studio also offers it for an AMS slot. People you share a spool with can download it too. Every color of a filament shares one profile, and a print is taken from the spool in its own color: download it once on a spool of each color, or pick the spool on the Prints page the first time. `PUT /api/slicer-profiles` takes a `color_hex` for this.
+
+### Changed
+
+- **Spools**: the button that adds more of a filament you bought as a refill says **Add refill(s)** instead of **Refill**, which sounded like topping up the spool. It does the same as **Add spool(s)**.
+- **Rollcall Connector for Windows**: part of its code moved to where other Rollcall programs for Windows can use it. The app works as before.
+- **Tuned settings**: exporting for a Bambu Lab printer makes a complete profile for that printer and nozzle size, so Bambu Studio also offers it when you pick a filament for an AMS slot. Before, it built on a preset in your slicer and didn't show there.
+
+### Fixed
+
+- **Rollcall Connector for Windows**: removing the pairing, or uninstalling with its settings, no longer leaves the key in Windows Credential Manager when another program saves something there at the same moment. A new key is checked the same way.
+- **Link parser**: when Amazon or another marketplace blocks the page, the brand and diameter are now read from the link itself. A title that names two brands ("SUNLU ... suitable for Bambu Lab") gives the first one, and a color such as "1000g Oak" becomes "Oak". Weights and diameters are also left out of the product name.
+- **Tuned settings**: exporting to Bambu Studio suggests the generic preset for your nozzle size. Before, a preset for an X2D or H2C with a 0.4 mm nozzle, or any Bambu Lab printer with a 0.2 mm nozzle, was based on one for other sizes. Rollcall also suggests a preset for ABS, ASA, nylon, HIPS and PVA on the P3C, H2S and H3C, for HIPS on the P1 series and X1E, and for PETG-CF on the P1S and X1E.
+- **Stats page**: the **Share your stock** picture shows every kind of color you have. With a large stock it stopped partway around the color wheel, without the greens, blues, blacks and greys. Each color is there once, and when there isn't room for all of them, it says how many more there are.
+- **Printers page**: on SQLite, picking the spool in a slot could fail with a server error when the printer reported something at the same moment.
+
 ## 0.10.0 (beta), 2026-12-31
 
 ### Added
