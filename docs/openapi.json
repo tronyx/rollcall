@@ -10970,6 +10970,14 @@
             "format": "int32",
             "type": "integer"
           },
+          "split_from": {
+            "description": "For the part of a filament that a second spool gave after the first\nran out partway: the slot it was split from. Its grams and that\nslot's add up to what the filament used. The parts of one filament\nare listed together, in the order they were printed.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "spool": {
             "oneOf": [
               {
@@ -11023,6 +11031,7 @@
           "profile_filament_id",
           "profile_name",
           "slot",
+          "split_from",
           "spool",
           "spool_id",
           "status",
@@ -14148,6 +14157,56 @@
           "llm"
         ],
         "type": "string"
+      },
+      "SplitSlot": {
+        "description": "`POST /api/prints/{id}/slots/{slot}/split`: a spool ran out partway and\nanother finished the print. What the filament took is given back, then\neach spool gives its own part.",
+        "properties": {
+          "emptied": {
+            "description": "Whether the spool that ran out is empty now: what Rollcall still had\non it goes, as a correction and not as filament the print used. Of an\nentry of several spools, only the one in use. Defaults to true.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "finished_grams": {
+            "description": "The grams the spool that finished it gave: more than 0 and less than\nthe filament's grams. The one that ran out gave the rest.",
+            "format": "double",
+            "type": "number"
+          },
+          "finished_spool_id": {
+            "description": "The spool that finished the print.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "grams": {
+            "description": "The grams the filament used in all, for one that doesn't have them\nyet.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "ran_out_spool_id": {
+            "description": "The spool that ran out. Left out, the one the filament was taken\nfrom; needed for a filament that waits for its spool.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "remember": {
+            "description": "For a filament that waits for its spool: remember its slicer preset\nas the filament of the spool that ran out. Defaults to true.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "finished_spool_id",
+          "finished_grams"
+        ],
+        "type": "object"
       },
       "SpoolBatch": {
         "allOf": [
@@ -31160,6 +31219,126 @@
           }
         ],
         "summary": "Choose the spool for one of a print's filaments, and log it",
+        "tags": [
+          "Prints"
+        ]
+      }
+    },
+    "/api/prints/{id}/slots/{slot}/split": {
+      "delete": {
+        "operationId": "prints_unsplit",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "slot",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Print"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Undo a split: both spools and the filament are as they were",
+        "tags": [
+          "Prints"
+        ]
+      },
+      "post": {
+        "operationId": "prints_split",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "slot",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SplitSlot"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Print"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Split a filament between the spool that ran out and the one that finished the print",
         "tags": [
           "Prints"
         ]

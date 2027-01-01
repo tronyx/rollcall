@@ -1,12 +1,12 @@
 //! Prints from the slicer: uploads, slices that wait until they are printed,
 //! and logging a print again.
 
-use super::{PRINTED_AT, Taking, get, log_slot, match_spool, price_power};
+use super::{PRINTED_AT, Taking, get, log_slot, match_spool, price_power, split};
 use crate::{
     db::{Db, OptDec, Tx, new_id, now, q},
     error::{AppError, AppResult},
     gcode::SlicedPrint,
-    models::{Print, PrintOutcome, PrintSlot, PrintSlotStatus},
+    models::{Print, PrintOutcome, PrintSlotStatus},
 };
 use rust_decimal::Decimal;
 use std::collections::HashMap;
@@ -837,15 +837,14 @@ pub(super) async fn insert(
 
 /// Logs a print again: the same filament from the same spools, for a part
 /// printed over and over. Filaments that were skipped stay out; one whose
-/// spool wasn't picked waits for one again. It keeps the project and
+/// spool wasn't picked waits for one again, and one split because a spool
+/// ran out is whole again, from the spool that finished it. It keeps the project and
 /// printer, and counts as a success.
 pub async fn again(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Print> {
     let old = get(pool, me, id).await?;
-    let slots: Vec<&PrintSlot> = old
-        .slots
-        .iter()
-        .filter(|s| s.status != PrintSlotStatus::Skipped && s.grams.is_some())
-        .collect();
+    let slots = split::whole(&old.slots, |s| {
+        s.status != PrintSlotStatus::Skipped && s.grams.is_some()
+    });
     let sliced = SlicedPrint {
         slicer: old.slicer.clone(),
         printer: old.printer_preset.clone(),
