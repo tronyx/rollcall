@@ -10,12 +10,14 @@ pub mod auth;
 pub mod cert;
 pub mod local;
 mod server;
+pub mod slices;
 pub mod static_files;
 
 pub use api::Api;
 pub use auth::Auth;
 pub use local::Local;
 pub use server::{listen, listen_local, serve, serve_local};
+pub use slices::Taking;
 
 use axum::{
     Json, Router,
@@ -36,14 +38,20 @@ pub const DRAIN: Duration = Duration::from_secs(5);
 const MAX_BODY: usize = 64 * 1024;
 
 /// The page: its API behind [`auth::guard`], and the built page from `ui`
-/// for every other path.
+/// for every other path. Slices come in beside that, with a code of their
+/// own ([`slices`]).
 pub fn app(auth: Auth, api: Api, ui: &Path) -> Router {
+    let taking = api.taking();
+    let computers = taking.clone().map(slices::page_routes).unwrap_or_default();
+    let open = taking.map(slices::open_routes).unwrap_or_default();
     let api = auth::routes()
         .merge(api::routes().with_state(api))
+        .merge(computers.with_state(()))
         .route("/api/{*rest}", any(no_such_route))
         .layer(axum::extract::DefaultBodyLimit::max(MAX_BODY))
         .layer(middleware::from_fn_with_state(auth.clone(), auth::guard))
-        .with_state(auth);
+        .with_state(auth)
+        .merge(open);
     api.fallback_service(static_files::router(ui))
         .layer(middleware::map_response(security_headers))
 }
@@ -104,11 +112,12 @@ pub(crate) fn error(status: StatusCode, code: &str, message: &str) -> Response {
 
 /// The page's TLS, from the certificate in `dir` (made on the first
 /// start). Its fingerprint is logged every time, so the customer can tell
-/// the certificate their browser warns about is this connector's.
-pub fn tls(dir: &Path) -> Result<Arc<ServerConfig>, cert::CertError> {
+/// the certificate their browser warns about is this connector's. It is
+/// given too, for the settings files made on the page.
+pub fn tls(dir: &Path) -> Result<(Arc<ServerConfig>, String), cert::CertError> {
     let (config, fingerprint) = cert::load_or_make(dir)?;
     tracing::info!("certificate fingerprint {fingerprint}");
-    Ok(config)
+    Ok((config, fingerprint))
 }
 
 /// Standard base64, with padding.

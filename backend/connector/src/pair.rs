@@ -187,7 +187,7 @@ pub async fn pair_plain(address: &Url, code: &str) -> Result<Paired, PairError> 
     send(&client, address, code).await
 }
 
-fn builder() -> reqwest::ClientBuilder {
+pub(crate) fn builder() -> reqwest::ClientBuilder {
     reqwest::Client::builder()
         .timeout(TIMEOUT)
         // The code goes to the address the customer typed and nowhere
@@ -256,7 +256,7 @@ async fn send(client: &reqwest::Client, address: &Url, code: &str) -> Result<Pai
 }
 
 /// Whether the request failed because of the server's certificate.
-fn distrusted(error: &reqwest::Error) -> bool {
+pub(crate) fn distrusted(error: &reqwest::Error) -> bool {
     let mut source = std::error::Error::source(error);
     while let Some(error) = source {
         if crate::trust::is_distrust(error) {

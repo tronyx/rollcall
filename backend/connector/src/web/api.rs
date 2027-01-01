@@ -9,6 +9,7 @@
 
 use super::auth::{Body, failed};
 use super::error;
+use super::slices::Taking;
 use crate::link::LinkStatus;
 use crate::list::{Entry, ListError, Via};
 use crate::pair::{self, PairError, Paired};
@@ -74,6 +75,8 @@ struct Inner {
     scanning: Mutex<()>,
     pairer: Pairer,
     scanner: Scanner,
+    /// Taking slices, for a connector that does.
+    taking: Option<Arc<Taking>>,
 }
 
 impl Api {
@@ -103,7 +106,22 @@ impl Api {
             scanning: Mutex::new(()),
             pairer,
             scanner,
+            taking: None,
         }))
+    }
+
+    /// With slices taken from the slicer script. Called before the API is
+    /// shared with anything.
+    pub fn taking_slices(self, taking: Arc<Taking>) -> Api {
+        let inner = Arc::into_inner(self.0).expect("not shared yet");
+        Api(Arc::new(Inner {
+            taking: Some(taking),
+            ..inner
+        }))
+    }
+
+    pub(super) fn taking(&self) -> Option<Arc<Taking>> {
+        self.0.taking.clone()
     }
 }
 
@@ -121,7 +139,7 @@ pub fn routes() -> Router<Api> {
 }
 
 /// A time as the API writes it: RFC 3339, in UTC, to the second.
-fn rfc3339(at: impl Into<DateTime<Utc>>) -> String {
+pub(super) fn rfc3339(at: impl Into<DateTime<Utc>>) -> String {
     at.into().to_rfc3339_opts(SecondsFormat::Secs, true)
 }
 
@@ -189,6 +207,8 @@ async fn state(State(api): State<Api>) -> Json<Value> {
         "suggestions": suggestions,
         "trust": state.trust_pem.is_some(),
         "version": crate::VERSION,
+        // None for a connector that takes no slices.
+        "slices": api.0.taking.as_ref().map(|t| t.state()),
     }))
 }
 
@@ -283,12 +303,17 @@ fn pair_error(why: &PairError) -> Response {
 }
 
 /// Forgets the key: the tunnel closes. The list, the address and the
-/// certificate are kept for the next pairing.
+/// certificate are kept for the next pairing; slices still waiting go, as
+/// they were for the Rollcall it forgets.
 async fn unpair(State(api): State<Api>) -> Response {
     let _pairing = api.0.pairing.lock().await;
     if let Err(e) = api.0.store.set_key(None) {
         tracing::error!(error = %e, "the key couldn't be removed");
         return failed();
+    }
+    // After the key: none is taken without one.
+    if let Some(taking) = &api.0.taking {
+        taking.slices.clear();
     }
     tracing::info!("unpaired from Rollcall");
     StatusCode::NO_CONTENT.into_response()

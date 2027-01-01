@@ -7,6 +7,7 @@
 	import Printers from '#lib/components/Printers.svelte';
 	import Settings from '#lib/components/Settings.svelte';
 	import Setup from '#lib/components/Setup.svelte';
+	import Slices from '#lib/components/Slices.svelte';
 	import Status from '#lib/components/Status.svelte';
 
 	/** How often the page asks for the state while it can be seen. */
@@ -234,6 +235,11 @@
 									<p>
 										Unpair this Rollcall Connector? It stops connecting to Rollcall and forgets its
 										key. Its list of printers is kept. Remove it in Rollcall too.
+										{#if connector.slices?.waiting}
+											{connector.slices.waiting === 1
+												? 'The slice that is still waiting is dropped.'
+												: `The ${connector.slices.waiting} slices that are still waiting are dropped.`}
+										{/if}
 									</p>
 									{#if unpairError}<Message kind="error">{unpairError}</Message>{/if}
 									<div class="flex flex-wrap gap-2">
@@ -270,6 +276,10 @@
 					{local}
 					onchange={refresh}
 				/>
+
+				{#if connector.slices && paired}
+					<Slices slices={connector.slices} onchange={refresh} />
+				{/if}
 
 				<Settings name={connector.name} password={!local} onchange={refresh} />
 

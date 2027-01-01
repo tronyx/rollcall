@@ -90,6 +90,7 @@ impl Connector {
             status_in,
             shutdown.clone(),
             Reach { loopback },
+            None,
         ));
         Connector {
             _dir: dir,
@@ -1379,4 +1380,31 @@ mod transports {
         let https = Url::parse("https://rollcall.example.com").unwrap();
         assert!(PlainTransport.connect(&https).await.is_err());
     }
+}
+
+#[tokio::test]
+async fn slices_that_wait_go_before_the_tunnel_opens() {
+    use crate::slices::{Slices, tests as slicing};
+
+    let (dir, rollcall) = (Dir::new(), slicing::Rollcall::start().await);
+    let store = slicing::paired(&dir, &rollcall.address);
+    let slices = Slices::plain_for_tests(store.clone()).unwrap();
+    let pc = uuid::Uuid::new_v4();
+    slices.add(slicing::slice("Dragon.gcode"), pc).unwrap();
+    let (calls_in, mut calls) = mpsc::unbounded_channel();
+    let shutdown = CancellationToken::new();
+    let task = tokio::spawn(hold(
+        store,
+        Arc::new(Pipes(calls_in)),
+        watch::channel(LinkStatus::Unpaired).0,
+        shutdown.clone(),
+        Reach::default(),
+        Some(slices.clone()),
+    ));
+    let call = calls.recv().await.unwrap();
+    assert_eq!(rollcall.got.lock().unwrap().len(), 1);
+    assert_eq!(slices.status().waiting, 0);
+    drop(call);
+    shutdown.cancel();
+    task.await.unwrap();
 }

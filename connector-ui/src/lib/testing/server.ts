@@ -78,6 +78,7 @@ export function makeState(over: Partial<ConnectorState> = {}): ConnectorState {
 		suggestions: [],
 		trust: false,
 		version: '0.9.3',
+		slices: null,
 		...over
 	};
 }
