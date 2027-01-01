@@ -4,7 +4,7 @@
 //! then reads the grams per filament from the print's 3MF, which it fetches
 //! from the printer over FTPS (port 990).
 
-use super::{Live, Tray, dial::Dial, ftps::Ftps, mqtt, threemf, tls};
+use super::{Live, Tray, dial::Dial, ftps::Ftps, mqtt, ran_out, threemf, tls};
 use crate::{
     gcode::SlicedPrint,
     models::{AmsUnit, Fault, Heater, Telemetry},
@@ -89,6 +89,11 @@ pub struct Tracker {
     hms: Vec<(i64, i64)>,
     /// Temperatures and progress, merged from the reports.
     telemetry: Telemetry,
+    /// The printer gave a percent for the current print.
+    percent_known: bool,
+    /// Where the current print paused or changed trays, to tell at its end
+    /// whether a spool ran out.
+    pub(super) watch: ran_out::Watch,
 }
 
 /// How much of each tray's spool was left, and what the spool weighs, when
@@ -376,6 +381,7 @@ impl Tracker {
         }
         if let Some(n) = p.get("mc_percent").and_then(int) {
             self.percent = n.clamp(0, 100) as u8;
+            self.percent_known = true;
         }
         if let Some(s) = p.get("subtask_name").and_then(text) {
             self.name = Some(s);
@@ -649,6 +655,8 @@ impl Tracker {
                 if p.get("mc_percent").is_none() {
                     self.percent = 0;
                 }
+                self.percent_known = p.get("mc_percent").and_then(int).is_some();
+                self.watch.start();
                 // Nor are its skipped objects. A print found already running
                 // (after a restart) keeps what it skipped; one just starting
                 // has skipped nothing, whatever list is left from the last.
@@ -668,6 +676,13 @@ impl Tracker {
                 self.trays_used.insert(now);
             }
             self.best_percent = self.best_percent.max(self.percent);
+            self.watch.seen(ran_out::Seen {
+                state,
+                percent: self.percent_known.then_some(self.percent),
+                tray: self.feeding(),
+                error: p.get("print_error").and_then(int),
+                start: self.start_time.clone(),
+            });
         } else if matches!(state.as_str(), "FINISH" | "FAILED")
             && let Some(key) = key
             && (was_active || !end_checked)
@@ -690,6 +705,27 @@ impl Tracker {
             });
         }
         out
+    }
+
+    /// The tray the printer feeds from. Without an AMS that can only be the
+    /// external spool, whether or not the printer says so.
+    fn feeding(&self) -> Option<i16> {
+        self.tray_now
+            .filter(|t| *t != NO_TRAY && *t >= 0)
+            .or(match self.trays.as_slice() {
+                [only] if self.ams.is_empty() && only.slot >= 254 => Some(only.slot),
+                _ => None,
+            })
+    }
+
+    /// The print being followed.
+    pub(super) fn job(&self) -> Option<&str> {
+        self.current.as_deref()
+    }
+
+    /// Goes on with what was noted about the job before Rollcall restarted.
+    pub(super) fn restore_notes(&mut self, notes: ran_out::Notes) {
+        self.watch.restore(notes, self.start_time.as_deref());
     }
 
     /// The printer's slot that fed `slot` (the print's filament number,
@@ -726,9 +762,10 @@ impl Tracker {
     }
 
     /// Forgets the temperatures and progress, for a new connection. The
-    /// rest is kept across reconnects.
+    /// rest is kept across reconnects, with a note that reports were missed.
     pub fn forget_telemetry(&mut self) {
         self.telemetry = Telemetry::default();
+        self.watch.reconnected();
     }
 
     /// `live`, with the time it is now in epoch seconds.

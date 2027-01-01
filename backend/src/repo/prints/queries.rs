@@ -11,7 +11,7 @@ use crate::{
     repo::page::Page,
 };
 use rust_decimal::Decimal;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 pub async fn get(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Print> {
@@ -154,6 +154,9 @@ struct SlotJoin {
     #[sqlx(try_from = "OptDec")]
     estimated_grams: Option<Decimal>,
     split_from: Option<i16>,
+    ran_out_at: Option<i16>,
+    ran_out_again_at: Option<i16>,
+    ran_out_spool_id: Option<Uuid>,
     profile_filament_id: Option<Uuid>,
     label_code: Option<String>,
     spool_filament_id: Option<Uuid>,
@@ -270,7 +273,7 @@ async fn load(pool: &Db, me: Uuid, which: &Which, limit: i64) -> AppResult<Vec<P
         SELECT ps.print_id, ps.slot, ps.grams, ps.profile_name, ps.filament_type, ps.color_hex,
                ps.status, ps.spool_id, ps.weight_event_id,
                ps.printer_slot, ps.printer_slot_label, ps.estimated_grams,
-               ps.split_from,
+               ps.split_from, ps.ran_out_at, ps.ran_out_again_at, ps.ran_out_spool_id,
                COALESCE(spc.filament_id, spa.filament_id) AS profile_filament_id,
                s.label_code, s.filament_id AS spool_filament_id, s.lot_number,
                b.name AS brand_name, m.code AS material_code,
@@ -324,8 +327,18 @@ async fn load(pool: &Db, me: Uuid, which: &Which, limit: i64) -> AppResult<Vec<P
             description: l.description,
         });
     }
+    // A split filament's first part keeps where its spool ran out, for when
+    // the split is undone. Until then that is settled.
+    let split: HashSet<(Uuid, i16)> = rows
+        .iter()
+        .filter_map(|r| Some((r.print_id, r.split_from?)))
+        .collect();
     let mut slots: HashMap<Uuid, Vec<PrintSlot>> = HashMap::new();
     for r in rows {
+        let whole = !split.contains(&(r.print_id, r.slot));
+        let offered = whole && r.status == PrintSlotStatus::Pending && r.ran_out_at.is_some();
+        // Said with the offer, or on the part it is about.
+        let again = offered || (whole && r.split_from.is_some());
         // To the cent for showing; totals add the kept amounts up first.
         let cost = r.cost.map(|c| c.round_dp(2));
         let currency = r.currency.map(|c| c.trim().to_string());
@@ -383,6 +396,9 @@ async fn load(pool: &Db, me: Uuid, which: &Which, limit: i64) -> AppResult<Vec<P
             printer_slot_label: r.printer_slot_label,
             estimated_grams: r.estimated_grams,
             split_from: r.split_from,
+            ran_out_at: r.ran_out_at.filter(|_| offered),
+            ran_out_again_at: r.ran_out_again_at.filter(|_| again),
+            ran_out_spool_id: r.ran_out_spool_id.filter(|_| offered),
             profile_filament_id: r.profile_filament_id,
             spool,
             filament_id: r.used_filament_id,

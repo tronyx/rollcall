@@ -1335,6 +1335,9 @@ export const api = {
 	/** Puts a split back together; `slot` is the part with `split_from`. */
 	unsplitPrintSlot: (id: string, slot: number) =>
 		request<Print>('DELETE', `/prints/${id}/slots/${slot}/split`),
+	/** The printer showed a spool running out (`ran_out_at`), but it didn't. */
+	notRanOut: (id: string, slot: number) =>
+		request<Print>('DELETE', `/prints/${id}/slots/${slot}/ran-out`),
 	/** Adds a filament the slicer or printer didn't report, waiting for its grams. */
 	addPrintSlot: (id: string) => request<Print>('POST', `/prints/${id}/slots`),
 	/** Takes a filament that isn't logged off a print. */

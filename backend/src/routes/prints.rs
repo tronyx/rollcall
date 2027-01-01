@@ -48,7 +48,8 @@ pub fn routes() -> OpenApiRouter<AppState> {
                 .routes(routes!(again))
                 .routes(routes!(printed))
                 .routes(routes!(undo))
-                .routes(routes!(split, unsplit)),
+                .routes(routes!(split, unsplit))
+                .routes(routes!(not_ran_out)),
         ))
         .merge(area(
             "Slicer profiles",
@@ -282,6 +283,7 @@ async fn printed(
             &Default::default(),
             true,
             (&[], 100),
+            &Default::default(),
         )
         .await?,
     ))
@@ -477,6 +479,23 @@ async fn unsplit(
     Path((id, slot)): Path<(Uuid, i16)>,
 ) -> AppResult<Json<Print>> {
     Ok(Json(prints::unsplit(&s.pool, me.id, id, slot).await?))
+}
+
+/// The printer's reports showed a spool running out partway (`ran_out_at`),
+/// but it didn't. The filament goes on waiting for its spool, and nothing
+/// is taken from one.
+#[utoipa::path(
+    delete,
+    path = "/prints/{id}/slots/{slot}/ran-out",
+    summary = "Say that a filament's spool didn't run out",
+    responses((status = 200, body = Print)),
+)]
+async fn not_ran_out(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path((id, slot)): Path<(Uuid, i16)>,
+) -> AppResult<Json<Print>> {
+    Ok(Json(prints::not_ran_out(&s.pool, me.id, id, slot).await?))
 }
 
 #[derive(Deserialize, utoipa::IntoParams)]

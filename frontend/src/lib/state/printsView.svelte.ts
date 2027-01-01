@@ -236,7 +236,12 @@ export class PrintsView {
 
 	/** A print waiting to be marked printed, or for a spool to be picked. */
 	needsYou(p: Print): boolean {
-		return p.awaiting_print || waiting(p);
+		return (
+			p.awaiting_print ||
+			waiting(p) ||
+			// The second spool ran out too, and its part isn't split yet.
+			p.slots.some((s) => s.ran_out_again_at != null)
+		);
 	}
 
 	/** Whether a print's card is open: folded to one line unless it needs you. */
@@ -367,10 +372,17 @@ export class PrintsView {
 		return this.picked[slotKey(p, s)] ?? this.choicesFor(p, s)[0]?.id;
 	}
 
-	/** The pending slots that have a spool to take from. */
+	/**
+	 * The pending slots that have a spool to take from. One whose spool may
+	 * have run out partway isn't taken from one spool along with the others.
+	 */
 	ready(p: Print): PrintSlot[] {
 		return p.slots.filter(
-			(s) => s.status === 'pending' && this.gramsOf(p, s) != null && this.spoolFor(p, s)
+			(s) =>
+				s.status === 'pending' &&
+				s.ran_out_at == null &&
+				this.gramsOf(p, s) != null &&
+				this.spoolFor(p, s)
 		);
 	}
 
