@@ -4,6 +4,12 @@ The notable changes to Rollcall, newest first.
 
 Rollcall uses [semantic versioning](https://semver.org). Each release is a merge of `develop` into `main`, with its own [GitHub release](https://github.com/tronyx/rollcall/releases) and Docker image tag (such as `:0.1.0`). Versions before 1.0 are betas: things can still change between them. Changes waiting on `develop` are in [changelog.d/](changelog.d/), one file each, until the next release lists them here.
 
+## 0.12.1 (beta), 2027-01-01
+
+### Changed
+
+- **Printers page**: adding or editing a printer or a dryer opens in a pop-up, as equipment does, and the cards stay where they were. Before, the form opened in between them. It asks before closing when you have changes that aren't saved.
+
 ## 0.12.0 (beta), 2027-01-01
 
 ### Added
