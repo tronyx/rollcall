@@ -1,3 +1,5 @@
 # sqlx checksums migrations byte for byte, so every checkout keeps them as
 # they are stored (LF), on Windows too.
 backend/migrations/**/*.sql text eol=lf
+# cmd finds its labels only in files with Windows line endings.
+*.cmd text eol=crlf

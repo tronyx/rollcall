@@ -1495,6 +1495,8 @@ async fn the_key_is_not_logged_by_the_whole_server() {
         .await
         .unwrap();
     let config = rollcall::config::Config {
+        setup_code_path: None,
+        status_path: None,
         database_url: String::new(),
         database_max_connections: None,
         bind_addr: String::new(),

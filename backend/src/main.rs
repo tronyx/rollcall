@@ -1,6 +1,10 @@
 use anyhow::Context;
 use rollcall::{AppState, config::Config, db, routes, scraper::ScraperService};
-use std::{sync::Arc, time::Duration};
+use std::{path::Path, sync::Arc, time::Duration};
+use tokio_util::sync::CancellationToken;
+
+#[cfg(windows)]
+mod windows;
 
 /// How long requests still running get to finish after SIGTERM or Ctrl-C,
 /// before the server stops anyway. With `EXIT_WAIT` it stays well under the
@@ -11,22 +15,38 @@ const GRACE: Duration = Duration::from_secs(5);
 const EXIT_WAIT: Duration = Duration::from_secs(1);
 
 fn main() -> anyhow::Result<()> {
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()
-        .context("starting the async runtime")?;
-    let result = runtime.block_on(run());
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(windows)]
+    if let Some(("service", rest)) = args.split_first().map(|(a, b)| (a.as_str(), b)) {
+        return windows::command(rest);
+    }
+    let runtime = runtime()?;
+    let result = runtime.block_on(run(&args, None, CancellationToken::new(), || {}));
     // Dropping the runtime would wait for blocking jobs without limit.
     runtime.shutdown_timeout(EXIT_WAIT);
     result
 }
 
-async fn run() -> anyhow::Result<()> {
+fn runtime() -> anyhow::Result<tokio::runtime::Runtime> {
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .context("starting the async runtime")
+}
+
+/// Runs the command in `args`, or without any the server, with the settings
+/// in `settings` or else where [`rollcall::config::load_settings`] finds
+/// them. The server stops when `stop` is cancelled, as it does on a signal,
+/// and calls `listening` once it answers.
+async fn run(
+    args: &[String],
+    settings: Option<&Path>,
+    stop: CancellationToken,
+    listening: impl FnOnce(),
+) -> anyhow::Result<()> {
     // Answered before anything else, so it works without settings or a database.
-    if matches!(
-        std::env::args().nth(1).as_deref(),
-        Some("--version" | "-V" | "version")
-    ) {
+    let command = args.first().map(String::as_str);
+    if matches!(command, Some("--version" | "-V" | "version")) {
         match (rollcall::update::branch(), rollcall::update::commit()) {
             (Some(branch), Some(commit)) => println!(
                 "rollcall {} ({branch} {})",
@@ -39,20 +59,36 @@ async fn run() -> anyhow::Result<()> {
     }
     // The description of the API, for CI and the frontend's type generator:
     // made from the code alone, without settings or a database.
-    if std::env::args().nth(1).as_deref() == Some("openapi") {
+    if command == Some("openapi") {
         print!("{}", rollcall::openapi::pretty());
         return Ok(());
     }
     // For the image's HEALTHCHECK: asks the running server, without a database.
-    if std::env::args().nth(1).as_deref() == Some("health") {
-        dotenvy::dotenv().ok();
+    if command == Some("health") {
+        rollcall::config::load_settings(settings)?;
         return health().await;
     }
-    dotenvy::dotenv().ok();
+    rollcall::config::load_settings(settings)?;
     let logging = rollcall::logging::Logging::init();
     // The last lines reach the log file however Rollcall stops.
     let _flush = rollcall::logging::Flush(logging.clone());
+    let result = run_with(args, logging, stop, listening).await;
+    // A service has no console that shows it.
+    if settings.is_some()
+        && let Err(e) = &result
+    {
+        tracing::error!("Rollcall stopped: {e:#}");
+    }
+    result
+}
 
+/// The rest of [`run`], once the settings are read and the log is up.
+async fn run_with(
+    args: &[String],
+    logging: Arc<rollcall::logging::Logging>,
+    stop: CancellationToken,
+    listening: impl FnOnce(),
+) -> anyhow::Result<()> {
     let config = Config::from_env()?;
     // Before anything connects anywhere: a hosted Rollcall keeps to public
     // addresses from its first connection on.
@@ -98,7 +134,6 @@ async fn run() -> anyhow::Result<()> {
 
     // Commands: `rollcall reset-password USERNAME` for a locked-out account,
     // `rollcall backup`, and `rollcall restore FILE`.
-    let args: Vec<String> = std::env::args().skip(1).collect();
     match args
         .iter()
         .map(String::as_str)
@@ -172,9 +207,10 @@ async fn run() -> anyhow::Result<()> {
     // A new install: only someone who can read this log may create the
     // admin account, not whoever reaches the sign-in page first.
     let setup_code = if rollcall::repo::accounts::user_count(&pool).await? == 0 {
-        let code = rollcall::auth::new_setup_code();
+        let code = rollcall::auth::SetupCode::new(config.setup_code_path.as_deref());
         let line = format!(
-            "No account yet. To create the admin account, open Rollcall and enter the setup code {code}"
+            "No account yet. To create the admin account, open Rollcall and enter the setup code {}",
+            code.code()
         );
         tracing::warn!("{line}");
         // Also straight to the console, so a log level set above warnings
@@ -182,8 +218,11 @@ async fn run() -> anyhow::Result<()> {
         if !tracing::enabled!(tracing::Level::WARN) {
             eprintln!("{line}");
         }
-        Some(Arc::from(code))
+        Some(code)
     } else {
+        if let Some(file) = &config.setup_code_path {
+            rollcall::auth::SetupCode::forget(file);
+        }
         None
     };
     let state = AppState {
@@ -266,14 +305,33 @@ async fn run() -> anyhow::Result<()> {
     };
     let app = routes::router(state, &config, web);
 
-    let listener = tokio::net::TcpListener::bind(&config.bind_addr)
-        .await
-        .with_context(|| format!("binding {}", config.bind_addr))?;
+    #[cfg(not(windows))]
+    let bound = tokio::net::TcpListener::bind(&config.bind_addr).await;
+    #[cfg(windows)]
+    let bound = windows::listen::bind(&config.bind_addr).await;
+    let listener = bound.with_context(|| format!("binding {}", config.bind_addr))?;
     tracing::info!(
         "Rollcall listening on http://{}{}/",
         config.bind_addr,
         config.base_path
     );
+    if let Some(file) = &config.status_path {
+        rollcall::status_file::Status::new(listener.local_addr()?, &config.base_path)
+            .write(file)
+            .with_context(|| format!("writing STATUS_PATH {}", file.display()))?;
+    }
+    listening();
+    serve(listener, app, events, connectors, stop).await
+}
+
+/// Answers requests until a signal or `stop`, and then for [`GRACE`] at most.
+async fn serve(
+    listener: tokio::net::TcpListener,
+    app: axum::Router,
+    events: rollcall::events::Events,
+    connectors: Arc<rollcall::connectors::Tunnels>,
+    stop: CancellationToken,
+) -> anyhow::Result<()> {
     // The client's address, for the sign-in limits.
     let serve = axum::serve(
         listener,
@@ -282,7 +340,10 @@ async fn run() -> anyhow::Result<()> {
     .with_graceful_shutdown({
         let events = events.clone();
         async move {
-            shutdown_signal().await;
+            tokio::select! {
+                () = shutdown_signal() => {}
+                () = stop.cancelled() => tracing::info!("shutting down"),
+            }
             // Ends the live update streams, which would keep the server up
             // for as long as a page is open, and stops the background jobs.
             events.close();
@@ -408,7 +469,52 @@ async fn shutdown_signal() {
 
 #[cfg(test)]
 mod tests {
-    use super::restore_options;
+    use super::*;
+
+    #[tokio::test]
+    async fn it_stops_when_it_is_told_to_with_a_page_left_open() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let events = rollcall::events::Events::default();
+        // As the live updates do: an answer that goes on until the server
+        // stops.
+        let app = axum::Router::new().fallback({
+            let events = events.clone();
+            move || async move {
+                axum::body::Body::from_stream(futures_util::stream::unfold(true, move |first| {
+                    let events = events.clone();
+                    async move {
+                        if !first {
+                            events.closed().await;
+                            return None;
+                        }
+                        Some((Ok::<_, std::io::Error>("open"), false))
+                    }
+                }))
+            }
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let at = listener.local_addr().unwrap();
+        let stop = CancellationToken::new();
+        let server = tokio::spawn(serve(
+            listener,
+            app,
+            events,
+            rollcall::connectors::Tunnels::new(),
+            stop.clone(),
+        ));
+        let mut page = tokio::net::TcpStream::connect(at).await.unwrap();
+        page.write_all(b"GET /live HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+            .await
+            .unwrap();
+        let mut got = [0; 1024];
+        assert!(page.read(&mut got).await.unwrap() > 0);
+
+        stop.cancel();
+        let ended = tokio::time::timeout(GRACE, server).await;
+        ended.expect("within the grace").unwrap().unwrap();
+        let mut rest = Vec::new();
+        page.read_to_end(&mut rest).await.unwrap();
+    }
 
     #[test]
     fn restore_takes_its_password_from_a_file() {
