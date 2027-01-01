@@ -1370,6 +1370,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/filaments/{id}/maker-page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A filament's page on its maker's site */
+        get: operations["filaments_maker_page"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/filaments/{id}/prices": {
         parameters: {
             query?: never;
@@ -7336,6 +7353,15 @@ export interface components {
             /** Format: uuid */
             printer_id: string;
             printer_name: string;
+        };
+        /** @description A filament's page on its maker's own site. */
+        MakerPage: {
+            /** @description Whether the page opens on this color. If not, it's chosen there. */
+            this_color: boolean;
+            url: string;
+        };
+        MakerPageAnswer: {
+            page: components["schemas"]["MakerPage"] | null;
         };
         /** @description `PUT /api/orders/{id}/items/{item_id}/printed`. */
         MarkPrinted: {
@@ -14616,6 +14642,29 @@ export interface operations {
                 };
                 content: {
                     "application/json": string[];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    filaments_maker_page: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MakerPageAnswer"];
                 };
             };
             default: components["responses"]["Error"];
