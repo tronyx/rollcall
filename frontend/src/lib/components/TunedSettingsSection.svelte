@@ -8,6 +8,7 @@
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Filament, Printer, TunedSettings, TunedValues } from '#lib/api/types.ts';
 	import { dayOf } from '#lib/util/format.ts';
+	import { loadBrands, matchBrand, type BrandData } from '#lib/util/brand-profiles.ts';
 	import { hasTuned, nozzleLabel } from '#lib/util/care.ts';
 	import {
 		addableTargets,
@@ -200,6 +201,8 @@
 	// while it's being read, or when that failed.
 	let presetData = $state.raw<Partial<Record<Slicer, PresetData | null>>>({});
 	let reading = $state(false);
+	/** The brands' own presets. Without them, the export has what you tuned and the filament's values. */
+	let brands = $state.raw<BrandData | null>(null);
 
 	const printerOf = (row: TunedSettings) => printers.find((p) => p.id === row.printer_id) ?? null;
 
@@ -214,8 +217,18 @@
 		const machine = machineOf(row);
 		const data = presetData[slicer];
 		if (!machine || !data) return null;
-		const nozzleMm = row.nozzle_diameter_mm ?? printerOf(row)?.nozzle_diameter_mm ?? 0.4;
-		return findPreset(data, filament.material_code, machine, nozzleMm);
+		return findPreset(data, filament.material_code, machine, nozzleOf(row));
+	}
+
+	const nozzleOf = (row: TunedSettings) =>
+		row.nozzle_diameter_mm ?? printerOf(row)?.nozzle_diameter_mm ?? 0.4;
+
+	/** What the brand's own preset in the slicers has, for the values you didn't tune. */
+	function brandFor(row: TunedSettings) {
+		const variants = standaloneFor(row)?.settings.filament_extruder_variant;
+		return brands
+			? matchBrand(brands, filament, machineOf(row), nozzleOf(row), variants)?.settings
+			: undefined;
 	}
 
 	async function readPresets(s: Slicer) {
@@ -236,6 +249,15 @@
 		confirmDelete = null;
 		pickSlicer(slicer, row);
 		presetName = profileName(filament, printerOf(row), row.nozzle_diameter_mm);
+		readBrands();
+	}
+
+	async function readBrands() {
+		try {
+			brands ??= await loadBrands();
+		} catch {
+			// The export is made without them.
+		}
 	}
 
 	function pickSlicer(s: Slicer, row: TunedSettings) {
@@ -248,6 +270,7 @@
 
 	function exportRow(row: TunedSettings) {
 		const preset = standaloneFor(row);
+		const brand = brandFor(row);
 		const typed =
 			presetName.trim() || profileName(filament, printerOf(row), row.nozzle_diameter_mm);
 		const name = preset ? standaloneName(typed, preset.printer) : typed;
@@ -261,8 +284,8 @@
 			.trim();
 		downloadProfile(
 			preset
-				? standaloneProfile({ preset, name, filament, tuned: row, notes })
-				: buildProfile({ slicer, name, base: base.trim(), filament, tuned: row, notes }),
+				? standaloneProfile({ preset, name, filament, tuned: row, brand, notes })
+				: buildProfile({ slicer, name, base: base.trim(), filament, tuned: row, brand, notes }),
 			name
 		);
 		// So prints with this preset are taken from this filament's spool.
@@ -386,7 +409,7 @@
 {/snippet}
 
 {#snippet exporter(row: TunedSettings)}
-	{@const values = Object.values(profileValues(filament, row))}
+	{@const values = Object.values(profileValues(filament, row, brandFor(row)))}
 	{@const standalone = standaloneFor(row)}
 	<div class="mt-3 space-y-3 rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50">
 		<p class="text-sm font-semibold">Export as a slicer filament preset</p>
@@ -445,6 +468,8 @@
 						<span class="tabular-nums">{v.value}</span>
 						{#if v.from === 'maker'}<span class="text-slate-500 dark:text-slate-400">
 								(maker)
+							</span>{:else if v.from === 'brand'}<span class="text-slate-500 dark:text-slate-400">
+								(the brand's preset)
 							</span>{/if}
 					</dd>
 				{/each}

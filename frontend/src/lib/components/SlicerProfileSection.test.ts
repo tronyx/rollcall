@@ -101,6 +101,35 @@ describe('the slicer profile section', () => {
 		expect(api.saveSlicerProfile).toHaveBeenCalledWith({ name, filament_id: 'f1' });
 	});
 
+	it("uses the brand's own preset, and says which one", async () => {
+		await open('bambu');
+		await fireEvent.click(await button());
+		// Made for any printer. The slicer's own is 0.4 mm of retraction, and stays.
+		expect(got()).toMatchObject({
+			filament_max_volumetric_speed: ['12', '12'],
+			filament_flow_ratio: ['0.98', '0.98'],
+			filament_retraction_length: ['0.4', '0.4']
+		});
+		expect(screen.getAllByText('the brand')).toHaveLength(2);
+		expect(screen.getByText('eSUN PLA+ @System')).toBeTruthy();
+
+		// This printer has one of its own.
+		await fireEvent.change(screen.getByLabelText('Printer'), { target: { value: 'a' } });
+		await fireEvent.click(await button());
+		expect(downloadProfile.mock.calls[1][0]).toMatchObject({
+			filament_max_volumetric_speed: ['16'],
+			hot_plate_temp: ['60'],
+			textured_plate_temp: ['65']
+		});
+		expect(screen.getByText('eSUN PLA+ @BBL A1M')).toBeTruthy();
+	});
+
+	it("doesn't mention a brand's preset when there is none", async () => {
+		await open('bambu', { filament: { ...filament, brand_name: 'Nobody' } });
+		await button();
+		expect(screen.queryByText(/brand's preset/)).toBeNull();
+	});
+
 	it('uses your tuned settings for the printer and nozzle', async () => {
 		api.tuned.mockResolvedValue([
 			tuned({ id: 'any', nozzle_temp_c: 200 }),

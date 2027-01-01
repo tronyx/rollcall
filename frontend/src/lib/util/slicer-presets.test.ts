@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Filament, Printer } from '../api/types';
 import bambuJson from '../slicer-data/bambu.json';
 import orcaJson from '../slicer-data/orca.json';
-import { suggestBase } from './slicer';
+import { buildProfile, suggestBase } from './slicer';
 import {
 	bambuMachine,
 	findPreset,
@@ -243,5 +243,56 @@ describe('the product name', () => {
 		expect(productProfileName({ ...filament, product_name: null }, 'MK4', 0.6)).toBe(
 			'eSUN PLA+ @MK4 0.6 nozzle'
 		);
+	});
+});
+
+describe("with the brand's own preset", () => {
+	const preset = findPreset(bambu, 'PLA+', 'Bambu Lab P3C', 0.4)!;
+	const brand = {
+		nozzle_temperature: ['225'],
+		nozzle_temperature_initial_layer: ['230'],
+		textured_plate_temp: ['65'],
+		hot_plate_temp: ['60'],
+		filament_max_volumetric_speed: ['16', '20'],
+		fan_min_speed: ['60'],
+		fan_max_speed: ['80']
+	};
+	const tuned = { ...emptyValues(), nozzle_temp_c: 215 };
+
+	it("puts it after what you tuned and before the filament's own", () => {
+		const p = standaloneProfile({ preset, name: 'x @y', filament, tuned, brand });
+		expect(p).toMatchObject({
+			nozzle_temperature: ['215', '215'],
+			nozzle_temperature_initial_layer: ['215', '215'],
+			textured_plate_temp: ['65'],
+			hot_plate_temp: ['60'],
+			filament_max_volumetric_speed: ['16', '20'],
+			fan_min_speed: ['60'],
+			fan_max_speed: ['80'],
+			filament_density: ['1.23']
+		});
+	});
+
+	it('shows the same values, and that they are from it', () => {
+		const shown = Object.fromEntries(
+			resolveValues(filament, tuned, preset, brand).map((v) => [v.label, `${v.value} ${v.from}`])
+		);
+		expect(shown).toMatchObject({
+			Nozzle: '215°C tuned',
+			'First layer nozzle': '215°C tuned',
+			'Bed (textured and smooth PEI)': '65 and 60°C brand',
+			'Max volumetric speed': '16 mm³/s brand',
+			'Flow ratio': '0.98 slicer',
+			Fan: '60 to 80% brand'
+		});
+	});
+
+	it('goes into a profile that builds on another too', () => {
+		const p = buildProfile({ slicer: 'orca', name: 'x', base: 'y', filament, tuned, brand });
+		expect(p).toMatchObject({
+			nozzle_temperature: ['215'],
+			textured_plate_temp: ['65'],
+			filament_max_volumetric_speed: Array(6).fill('16')
+		});
 	});
 });

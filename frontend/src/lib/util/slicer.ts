@@ -363,6 +363,8 @@ export interface ProfileInput {
 	filament: Filament;
 	/** The tuned values; empty ones fall back to the filament's. */
 	tuned: TunedValues;
+	/** What the brand's own preset in the slicers has. */
+	brand?: Settings;
 	notes?: string | null;
 }
 
@@ -370,20 +372,39 @@ export interface ProfileInput {
 export interface ProfileValue {
 	label: string;
 	value: string;
-	/** Where it came from. */
-	from: 'tuned' | 'maker';
+	/** Where it came from: you, the brand's own preset in the slicers, or the filament. */
+	from: 'tuned' | 'brand' | 'maker';
 }
 
-/** The preset's values: tuned first, then the filament's maker values. */
+/** Settings by the slicer's name, with one value or one for each type of extruder. */
+export type Settings = Record<string, string[]>;
+
+/** Two values of a setting as one text: "60 to 80", or "60" when they're the same. */
+export function pair(a: string | undefined, b: string | undefined, between: string): string | null {
+	if (a === undefined || b === undefined || a === b) return b ?? a ?? null;
+	return `${a}${between}${b}`;
+}
+
+/** The preset's values: tuned first, then the brand's own preset, then the filament's maker values. */
 export function profileValues(
 	filament: Filament,
-	tuned: TunedValues
+	tuned: TunedValues,
+	brand: Settings = {}
 ): Record<string, ProfileValue> {
 	const out: Record<string, ProfileValue> = {};
+	const b = (key: string) => brand[key]?.[0];
+	const brands: Record<string, string | null> = {
+		nozzle: pair(b('nozzle_temperature'), undefined, ''),
+		first_layer: pair(b('nozzle_temperature_initial_layer'), undefined, ''),
+		bed: pair(b('textured_plate_temp'), b('hot_plate_temp'), ' and '),
+		volumetric: pair(b('filament_max_volumetric_speed'), undefined, ''),
+		flow: pair(b('filament_flow_ratio'), undefined, ''),
+		fan: pair(b('fan_min_speed'), b('fan_max_speed'), ' to ')
+	};
 	const put = (key: string, label: string, t: number | null, m: number | null, unit = '') => {
-		const v = t ?? m;
-		if (v != null)
-			out[key] = { label, value: `${str(v)}${unit}`, from: t != null ? 'tuned' : 'maker' };
+		const from = t != null ? 'tuned' : brands[key] ? 'brand' : 'maker';
+		const v = t != null ? str(t) : (brands[key] ?? (m != null ? str(m) : null));
+		if (v !== null) out[key] = { label, value: `${v}${unit}`, from };
 	};
 	const nozzle = mid(filament.nozzle_temp_min_c, filament.nozzle_temp_max_c);
 	put('nozzle', 'Nozzle', tuned.nozzle_temp_c, nozzle, '°C');
@@ -415,20 +436,20 @@ export function slicerFilamentType(code: string): string | undefined {
 	return MATERIALS[code.toUpperCase()]?.type;
 }
 
-/** What a preset sets for a filament, by the slicer's name for it: tuned first, then the maker's. */
-export function settingValues(f: Filament, t: TunedValues): Record<string, string> {
-	const nozzle = t.nozzle_temp_c ?? mid(f.nozzle_temp_min_c, f.nozzle_temp_max_c);
-	const first = t.first_layer_nozzle_temp_c ?? nozzle;
-	const bed = t.bed_temp_c ?? mid(f.bed_temp_min_c, f.bed_temp_max_c);
-	const values: Record<string, number | null> = {
-		nozzle_temperature: nozzle,
-		nozzle_temperature_initial_layer: first,
-		nozzle_temperature_range_low: f.nozzle_temp_min_c,
-		nozzle_temperature_range_high: f.nozzle_temp_max_c,
-		hot_plate_temp: bed,
-		hot_plate_temp_initial_layer: bed,
-		textured_plate_temp: bed,
-		textured_plate_temp_initial_layer: bed,
+/**
+ * What a preset sets for a filament, by the slicer's name for it: tuned first,
+ * then the brand's own preset, then the maker's.
+ */
+export function settingValues(f: Filament, t: TunedValues, brand: Settings = {}): Settings {
+	const nozzle = mid(f.nozzle_temp_min_c, f.nozzle_temp_max_c);
+	const bed = mid(f.bed_temp_min_c, f.bed_temp_max_c);
+	const tuned: Record<string, number | null> = {
+		nozzle_temperature: t.nozzle_temp_c,
+		nozzle_temperature_initial_layer: t.first_layer_nozzle_temp_c ?? t.nozzle_temp_c,
+		hot_plate_temp: t.bed_temp_c,
+		hot_plate_temp_initial_layer: t.bed_temp_c,
+		textured_plate_temp: t.bed_temp_c,
+		textured_plate_temp_initial_layer: t.bed_temp_c,
 		filament_max_volumetric_speed: t.max_volumetric_speed_mm3_s,
 		filament_flow_ratio: t.flow_ratio,
 		pressure_advance: t.pressure_advance,
@@ -436,13 +457,25 @@ export function settingValues(f: Filament, t: TunedValues): Record<string, strin
 		filament_retraction_length: t.retraction_length_mm,
 		filament_retraction_speed: t.retraction_speed_mm_s,
 		fan_min_speed: t.fan_speed_pct,
-		fan_max_speed: t.fan_speed_pct,
+		fan_max_speed: t.fan_speed_pct
+	};
+	const maker: Record<string, number | null> = {
+		nozzle_temperature: nozzle,
+		nozzle_temperature_initial_layer: nozzle,
+		nozzle_temperature_range_low: f.nozzle_temp_min_c,
+		nozzle_temperature_range_high: f.nozzle_temp_max_c,
+		hot_plate_temp: bed,
+		hot_plate_temp_initial_layer: bed,
+		textured_plate_temp: bed,
+		textured_plate_temp_initial_layer: bed,
 		filament_diameter: f.diameter_mm,
 		filament_density: f.density_g_cm3
 	};
-	return Object.fromEntries(
-		Object.entries(values).flatMap(([key, v]) => (v == null ? [] : [[key, str(v)]]))
-	);
+	const filled = (values: Record<string, number | null>): Settings =>
+		Object.fromEntries(
+			Object.entries(values).flatMap(([key, v]) => (v == null ? [] : [[key, [str(v)]]]))
+		);
+	return { ...filled(maker), ...brand, ...filled(tuned) };
 }
 
 // What an OrcaSlicer preset that builds on another gives for each extruder type.
@@ -476,9 +509,9 @@ export function buildProfile(input: ProfileInput): Record<string, unknown> {
 	if (f.color_hex) p.filament_colour = [f.color_hex.toUpperCase()];
 	if (m) p.filament_density = [str(m.density)];
 
-	for (const [key, value] of Object.entries(settingValues(f, input.tuned))) {
+	for (const [key, value] of Object.entries(settingValues(f, input.tuned, input.brand))) {
 		const perVariant = slicer === 'orca' && ORCA_PER_VARIANT.includes(key);
-		p[key] = perVariant ? ORCA_VARIANTS.map(() => value) : [value];
+		p[key] = perVariant ? ORCA_VARIANTS.map(() => value[0]) : [value[0]];
 		if (perVariant) p.filament_extruder_variant = ORCA_VARIANTS;
 	}
 
