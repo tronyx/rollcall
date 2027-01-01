@@ -50,7 +50,8 @@
 	let current = $state('');
 	let next = $state('');
 	let pwSaved = $state(false);
-	unsaved(() => !!(current || next), 'your password');
+	// The browser may fill in the current one: only a new one is a change.
+	unsaved(() => !!next, 'your password');
 	unsaved(() => !!tokenName.trim(), 'the new token');
 
 	let busy = $state(false);

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { secretField } from '#lib/autofill.ts';
 	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import { resolve } from '$app/paths';
 	import BackupPasswordSettings from '#lib/components/BackupPasswordSettings.svelte';
@@ -563,14 +564,7 @@
 		<label class="block">
 			<span class={label}>Backup password</span>
 			<!-- svelte-ignore a11y_autofocus -->
-			<input
-				class={input}
-				type="password"
-				autocomplete="off"
-				required
-				autofocus
-				bind:value={typed}
-			/>
+			<input class={input} type="password" {...secretField} required autofocus bind:value={typed} />
 		</label>
 		<div class="flex flex-wrap justify-end gap-2">
 			<button type="button" class={button} onclick={() => (askOpen = false)}>Cancel</button>

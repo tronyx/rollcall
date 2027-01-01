@@ -2,6 +2,7 @@
 	// Your Etsy shop's orders come in by themselves: your own Etsy app's
 	// keystring and shared secret, signing in to the shop, and reading the
 	// orders now or every 15 minutes.
+	import { notSignIn, secretField } from '#lib/autofill.ts';
 	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { EtsyStatus } from '#lib/api/types.ts';
@@ -207,7 +208,7 @@
 					bind:value={keystring}
 					required
 					maxlength="100"
-					autocomplete="off"
+					{...notSignIn}
 					spellcheck="false"
 					class="field mt-1 w-full font-mono"
 				/>
@@ -218,7 +219,7 @@
 					type="password"
 					bind:value={secret}
 					maxlength="200"
-					autocomplete="off"
+					{...secretField}
 					placeholder={status.has_secret && keystring === status.keystring ? 'Saved' : ''}
 					required={!(status.has_secret && keystring === status.keystring)}
 					class="field mt-1 w-full font-mono"
