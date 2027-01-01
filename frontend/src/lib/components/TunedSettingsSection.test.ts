@@ -90,6 +90,18 @@ describe('exporting tuned settings', () => {
 		expect(api.saveSlicerProfile).toHaveBeenCalledWith({ name, filament_id: 'f1' });
 	});
 
+	it("fills in what you didn't tune from the brand's own preset", async () => {
+		localStorage.setItem('rollcall.slicer', 'orca');
+		await openExport(null);
+		expect(await screen.findAllByText("(the brand's preset)")).toHaveLength(2);
+		await fireEvent.click(download());
+		expect(downloadProfile.mock.calls[0][0]).toMatchObject({
+			inherits: 'Generic PLA @System',
+			nozzle_temperature: ['215'],
+			filament_max_volumetric_speed: Array(6).fill('12')
+		});
+	});
+
 	it('remembers the name it gave a profile without an @', async () => {
 		localStorage.setItem('rollcall.slicer', 'bambu');
 		await openExport('P3C');

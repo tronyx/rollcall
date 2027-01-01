@@ -1,11 +1,12 @@
 <script lang="ts">
 	// The filament as a slicer profile, ready to import: what you tuned, then
-	// its own values, then the slicer's generic preset for the rest. Nothing is
+	// the brand's own preset in the slicers, then its own values, then the slicer's generic preset for the rest. Nothing is
 	// read until someone asks for a profile.
 	import { onMount } from 'svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Filament, Printer, TunedSettings } from '#lib/api/types.ts';
 	import { onLiveChange } from '#lib/state/live.ts';
+	import { loadBrands, matchBrand, type BrandData } from '#lib/util/brand-profiles.ts';
 	import {
 		buildProfile,
 		downloadProfile,
@@ -41,6 +42,7 @@
 	let printers = $state.raw<Printer[]>([]);
 	let rows = $state.raw<TunedSettings[]>([]);
 	let data = $state.raw<PresetData | null>(null);
+	let brands = $state.raw<BrandData | null>(null);
 	let loadError = $state<string | null>(null);
 
 	let printerId = $state('');
@@ -63,12 +65,27 @@
 			: ''
 	);
 	const tuned = $derived(pickTuned(rows, printer?.id ?? null, nozzle));
-	const values = $derived(resolveValues(filament, tuned ?? emptyValues(), preset));
+	const brand = $derived(
+		brands &&
+			matchBrand(
+				brands,
+				filament,
+				machine,
+				nozzle,
+				preset?.settings.filament_extruder_variant ?? undefined
+			)
+	);
+	const values = $derived(resolveValues(filament, tuned ?? emptyValues(), preset, brand?.settings));
 	const name = $derived(
 		productProfileName(filament, machine ?? printer?.name ?? 'Any printer', nozzle)
 	);
 
-	const SOURCES = { tuned: 'tuned by you', filament: 'this filament', slicer: 'the slicer' };
+	const SOURCES = {
+		tuned: 'tuned by you',
+		brand: 'the brand',
+		filament: 'this filament',
+		slicer: 'the slicer'
+	};
 
 	async function start() {
 		open = true;
@@ -76,13 +93,14 @@
 		data = null;
 		const wanted = slicer;
 		try {
-			const [p, t, d] = await Promise.all([
+			const [p, t, d, b] = await Promise.all([
 				api.printers(),
 				api.tuned(filament.id),
-				loadPresets(wanted)
+				loadPresets(wanted),
+				loadBrands()
 			]);
 			if (wanted !== slicer) return;
-			[printers, rows, data] = [p, t, d];
+			[printers, rows, data, brands] = [p, t, d, b];
 			if (!printers.some((x) => x.id === printerId)) {
 				pickPrinter((printers.find((x) => x.is_default) ?? printers[0])?.id ?? '');
 			}
@@ -128,6 +146,7 @@
 			// The profile is for every color of it.
 			filament: { ...filament, color_hex: null },
 			tuned: tuned ?? emptyValues(),
+			brand: brand?.settings,
 			notes: `Made by Rollcall for ${filament.brand_name} ${filament.product_name ?? filament.material_code}.`
 		};
 		downloadProfile(
@@ -233,6 +252,12 @@
 							</dd>
 						{/each}
 					</dl>
+					{#if brand && values.some((v) => v.from === 'brand')}
+						<p class="text-xs text-slate-500 dark:text-slate-400">
+							The brand's preset is <strong>{brand.preset}</strong>, which comes with
+							{SLICERS.find((s) => s.id === brand.slicer)?.name}.
+						</p>
+					{/if}
 					<p class="text-xs text-slate-500 dark:text-slate-400">
 						{#if preset}
 							Everything else is from {slicerName}'s own <strong>{preset.name}</strong>. The profile

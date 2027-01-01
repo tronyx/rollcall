@@ -9,8 +9,10 @@ import {
 	genericName,
 	nearestNozzle,
 	notesValue,
+	pair,
 	profileValues,
 	settingValues,
+	type Settings,
 	type Slicer
 } from './slicer.ts';
 
@@ -115,16 +117,20 @@ export interface StandaloneInput {
 	filament: Filament;
 	/** The tuned values; empty ones fall back to the filament's, then the preset's. */
 	tuned: TunedValues;
+	/** What the brand's own preset in the slicers has, for this preset's types of extruder. */
+	brand?: Settings;
 	notes?: string | null;
 }
 
 /** The profile as the slicer's JSON. */
 export function standaloneProfile(input: StandaloneInput): Record<string, string | string[]> {
 	const { preset, name, filament } = input;
-	const variants = preset.settings.filament_extruder_variant.length;
+	const variants = preset.settings.filament_extruder_variant;
 	const p: Record<string, string | string[]> = { ...preset.settings };
-	for (const [key, value] of Object.entries(settingValues(filament, input.tuned))) {
-		p[key] = Array(preset.perVariant.includes(key) ? variants : 1).fill(value);
+	for (const [key, value] of Object.entries(settingValues(filament, input.tuned, input.brand))) {
+		p[key] = preset.perVariant.includes(key)
+			? variants.map((_, i) => value[i] ?? value[0])
+			: [value[0]];
 	}
 	if (filament.color_hex) p.filament_colour = [filament.color_hex.toUpperCase()];
 	const notes = input.notes?.trim();
@@ -151,27 +157,26 @@ export function productProfileName(filament: Filament, printer: string, nozzleMm
 export interface ResolvedValue {
 	label: string;
 	value: string;
-	from: 'tuned' | 'filament' | 'slicer';
+	from: 'tuned' | 'brand' | 'filament' | 'slicer';
 }
 
 /**
  * The profile's main values and where each is from: your tuned settings, then
- * the filament's own, then the slicer's preset. Without a preset to read, only
- * the first two.
+ * the brand's own preset in the slicers, then the filament's own, then the
+ * slicer's generic preset. Without that one to read, only the others.
  */
 export function resolveValues(
 	filament: Filament,
 	tuned: TunedValues,
-	preset: ResolvedPreset | null
+	preset: ResolvedPreset | null,
+	brand: Settings = {}
 ): ResolvedValue[] {
-	const own = profileValues(filament, tuned);
+	const own = profileValues(filament, tuned, brand);
 	// "nil" leaves a setting to the printer.
 	const first = (key: string) => {
 		const value = preset?.settings[key]?.[0];
 		return value === undefined || value === 'nil' ? null : value;
 	};
-	const low = first('fan_min_speed');
-	const high = first('fan_max_speed');
 	const rows: [key: string, label: string, value: string | null, unit: string][] = [
 		['nozzle', 'Nozzle', first('nozzle_temperature'), '°C'],
 		['first_layer', 'First layer nozzle', first('nozzle_temperature_initial_layer'), '°C'],
@@ -181,12 +186,17 @@ export function resolveValues(
 		['pa', 'Pressure advance', null, ''],
 		['retract_len', 'Retraction length', first('filament_retraction_length'), ' mm'],
 		['retract_speed', 'Retraction speed', first('filament_retraction_speed'), ' mm/s'],
-		['fan', 'Fan', low === high || low === null ? high : `${low} to ${high}`, '%']
+		[
+			'fan',
+			'Fan',
+			pair(first('fan_min_speed') ?? undefined, first('fan_max_speed') ?? undefined, ' to '),
+			'%'
+		]
 	];
 	return rows.flatMap(([key, label, value, unit]): ResolvedValue[] => {
 		const mine = own[key];
 		if (mine)
-			return [{ label, value: mine.value, from: mine.from === 'tuned' ? 'tuned' : 'filament' }];
+			return [{ label, value: mine.value, from: mine.from === 'maker' ? 'filament' : mine.from }];
 		return value === null ? [] : [{ label, value: `${value}${unit}`, from: 'slicer' }];
 	});
 }
