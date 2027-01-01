@@ -89,14 +89,25 @@
 				the preset after that.
 			</li>
 		</ol>
-		<p>
-			<strong>Is there a Rollcall Connector on your network?</strong> It can pass the slices on, and
-			then the script needs no token. Once an admin has chosen an account under
-			<strong>Log its slices under</strong>, in Settings › Apps and printers, its own page says
-			under
-			<strong>Slices</strong> what to do in place of steps 2 and 3. The Windows app also shows its own
-			line for step 4.
-		</p>
+		<div class="space-y-1">
+			<p>
+				<strong>Is there a Rollcall Connector on your network?</strong> It can pass the slices on,
+				and then the script needs no token. First, an admin chooses an account under
+				<strong>Log its slices under</strong>, in Settings › Apps and printers. Then, in place of
+				steps 2 and 3:
+			</p>
+			<ul class="list-disc space-y-1 pl-5">
+				<li>
+					<strong>The Windows app, on this same PC:</strong> add <code>--connector</code> to the end
+					of the line in step 4. It needs no <code>rollcall-print.json</code>.
+				</li>
+				<li>
+					<strong>In Docker:</strong> add this computer under <strong>Slices</strong> on the
+					Rollcall Connector's page, and put the <code>rollcall-print.json</code> from there next to the
+					script.
+				</li>
+			</ul>
+		</div>
 		<p>
 			<strong>Is your token in the slicer's line, after <code>--token</code>?</strong> Slicers save
 			that line in your G-code and project files (3MF), so anyone you share one with can read the
