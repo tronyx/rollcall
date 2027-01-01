@@ -26,6 +26,10 @@ pub struct Connector {
     pub paired: bool,
     /// Whether it is connected right now.
     pub connected: bool,
+    /// The account the slices it sends are logged under, which an admin
+    /// chooses. None: it may send none. Only an admin sees another account
+    /// here.
+    pub slices_owner_id: Option<Uuid>,
 }
 
 /// A Rollcall Connector to add.
@@ -35,10 +39,35 @@ pub struct NewConnector {
     pub name: String,
 }
 
-/// A Rollcall Connector's new name.
+/// What to change about a Rollcall Connector. What is left out stays.
+#[derive(Debug, Clone, Default, Deserialize, utoipa::ToSchema)]
+pub struct UpdateConnector {
+    pub name: Option<String>,
+    /// The account to log the slices it sends under, or `null` to take none
+    /// from it. Not a view-only account.
+    #[serde(default, deserialize_with = "said")]
+    #[schema(value_type = Option<Uuid>)]
+    pub slices_owner_id: Option<Option<Uuid>>,
+}
+
+/// A field that was sent, `null` included: left out, it is None.
+fn said<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<Uuid>>, D::Error> {
+    Option::<Uuid>::deserialize(d).map(Some)
+}
+
+/// A slice the slicer script handed to a Rollcall Connector.
 #[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
-pub struct RenameConnector {
+pub struct ConnectorSlice {
+    /// Made by the script, and the same each time this slice is sent: one
+    /// Rollcall has already is logged once.
+    pub id: Uuid,
+    /// The file name the slicer saves; the extension is dropped.
     pub name: String,
+    /// When it was sliced. Counted as now when it's in the future, and as 24
+    /// hours ago when it's longer ago.
+    pub sliced_at: DateTime<Utc>,
+    /// The G-code's comment lines that say what the print uses: at most 64 KB.
+    pub gcode: String,
 }
 
 /// A Rollcall Connector that was just added, with the pairing code to enter in

@@ -4,6 +4,30 @@ The notable changes to Rollcall, newest first.
 
 Rollcall uses [semantic versioning](https://semver.org). Each release is a merge of `develop` into `main`, with its own [GitHub release](https://github.com/tronyx/rollcall/releases) and Docker image tag (such as `:0.1.0`). Versions before 1.0 are betas: things can still change between them. Changes waiting on `develop` are in [changelog.d/](changelog.d/), one file each, until the next release lists them here.
 
+## 0.12.0 (beta), 2027-01-01
+
+### Added
+
+- **Rollcall Connectors**: an admin can choose the account a Rollcall Connector's slices are logged under, with **Log its slices under** in Settings › Apps and printers. Until one is chosen, Rollcall takes no slices from it.
+- **Find it**: **Maker's page** opens the filament's page on its maker's own site, on your color where the shop has it. It's there for filaments of 23 makers whose name matches the community catalog's, on the spool page and under **Time to reorder**. The pages come from the Rollcall Filament Database; `ROLLCALLDB_LINKS_URLS=off` leaves them out.
+- **Rollcall Connector in Docker**: it can take slices from the slicer script on your computers and pass them on to Rollcall. Under **Slices** on its page, add a computer and download its settings file. While Rollcall can't be reached, it keeps up to 100 slices for 24 hours and sends them later.
+- **Rollcall Connector for Windows**: it can take slices from the slicer script on the same PC and pass them on to Rollcall, with no address or token in the slicer. Under **Slices**, its page shows the line to put in the slicer.
+- **Slicer script**: it can hand slices to a Rollcall Connector, which passes them on to Rollcall, so the computer with the slicer needs no API token. For one in Docker, add the computer under **Slices** on its page and put the settings file it gives you next to the script. For the Windows app on the same PC, add `--connector` to the script's line. Download the script again from the Prints page first.
+
+### Changed
+
+- **Slicer script**: Rollcall's address and your token are now in a settings file next to the script, `rollcall-print.json`, which you download from the Prints page. The slicer's line then has neither. Lines with `--url` and `--token` keep working.
+- **Rollcall or the Rollcall Connector**: the [installation guide](docs/installation.md), the releases page and the Rollcall Connector's Windows installer say which one you need. Most people need only Rollcall.
+
+### Fixed
+
+- **Paste a link**: a link to a color the shop no longer has left you with the shop's first color. The color now stays empty, with a note to fill it in. Colors are also read from shops that call the choice "Filament Color" or "Color Code".
+- **Slicer script**: Cloudflare, in front of Rollcall, refused what the script sent (403, "error code: 1010"). The script also took the page of a sign-in in front of Rollcall, such as Authelia or Organizr, for Rollcall, and said the slice was waiting when it wasn't. It now says that something else answered, and doesn't follow it. Download the script again from the Prints page.
+
+### Security
+
+- **Slicer script**: if the script's line in your slicer has `--token`, the slicer saved that token in your G-code and project files (3MF), where anyone you shared one with can read it. Delete the token under **Settings › Your account**, make a new one and put it in `rollcall-print.json`. Files you already saved keep the old token, so deleting it is what makes them safe. The script also no longer sends the slicer's other settings to Rollcall, which never kept them.
+
 ## 0.11.0 (beta), 2027-01-01
 
 ### Added

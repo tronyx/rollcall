@@ -92,12 +92,25 @@ When the slicer runs post-processing scripts depends on the slicer and the print
 To see what the script says, export a G-code file and run the script's line on it yourself. In PowerShell, put `&` in front of the line, since it starts with a quoted path:
 
 ```powershell
-& "C:\Path\To\python.exe" "C:\Path\To\rollcall-print.py" --url http://rollcall.local:8080 --token rc_... "C:\Path\To\print.gcode"
+& "C:\Path\To\python.exe" "C:\Path\To\rollcall-print.py" "C:\Path\To\print.gcode"
 ```
 
 ## 🧾 The slicer script says HTTP 401
 
-The script needs an API token. Create one under **Settings › Your account** and add `--token` with it to the script's line in the slicer, or set `ROLLCALL_TOKEN`.
+The script needs an API token. Create one under **Settings › Your account** and put it in `rollcall-print.json`, next to the script.
+
+## 🧾 The slicer script can't hand a slice to the Rollcall Connector
+
+What the script says, and what to do:
+
+- **"the Rollcall Connector isn't running on this PC"**: start **Rollcall Connector** from the Start menu, and slice again.
+- **"couldn't reach the Rollcall Connector at …"**: the computer it runs on is off, has a new address, or a firewall blocks its port, 8443. If its address changed, remove this computer under **Slices** on its page, opened at the new address, and add it again.
+- **"the certificate at … isn't the one in rollcall-print.json"**: the Rollcall Connector made a new certificate, or something else answers at that address. Nothing was sent. If you deleted its `tls` folder or its volume, add this computer again under **Slices**.
+- **"the Rollcall Connector refused it (401)"**: this computer was removed from its page. Add it again.
+- **"the Rollcall Connector refused it (409)"**: [pair the Rollcall Connector with Rollcall](connector.md#-pairing-it-with-rollcall).
+- **"this Python is too old for the Rollcall Connector (no TLS 1.3)"**: install Python from [python.org](https://www.python.org/downloads/), and use its path in the slicer's line. The Python that comes with macOS can say this.
+
+When the script has handed a slice over but it isn't on the Prints page, the Rollcall Connector's page says why under **Slices**. **"Choose an account for this Rollcall Connector's slices in Rollcall"** means an admin hasn't chosen one yet under **Log its slices under**, in **Settings › Apps and printers**.
 
 ## 🔌 A Bambu Lab printer won't connect
 

@@ -67,6 +67,21 @@ export type Status =
 	| { state: 'removed'; reason?: string }
 	| { state: 'needs_update' };
 
+/** Slices from the slicer script on their way to Rollcall. Times are RFC 3339. */
+export interface Slices {
+	/** An app on this computer: it takes slices from here only, with no code. */
+	local: boolean;
+	/** The computers that may hand over slices. */
+	computers: { id: string; name: string; added: string }[];
+	waiting: number;
+	/** Why they wait, while Rollcall doesn't take them. */
+	why: string | null;
+	/** The last one Rollcall took since the connector started. */
+	last: { name: string; at: string } | null;
+	/** What became of the last one that was dropped. */
+	dropped: string | null;
+}
+
 export interface ConnectorState {
 	name: string;
 	address: string | null;
@@ -76,6 +91,8 @@ export interface ConnectorState {
 	/** Whether a certificate for Rollcall is saved. */
 	trust: boolean;
 	version: string;
+	/** None when this connector takes no slices. */
+	slices: Slices | null;
 }
 
 export interface Session {
@@ -178,6 +195,10 @@ export const api = {
 	remove: (id: string) => request<null>('DELETE', `/list/${encodeURIComponent(id)}`),
 	move: (id: string, suggestion: string) =>
 		request<Entry>('POST', `/list/${encodeURIComponent(id)}/move`, { suggestion }),
+	/** Its code is given this once. */
+	addComputer: (name: string) =>
+		request<{ id: string; code: string; fingerprint: string }>('POST', '/computers', { name }),
+	removeComputer: (id: string) => request<null>('DELETE', `/computers/${encodeURIComponent(id)}`),
 	scan: (range: string) => request<{ found: number }>('POST', '/scan', { range })
 };
 

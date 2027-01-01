@@ -9,12 +9,14 @@
 //! with an empty list on its own.
 
 use crate::list::{Entry, Suggestion};
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use tokio::sync::watch;
+use uuid::Uuid;
 
 /// The state file's name in the data folder.
 pub const STATE_FILE: &str = "state.json";
@@ -59,6 +61,19 @@ pub struct State {
     /// The code that lets the password be set, hashed; gone once used.
     #[serde(default)]
     pub setup_code_hash: Option<String>,
+    /// The computers that may hand over slices.
+    #[serde(default)]
+    pub computers: Vec<Computer>,
+}
+
+/// A computer whose slicer script may hand over slices.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Computer {
+    pub id: Uuid,
+    pub name: String,
+    /// The SHA-256 of its code, in hex.
+    pub code_hash: String,
+    pub added: DateTime<Utc>,
 }
 
 /// Why the connector's files couldn't be read or written.
@@ -209,6 +224,11 @@ impl Store {
         })
     }
 
+    /// The data folder.
+    pub(crate) fn dir(&self) -> &Path {
+        &self.dir
+    }
+
     /// The state as it is now.
     pub fn get(&self) -> State {
         lock(&self.state).clone()
@@ -289,6 +309,7 @@ impl fmt::Debug for State {
             .field("trust_pem", &set(&self.trust_pem))
             .field("password_hash", &set(&self.password_hash))
             .field("setup_code_hash", &set(&self.setup_code_hash))
+            .field("computers", &self.computers.len())
             .finish()
     }
 }
@@ -407,7 +428,6 @@ pub(crate) mod tests {
     use super::*;
     use rollcall_link::ConnectionKind;
     use rollcall_link::discover::Found;
-    use uuid::Uuid;
 
     /// A folder of the test's own, removed when the test ends.
     pub(crate) struct Dir(pub(crate) PathBuf);
@@ -455,6 +475,12 @@ pub(crate) mod tests {
             trust_pem: Some("-----BEGIN CERTIFICATE-----\n".into()),
             password_hash: Some("$argon2id$v=19$hash".into()),
             setup_code_hash: Some("$argon2id$v=19$code".into()),
+            computers: vec![Computer {
+                id: Uuid::new_v4(),
+                name: "Workshop PC".into(),
+                code_hash: "ab".repeat(32),
+                added: "2027-01-01T10:00:00Z".parse().unwrap(),
+            }],
         }
     }
 

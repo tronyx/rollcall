@@ -28,6 +28,7 @@ mod backups;
 mod barcodes;
 mod catalog;
 mod connections;
+mod connector_slices;
 mod connectors;
 mod custom;
 mod discovery;
@@ -135,6 +136,7 @@ pub(crate) fn described() -> (OpenApiRouter<AppState>, OpenApiRouter<AppState>) 
         .merge(auth::public_routes())
         .merge(connectors::public_routes())
         .merge(tunnel::public_routes())
+        .merge(connector_slices::public_routes())
         .merge(library::public_routes())
         .merge(quote_links::public_routes());
     let protected = OpenApiRouter::default()

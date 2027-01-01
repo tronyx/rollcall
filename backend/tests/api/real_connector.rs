@@ -395,3 +395,49 @@ async fn removed_connector_stops_and_says_so() {
     assert!(!st.connectors.connected(connector.id));
     connector.stop().await;
 }
+
+#[tokio::test]
+async fn a_slice_goes_from_the_real_connector_to_the_prints_page() {
+    use rollcall_connector::slices::{Slice, Slices};
+
+    let (_st, admin, address) = rollcall().await;
+    let connector = RealConnector::start(&admin, &address, "Garage", Vec::new()).await;
+    let slices = Slices::plain_for_tests(connector.store.clone()).unwrap();
+    let slice = Slice {
+        id: Uuid::new_v4(),
+        name: "Dragon.gcode".into(),
+        sliced_at: chrono::Utc::now() - chrono::Duration::hours(2),
+        gcode: orca_gcode(&[("Generic PLA", "12.5")]),
+    };
+    let pc = Uuid::new_v4();
+    slices.add(slice.clone(), pc).unwrap();
+
+    // Nobody is chosen for its slices yet: it stays, and says why.
+    assert!(!slices.flush().await);
+    assert!(
+        slices
+            .status()
+            .why
+            .unwrap()
+            .starts_with("Choose an account")
+    );
+    let (_, me) = call(&admin, Method::GET, "/users", None).await;
+    let (status, body) = call(
+        &admin,
+        Method::PATCH,
+        &format!("/connectors/{}", connector.id),
+        Some(json!({ "slices_owner_id": me[0]["id"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(slices.flush().await);
+    // Again, as after a lost answer.
+    slices.add(slice, pc).unwrap();
+    assert!(slices.flush().await);
+
+    let (_, prints) = call(&admin, Method::GET, "/prints", None).await;
+    assert_eq!(prints.as_array().unwrap().len(), 1, "{prints}");
+    assert_eq!(prints[0]["name"], json!("Dragon"));
+    assert_eq!(prints[0]["awaiting_print"], json!(true));
+    connector.shutdown.cancel();
+}

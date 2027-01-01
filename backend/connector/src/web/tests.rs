@@ -630,7 +630,7 @@ async fn serves_the_page_with_a_csp() {
 async fn serves_https_with_the_logged_fingerprint() {
     let page = page();
     let (logs, _guard) = Logs::capture();
-    let tls = crate::web::tls(&page.dir.0).unwrap();
+    let (tls, _) = crate::web::tls(&page.dir.0).unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let shutdown = tokio_util::sync::CancellationToken::new();

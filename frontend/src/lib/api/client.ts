@@ -184,6 +184,7 @@ import type {
 	MaintenanceDone,
 	MaintenanceEntry,
 	MaintenanceTask,
+	MakerPage,
 	NewDryer,
 	NewMaintenanceEntry,
 	SaveMaintenanceTask,
@@ -653,6 +654,9 @@ export const api = {
 	createConnector: (name: string) => request<PairingCode>('POST', '/connectors', { name }),
 	renameConnector: (id: string, name: string) =>
 		request<Connector>('PATCH', `/connectors/${id}`, { name }),
+	/** Whose slices it sends; null takes none from it. */
+	setSlicesOwner: (id: string, owner: string | null) =>
+		request<Connector>('PATCH', `/connectors/${id}`, { slices_owner_id: owner }),
 	/** Turns off every printer connection that went through it; `disabled` names the printers. */
 	deleteConnector: (id: string) => request<RemovedConnector>('DELETE', `/connectors/${id}`),
 	users: () => request<User[]>('GET', '/users'),
@@ -1355,6 +1359,9 @@ export const api = {
 	/** What you paid for a filament before, from your own spools of it. */
 	filamentPrices: (filamentId: string) =>
 		request<FilamentPrices>('GET', `/filaments/${filamentId}/prices`),
+	/** Where a filament is on its maker's own site, when that's known. */
+	makerPage: (filamentId: string) =>
+		request<{ page: MakerPage | null }>('GET', `/filaments/${filamentId}/maker-page`),
 	tuned: (filamentId: string) => request<TunedSettings[]>('GET', `/filaments/${filamentId}/tuned`),
 	saveTuned: (filamentId: string, body: SaveTunedSettings) =>
 		request<TunedSettings>('PUT', `/filaments/${filamentId}/tuned`, body),

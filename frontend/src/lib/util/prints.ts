@@ -5,7 +5,7 @@ import type { Print, PrintSlot, Spool } from '../api/types.ts';
 import { grams } from './format.ts';
 import { spoolPlace, type InPrinter } from './shelf.ts';
 
-// The same lines as keep_line in backend/src/gcode.rs and static/rollcall-print.py.
+// The same lines as keep_line in backend/src/gcode.rs.
 const PREFIXES = [
 	'; filament used',
 	'; total filament',

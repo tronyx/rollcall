@@ -356,3 +356,27 @@ describe('as an app on this computer', () => {
 		expect(await screen.findByText(/Windows Firewall can keep this app/)).toBeTruthy();
 	});
 });
+
+describe('slices', () => {
+	const slices = { local: false, computers: [], waiting: 2, why: null, last: null, dropped: null };
+
+	it('are shown when it takes them, and unpairing says how many go', async () => {
+		connector(signedIn, () => makeState({ slices }));
+		render(Page);
+		expect(await screen.findByRole('heading', { name: 'Slices' })).toBeTruthy();
+		await fireEvent.click(screen.getByRole('button', { name: 'Unpair' }));
+		expect(screen.getByText(/The 2 slices that are still waiting are dropped\./)).toBeTruthy();
+	});
+
+	it('are not shown before it is paired, or when it takes none', async () => {
+		connector(signedIn, () => makeState({ address: null, status: { state: 'unpaired' }, slices }));
+		render(Page);
+		await screen.findByRole('heading', { level: 1, name: 'garage-connector' });
+		expect(screen.queryByRole('heading', { name: 'Slices' })).toBeNull();
+		cleanup();
+		connector(signedIn);
+		render(Page);
+		await screen.findByRole('heading', { level: 1, name: 'garage-connector' });
+		expect(screen.queryByRole('heading', { name: 'Slices' })).toBeNull();
+	});
+});

@@ -87,6 +87,7 @@ pub async fn create_from_printer(
         false,
         ran,
         ran_out,
+        now(),
     )
     .await?;
     if created.1 {

@@ -5,7 +5,8 @@
 //! [`state`] is what it keeps between starts; [`list`] is the list and the
 //! rules for what may be connected to. [`trust`] is which certificates it
 //! takes as Rollcall's, [`pair`] is how it gets its key, [`link`] holds the
-//! tunnel open, and [`relay`] connects to a printer for it. [`web`] is its
+//! tunnel open, and [`relay`] connects to a printer for it. [`slices`] keeps
+//! what the slicer script handed over until Rollcall has it. [`web`] is its
 //! own page, where the customer sets it up. [`logging`] is what its log
 //! leaves out.
 
@@ -14,6 +15,7 @@ pub mod list;
 pub mod logging;
 pub mod pair;
 pub mod relay;
+pub mod slices;
 pub mod state;
 pub mod trust;
 pub mod watch;

@@ -61,7 +61,8 @@ pub fn hash_secret(secret: &str) -> Vec<u8> {
 
 /// A connector's key starts with this. It is no API token and no Spoolman
 /// token: it is kept in the connectors' own table, which nothing that signs a
-/// request in ever reads, so it opens the connector's tunnel and nothing else.
+/// request in ever reads, so it opens the connector's tunnel,
+/// sends the slices an admin lets it, and does nothing else.
 pub const CONNECTOR_KEY_PREFIX: &str = "rch_";
 
 /// A new key for a connector: the prefix, then 32 random bytes in hex.

@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
+    hash::Hash,
     net::{IpAddr, Ipv6Addr, SocketAddr},
     sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError},
     time::{Duration, Instant},
@@ -456,7 +457,7 @@ pub(crate) fn failed() -> Response {
 }
 
 /// A 429 that says when to try again.
-fn too_many(wait: Duration) -> Response {
+pub(super) fn too_many(wait: Duration) -> Response {
     let mut res = error(
         StatusCode::TOO_MANY_REQUESTS,
         "too_many_requests",
@@ -482,7 +483,7 @@ fn cookie_value<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
         .map(|(_, v)| v)
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(super) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -522,15 +523,15 @@ const PRUNE_AT: usize = 1_024;
 /// The most counts kept. Past it, an address not seen yet waits.
 const MAX_COUNTS: usize = 10_000;
 
-/// At most `max` tries per address in each `window`.
-struct Limiter {
+/// At most `max` tries per address (or other key) in each `window`.
+pub(super) struct Limiter<K = IpAddr> {
     max: u32,
     window: Duration,
-    counts: Mutex<HashMap<IpAddr, (Instant, u32)>>,
+    counts: Mutex<HashMap<K, (Instant, u32)>>,
 }
 
-impl Limiter {
-    fn new(max: u32, window: Duration) -> Limiter {
+impl<K: Eq + Hash> Limiter<K> {
+    pub(super) fn new(max: u32, window: Duration) -> Limiter<K> {
         Limiter {
             max,
             window,
@@ -541,7 +542,7 @@ impl Limiter {
     /// Counts a try before it runs, or says how long until the address
     /// may try again. Checked and counted under one lock, so tries sent
     /// all at once can't all slip in.
-    fn take(&self, ip: IpAddr, now: Instant) -> Result<(), Duration> {
+    pub(super) fn take(&self, ip: K, now: Instant) -> Result<(), Duration> {
         let mut counts = lock(&self.counts);
         if counts.len() >= PRUNE_AT {
             let window = self.window;
@@ -562,7 +563,7 @@ impl Limiter {
     }
 
     /// Gives back a try that turned out right.
-    fn refund(&self, ip: &IpAddr) {
+    fn refund(&self, ip: &K) {
         if let Some((_, n)) = lock(&self.counts).get_mut(ip) {
             *n = n.saturating_sub(1);
         }

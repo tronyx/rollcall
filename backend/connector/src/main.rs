@@ -1,7 +1,8 @@
 use rollcall_connector::link::{self, LinkStatus, TlsTransport};
+use rollcall_connector::slices::Slices;
 use rollcall_connector::state::Store;
 use rollcall_connector::watch;
-use rollcall_connector::web::{self, Api, Auth, static_files};
+use rollcall_connector::web::{self, Api, Auth, Taking, static_files};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -51,16 +52,25 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let tls = match web::tls(&dir) {
+    let (tls, fingerprint) = match web::tls(&dir) {
         Ok(tls) => tls,
         Err(error) => {
             eprintln!("Rollcall Connector can't start. {error}");
             return ExitCode::FAILURE;
         }
     };
+    let slices = match Slices::open(store.clone()) {
+        Ok(slices) => slices,
+        Err(error) => {
+            eprintln!("Rollcall Connector can't start. {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let taking = Taking::new(store.clone(), slices.clone(), fingerprint);
     // How the tunnel is, for the page.
     let (status, status_out) = tokio::sync::watch::channel(LinkStatus::Connecting);
-    let app = web::app(auth, Api::new(store.clone(), status_out), &ui);
+    let api = Api::new(store.clone(), status_out).taking_slices(taking);
+    let app = web::app(auth, api, &ui);
 
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -87,7 +97,14 @@ fn main() -> ExitCode {
         // Listens for printers all the time, paired or not.
         let watching = tokio::spawn(watch::run(store.clone(), shutdown.clone()));
         // Not paired, the tunnel waits until the connector is.
-        let tunnel = tokio::spawn(link::run(store, transport, status, shutdown.clone()));
+        let tunnel = tokio::spawn(link::run_with_slices(
+            store,
+            transport,
+            status,
+            shutdown.clone(),
+            slices.clone(),
+        ));
+        let sending = tokio::spawn(slices.run(shutdown.clone()));
         let page = tokio::spawn(web::serve(listener, tls, app, shutdown.clone()));
         stop_signal().await;
         tracing::info!("stopping");
@@ -98,6 +115,7 @@ fn main() -> ExitCode {
             tokio::time::timeout(STOP_TIMEOUT, tunnel),
             tokio::time::timeout(web::DRAIN + Duration::from_secs(1), page),
             tokio::time::timeout(STOP_TIMEOUT, watching),
+            tokio::time::timeout(STOP_TIMEOUT, sending),
         );
         ExitCode::SUCCESS
     })

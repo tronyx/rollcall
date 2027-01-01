@@ -1,6 +1,6 @@
 [package]
 name = "rollcall-connector-tray"
-version = "0.11.0"
+version = "0.12.0"
 edition = "2024"
 rust-version = "1.94"
 description = "Rollcall Connector for Windows: an app with an icon near the clock"
@@ -24,14 +24,16 @@ rollcall-connector = { path = "../connector" }
 [target.'cfg(windows)'.dependencies]
 # The icon, one instance at a time, and starting at sign-in.
 rollcall-windows-app = { path = "../windows-app" }
-tokio = { version = "1", features = ["rt", "net", "time", "sync"] }
+tokio = { version = "1", features = ["rt", "net", "io-util", "time", "sync"] }
 tokio-util = "0.7"
 tracing = "0.1"
-# Credential Manager. The version tray-icon and tokio already bring.
+# Credential Manager, and who may open the pipe for slices. The version tray-icon and tokio already bring.
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Security",
+    "Win32_Security_Authorization",
     "Win32_Security_Credentials",
+    "Win32_System_Threading",
 ] }
 
 [build-dependencies]

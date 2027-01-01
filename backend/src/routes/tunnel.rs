@@ -52,7 +52,8 @@ use utoipa_axum::{
 };
 
 /// What a key that opens no tunnel is told.
-const NO_KEY: &str = "This isn't the key of a Rollcall Connector Rollcall knows. Pair it again.";
+pub(super) const NO_KEY: &str =
+    "This isn't the key of a Rollcall Connector Rollcall knows. Pair it again.";
 /// How long closing a tunnel's WebSocket may take: sending the close, and
 /// then the Rollcall Connector's own.
 const CLOSE_WAIT: Duration = Duration::from_secs(2);
@@ -99,7 +100,7 @@ pub const WRONG_KEYS_WINDOW: Duration = super::connectors::PAIRING_WINDOW;
 pub const CONNECTS: u32 = 10;
 pub const CONNECTS_WINDOW: Duration = Duration::from_secs(60);
 
-const TOO_MANY_KEYS: &str = "Too many wrong Rollcall Connector keys. Try again later.";
+pub(super) const TOO_MANY_KEYS: &str = "Too many wrong Rollcall Connector keys. Try again later.";
 const TOO_MANY_CONNECTS: &str =
     "Too many connections from this Rollcall Connector. Try again in a minute.";
 

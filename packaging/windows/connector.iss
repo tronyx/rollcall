@@ -56,6 +56,10 @@ DisableProgramGroupPage=yes
 CloseApplications=no
 RestartApplications=no
 
+[Messages]
+; On the first screen, which an update doesn't show.
+SelectTasksLabel2=You need the {#Name} only if your Rollcall runs somewhere else, such as on a rented server. If it runs on the same network as your printers, it reaches them without this app. This app doesn't include Rollcall.
+
 [Tasks]
 ; Only the first time. Later the app's own menu has it, and an update leaves
 ; what was chosen there.

@@ -147,6 +147,9 @@ export const HELP = {
 	'connectors.name': {
 		text: 'Only a label for your list, such as where the Rollcall Connector runs: Garage, or Workshop PC. You can change it later.'
 	},
+	'connectors.slices': {
+		text: 'The account whose Prints page gets the slices the slicer script hands to this Rollcall Connector. They wait there and take no filament by themselves. With Nobody, Rollcall takes none from it.'
+	},
 
 	// Settings › Your account and Accounts
 	'tokens.scope': {

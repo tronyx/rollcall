@@ -250,6 +250,7 @@ impl ScraperService {
         let mut blocked = false;
         let mut page_text = String::new();
         let mut html_layers = Vec::new();
+        let mut color_gone = false;
 
         let download = match target {
             fetch::Target::Ok => fetch::get(&self.client, &url, self.cfg.max_body_bytes)
@@ -294,9 +295,10 @@ impl ScraperService {
                     warnings.push(format!("The page returned HTTP {}.", page.status.as_u16()));
                 }
                 if extracted.shopify
-                    && let Some(layer) = self.shopify_layer(&page.final_url).await
+                    && let Some((layer, gone)) = self.shopify_layer(&page.final_url).await
                 {
-                    html_layers.push(layer);
+                    html_layers.push((FieldSource::ShopifyJson, layer));
+                    color_gone = gone;
                 }
                 if !blocked {
                     html_layers.append(&mut extracted.layers);
@@ -313,6 +315,18 @@ impl ScraperService {
                     "Couldn't download the page ({e}), so only details from the link were filled in."
                 ))
             }
+        }
+
+        // The rest of the page describes the color the shop shows instead.
+        if color_gone {
+            for (_, layer) in &mut html_layers {
+                layer.color_name = None;
+                layer.color_hex = None;
+            }
+            warnings.push(
+                "The shop no longer has the color this link was for. Fill in the color yourself."
+                    .into(),
+            );
         }
 
         // Structured layers first, then the title-based pass on whatever title we have.
@@ -339,7 +353,13 @@ impl ScraperService {
                 draft.missing()
             );
             match llm.extract(final_url.as_str(), text, materials).await {
-                Ok(layer) => draft.fill_from(layer, FieldSource::Llm, &mut sources),
+                Ok(mut layer) => {
+                    if color_gone {
+                        layer.color_name = None;
+                        layer.color_hex = None;
+                    }
+                    draft.fill_from(layer, FieldSource::Llm, &mut sources)
+                }
                 Err(e) => {
                     tracing::warn!(error = %e, "LLM extraction failed");
                     warnings.push("The AI-assisted extraction step failed; showing what the page parser found.".into());
@@ -541,7 +561,9 @@ impl ScraperService {
         })
     }
 
-    async fn shopify_layer(&self, page_url: &Url) -> Option<(FieldSource, Draft)> {
+    /// What the shop's product data gives, and whether the link's color is
+    /// gone from it.
+    async fn shopify_layer(&self, page_url: &Url) -> Option<(Draft, bool)> {
         let json_url = sites::shopify::json_url(page_url)?;
         let resp = fetch::get(&self.client, &json_url, self.cfg.max_body_bytes)
             .await
@@ -550,10 +572,14 @@ impl ScraperService {
             return None;
         }
         let product: sites::shopify::Product = serde_json::from_str(&resp.body).ok()?;
-        let (mut d, text) = sites::shopify::extract(&product, page_url);
+        let sites::shopify::Extracted {
+            draft: mut d,
+            text,
+            color_gone,
+        } = sites::shopify::extract(&product, page_url);
         let specs = heuristics::extract(&text);
         d.fill_from(specs, FieldSource::ShopifyJson, &mut BTreeMap::new());
-        Some((FieldSource::ShopifyJson, d))
+        Some((d, color_gone))
     }
 }
 
@@ -1027,5 +1053,60 @@ mod tests {
         let d = finalized("PLA", "HATCHBOX PLA Black", &[]);
         assert_eq!(d.finish, None);
         assert!(!d.missing().contains(&"finish"));
+    }
+
+    /// The page of a color that's gone shows, and describes, another one.
+    #[tokio::test]
+    async fn a_link_to_a_color_that_is_gone_gets_no_color() {
+        let page = r#"<html><head><title>Acme PLA</title>
+<script src="https://cdn.shopify.com/a.js"></script>
+<script type="application/ld+json">{"@type": "Product", "name": "Acme PLA", "color": "Black"}</script>
+</head><body><table><tr><td>Color</td><td>Black</td></tr></table></body></html>"#;
+        let product = serde_json::json!({
+            "title": "Acme PLA", "vendor": "Acme", "options": [{ "name": "Filament Color" }],
+            "variants": [
+                { "id": 1, "title": "Black", "price": 1999, "option1": "Black" },
+                { "id": 2, "title": "White", "price": 1999, "option1": "White" }
+            ]
+        });
+        let app = axum::Router::new().fallback(move |uri: axum::http::Uri| async move {
+            if uri.path().ends_with(".js") {
+                product.to_string()
+            } else {
+                page.to_string()
+            }
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let cfg = crate::config::ScraperConfig {
+            allow_private_hosts: true,
+            ..Default::default()
+        };
+        let scraper = ScraperService::new(
+            &cfg,
+            None,
+            Arc::new(ocr::OcrModels::new(
+                Default::default(),
+                reqwest::Client::new(),
+            )),
+        )
+        .unwrap();
+        let read = async |variant: u8| {
+            let url = format!("http://127.0.0.1:{port}/products/pla?variant={variant}");
+            scraper.parse(&url, &[]).await.unwrap()
+        };
+        let there = read(2).await;
+        assert_eq!(there.draft.color_name.as_deref(), Some("White"));
+        let gone = read(3).await;
+        assert_eq!((gone.draft.color_name, gone.draft.color_hex), (None, None));
+        assert!(gone.missing.contains(&"color_name"));
+        assert!(
+            gone.warnings
+                .iter()
+                .any(|w| w.contains("no longer has the color")),
+            "{:?}",
+            gone.warnings
+        );
     }
 }

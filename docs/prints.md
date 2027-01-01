@@ -284,13 +284,13 @@ What Rollcall asks of a Rollcall Connector, and what it can't:
 - A connection through a Rollcall Connector is never made another way. While the Rollcall Connector isn't connected, or refuses, the printer waits and its card says why; Rollcall doesn't try the printer directly. It is followed again as soon as the Rollcall Connector is back.
 - Rollcall follows no redirect from a printer through a Rollcall Connector. Put the address and port the printer really answers at on the Rollcall Connector's list.
 - One Rollcall Connector carries at most 32 open connections, for all its printers together. A Bambu Lab printer holds one, and two more while a print's file is read. A Klipper printer holds up to two, and a Prusa or OctoPrint printer one at a time.
-- A Rollcall Connector's key opens its own connection to Rollcall and nothing else. It isn't an API token, and Rollcall keeps only its SHA-256.
+- A Rollcall Connector's key opens its own connection to Rollcall. Once an admin has chosen an account under **Log its slices under**, it can also send slices, which wait on that account's Prints page and take no filament by themselves. It does nothing else: it isn't an API token, and Rollcall keeps only its SHA-256.
 
 To connect a printer through a Rollcall Connector, open its connection form. Once there is a Rollcall Connector, the form has a **Connect through** choice: **Directly**, or one of your Rollcall Connectors. With a Rollcall Connector, the kind of printer and its address come from its list, so you choose the printer with [Find printers](#-finding-printers) instead of typing an address. You still enter the access code, password or API key. An address from a Rollcall Connector's list is never used for a direct connection: with **Directly** the address is the one you type. Moving a printer from one Rollcall Connector to another keeps its saved access code, password or API key. Moving it between a Rollcall Connector and **Directly** forgets them, because the same address can be a different device on the other network, so enter it again. Either way, a Bambu Lab printer keeps its [certificate key](#-bambu-lab-certificates).
 
 Who may use Rollcall Connectors:
 
-- Admins add, rename and remove Rollcall Connectors.
+- Admins add, rename and remove Rollcall Connectors, and choose the account each one's slices are logged under. It starts as **Nobody**, and Rollcall then takes no slices from it. A view-only account can't be chosen.
 - Admins connect printers through a Rollcall Connector. Members do too on a hosted Rollcall. On your own server, Members do while an admin has [local network addresses](accounts.md#-accounts-and-signing-in) on for everyone, since a Rollcall Connector reaches addresses on a local network. These accounts also see the list of Rollcall Connectors.
 - A view-only account never uses a Rollcall Connector, and isn't shown them.
 - When an account may no longer use a Rollcall Connector, because the setting was turned off or its role changed, its printers that connect through one stop being followed and say so on their cards. A member can still turn such a connection off; turning it on again, or changing it, needs the right. A view-only account changes nothing, and its printers wait until an admin changes its role.
@@ -306,18 +306,22 @@ Things to know:
 
 ### Set up the slicer script once
 
-1. On the **Prints** page, open **Log prints from your slicer with a script** and download `rollcall-print.py`. It needs Python 3 and nothing else.
-2. Create an [API token](accounts.md#-api-tokens) under **Settings › Your account**, and copy it. Leave it on **Read and write**: the script adds prints, so a read-only token is refused.
-3. In the slicer's process settings, under **Others › Post-processing Scripts**, add the line the page shows, with the script's path and your token. For example:
+1. On the **Prints** page, open **Log prints from your slicer with a script**. Download `rollcall-print.py` and `rollcall-print.json` into the same folder. The script needs Python 3 and nothing else. The second file is its settings, with your Rollcall's address.
+2. Create an [API token](accounts.md#-api-tokens) under **Settings › Your account**, and copy it. Leave it on **Read and write**: the script adds prints, so a read-only token is refused. Open `rollcall-print.json` in a text editor and put the token in place of `PASTE-YOUR-TOKEN-HERE`.
+3. In the slicer's process settings, under **Others › Post-processing Scripts**, add the line the page shows, with the real paths. For example:
 
    ```text
-   "/usr/bin/python3" "/home/me/rollcall-print.py" --url http://rollcall.local:8080 --token rc_...
+   "/usr/bin/python3" "/home/me/rollcall-print.py"
    ```
 
-   On Windows, use the full path to `python.exe`. Save the process preset so every print uses it. Instead of `--token`, you can set the `ROLLCALL_TOKEN` environment variable.
+   On Windows, use the full path to `python.exe`. Save the process preset so every print uses it.
 4. Tell Rollcall which filament each slicer preset is. Either [export the preset](filament-care.md#-export-to-your-slicer) from Rollcall and use it in the slicer, or pick the spool on the **Prints** page the first time a preset shows up in a color. Rollcall remembers it after that, as [below](#-how-rollcall-picks-the-spool).
 
-The script sends only the slicer's comment lines, a few kilobytes, and never changes the G-code. If Rollcall can't be reached, the script says so and lets the slicer finish the export.
+The script sends only the lines Rollcall reads (the grams, the print time and the presets' names), and never changes the G-code. If Rollcall can't be reached, the script says so and lets the slicer finish the export.
+
+**With a Rollcall Connector**, the script can hand it the slices instead, and needs no token: see [slices from your slicer](connector.md#-slices-from-your-slicer). You still download the script and do step 4.
+
+**Don't put the token in the slicer's line.** Slicers save that line in every G-code and project file (3MF), so anyone you share one with can read it. If your line has `--token`, delete that token in Rollcall, put a new one in `rollcall-print.json`, and take `--url` and `--token` out of the line. Files you already saved keep the old token, so deleting it is what makes them safe. `--url`, `--token` and the `ROLLCALL_TOKEN` environment variable still work, and win over the file.
 
 ### 🎯 How Rollcall picks the spool
 

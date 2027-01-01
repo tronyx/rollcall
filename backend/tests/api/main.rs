@@ -18,6 +18,7 @@ mod bambu_pinning;
 mod bambu_ran_out;
 mod care;
 mod connector_connections;
+mod connector_slices;
 mod connectors;
 mod costs;
 mod credits;

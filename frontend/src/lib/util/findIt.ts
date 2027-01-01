@@ -1,6 +1,8 @@
 // "Find it": places to shop for a filament you want more of. Plain links
 // to a store's own search; nothing is fetched, and no affiliate tags.
 
+import type { MakerPage } from '#lib/api/types.ts';
+
 /** An Amazon store, by its domain. */
 export const AMAZONS = [
 	['amazon.com', 'United States'],
@@ -112,6 +114,8 @@ export type FindWhat = {
 	vendor?: string | null;
 	/** The product page it was added from. */
 	sourceUrl?: string | null;
+	/** Its page on its maker's own site, when known. */
+	makerPage?: MakerPage | null;
 };
 
 function norm(s: string): string {
@@ -135,7 +139,7 @@ function fill(search: string, terms: string): string {
 	return search.replace('{q}', encodeURIComponent(terms));
 }
 
-/** Where to shop for a filament: its product page, Amazon, its maker, the store it came from, and a price comparison. */
+/** Where to shop for a filament: its product page, its maker's page for it, Amazon, its maker, the store it came from, and a price comparison. */
 export function shopLinks(what: FindWhat, amazon = amazonDomain()): ShopLink[] {
 	const terms = what.terms.replace(/\s+/g, ' ').trim();
 	const out: ShopLink[] = [];
@@ -149,6 +153,15 @@ export function shopLinks(what: FindWhat, amazon = amazonDomain()): ShopLink[] {
 		}
 		if (host) out.push({ label: 'The product page', href: url, note: host });
 	}
+	const page = what.makerPage;
+	if (page && page.url !== out[0]?.href) {
+		out.push({
+			label: "Maker's page",
+			href: page.url,
+			note: page.this_color ? 'this color' : 'choose the color there'
+		});
+	}
+	const pages = out.length;
 	out.push({
 		label: 'Amazon',
 		href: `https://www.${amazon}/s?k=${encodeURIComponent(terms)}`,
@@ -167,7 +180,7 @@ export function shopLinks(what: FindWhat, amazon = amazonDomain()): ShopLink[] {
 	// One search per store: a maker's shop that is also where you bought it is listed once.
 	const seen = new Set<string>();
 	return out.filter((l, i) => {
-		if (i === 0 && l.label === 'The product page') return true;
+		if (i < pages) return true;
 		const host = new URL(l.href).hostname;
 		if (seen.has(host)) return false;
 		seen.add(host);
