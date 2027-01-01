@@ -7,6 +7,9 @@ import {
 	bambuMachine,
 	findPreset,
 	loadPresets,
+	machines,
+	productProfileName,
+	resolveValues,
 	standaloneName,
 	standaloneProfile,
 	type PresetData
@@ -182,5 +185,63 @@ describe('its name', () => {
 		expect(standaloneName('eSUN PLA+ @P3C (Rollcall)', printer)).toBe('eSUN PLA+ @P3C (Rollcall)');
 		expect(standaloneName(' My PLA ', printer)).toBe('My PLA @Bambu Lab P3C 0.4 nozzle');
 		expect(standaloneName('@home', printer)).toBe('home @Bambu Lab P3C 0.4 nozzle');
+	});
+});
+
+describe('the values shown', () => {
+	const preset = findPreset(bambu, 'PLA+', 'Bambu Lab P3C', 0.4)!;
+	const shown = (tuned = emptyValues(), from: typeof preset | null = preset) =>
+		Object.fromEntries(
+			resolveValues(filament, tuned, from).map((v) => [v.label, `${v.value} ${v.from}`])
+		);
+
+	it('says where each one is from', () => {
+		const v = shown({ ...emptyValues(), nozzle_temp_c: 215 });
+		expect(v.Nozzle).toBe('215°C tuned');
+		expect(v['Bed (textured and smooth PEI)']).toBe('53°C filament');
+		expect(v['Max volumetric speed']).toBe('12 mm³/s slicer');
+		expect(v.Fan).toBe('100% slicer');
+		expect(v['Retraction length']).toBe('0.4 mm slicer');
+		// The preset leaves this one to the printer.
+		expect(v).not.toHaveProperty('Retraction speed');
+	});
+	it('shows a fan that speeds up as a range', () => {
+		const abs = findPreset(bambu, 'ABS', 'Bambu Lab P3C', 0.4)!;
+		const fan = resolveValues(filament, emptyValues(), abs).find((v) => v.label === 'Fan');
+		expect(fan?.value).toBe(
+			`${abs.settings.fan_min_speed[0]} to ${abs.settings.fan_max_speed[0]}%`
+		);
+	});
+	it('matches what the profile holds', () => {
+		const p = standaloneProfile({ preset, name: 'N @P', filament, tuned: emptyValues() });
+		const v = shown();
+		expect(v.Nozzle).toBe(`${(p.nozzle_temperature as string[])[0]}°C filament`);
+		expect(v['Flow ratio']).toBe(`${(p.filament_flow_ratio as string[])[0]} slicer`);
+	});
+	it("leaves out what only the slicer knows when there's no preset to read", () => {
+		expect(Object.keys(shown(emptyValues(), null))).toEqual([
+			'Nozzle',
+			'First layer nozzle',
+			'Bed (textured and smooth PEI)'
+		]);
+	});
+});
+
+describe("the slicer's printers", () => {
+	it('lists each model once', () => {
+		expect(machines(bambu)).toContain('Bambu Lab P3C');
+		expect(machines(orca)).not.toContain('Bambu Lab P3C');
+		expect(new Set(machines(bambu)).size).toBe(machines(bambu).length);
+	});
+});
+
+describe('the product name', () => {
+	it('has the brand, the product, the printer and the nozzle, and no color', () => {
+		expect(productProfileName(filament, 'Bambu Lab P3C', 0.4)).toBe(
+			'eSUN PLA+ @Bambu Lab P3C 0.4 nozzle'
+		);
+		expect(productProfileName({ ...filament, product_name: null }, 'MK4', 0.6)).toBe(
+			'eSUN PLA+ @MK4 0.6 nozzle'
+		);
 	});
 });

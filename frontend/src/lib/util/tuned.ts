@@ -108,3 +108,22 @@ export function addableTargets<P extends { id: string }>(
 	const used = new Set(rows.map((r) => r.printer_id));
 	return { anyPrinter: !used.has(null), printers: printers.filter((p) => !used.has(p.id)) };
 }
+
+/**
+ * The settings closest to a printer and nozzle size: the printer's own before
+ * the ones for any printer, and in each the ones for this size first.
+ */
+export function pickTuned<R extends Pick<TunedSettings, 'printer_id' | 'nozzle_diameter_mm'>>(
+	rows: R[],
+	printerId: string | null,
+	nozzleMm: number
+): R | null {
+	for (const printer of printerId === null ? [null] : [printerId, null])
+		for (const nozzle of [nozzleMm, null]) {
+			const row = rows.find(
+				(r) => r.printer_id === printer && (r.nozzle_diameter_mm ?? null) === nozzle
+			);
+			if (row) return row;
+		}
+	return null;
+}
