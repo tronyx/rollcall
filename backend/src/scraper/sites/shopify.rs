@@ -21,7 +21,7 @@ pub struct Product {
     pub options: Vec<ProductOption>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, PartialEq, Deserialize)]
 pub struct Variant {
     pub id: u64,
     pub title: String,
@@ -37,7 +37,7 @@ pub struct Variant {
     pub featured_image: Option<VariantImage>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, PartialEq, Deserialize)]
 pub struct VariantImage {
     pub src: String,
 }
@@ -77,27 +77,58 @@ pub fn looks_like_shopify(html: &str) -> bool {
     html.contains("cdn.shopify.com") || html.contains("Shopify.theme")
 }
 
-/// Returns the draft plus the description text for the regex pass.
-pub fn extract(p: &Product, page: &Url) -> (Draft, String) {
-    let wanted: Option<u64> = page
-        .query_pairs()
-        .find(|(k, _)| k == "variant")
-        .and_then(|(_, v)| v.parse().ok());
-    let variant = wanted
-        .and_then(|id| p.variants.iter().find(|v| v.id == id))
-        .or_else(|| p.variants.first());
+/// What shops call the option the color is picked with.
+const COLOR_OPTIONS: &[&str] = &[
+    "color",
+    "colour",
+    "colors",
+    "colours",
+    "filament color",
+    "filament colour",
+    "color code",
+    "colour code",
+    "farbe",
+    "kolor",
+];
 
+/// What a product's JSON gave.
+pub struct Extracted {
+    pub draft: Draft,
+    /// The description, for the regex pass.
+    pub text: String,
+    /// The link names a variant the shop no longer has, of a product in
+    /// several colors: the page shows its first color, not the link's.
+    pub color_gone: bool,
+}
+
+pub fn extract(p: &Product, page: &Url) -> Extracted {
     // Use the option named Color/Colour when present, else the variant title.
     let color_idx = p
         .options
         .iter()
-        .position(|o| matches!(o.name().to_ascii_lowercase().as_str(), "color" | "colour"));
-    let color = variant.and_then(|v| match color_idx {
+        .position(|o| COLOR_OPTIONS.contains(&o.name().trim().to_lowercase().as_str()));
+    let color_of = |v: &Variant| match color_idx {
         Some(0) => v.option1.clone(),
         Some(1) => v.option2.clone(),
         Some(2) => v.option3.clone(),
         _ => (p.variants.len() > 1 && v.title != "Default Title").then(|| v.title.clone()),
-    });
+    };
+
+    let first = p.variants.first();
+    let wanted = page
+        .query_pairs()
+        .find(|(k, v)| k == "variant" && !v.is_empty())
+        .map(|(_, id)| p.variants.iter().find(|v| v.id.to_string() == id));
+    let color_gone = wanted == Some(None)
+        && p.variants
+            .iter()
+            .any(|v| first.is_some_and(|f| color_of(v) != color_of(f)));
+    let variant = match wanted {
+        Some(Some(v)) => Some(v),
+        _ if color_gone => None,
+        _ => first,
+    };
+    let color = variant.and_then(color_of);
 
     let mut image = variant
         .and_then(|v| v.featured_image.as_ref().map(|i| i.src.clone()))
@@ -106,16 +137,25 @@ pub fn extract(p: &Product, page: &Url) -> (Draft, String) {
         *src = format!("https:{src}");
     }
 
+    // Every color at one price: the gone one's too.
+    let price = variant
+        .or(first)
+        .and_then(|v| v.price)
+        .filter(|price| variant.is_some() || p.variants.iter().all(|v| v.price == Some(*price)));
     let draft = Draft {
         title: Some(p.title.clone()),
         brand_name: p.vendor.clone(),
         color_name: color,
         image_url: image,
-        price: variant.and_then(|v| v.price).map(|c| Decimal::new(c, 2)),
+        price: price.map(|c| Decimal::new(c, 2)),
         ..Default::default()
     };
     let text = p.description.as_deref().map(strip_tags).unwrap_or_default();
-    (draft, text)
+    Extracted {
+        draft,
+        text,
+        color_gone,
+    }
 }
 
 fn strip_tags(html: &str) -> String {
@@ -146,7 +186,12 @@ mod tests {
             serde_json::from_str(include_str!("../../../tests/fixtures/shopify_product.json"))
                 .unwrap();
         let u = Url::parse("https://shop.example/products/polyterra-pla?variant=222").unwrap();
-        let (d, text) = extract(&p, &u);
+        let Extracted {
+            draft: d,
+            text,
+            color_gone,
+        } = extract(&p, &u);
+        assert!(!color_gone);
         assert_eq!(d.brand_name.as_deref(), Some("Polymaker"));
         assert_eq!(d.color_name.as_deref(), Some("Fossil Grey"));
         assert_eq!(d.price, Some(Decimal::new(2299, 2)));
@@ -155,5 +200,48 @@ mod tests {
             Some("https://cdn.shopify.com/grey.jpg")
         );
         assert!(text.contains("Nozzle Temperature"));
+    }
+
+    fn product(option: &str, variants: &[(u64, &str, i64)]) -> Product {
+        serde_json::from_value(serde_json::json!({
+            "title": "Acme PLA",
+            "options": [{ "name": option }, { "name": "Size" }],
+            "variants": variants.iter().map(|(id, color, price)| serde_json::json!({
+                "id": id, "title": format!("{color} / 1kg"), "price": price,
+                "option1": color, "option2": "1kg",
+            })).collect::<Vec<_>>(),
+        }))
+        .unwrap()
+    }
+
+    fn read(p: &Product, query: &str) -> (Option<String>, Option<Decimal>, bool) {
+        let u = Url::parse(&format!("https://acme.test/products/pla{query}")).unwrap();
+        let e = extract(p, &u);
+        (e.draft.color_name, e.draft.price, e.color_gone)
+    }
+
+    #[test]
+    fn a_variant_that_is_gone_gives_no_color() {
+        let price = Some(Decimal::new(1999, 2));
+        let p = product("Color", &[(1, "Black", 1999), (2, "White", 1999)]);
+        assert_eq!(read(&p, "?variant=2"), (Some("White".into()), price, false));
+        assert_eq!(read(&p, "?variant=3"), (None, price, true));
+        // Without one, the page shows its first color.
+        assert_eq!(read(&p, ""), (Some("Black".into()), price, false));
+        assert_eq!(read(&p, "?variant="), (Some("Black".into()), price, false));
+        // Which price was the gone one's?
+        let p = product("Color", &[(1, "Black", 1999), (2, "Gold", 2499)]);
+        assert_eq!(read(&p, "?variant=3"), (None, None, true));
+        // A page for one color: another size of it is gone, not the color.
+        let p = product("Color", &[(1, "Black", 1999), (2, "Black", 1999)]);
+        assert_eq!(read(&p, "?variant=3"), (Some("Black".into()), price, false));
+    }
+
+    #[test]
+    fn a_color_option_by_other_names() {
+        for name in ["Filament Color", "Color Code", "COLOUR", "Farbe"] {
+            let p = product(name, &[(1, "Black", 1999), (2, "White", 1999)]);
+            assert_eq!(read(&p, "?variant=2").0.as_deref(), Some("White"), "{name}");
+        }
     }
 }
