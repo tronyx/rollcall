@@ -29,6 +29,7 @@ pub mod moonraker_ws;
 pub mod mqtt;
 pub mod octoprint;
 pub mod prusalink;
+mod ran_out;
 pub mod supervisor;
 pub mod threemf;
 pub mod tls;
