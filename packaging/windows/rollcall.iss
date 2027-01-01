@@ -262,10 +262,26 @@ begin
     Rollcall('start', Why);
 end;
 
+function GetClipboardSequenceNumber: LongWord;
+  external 'GetClipboardSequenceNumber@user32.dll stdcall';
+
+{ While another program has the clipboard open, a copy does nothing and
+  doesn't say so. }
 procedure CopyCode(Sender: TObject);
+var
+  Before: LongWord;
+  Tries: Integer;
 begin
   CodeBox.SelectAll;
-  SendMessage(CodeBox.Handle, WM_COPY, 0, 0);
+  Before := GetClipboardSequenceNumber;
+  Tries := 0;
+  repeat
+    if Tries > 0 then
+      Sleep(50);
+    Tries := Tries + 1;
+    SendMessage(CodeBox.Handle, WM_COPY, 0, 0);
+  until (GetClipboardSequenceNumber <> Before) or (Tries = 20);
+  Log(Format('Copy: %d tries, done: %d', [Tries, Ord(GetClipboardSequenceNumber <> Before)]));
 end;
 
 { The setup code on the last page, while there is no account. }

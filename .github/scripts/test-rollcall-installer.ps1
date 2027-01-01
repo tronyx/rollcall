@@ -136,7 +136,11 @@ try {
     Assert ($box -and (Get-Text $box) -eq $given) 'its last page has the setup code'
     Set-Clipboard 'something else'
     Push-Button Copy
-    Wait-Until { (Get-Clipboard) -eq $given } 'which its button copies'
+    for ($i = 0; $i -lt 20 -and (Get-Clipboard -Raw) -ne $given; $i++) { Start-Sleep -Milliseconds 500 }
+    # Asserted at the end: the rest doesn't need it.
+    $copied = (Get-Clipboard -Raw) -eq $given
+    Write-Host "the clipboard after Copy: $(if ($copied) { 'the code' } else { "'$(Get-Clipboard -Raw)'" })"
+    Get-Content "$logs\first.log" | Select-String 'Copy: ' | Out-Host
     Assert (-not (Select-String -SimpleMatch $given "$logs\first.log" -Quiet)) 'and which is not in its log'
     Push-Button Finish
     Assert ($wizard.WaitForExit(60000) -and $wizard.ExitCode -eq 0) 'it ends well'
@@ -208,6 +212,8 @@ try {
     Assert ($null -eq (Get-State)) 'there is no service'
     Remove-Item $data -Recurse -Force
     Uninstall @()
+
+    Assert $copied 'the button on the last page copied the setup code'
 } catch {
     Write-Host "::error::$_"
     try { Save-Picture failed } catch { Write-Host "no picture: $_" }
