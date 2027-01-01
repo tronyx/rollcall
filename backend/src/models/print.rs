@@ -334,8 +334,8 @@ pub struct ByHandFilament {
 pub struct SlicerProfile {
     pub name: String,
     /// The color, as `#RRGGBB`, this preset is the filament in; empty for
-    /// any color. Set when you pick a spool for a print; a preset exported
-    /// from Rollcall is for any color.
+    /// any color. A preset for any color only takes from a spool of the
+    /// print's color.
     #[serde(default)]
     pub color_hex: String,
     pub filament_id: Uuid,

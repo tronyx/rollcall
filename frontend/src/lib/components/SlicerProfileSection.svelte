@@ -154,7 +154,15 @@
 			name
 		);
 		// So prints with this profile are taken from a spool of this filament.
-		if (!readonly) api.saveSlicerProfile({ name, filament_id: filament.id }).catch(() => {});
+		// Its other colors have the same profile, so this is for its own color.
+		if (!readonly)
+			api
+				.saveSlicerProfile({
+					name,
+					color_hex: filament.color_hex ?? '',
+					filament_id: filament.id
+				})
+				.catch(() => {});
 	}
 </script>
 

@@ -98,7 +98,11 @@ describe('the slicer profile section', () => {
 			nozzle_temperature: ['220', '220']
 		});
 		expect(got()).not.toHaveProperty('filament_colour');
-		expect(api.saveSlicerProfile).toHaveBeenCalledWith({ name, filament_id: 'f1' });
+		expect(api.saveSlicerProfile).toHaveBeenCalledWith({
+			name,
+			color_hex: '#101010',
+			filament_id: 'f1'
+		});
 	});
 
 	it("uses the brand's own preset, and says which one", async () => {

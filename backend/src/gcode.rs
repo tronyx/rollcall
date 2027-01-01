@@ -388,9 +388,10 @@ fn unquote(v: &str) -> String {
 
 /// `#RRGGBB` from `#rrggbb` or `#RRGGBBAA`.
 pub(crate) fn hex_color(c: &str) -> Option<String> {
-    let h = c.trim().trim_start_matches('#');
-    (h.len() >= 6 && h[..6].chars().all(|c| c.is_ascii_hexdigit()))
-        .then(|| format!("#{}", h[..6].to_ascii_uppercase()))
+    let h = c.trim().trim_start_matches('#').get(..6)?;
+    h.chars()
+        .all(|c| c.is_ascii_hexdigit())
+        .then(|| format!("#{}", h.to_ascii_uppercase()))
 }
 
 #[cfg(test)]

@@ -327,8 +327,8 @@ When you pick the spool for a filament on the **Prints** page, the box **Next ti
 
 On the next print, for each filament:
 
-1. Rollcall looks for the preset remembered in the print's color. A color counts as the same when it's within a few shades, so a slicer's `#00AE42` matches a spool saved as `#00AF43`, but Bambu Green doesn't match Mistletoe Green.
-2. Failing that, a preset you [exported from Rollcall](filament-care.md#-export-to-your-slicer) counts for any color, but only takes from a spool of the print's color.
+1. Rollcall looks for the preset remembered in the print's color, from a spool you picked or a [slicer profile](filament-care.md#-slicer-profiles) you downloaded. A color counts as the same when it's within a few shades, so a slicer's `#00AE42` matches a spool saved as `#00AF43`, but Bambu Green doesn't match Mistletoe Green.
+2. Failing that, a preset with [tuned settings you exported](filament-care.md#-export-to-your-slicer) counts for any color, but only takes from a spool of the print's color.
 3. If that filament has exactly one open spool (active or drying), or no open spool and exactly one sealed one, the grams come off it by themselves.
 4. Otherwise, such as a color it hasn't seen, or two open spools of that filament, the print waits under **Needs a spool** for you to pick.
 

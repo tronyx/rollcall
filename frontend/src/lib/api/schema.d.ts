@@ -10762,8 +10762,8 @@ export interface components {
         SlicerProfile: {
             /**
              * @description The color, as `#RRGGBB`, this preset is the filament in; empty for
-             *     any color. Set when you pick a spool for a print; a preset exported
-             *     from Rollcall is for any color.
+             *     any color. A preset for any color only takes from a spool of the
+             *     print's color.
              */
             color_hex?: string;
             /** Format: uuid */
