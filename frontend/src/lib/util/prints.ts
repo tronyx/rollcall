@@ -68,9 +68,14 @@ function nameMatch(profile: string | null, s: Spool): number {
  * in that slot, then the preset's known filament, then the same material, then spools with enough left, then
  * the brand and product the preset names, then open before sealed, then
  * the closest color. Empty and archived spools, and spools shared with
- * you to view only, are left out.
+ * you to view only, are left out; `empty` keeps the empty ones, last
+ * unless one was in the slot.
  */
-export function spoolChoices(slot: PrintSlot, spools: Spool[]): Spool[] {
+export function spoolChoices(
+	slot: PrintSlot,
+	spools: Spool[],
+	{ empty = false }: { empty?: boolean } = {}
+): Spool[] {
 	const type = slot.filament_type?.toUpperCase() ?? null;
 	const score = (s: Spool) =>
 		(s.id === slot.spool_id ? -100_000 : 0) +
@@ -79,14 +84,30 @@ export function spoolChoices(slot: PrintSlot, spools: Spool[]): Spool[] {
 		(slot.grams != null && s.remaining_weight_g < slot.grams ? 500 : 0) +
 		(nameMatch(slot.profile_name, s) ? -60 : 0) +
 		(s.status === 'sealed' ? 5 : 0) +
+		(s.status === 'empty' ? 50_000 : 0) +
 		colorDistance(slot.color_hex, s.color_hex) / 10;
 	// Each spool is scored once, not at every comparison: with thousands of
 	// spools the sort would otherwise score them tens of thousands of times.
 	return spools
-		.filter((s) => IN_USE.has(s.status) && s.access !== 'view')
+		.filter((s) => (IN_USE.has(s.status) || (empty && s.status === 'empty')) && s.access !== 'view')
 		.map((s) => ({ s, rank: score(s) }))
 		.sort((a, b) => a.rank - b.rank)
 		.map((x) => x.s);
+}
+
+/**
+ * The parts of a split filament that came before `slot`, first to last;
+ * none when it's the print's own filament.
+ */
+export function splitChain(p: Pick<Print, 'slots'>, slot: PrintSlot): PrintSlot[] {
+	const out: PrintSlot[] = [];
+	let at: PrintSlot | undefined = slot;
+	while (at?.split_from != null && out.length < p.slots.length) {
+		const from: number = at.split_from;
+		at = p.slots.find((s) => s.slot === from);
+		if (at) out.unshift(at);
+	}
+	return out;
 }
 
 /** Spools in name order: brand, product or material, color, then label (A2 before A10). */

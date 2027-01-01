@@ -1,6 +1,6 @@
 //! Reading prints: one, a list, or a page, with their slots.
 
-use super::{PRINTED_AT, drop_old_slices};
+use super::{PRINTED_AT, drop_old_slices, split::in_order};
 use crate::{
     db::{Db, OptDec, q},
     error::{AppError, AppResult},
@@ -153,6 +153,7 @@ struct SlotJoin {
     printer_slot_label: Option<String>,
     #[sqlx(try_from = "OptDec")]
     estimated_grams: Option<Decimal>,
+    split_from: Option<i16>,
     profile_filament_id: Option<Uuid>,
     label_code: Option<String>,
     spool_filament_id: Option<Uuid>,
@@ -269,6 +270,7 @@ async fn load(pool: &Db, me: Uuid, which: &Which, limit: i64) -> AppResult<Vec<P
         SELECT ps.print_id, ps.slot, ps.grams, ps.profile_name, ps.filament_type, ps.color_hex,
                ps.status, ps.spool_id, ps.weight_event_id,
                ps.printer_slot, ps.printer_slot_label, ps.estimated_grams,
+               ps.split_from,
                COALESCE(spc.filament_id, spa.filament_id) AS profile_filament_id,
                s.label_code, s.filament_id AS spool_filament_id, s.lot_number,
                b.name AS brand_name, m.code AS material_code,
@@ -380,6 +382,7 @@ async fn load(pool: &Db, me: Uuid, which: &Which, limit: i64) -> AppResult<Vec<P
             printer_slot: r.printer_slot,
             printer_slot_label: r.printer_slot_label,
             estimated_grams: r.estimated_grams,
+            split_from: r.split_from,
             profile_filament_id: r.profile_filament_id,
             spool,
             filament_id: r.used_filament_id,
@@ -391,7 +394,7 @@ async fn load(pool: &Db, me: Uuid, which: &Which, limit: i64) -> AppResult<Vec<P
     Ok(prints
         .into_iter()
         .map(|p| {
-            let slots = slots.remove(&p.id).unwrap_or_default();
+            let slots = in_order(slots.remove(&p.id).unwrap_or_default());
             let mixed_lot_filaments = mixed_lots(&slots);
             Print {
                 mixed_lots: !mixed_lot_filaments.is_empty(),
