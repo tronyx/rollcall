@@ -698,6 +698,7 @@ async fn a_bambu_print_with_a_skipped_object() {
         &Default::default(),
         true,
         (&[25], 100),
+        &Default::default(),
     )
     .await;
     assert!(again.is_err(), "{again:?}");
@@ -1382,6 +1383,7 @@ async fn plates_printed_out_of_order_find_their_own_slice() {
         &[tray],
         true,
         (&[], 100),
+        &|_| Default::default(),
     )
     .await
     .unwrap()
@@ -1414,6 +1416,7 @@ async fn plates_printed_out_of_order_find_their_own_slice() {
         &file,
         &Default::default(),
         true,
+        &Default::default(),
     )
     .await
     .unwrap();
@@ -1511,6 +1514,7 @@ async fn plates_of_a_slice_all_outlast_a_later_slice() {
         &[tray(11)],
         true,
         (&[], 100),
+        &|_| Default::default(),
     )
     .await
     .unwrap()
@@ -1538,6 +1542,7 @@ async fn plates_of_a_slice_all_outlast_a_later_slice() {
         &[tray(38)],
         true,
         (&[], 100),
+        &|_| Default::default(),
     )
     .await
     .unwrap()
@@ -1567,6 +1572,7 @@ async fn plates_of_a_slice_all_outlast_a_later_slice() {
         &file(500),
         &Default::default(),
         true,
+        &Default::default(),
     )
     .await
     .unwrap();
@@ -1590,6 +1596,7 @@ async fn plates_of_a_slice_all_outlast_a_later_slice() {
         &file(151),
         &Default::default(),
         true,
+        &Default::default(),
     )
     .await
     .unwrap();
@@ -1667,6 +1674,7 @@ async fn a_stopped_plate_is_not_matched_by_what_it_used() {
         &grams(80),
         &Default::default(),
         false,
+        &Default::default(),
     )
     .await
     .unwrap();
@@ -1687,6 +1695,7 @@ async fn a_stopped_plate_is_not_matched_by_what_it_used() {
         &[tray],
         true,
         (&[50], 100),
+        &|_| Default::default(),
     )
     .await
     .unwrap()
@@ -1758,6 +1767,7 @@ async fn a_failed_plate_takes_its_own_slice() {
         &grams(90),
         &Default::default(),
         false,
+        &Default::default(),
     )
     .await
     .unwrap();
@@ -1781,6 +1791,7 @@ async fn a_failed_plate_takes_its_own_slice() {
         &grams(30),
         &Default::default(),
         true,
+        &Default::default(),
     )
     .await
     .unwrap();
@@ -1862,6 +1873,7 @@ async fn a_slice_printing_outlasts_the_next_plate_sliced() {
         &[tray],
         true,
         (&[], 100),
+        &|_| Default::default(),
     )
     .await
     .unwrap()
@@ -1932,6 +1944,7 @@ async fn a_print_from_its_file_leaves_another_plate_of_its_name() {
         &file(40),
         &Default::default(),
         true,
+        &Default::default(),
     )
     .await
     .unwrap();
@@ -1950,6 +1963,7 @@ async fn a_print_from_its_file_leaves_another_plate_of_its_name() {
         &file(80),
         &Default::default(),
         true,
+        &Default::default(),
     )
     .await
     .unwrap();

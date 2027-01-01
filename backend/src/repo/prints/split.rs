@@ -44,6 +44,8 @@ struct Part {
     split_spool_id: Option<Uuid>,
     ran_out_was_sealed: bool,
     finished_was_sealed: bool,
+    ran_out_at: Option<i16>,
+    ran_out_again_at: Option<i16>,
     print_name: String,
     awaiting_print: bool,
 }
@@ -53,7 +55,7 @@ fn parts_query(print_id: Uuid) -> Query {
         SELECT ps.slot, ps.grams, ps.status, ps.profile_name, ps.filament_type, ps.color_hex,
                ps.spool_id, ps.weight_event_id, ps.printer_slot, ps.printer_slot_label, ps.split_from,
                ps.emptied_event_id, ps.split_spool_id, ps.ran_out_was_sealed,
-               ps.finished_was_sealed, p.name AS print_name, p.awaiting_print
+               ps.finished_was_sealed, ps.ran_out_at, ps.ran_out_again_at, p.name AS print_name, p.awaiting_print
         FROM print_slots ps JOIN prints p ON p.id = ps.print_id
         WHERE ps.print_id = $1
         ORDER BY ps.slot
@@ -303,8 +305,8 @@ pub async fn split(
         INSERT INTO print_slots
             (print_id, slot, grams, profile_name, filament_type, color_hex, status, spool_id,
              printer_slot, printer_slot_label, split_from, emptied_event_id, split_spool_id,
-             ran_out_was_sealed, finished_was_sealed)
-        VALUES ($1, $2, $3, $4, $5, $6, 'logged', $7, $8, $9, $10, $11, $12, $13, $14)
+             ran_out_was_sealed, finished_was_sealed, ran_out_again_at)
+        VALUES ($1, $2, $3, $4, $5, $6, 'logged', $7, $8, $9, $10, $11, $12, $13, $14, $15)
         "#)
         .bind(print_id)
         .bind(next)
@@ -319,7 +321,9 @@ pub async fn split(
         .bind(emptied)
         .bind(was_on)
         .bind(ran_out_was_sealed)
-        .bind(finished_was_sealed),
+        .bind(finished_was_sealed)
+        // This spool ran out too: said on its own part, to split that.
+        .bind(part.ran_out_at.and(part.ran_out_again_at)),
     )
     .await?;
     let taking = Taking::measured("Finished a print another spool ran out on");
@@ -441,7 +445,8 @@ pub async fn unsplit(pool: &Db, me: Uuid, print_id: Uuid, slot: i16) -> AppResul
     .await?;
     tx.run(
         q(format!(
-            "UPDATE print_slots SET grams = $3, status = $4, spool_id = $5, {clear} \
+            "UPDATE print_slots SET grams = $3, status = $4, spool_id = $5, \
+                    ran_out_spool_id = $6, {clear} \
              WHERE print_id = $1 AND slot = $2",
             clear = snapshots::CLEAR_SLOT
         ))
@@ -453,7 +458,10 @@ pub async fn unsplit(pool: &Db, me: Uuid, print_id: Uuid, slot: i16) -> AppResul
         } else {
             PrintSlotStatus::Pending.as_str()
         })
-        .bind(before),
+        // One the printer showed running out waits to be split again, with
+        // the same two spools.
+        .bind(before.or(old.ran_out_at.and(new.spool_id)))
+        .bind(old.ran_out_at.and(old.spool_id)),
     )
     .await?;
 

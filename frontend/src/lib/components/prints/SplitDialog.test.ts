@@ -204,4 +204,38 @@ describe('splitting a filament', () => {
 		expect(await screen.findByText('This filament changed.')).toBeTruthy();
 		expect(onsplit).not.toHaveBeenCalled();
 	});
+
+	it('is filled in from what the printer showed', async () => {
+		const spools = [old, { ...fresh, filament_id: 'other' }, makeSpool({ ...oak, id: 'third' })];
+		const offer = { status: 'pending', ran_out_at: 82, ran_out_spool_id: 'old' } as const;
+		show([slot(1, { ...offer, spool_id: 'new' })], 1, spools);
+		expect(percent().value).toBe('82');
+		expect(oldGrams().value).toBe('40.61');
+		expect(newGrams().value).toBe('8.91');
+		expect(screen.getByText(/estimate from what the printer showed/)).toBeTruthy();
+		expect(button().disabled).toBe(false);
+	});
+
+	it('asks for a spool the printer could not tell, and guesses none', async () => {
+		const offer = { status: 'pending', ran_out_at: 82, spool_id: null } as const;
+		show([slot(1, { ...offer, ran_out_spool_id: 'old' })]);
+		expect(percent().value).toBe('82');
+		expect(button().disabled).toBe(true);
+		await pick('Spool that finished it', '15');
+		expect(button().disabled).toBe(false);
+	});
+
+	it('splits the second part where its spool ran out too', async () => {
+		show(
+			[
+				slot(1, { grams: 24.76 }),
+				slot(2, { grams: 24.76, split_from: 1, spool_id: 'new', ran_out_again_at: 75 })
+			],
+			2
+		);
+		expect(percent().value).toBe('75');
+		expect(newGrams().value).toBe('12.38');
+		// The spool it was taken from is the one that ran out; the other is asked for.
+		expect(button().disabled).toBe(true);
+	});
 });

@@ -7,6 +7,7 @@
 	import type { Print, PrintSlot } from '#lib/api/types.ts';
 	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
 	import GramsEstimate from '#lib/components/GramsEstimate.svelte';
+	import RanOutOffer from '#lib/components/prints/RanOutOffer.svelte';
 	import SplitDialog from '#lib/components/prints/SplitDialog.svelte';
 	import SpoolPicker from '#lib/components/SpoolPicker.svelte';
 	import { slotKey, type PrintsView } from '#lib/state/printsView.svelte.ts';
@@ -36,10 +37,24 @@
 	}
 
 	function wasSplit(updated: Print) {
-		view.notice = `Split ${p.name}'s filament between two spools.`;
+		const again = updated.slots.find((x) => x.split_from === s.slot)?.ran_out_again_at;
+		view.notice =
+			`Split ${p.name}'s filament between two spools.` +
+			(again == null ? '' : ` It ran out again at ${again}%: split the second part there too.`);
 		void view.act(k, async () => updated);
 	}
 </script>
+
+{#snippet offer()}
+	<RanOutOffer
+		filament={s}
+		spools={view.spools}
+		grams={view.gramsOf(p, s)}
+		busy={view.busy === k}
+		onsplit={() => (splitting = true)}
+		ondismiss={() => undo(() => api.notRanOut(p.id, s.slot))}
+	/>
+{/snippet}
 
 {#snippet ranOutButton()}
 	{#if canSplit}
@@ -92,6 +107,9 @@
 	</div>
 
 	{#if s.status === 'logged'}
+		{#if s.ran_out_again_at != null && canSplit}
+			<div class="mt-2 pl-9">{@render offer()}</div>
+		{/if}
 		<div class="mt-1 flex flex-wrap items-center justify-between gap-2 pl-9 text-sm">
 			{#if s.spool && s.spool_id}
 				<a
@@ -169,7 +187,9 @@
 					<GramsEstimate slot={s} />
 				</label>
 			{/if}
-			{#if choices.length}
+			{#if s.ran_out_at != null}
+				{@render offer()}
+			{:else if choices.length}
 				{@const low = view.short(p, s)}
 				{#if low}
 					<p class="text-xs text-amber-700 dark:text-amber-400" role="status">
@@ -255,7 +275,7 @@
 					{/if}
 				</p>
 			{/if}
-			{#if canSplit || !whole}
+			{#if s.ran_out_at == null && (canSplit || !whole)}
 				<div class="-ml-2 flex flex-wrap gap-x-1 gap-y-2 pt-1">
 					{@render ranOutButton()}
 					{@render undoSplitButton()}
