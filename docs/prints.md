@@ -319,6 +319,8 @@ Things to know:
 
 The script sends only the lines Rollcall reads (the grams, the print time and the presets' names), and never changes the G-code. If Rollcall can't be reached, the script says so and lets the slicer finish the export.
 
+**With a Rollcall Connector**, the script can hand it the slices instead, and needs no token: see [slices from your slicer](connector.md#-slices-from-your-slicer). You still download the script and do step 4.
+
 **Don't put the token in the slicer's line.** Slicers save that line in every G-code and project file (3MF), so anyone you share one with can read it. If your line has `--token`, delete that token in Rollcall, put a new one in `rollcall-print.json`, and take `--url` and `--token` out of the line. Files you already saved keep the old token, so deleting it is what makes them safe. `--url`, `--token` and the `ROLLCALL_TOKEN` environment variable still work, and win over the file.
 
 ### 🎯 How Rollcall picks the spool
