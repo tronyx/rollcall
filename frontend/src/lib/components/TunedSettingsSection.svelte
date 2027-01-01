@@ -211,7 +211,7 @@
 		} catch {
 			// Remembering the choice is only a convenience.
 		}
-		base = suggestBase(s, filament.material_code, printerOf(row));
+		base = suggestBase(s, filament.material_code, printerOf(row), row.nozzle_diameter_mm);
 	}
 
 	function exportRow(row: TunedSettings) {

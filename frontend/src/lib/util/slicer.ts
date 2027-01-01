@@ -18,15 +18,60 @@ interface MaterialInfo {
 	orca: string;
 	/** Bambu Studio's generic preset name, without the "@BBL <printer>" part. */
 	bambu: string;
-	/** Bambu printers that have their own generic preset, as in "Generic PLA @BBL A1". */
-	bambuPrinters: string[];
-	/** Bambu Studio also has the plain name (for the X1, X1E and P1S). */
-	bambuPlain: boolean;
+	/**
+	 * Bambu Studio's generic presets for it, as "<printer>" or "<printer> <nozzle>":
+	 * "X2D 0.4" is "Generic PLA @BBL X2D 0.4 nozzle". No printer is the plain
+	 * "Generic PLA".
+	 */
+	bambuPresets: string[];
+	/** The one the X1, P1 and X1E use when they have none of their own. */
+	bambuShared: '' | 'X1C';
 	density: number;
 }
 
-const MOST = ['A1', 'A1M', 'A2L', 'H2C', 'H2D', 'H2DP', 'H2S', 'H3C', 'P1P', 'P2S', 'P3C', 'X2D'];
-const ENG = ['A1', 'H2C', 'H2D', 'H2DP', 'P1P', 'P2S', 'X1E', 'X2D'];
+// Which generic presets Bambu Studio has (resources/profiles/BBL, 2.9.2).
+const small = (printer: string) => `${printer} 0.2`.trim();
+/** Adds the 0.2 mm preset of each printer. */
+const withSmall = (presets: string[]) => [
+	...presets,
+	...[...new Set(presets.map((p) => p.split(' ')[0]))].map(small)
+];
+// The X2D and H2C have one for 0.4 mm, apart from the one for 0.6 and 0.8 mm.
+const EVERYDAY = [
+	'',
+	'A1',
+	'A1M',
+	'A2L',
+	'H2C',
+	'H2C 0.4',
+	'H2D',
+	'H2DP',
+	'H2S',
+	'H3C',
+	'P1P',
+	'P2S',
+	'P3C',
+	'X2D',
+	'X2D 0.4'
+];
+const EVERYDAY_SMALL = withSmall(EVERYDAY);
+// The H2S, H3C and P3C have only one named for 0.4 mm, for 0.6 and 0.8 mm too.
+const ENGINEERING = [
+	'',
+	'A1',
+	'H2C',
+	'H2C 0.4',
+	'H2D',
+	'H2DP',
+	'H2S 0.4',
+	'H3C 0.4',
+	'P1P',
+	'P2S',
+	'P3C 0.4',
+	'X2D',
+	'X2D 0.4'
+];
+const ENGINEERING_SMALL = withSmall(ENGINEERING);
 
 // Rollcall's material codes (backend/migrations/0001_initial_schema.sql).
 const MATERIALS: Record<string, MaterialInfo> = {
@@ -34,120 +79,135 @@ const MATERIALS: Record<string, MaterialInfo> = {
 		type: 'PLA',
 		orca: 'Generic PLA @System',
 		bambu: 'Generic PLA',
-		bambuPrinters: MOST,
-		bambuPlain: true,
+		bambuPresets: EVERYDAY_SMALL,
+		bambuShared: '',
 		density: 1.24
 	},
 	'PLA+': {
 		type: 'PLA',
 		orca: 'Generic PLA @System',
 		bambu: 'Generic PLA',
-		bambuPrinters: MOST,
-		bambuPlain: true,
+		bambuPresets: EVERYDAY_SMALL,
+		bambuShared: '',
 		density: 1.23
 	},
 	'PLA-SILK': {
 		type: 'PLA',
 		orca: 'Generic PLA Silk @System',
 		bambu: 'Generic PLA Silk',
-		bambuPrinters: MOST,
-		bambuPlain: true,
+		bambuPresets: EVERYDAY,
+		bambuShared: '',
 		density: 1.24
 	},
 	'PLA-MATTE': {
 		type: 'PLA',
 		orca: 'Generic PLA Matte @System',
 		bambu: 'Generic PLA',
-		bambuPrinters: MOST,
-		bambuPlain: true,
+		bambuPresets: EVERYDAY_SMALL,
+		bambuShared: '',
 		density: 1.3
 	},
 	'PLA-CF': {
 		type: 'PLA-CF',
 		orca: 'Generic PLA-CF @System',
 		bambu: 'Generic PLA-CF',
-		bambuPrinters: MOST,
-		bambuPlain: true,
+		bambuPresets: EVERYDAY,
+		bambuShared: '',
 		density: 1.3
 	},
 	PETG: {
 		type: 'PETG',
 		orca: 'Generic PETG @System',
 		bambu: 'Generic PETG',
-		bambuPrinters: MOST,
-		bambuPlain: true,
+		bambuPresets: EVERYDAY_SMALL,
+		bambuShared: '',
 		density: 1.27
 	},
 	'PETG-CF': {
 		type: 'PETG-CF',
 		orca: 'Generic PETG-CF @System',
 		bambu: 'Generic PETG-CF',
-		bambuPrinters: [...MOST, 'X1C'],
-		bambuPlain: false,
+		bambuPresets: ['X1C', ...EVERYDAY.slice(1)],
+		bambuShared: 'X1C',
 		density: 1.3
 	},
 	ABS: {
 		type: 'ABS',
 		orca: 'Generic ABS @System',
 		bambu: 'Generic ABS',
-		bambuPrinters: ENG,
-		bambuPlain: true,
+		bambuPresets: [...ENGINEERING_SMALL, 'X1E', 'X1E 0.2'],
+		bambuShared: '',
 		density: 1.04
 	},
 	ASA: {
 		type: 'ASA',
 		orca: 'Generic ASA @System',
 		bambu: 'Generic ASA',
-		bambuPrinters: ENG,
-		bambuPlain: true,
+		bambuPresets: [...ENGINEERING_SMALL, 'X1E', 'X1E 0.2'],
+		bambuShared: '',
 		density: 1.07
 	},
 	TPU: {
 		type: 'TPU',
 		orca: 'Generic TPU @System',
 		bambu: 'Generic TPU',
-		bambuPrinters: MOST,
-		bambuPlain: true,
+		bambuPresets: [...EVERYDAY, 'H3C 0.6', 'H3C 0.8', 'P3C 0.6', 'P3C 0.8'],
+		bambuShared: '',
 		density: 1.21
 	},
 	PA: {
 		type: 'PA',
 		orca: 'Generic PA @System',
 		bambu: 'Generic PA',
-		bambuPrinters: ['A1', 'H2C', 'H2D', 'H2DP', 'P1P', 'P2S', 'X2D'],
-		bambuPlain: true,
+		bambuPresets: ENGINEERING,
+		bambuShared: '',
 		density: 1.14
 	},
 	'PA-CF': {
 		type: 'PA-CF',
 		orca: 'Generic PA-CF @System',
 		bambu: 'Generic PA-CF',
-		bambuPrinters: ENG,
-		bambuPlain: true,
+		bambuPresets: [...ENGINEERING, 'X1E'],
+		bambuShared: '',
 		density: 1.2
 	},
 	PC: {
 		type: 'PC',
 		orca: 'Generic PC @System',
 		bambu: 'Generic PC',
-		bambuPrinters: [...MOST.filter((p) => p !== 'A1M' && p !== 'A2L'), 'P1S', 'X1E'],
-		bambuPlain: true,
+		bambuPresets: withSmall([
+			'',
+			...EVERYDAY.slice(1).filter((p) => p !== 'A1M' && p !== 'A2L'),
+			'P1S',
+			'X1E'
+		]),
+		bambuShared: '',
 		density: 1.2
 	},
 	HIPS: {
 		type: 'HIPS',
 		orca: 'Generic HIPS @System',
 		bambu: 'Generic HIPS',
-		bambuPrinters: ['A1', 'A1M', 'A2L', 'H2C', 'H2D', 'H2DP', 'P2S', 'X1C', 'X2D'],
-		bambuPlain: false,
+		bambuPresets: withSmall([
+			'X1C',
+			'A1M',
+			'A2L',
+			...ENGINEERING.filter((p) => p !== '' && p !== 'P1P')
+		]),
+		bambuShared: 'X1C',
 		density: 1.04
 	},
 	PVA: {
 		type: 'PVA',
 		orca: 'Generic PVA @System',
 		bambu: 'Generic PVA',
-		bambuPrinters: ['A1', 'A1M', 'A2L', 'H2C', 'H2D', 'H2DP', 'P1P', 'P2S', 'X2D'],
-		bambuPlain: true,
+		bambuPresets: [
+			...ENGINEERING,
+			'A1M',
+			'A2L',
+			...['', 'A1', 'A1M', 'A2L', 'H2C', 'P1P', 'P2S', 'X2D'].map(small)
+		],
+		bambuShared: '',
 		density: 1.23
 	}
 };
@@ -175,17 +235,49 @@ export function bambuPrinterCode(text: string): string | null {
 	return rules.find(([re]) => re.test(t))?.[1] ?? null;
 }
 
-/** The slicer's generic preset to build on, or '' when there's no good match. */
-export function suggestBase(slicer: Slicer, materialCode: string, printer: Printer | null): string {
+/** "Generic PLA @BBL X2D 0.4 nozzle" for "X2D 0.4", and "Generic PLA @0.2 nozzle" for "0.2". */
+function bambuPresetName(m: MaterialInfo, preset: string): string {
+	if (!preset) return m.bambu;
+	const printer = /^[A-Z]/.test(preset) ? 'BBL ' : '';
+	const nozzle = /(^| )\d\.\d$/.test(preset) ? ' nozzle' : '';
+	return `${m.bambu} @${printer}${preset}${nozzle}`;
+}
+
+const NOZZLE_SIZES = [0.2, 0.4, 0.6, 0.8];
+
+/**
+ * The slicer's generic preset to build on, or '' when there's no good match.
+ * `nozzleMm` is the size the settings are for. Without one, it's the printer's.
+ */
+export function suggestBase(
+	slicer: Slicer,
+	materialCode: string,
+	printer: Printer | null,
+	nozzleMm: number | null = null
+): string {
 	const m = MATERIALS[materialCode.toUpperCase()];
 	if (!m) return '';
 	if (slicer === 'orca') return m.orca;
-	const code = printer ? bambuPrinterCode(`${printer.model ?? ''} ${printer.name}`) : null;
-	if (code && m.bambuPrinters.includes(code)) return `${m.bambu} @BBL ${code}`;
-	// The plain generic presets are for the X1, X1E and P1S. For "any printer",
-	// they're the closest thing to a default.
-	if (m.bambuPlain && (!printer || (code && ['X1C', 'X1E', 'P1S'].includes(code)))) return m.bambu;
-	return '';
+
+	const size = nozzleMm ?? printer?.nozzle_diameter_mm ?? 0.4;
+	const nozzle = NOZZLE_SIZES.reduce((best, n) =>
+		Math.abs(n - size) < Math.abs(best - size) ? n : best
+	);
+	const find = (code: string): string => {
+		// The one for this size, then the printer's main one. Neither of the
+		// others covers 0.2 mm.
+		const names = [`${code} ${nozzle}`.trim()];
+		if (nozzle !== 0.2) names.push(code, `${code} 0.4`.trim());
+		const preset = names.find((n) => m.bambuPresets.includes(n));
+		return preset === undefined ? '' : bambuPresetName(m, preset);
+	};
+
+	// For "any printer", the plain presets are the closest thing to a default.
+	if (!printer) return m.bambuShared === '' ? find('') : '';
+	const code = bambuPrinterCode(`${printer.model ?? ''} ${printer.name}`);
+	if (!code) return '';
+	if (m.bambuPresets.some((p) => p.split(' ')[0] === code)) return find(code);
+	return ['X1C', 'X1E', 'P1S', 'P1P'].includes(code) ? find(m.bambuShared) : '';
 }
 
 /** Every generic preset we know of for this slicer and material, for the base picker. */
@@ -193,10 +285,7 @@ export function baseOptions(slicer: Slicer, materialCode: string): string[] {
 	const m = MATERIALS[materialCode.toUpperCase()];
 	if (!m) return [];
 	if (slicer === 'orca') return [m.orca];
-	return [
-		...(m.bambuPlain ? [m.bambu] : []),
-		...m.bambuPrinters.map((p) => `${m.bambu} @BBL ${p}`)
-	];
+	return m.bambuPresets.map((p) => bambuPresetName(m, p));
 }
 
 /**

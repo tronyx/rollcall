@@ -52,10 +52,45 @@ describe('base presets', () => {
 		expect(suggestBase('bambu', 'PLA', printer('MK4'))).toBe('');
 		expect(suggestBase('orca', 'WOOD', null)).toBe('');
 	});
+	it('suggests the preset for the nozzle', () => {
+		const pick = (code: string, name: string, nozzle?: number | null) =>
+			suggestBase('bambu', code, printer(name), nozzle);
+		// The X2D and H2C have a preset of their own for 0.4 mm.
+		expect(pick('PLA', 'X2D')).toBe('Generic PLA @BBL X2D 0.4 nozzle');
+		expect(pick('PLA', 'X2D', 0.6)).toBe('Generic PLA @BBL X2D');
+		expect(pick('PETG-CF', 'H2C', 0.4)).toBe('Generic PETG-CF @BBL H2C 0.4 nozzle');
+		// Every printer has one for 0.2 mm, where the material can be printed with it.
+		expect(pick('PLA', 'P3C')).toBe('Generic PLA @BBL P3C');
+		expect(pick('PLA', 'P3C', 0.2)).toBe('Generic PLA @BBL P3C 0.2 nozzle');
+		expect(pick('PLA', 'X1C', 0.2)).toBe('Generic PLA @0.2 nozzle');
+		expect(pick('PLA-SILK', 'P3C', 0.2)).toBe('');
+		expect(pick('PVA', 'H2D', 0.2)).toBe('');
+		// Some are named for 0.4 mm and cover the larger sizes too.
+		expect(pick('ABS', 'P3C')).toBe('Generic ABS @BBL P3C 0.4 nozzle');
+		expect(pick('ABS', 'P3C', 0.8)).toBe('Generic ABS @BBL P3C 0.4 nozzle');
+		expect(pick('TPU', 'P3C', 0.6)).toBe('Generic TPU @BBL P3C 0.6 nozzle');
+		// An odd size goes with the nearest one.
+		expect(pick('PLA', 'X2D', 0.35)).toBe('Generic PLA @BBL X2D 0.4 nozzle');
+	});
+	it("uses the printer's nozzle when the settings have none", () => {
+		const small = { ...printer('P3C'), nozzle_diameter_mm: 0.2 } as Printer;
+		expect(suggestBase('bambu', 'PLA', small, null)).toBe('Generic PLA @BBL P3C 0.2 nozzle');
+		expect(suggestBase('bambu', 'PLA', small, 0.6)).toBe('Generic PLA @BBL P3C');
+		expect(suggestBase('bambu', 'PLA', null)).toBe('Generic PLA');
+		expect(suggestBase('bambu', 'PLA', null, 0.2)).toBe('Generic PLA @0.2 nozzle');
+	});
+	it('shares the X1 Carbon preset where printers have none of their own', () => {
+		expect(suggestBase('bambu', 'PETG-CF', printer('P1S'))).toBe('Generic PETG-CF @BBL X1C');
+		expect(suggestBase('bambu', 'HIPS', printer('P1P'))).toBe('Generic HIPS @BBL X1C');
+		expect(suggestBase('bambu', 'ABS', printer('X1E'))).toBe('Generic ABS @BBL X1E');
+		expect(suggestBase('bambu', 'HIPS', null)).toBe('');
+	});
 	it('lists the choices', () => {
 		expect(baseOptions('orca', 'PETG')).toEqual(['Generic PETG @System']);
 		expect(baseOptions('bambu', 'PLA')).toContain('Generic PLA @BBL H2D');
 		expect(baseOptions('bambu', 'PLA')[0]).toBe('Generic PLA');
+		expect(baseOptions('bambu', 'PLA')).toContain('Generic PLA @BBL X2D 0.4 nozzle');
+		expect(baseOptions('bambu', 'ABS')).not.toContain('Generic ABS @BBL P3C');
 	});
 });
 
