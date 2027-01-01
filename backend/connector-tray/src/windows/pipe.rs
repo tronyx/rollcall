@@ -226,7 +226,7 @@ mod tests {
     /// The pipe under a name of the test's own, for a connector that is
     /// paired with a Rollcall that isn't there.
     async fn running(test: &str, user: &str) -> Running {
-        let name = format!("{NAME}test-{test}-{}", std::process::id());
+        let name = format!("{NAME}test-{test}-{}-{user}", std::process::id());
         let dir = std::env::temp_dir().join(name.rsplit('\\').next().unwrap());
         // The key in a file: Credential Manager is for the app.
         let store = Arc::new(Store::open(&dir).unwrap());
@@ -302,6 +302,53 @@ mod tests {
         assert!(ask(&pipe.name, &"x".repeat(MAX_BODY)).await.contains("413"));
         assert_eq!(ask(&pipe.name, &slice(1)).await, "{\"status\":202}\n");
     }
+
+    /// The slicer script itself, with `--connector`, and the pipe under the
+    /// test's name: the app may be running on this computer.
+    #[tokio::test]
+    async fn the_slicer_script_hands_over_a_slice() {
+        let python = ["python", "python3"].into_iter().find(|name| {
+            let asked = std::process::Command::new(name).arg("--version").output();
+            // Windows has one that only opens the Store.
+            asked.is_ok_and(|a| a.status.success() && a.stdout.starts_with(b"Python 3"))
+        });
+        let Some(python) = python else {
+            assert!(std::env::var_os("CI").is_none(), "no Python 3");
+            return;
+        };
+        let user = user_id().unwrap();
+        let pipe = running("script", &user).await;
+        let gcode = pipe.dir.join("Dragon.gcode");
+        std::fs::write(&gcode, "G1 X1\n; filament used [g] = 1.5\n").unwrap();
+        let run = async |at: &str| {
+            let mut line = std::process::Command::new(python);
+            line.args(["-B", "-c", LOADED, SCRIPT, at, "--connector"])
+                .arg(&gcode);
+            let done = tokio::task::spawn_blocking(move || line.output().unwrap());
+            let done = done.await.unwrap();
+            assert!(done.status.success());
+            String::from_utf8_lossy(&[done.stdout, done.stderr].concat()).into_owned()
+        };
+        let said = run(pipe.name.strip_suffix(&user).unwrap()).await;
+        assert!(said.contains("passes it on"), "{said}");
+        assert_eq!(pipe.slices.status().waiting, 1);
+        let said = run(&format!("{NAME}test-nobody-")).await;
+        assert!(said.contains("isn't running"), "{said}");
+    }
+
+    const SCRIPT: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../frontend/static/rollcall-print.py"
+    );
+    /// Runs the script with another name for the pipe.
+    const LOADED: &str = r"import sys, importlib.util as u
+s = u.spec_from_file_location('script', sys.argv[1])
+m = u.module_from_spec(s)
+s.loader.exec_module(m)
+assert m.PIPE == r'\\.\pipe\Rollcall-Connector-slice-'
+m.PIPE = sys.argv[2]
+del sys.argv[1:3]
+sys.exit(m.main())";
 
     #[tokio::test]
     async fn another_windows_user_cant_open_it() {

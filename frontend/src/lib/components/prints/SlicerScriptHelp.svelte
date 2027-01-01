@@ -90,6 +90,14 @@
 			</li>
 		</ol>
 		<p>
+			<strong>Is there a Rollcall Connector on your network?</strong> It can pass the slices on, and
+			then the script needs no token. Once an admin has chosen an account under
+			<strong>Log its slices under</strong>, in Settings › Apps and printers, its own page says
+			under
+			<strong>Slices</strong> what to do in place of steps 2 and 3. The Windows app also shows its own
+			line for step 4.
+		</p>
+		<p>
 			<strong>Is your token in the slicer's line, after <code>--token</code>?</strong> Slicers save
 			that line in your G-code and project files (3MF), so anyone you share one with can read the
 			token. Delete that token in Rollcall, put a new one in <code>rollcall-print.json</code>, and

@@ -218,6 +218,21 @@ A printer that gets a new address from your router, a Bambu Lab printer with the
 
 After the move, choose the printer again in Rollcall: open its connection form, pick it with **Find printers**, and save. The access code, password or API key stays, because the Rollcall Connector is the same. To stop a printer from moving, give it a fixed address in your router.
 
+## 🧾 Slices from your slicer
+
+The [slicer script](prints.md#set-up-the-slicer-script-once) can hand its slices to the Rollcall Connector, which passes them on to Rollcall. The computer with the slicer then needs no API token.
+
+First, in Rollcall, an admin opens **Settings › Apps and printers** and chooses an account under **Log its slices under**, next to the Rollcall Connector. Until then, Rollcall takes no slices from it.
+
+Then download `rollcall-print.py` from Rollcall's **Prints** page, and go on with one of these:
+
+- **Docker**: on the Rollcall Connector's page, under **Slices**, enter the **Computer's name** and choose **Add a computer**. Choose **Download the settings file**, and put that `rollcall-print.json` in the same folder as the script, on that computer. It can't be downloaded again later. The slicer's line is the same as without a Rollcall Connector. Add each computer that has a slicer.
+- **Windows app**, with the slicer on the same PC: add the line its page shows under **Slices** to the slicer, with the real paths. It ends in `--connector`, and there is no settings file. The app has to be running when you slice. It takes no slices from other computers.
+
+While Rollcall can't be reached, the Rollcall Connector keeps up to 100 slices, each for 24 hours, and sends them when Rollcall is back. Its page says how many are waiting, and why. Slices wait on Rollcall's Prints page until they're printed, so `--printed` does nothing here.
+
+The settings file has a code that can only hand over slices. Keep the file to yourself all the same. To stop a computer, choose **Remove** next to it: its file stops working, and its slices that are still waiting are dropped. **Unpair** drops every waiting slice.
+
 ## 🚦 What the page says
 
 Under **Rollcall**, the page shows how the Rollcall Connector's connection is:
@@ -261,9 +276,10 @@ Everything the Rollcall Connector knows is in its volume at `/data`:
 
 | File | What it is |
 | --- | --- |
-| `state.json` | Rollcall's address, the Rollcall Connector's name, its list of printers, what it found, the certificate you gave when pairing, and the hash of the page's password |
+| `state.json` | Rollcall's address, the Rollcall Connector's name, its list of printers, what it found, the computers that may hand over slices with the hash of each one's code, the certificate you gave when pairing, and the hash of the page's password |
 | `key` | The Rollcall Connector's key for Rollcall |
 | `tls/cert.pem`, `tls/key.pem` | The page's certificate and its private key |
+| `slices/` | Slices that Rollcall doesn't have yet |
 
 Keep the volume when you update or recreate the container. Without it, the Rollcall Connector starts as a new one: you set a password, pair it again and approve the printers again. Keep the volume private too, since anyone with the `key` file can connect to Rollcall as this Rollcall Connector.
 
@@ -273,7 +289,7 @@ The Rollcall Connector runs as user 10001, never as root. A new named volume tak
 sudo chown -R 10001:10001 /path/to/folder
 ```
 
-If `state.json` can't be read, the Rollcall Connector doesn't start, and its log names the file. It never replaces the file on its own: put the right one back, or delete it to set the Rollcall Connector up again. To have the Rollcall Connector make a new certificate for its page, delete the `tls` folder and restart it; the fingerprint in the log changes.
+If `state.json` can't be read, the Rollcall Connector doesn't start, and its log names the file. It never replaces the file on its own: put the right one back, or delete it to set the Rollcall Connector up again. To have the Rollcall Connector make a new certificate for its page, delete the `tls` folder and restart it; the fingerprint in the log changes. The settings files of the slicer script then stop working: remove each computer under **Slices** and add it again.
 
 ## 🔏 Checking the image's signature
 
