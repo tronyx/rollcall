@@ -122,8 +122,8 @@ try {
     Assert ((Invoke-Visitor "Get-Content $data\rollcall.db") -eq 'PermissionDenied') 'nor the database'
     Assert ((Invoke-Visitor "Get-Content $code") -eq 'PermissionDenied') 'nor the setup code'
     Assert ((Invoke-Visitor "(Get-Content $data\public\status.json | ConvertFrom-Json).port") -eq '8081') 'but where it listens'
-    Assert ((Invoke-Visitor "Set-Content $data\public\status.json x") -eq 'PermissionDenied') 'which it can''t change'
-    Assert ((Invoke-Visitor "Set-Content $data\public\more.json x") -eq 'PermissionDenied') 'or add to'
+    Assert ((Invoke-Visitor "Set-Content $data\public\status.json x; 'written'") -ne 'written' -and (Get-Where).port -eq 8081) 'which it can''t change'
+    Assert ((Invoke-Visitor "Set-Content $data\public\more.json x; 'written'") -ne 'written' -and -not (Test-Path "$data\public\more.json")) 'or add to'
     Assert ((Invoke-Visitor "Stop-Service Rollcall; 'stopped'") -ne 'stopped') 'nor can it stop the service'
     $own = (Get-Acl $settings).Access | Where-Object { $_.IdentityReference -eq 'NT SERVICE\Rollcall' }
     Assert ($own.FileSystemRights -eq 'ReadAndExecute, Synchronize') "the service only reads its settings ($($own.FileSystemRights))"
