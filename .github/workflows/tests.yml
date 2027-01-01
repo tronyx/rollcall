@@ -1485,9 +1485,11 @@ jobs:
       SHA: ${{ github.sha }}
       BRANCH: ${{ github.ref_name }}
       WINDOWS: >-
-        RollcallSetup-x86_64.exe installs [Rollcall on a Windows PC](https://docs.rollcallapp.dev/windows/), and
-        RollcallConnector-Setup-x86_64.exe is the [Rollcall Connector](https://docs.rollcallapp.dev/connector/)
-        for Windows. Neither is signed, so Windows warns you when you open them.
+        **Which one do I need?** Most people need only Rollcall: RollcallSetup-x86_64.exe installs it on
+        [a Windows PC](https://docs.rollcallapp.dev/windows/), and the .tar.gz files are for
+        [Linux and FreeBSD](https://docs.rollcallapp.dev/native-install/). Get RollcallConnector-Setup-x86_64.exe,
+        the [Rollcall Connector](https://docs.rollcallapp.dev/connector/), only if your Rollcall runs on another
+        network than your printers. Neither .exe is signed, so Windows warns you when you open it.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
