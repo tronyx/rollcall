@@ -2439,7 +2439,7 @@ dependencies = [
 
 [[package]]
 name = "rollcall"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -2500,7 +2500,7 @@ dependencies = [
 
 [[package]]
 name = "rollcall-connector"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "argon2",
  "axum",
@@ -2538,7 +2538,7 @@ dependencies = [
 
 [[package]]
 name = "rollcall-connector-tray"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "rollcall-connector",
  "rollcall-windows-app",
@@ -2551,7 +2551,7 @@ dependencies = [
 
 [[package]]
 name = "rollcall-link"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "futures-util",
  "mdns-sd",
@@ -2571,7 +2571,7 @@ dependencies = [
 
 [[package]]
 name = "rollcall-windows-app"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "tracing",
  "tray-icon",
@@ -2580,7 +2580,7 @@ dependencies = [
 
 [[package]]
 name = "rollcall-windows-tray"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "rollcall-windows-app",
  "serde",
