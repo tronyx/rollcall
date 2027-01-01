@@ -94,7 +94,7 @@ utoipa-axum = "0.3"
 
 # This PC's addresses on its network; already in the tree through
 # `rollcall-link`.
-if-addrs = "0.15"
+if-addrs = "0.16"
 
 # Plumbing
 thiserror = "2"
