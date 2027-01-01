@@ -1,20 +1,49 @@
 <script lang="ts">
 	// "Find it": a menu of places to shop for a filament, each opening the
 	// store's own search (or the product page) in a new tab.
+	import { api } from '#lib/api/client.ts';
+	import type { MakerPage } from '#lib/api/types.ts';
 	import { amazonDomain, shopLinks, type FindWhat } from '#lib/util/findIt.ts';
 
 	let {
 		what,
+		filamentId,
 		class: cls = 'btn-outline font-semibold text-slate-700 dark:text-slate-200',
 		label = 'Find it'
-	}: { what: FindWhat; class?: string; label?: string } = $props();
+	}: {
+		what: FindWhat;
+		/** To look up its page on its maker's site. */
+		filamentId?: string;
+		class?: string;
+		label?: string;
+	} = $props();
 
 	const uid = $props.id();
 	let open = $state(false);
 	let root = $state<HTMLElement>();
 	let trigger = $state<HTMLButtonElement>();
+	// Asked for once the pointer or the focus reaches the button, so it's
+	// usually there when the list opens. Without an answer, it's left out.
+	let asked: string | undefined;
+	let makerPage = $state<MakerPage | null>(null);
+	function lookUp() {
+		const id = filamentId;
+		if (!id || asked === id) return;
+		asked = id;
+		makerPage = null;
+		api
+			.makerPage(id)
+			.then((r) => {
+				if (asked === id) makerPage = r.page;
+			})
+			.catch(() => {
+				// Asked again the next time.
+				if (asked === id) asked = undefined;
+			});
+	}
+
 	// Read when opened, so a change in Settings counts without a reload.
-	const links = $derived(open ? shopLinks(what, amazonDomain()) : []);
+	const links = $derived(open ? shopLinks({ ...what, makerPage }, amazonDomain()) : []);
 
 	function outside(e: MouseEvent) {
 		if (open && root && !root.contains(e.target as Node)) open = false;
@@ -38,7 +67,12 @@
 		aria-expanded={open}
 		aria-controls="find-{uid}"
 		title="Shop for this filament"
-		onclick={() => (open = !open)}
+		onpointerenter={lookUp}
+		onfocus={lookUp}
+		onclick={() => {
+			lookUp();
+			open = !open;
+		}}
 	>
 		<svg
 			viewBox="0 0 24 24"

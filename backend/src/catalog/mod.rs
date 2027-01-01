@@ -20,9 +20,14 @@
 //! and "PLA Silk" in Black) is a color of its own. Corrections that rename
 //! a record (brand, material, product line or color) apply before colors
 //! are matched; the others apply to the entry shown, over every source.
+//!
+//! The Rollcall Filament Database also publishes where each color is on its
+//! maker's own site (`links.json`, kept at `ROLLCALLDB_LINKS_CACHE`), for
+//! "Find it". See `links.rs`.
 
 mod cache;
 mod corrections;
+mod links;
 mod names;
 mod ofd;
 mod rollcalldb;
@@ -49,7 +54,10 @@ use cache::Feed;
 use names::{ofd_keys, product_line, same_line, spoolmandb_keys};
 use search::{View, fill_in, score};
 
+use links::MakerPages;
+
 pub use corrections::{Change, Corrections, Fields, SizeChange};
+pub use links::{MakerPage, Named};
 
 /// Where an entry comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, utoipa::ToSchema)]
@@ -214,6 +222,8 @@ pub struct Catalog {
     client: reqwest::Client,
     /// In order of preference: the first wins when a color is in two.
     feeds: Vec<Arc<Feed>>,
+    /// The makers' product pages, unless turned off.
+    links: Option<Arc<Feed<MakerPages>>>,
     view: RwLock<Option<Arc<View>>>,
     /// See [`Catalog::brands`].
     brands: RwLock<Option<Brands>>,
@@ -245,19 +255,15 @@ impl Catalog {
         ]
         .into_iter()
         .filter(|(_, urls, _)| !urls.is_empty())
-        .map(|(source, urls, cache)| {
-            Arc::new(Feed {
-                source,
-                urls,
-                cache,
-                loaded: RwLock::new(None),
-                refreshing: Mutex::new(()),
-            })
-        })
-        .collect();
+        .map(|(source, urls, cache)| Arc::new(Feed::new(source, urls, cache)))
+        .collect::<Vec<_>>();
+        // They go by the sources' ids: no use without one.
+        let links = (!feeds.is_empty() && !config.links_urls.is_empty())
+            .then(|| Arc::new(Feed::new(MakerPages, config.links_urls, config.links_cache)));
         Ok(Self {
             client,
             feeds,
+            links,
             view: RwLock::new(None),
             brands: RwLock::new(None),
             building_brands: Mutex::new(()),
@@ -281,6 +287,48 @@ impl Catalog {
                 }
             });
         }
+        if let Some(feed) = self.links.as_ref().filter(|f| f.current().is_none()) {
+            let (feed, client) = (feed.clone(), self.client.clone());
+            tokio::spawn(async move {
+                if let Err(e) = feed.get(client).await {
+                    tracing::warn!("the makers' product pages: {e:#}");
+                }
+            });
+        }
+    }
+
+    /// A filament's page on its maker's own site, when it's clear which one
+    /// it is. Only what's already loaded is looked in, as for a barcode.
+    pub async fn maker_page(&self, filament: &Named<'_>) -> Option<MakerPage> {
+        let feed = self.links.as_ref()?;
+        self.load();
+        feed.current()?;
+        // Loaded, so this doesn't wait: an old copy is refreshed behind it.
+        let links = feed.clone().get(self.client.clone()).await.ok()?;
+        let loaded: Vec<Arc<Loaded>> = self.feeds.iter().filter_map(|f| f.current()).collect();
+        if loaded.is_empty() {
+            return None;
+        }
+        match self.view(loaded).await {
+            Ok(view) => links::page_of(
+                &links,
+                &view.entries,
+                &view.from,
+                filament,
+                Utc::now().date_naive(),
+            ),
+            Err(e) => {
+                tracing::warn!("filament catalog: {e:#}");
+                None
+            }
+        }
+    }
+
+    /// Loads the makers' product pages and waits for them.
+    #[cfg(test)]
+    async fn load_links(&self) {
+        let feed = self.links.clone().expect("product pages");
+        feed.get(self.client.clone()).await.unwrap();
     }
 
     /// The brand names to look for in a label's text: every loaded
@@ -655,6 +703,8 @@ mod tests {
             spoolmandb_cache: dir.join("spoolmandb.json"),
             rollcalldb_urls: rollcall.into_iter().collect(),
             rollcalldb_cache: dir.join("rollcalldb.json"),
+            links_urls: Vec::new(),
+            links_cache: dir.join("links.json"),
             share_url: None,
         })
         .unwrap();
@@ -864,6 +914,8 @@ mod tests {
             spoolmandb_cache: dir.join("spoolmandb.json"),
             rollcalldb_urls: vec![rollcalldb.display().to_string()],
             rollcalldb_cache: dir.join("rollcalldb.json"),
+            links_urls: Vec::new(),
+            links_cache: dir.join("links.json"),
             share_url: None,
         })
         .unwrap();
@@ -935,6 +987,8 @@ mod tests {
             spoolmandb_cache: dir.join("spoolmandb.json"),
             rollcalldb_urls: vec![rollcalldb.display().to_string()],
             rollcalldb_cache: dir.join("rollcalldb.json"),
+            links_urls: Vec::new(),
+            links_cache: dir.join("links.json"),
             share_url: None,
         })
         .unwrap();
@@ -1038,6 +1092,8 @@ mod tests {
             spoolmandb_cache: dir.join("spoolmandb.json"),
             rollcalldb_urls: vec![rollcalldb.display().to_string()],
             rollcalldb_cache: dir.join("rollcalldb.json"),
+            links_urls: Vec::new(),
+            links_cache: dir.join("links.json"),
             share_url: None,
         })
         .unwrap();
@@ -1297,6 +1353,8 @@ mod tests {
             spoolmandb_cache: dir.join("spoolmandb.json"),
             rollcalldb_urls: vec![rollcalldb.display().to_string()],
             rollcalldb_cache: dir.join("rollcalldb.json"),
+            links_urls: Vec::new(),
+            links_cache: dir.join("links.json"),
             share_url: None,
         })
         .unwrap();
