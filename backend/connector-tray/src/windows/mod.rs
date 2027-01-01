@@ -2,14 +2,16 @@
 //! Windows wants them, and the connector itself runs on a second one.
 
 mod credential;
+mod pipe;
 mod tray;
 
 use crate::log_file::LogFile;
 use crate::text;
 use rollcall_connector::link::{self, LinkStatus, TlsTransport};
+use rollcall_connector::slices::Slices;
 use rollcall_connector::state::{KeyStore, Store};
 use rollcall_connector::watch;
-use rollcall_connector::web::{self, Api, Local, static_files};
+use rollcall_connector::web::{self, Api, Local, Taking, static_files};
 use rollcall_windows_app::{App, instance, shell, startup};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -86,6 +88,7 @@ fn start(first: &instance::First, open: bool) -> Result<(), Box<dyn std::error::
         &dir,
         Box::new(credential::Credential::new()),
     )?);
+    let slices = Slices::open(store.clone())?;
 
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -102,7 +105,9 @@ fn start(first: &instance::First, open: bool) -> Result<(), Box<dyn std::error::
             let (local, status_out, shutdown) =
                 (local.clone(), status_out.clone(), shutdown.clone());
             move || {
-                runtime.block_on(serve(store, listener, local, status, status_out, shutdown));
+                runtime.block_on(serve(
+                    store, slices, listener, local, status, status_out, shutdown,
+                ));
                 // Not dropped: that waits for a name being looked up, for as
                 // long as Windows takes.
                 runtime.shutdown_background();
@@ -120,21 +125,31 @@ fn start(first: &instance::First, open: bool) -> Result<(), Box<dyn std::error::
 /// which none does by itself: the icon then sees `status` go.
 async fn serve(
     store: Arc<Store>,
+    slices: Arc<Slices>,
     listener: TcpListener,
     local: Local,
     status: channel::Sender<LinkStatus>,
     status_out: channel::Receiver<LinkStatus>,
     shutdown: CancellationToken,
 ) {
+    let taking = Taking::local(store.clone(), slices.clone());
     let app = web::local_app(
         local,
-        Api::new(store.clone(), status_out),
+        Api::new(store.clone(), status_out).taking_slices(taking.clone()),
         static_files::embedded(PAGE),
     );
     let transport = Arc::new(TlsTransport::new(store.clone()));
     let mut parts = JoinSet::new();
     parts.spawn(watch::run(store.clone(), shutdown.clone()));
-    parts.spawn(link::run(store, transport, status, shutdown.clone()));
+    parts.spawn(link::run_with_slices(
+        store,
+        transport,
+        status,
+        shutdown.clone(),
+        slices.clone(),
+    ));
+    parts.spawn(slices.run(shutdown.clone()));
+    parts.spawn(pipe::serve(taking, shutdown.clone()));
     parts.spawn(web::serve_local(listener, app, shutdown.clone()));
     tokio::select! {
         () = shutdown.cancelled() => {}

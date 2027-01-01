@@ -69,6 +69,8 @@ export type Status =
 
 /** Slices from the slicer script on their way to Rollcall. Times are RFC 3339. */
 export interface Slices {
+	/** An app on this computer: it takes slices from here only, with no code. */
+	local: boolean;
 	/** The computers that may hand over slices. */
 	computers: { id: string; name: string; added: string }[];
 	waiting: number;
