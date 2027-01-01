@@ -40,7 +40,7 @@ The folder for the file must exist and be writable by the server. In Docker, put
 
 ## 🔐 Locked out
 
-Another admin can reset your password in **Settings › Accounts**. If there's no one else, run `docker compose exec rollcall rollcall reset-password USERNAME`. It prints a new random password, signs the account out everywhere, and revokes its API tokens.
+Another admin can reset your password in **Settings › Accounts**. If there's no one else, run `docker compose exec rollcall rollcall reset-password USERNAME`. It prints a new random password, signs the account out everywhere, and revokes its API tokens. On Windows, see [a forgotten password](windows.md#-a-forgotten-password).
 
 ## 🔢 The first account asks for a setup code
 
@@ -49,6 +49,7 @@ While a new install has no account, Rollcall writes a one-time setup code to its
 - Docker: `docker compose logs rollcall`
 - Linux without Docker: `journalctl -u rollcall`
 - FreeBSD: `/var/log/rollcall.log`
+- Windows: right-click the Rollcall icon near the clock and choose **Show the setup code**
 
 The code goes to the console even when `RUST_LOG` is set to hide warnings. A restart writes a new one, and the old one stops working. "That setup code isn't right" means the code doesn't match the one from the server's latest start. One address gets 10 tries an hour, wrong codes included; after that, wait, or restart Rollcall to clear the count (and read the new code). Once the first account exists, there is no code.
 
