@@ -48,6 +48,28 @@ describe('find it', () => {
 		expect(links.map((l) => l.label)).toEqual(['Amazon', 'Micro Center', 'Compare prices']);
 	});
 
+	it("offers the maker's page after your own, and says if it is this color", () => {
+		const what = {
+			terms: 'Sunlu PLA Black',
+			brand: 'Sunlu',
+			makerPage: { url: 'https://store.sunlu.com/products/pla?variant=1', this_color: true }
+		};
+		const links = shopLinks({ ...what, sourceUrl: 'https://example.com/pla' }, 'amazon.com');
+		expect(links.map((l) => l.label)).toEqual([
+			'The product page',
+			"Maker's page",
+			'Amazon',
+			'Sunlu store',
+			'Compare prices'
+		]);
+		expect(links[1]).toMatchObject({ href: what.makerPage.url, note: 'this color' });
+		const page = { url: 'https://store.sunlu.com/products/pla', this_color: false };
+		expect(shopLinks({ ...what, makerPage: page })[0].note).toBe('choose the color there');
+		// The same page as your own is listed once.
+		const same = shopLinks({ ...what, sourceUrl: what.makerPage.url });
+		expect(same.map((l) => l.label)).not.toContain("Maker's page");
+	});
+
 	it('leaves out a store it has no search for', () => {
 		const links = shopLinks({ terms: 'Acme PLA Red', brand: 'Acme', vendor: 'A friend' });
 		expect(links.map((l) => l.label)).toEqual(['Amazon', 'Compare prices']);

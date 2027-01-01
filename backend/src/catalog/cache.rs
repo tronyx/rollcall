@@ -1,5 +1,5 @@
-//! One source's feed: its addresses, its copy on disk, the download and the
-//! reading of the JSON.
+//! One file's feed (a source's, or the makers' product pages'): its
+//! addresses, its copy on disk, the download and the reading of the JSON.
 
 use super::{
     Corrections, Loaded, Parsed, Source, ofd::parse, rollcalldb::parse_rollcalldb,
@@ -23,26 +23,88 @@ const MAX_DOWNLOAD: usize = 64 * 1024 * 1024;
 /// And once unpacked.
 const MAX_JSON: u64 = 256 * 1024 * 1024;
 
-/// One source's addresses, its copy on disk, and what's loaded from it.
-pub(super) struct Feed {
-    pub(super) source: Source,
+/// What a feed's file holds, and how it's read.
+pub(super) trait Content: Copy + Send + Sync + 'static {
+    /// As read from the file.
+    type File: Send + 'static;
+    /// As kept, with when it was downloaded.
+    type Loaded: Send + Sync + 'static;
+    /// For the log.
+    fn label(self) -> &'static str;
+    fn read(self, bytes: &[u8]) -> Result<Self::File>;
+    /// How much is in it, for the log: "12 colors".
+    fn count(file: &Self::File) -> String;
+    fn keep(file: Self::File, fetched: SystemTime) -> Self::Loaded;
+    fn fetched(loaded: &Self::Loaded) -> SystemTime;
+}
+
+impl Content for Source {
+    type File = Parsed;
+    type Loaded = Loaded;
+
+    fn label(self) -> &'static str {
+        Source::label(self)
+    }
+
+    fn read(self, bytes: &[u8]) -> Result<Parsed> {
+        let none = |(e, s)| (e, s, Corrections::default());
+        match self {
+            Source::Ofd => parse(bytes).map(none),
+            Source::SpoolmanDb => parse_spoolmandb(bytes).map(none),
+            Source::Rollcall => parse_rollcalldb(bytes),
+        }
+    }
+
+    fn count((entries, ..): &Parsed) -> String {
+        format!("{} colors", entries.len())
+    }
+
+    fn keep((entries, mut status, corrections): Parsed, fetched: SystemTime) -> Loaded {
+        status.entries = entries.len();
+        status.fetched_at = Some(DateTime::<Utc>::from(fetched));
+        Loaded {
+            entries: Arc::new(entries),
+            corrections,
+            status,
+            fetched,
+        }
+    }
+
+    fn fetched(loaded: &Loaded) -> SystemTime {
+        loaded.fetched
+    }
+}
+
+/// One file's addresses, its copy on disk, and what's loaded from it.
+pub(super) struct Feed<C: Content = Source> {
+    pub(super) source: C,
     pub(super) urls: Vec<String>,
     pub(super) cache: PathBuf,
-    pub(super) loaded: RwLock<Option<Arc<Loaded>>>,
+    pub(super) loaded: RwLock<Option<Arc<C::Loaded>>>,
     /// One download at a time.
     pub(super) refreshing: Mutex<()>,
 }
 
-impl Feed {
-    pub(super) fn current(&self) -> Option<Arc<Loaded>> {
+impl<C: Content> Feed<C> {
+    pub(super) fn new(source: C, urls: Vec<String>, cache: PathBuf) -> Self {
+        Self {
+            source,
+            urls,
+            cache,
+            loaded: RwLock::new(None),
+            refreshing: Mutex::new(()),
+        }
+    }
+
+    pub(super) fn current(&self) -> Option<Arc<C::Loaded>> {
         self.loaded.read().expect("catalog lock").clone()
     }
 
     /// The catalog, loading it first if there's none yet. A stale copy is
     /// returned at once and refreshed in the background.
-    pub(super) async fn get(self: Arc<Self>, client: reqwest::Client) -> Result<Arc<Loaded>> {
+    pub(super) async fn get(self: Arc<Self>, client: reqwest::Client) -> Result<Arc<C::Loaded>> {
         if let Some(c) = self.current() {
-            if age(c.fetched) > MAX_AGE {
+            if age(C::fetched(&c)) > MAX_AGE {
                 tokio::spawn(async move {
                     if let Err(e) = self.refresh(&client, false).await {
                         tracing::warn!(
@@ -61,19 +123,11 @@ impl Feed {
 
     /// Unpacks and reads a catalog: megabytes of JSON, so on a thread of
     /// its own rather than one that serves requests. Gives the bytes back.
-    pub(super) async fn parse(&self, bytes: Vec<u8>) -> Result<(Parsed, Vec<u8>)> {
+    pub(super) async fn parse(&self, bytes: Vec<u8>) -> Result<(C::File, Vec<u8>)> {
         let source = self.source;
-        tokio::task::spawn_blocking(move || {
-            let none = |(e, s)| (e, s, Corrections::default());
-            let read = match source {
-                Source::Ofd => parse(&bytes).map(none),
-                Source::SpoolmanDb => parse_spoolmandb(&bytes).map(none),
-                Source::Rollcall => parse_rollcalldb(&bytes),
-            };
-            read.map(|c| (c, bytes))
-        })
-        .await
-        .context("reading the catalog")?
+        tokio::task::spawn_blocking(move || source.read(&bytes).map(|c| (c, bytes)))
+            .await
+            .context("reading the catalog")?
     }
 
     /// Loads the cached copy if it's fresh (or `use_stale_cache` and there's
@@ -85,7 +139,10 @@ impl Feed {
     ) -> Result<()> {
         let _one = self.refreshing.lock().await;
         // Someone else may have just finished.
-        if self.current().is_some_and(|c| age(c.fetched) <= MAX_AGE) {
+        if self
+            .current()
+            .is_some_and(|c| age(C::fetched(&c)) <= MAX_AGE)
+        {
             return Ok(());
         }
         let cache = self.cache.clone();
@@ -117,10 +174,7 @@ impl Feed {
             };
             match fetched {
                 Ok((c, bytes)) => {
-                    tracing::info!(
-                        "loaded the filament catalog from {url}: {} colors",
-                        c.0.len()
-                    );
+                    tracing::info!("loaded the filament catalog from {url}: {}", C::count(&c));
                     if let Err(e) = write_cache(&cache, &bytes).await {
                         tracing::warn!(
                             "could not keep the filament catalog at {}: {e:#}",
@@ -148,19 +202,8 @@ impl Feed {
         bail!("{}", errors.join("; "))
     }
 
-    pub(super) fn set(
-        &self,
-        (entries, mut status, corrections): Parsed,
-        fetched: SystemTime,
-    ) -> Result<()> {
-        status.entries = entries.len();
-        status.fetched_at = Some(DateTime::<Utc>::from(fetched));
-        *self.loaded.write().expect("catalog lock") = Some(Arc::new(Loaded {
-            entries: Arc::new(entries),
-            corrections,
-            status,
-            fetched,
-        }));
+    pub(super) fn set(&self, file: C::File, fetched: SystemTime) -> Result<()> {
+        *self.loaded.write().expect("catalog lock") = Some(Arc::new(C::keep(file, fetched)));
         Ok(())
     }
 }

@@ -5895,6 +5895,42 @@
         ],
         "type": "object"
       },
+      "MakerPage": {
+        "description": "A filament's page on its maker's own site.",
+        "properties": {
+          "this_color": {
+            "description": "Whether the page opens on this color. If not, it's chosen there.",
+            "type": "boolean"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "this_color",
+          "url"
+        ],
+        "type": "object"
+      },
+      "MakerPageAnswer": {
+        "properties": {
+          "page": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MakerPage",
+                "description": "Null when the maker's page for it isn't known."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "page"
+        ],
+        "type": "object"
+      },
       "MarkPrinted": {
         "description": "`PUT /api/orders/{id}/items/{item_id}/printed`.",
         "properties": {
@@ -21861,6 +21897,53 @@
         "summary": "The codes linked to a filament",
         "tags": [
           "Barcodes"
+        ]
+      }
+    },
+    "/api/filaments/{id}/maker-page": {
+      "get": {
+        "operationId": "filaments_maker_page",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MakerPageAnswer"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "A filament's page on its maker's site",
+        "tags": [
+          "Filaments"
         ]
       }
     },
