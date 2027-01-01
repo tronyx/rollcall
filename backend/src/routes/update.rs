@@ -4,6 +4,10 @@ use crate::{
     auth::{Admin, CurrentUser, Rights},
     update::{self, UpdateStatus},
 };
+use crate::{
+    error::{AppError, AppResult},
+    phone::{self, Phone},
+};
 use axum::{Json, extract::State};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
@@ -13,7 +17,8 @@ pub fn routes() -> OpenApiRouter<AppState> {
         OpenApiRouter::default()
             .routes(routes!(status))
             .routes(routes!(check))
-            .routes(routes!(about_rollcall)),
+            .routes(routes!(about_rollcall))
+            .routes(routes!(on_a_phone)),
     )
 }
 
@@ -52,4 +57,23 @@ async fn check(_: Admin) -> Json<UpdateStatus> {
 )]
 async fn about_rollcall(State(s): State<AppState>, _: CurrentUser, rights: Rights) -> Json<About> {
     Json(about::about(&s.pool, rights.is_admin()).await)
+}
+
+/// `GET /api/phone`: where a phone at home opens this Rollcall, for an
+/// install on Windows. Admins only.
+#[utoipa::path(
+    get,
+    path = "/phone",
+    summary = "Where a phone on your network opens Rollcall",
+    description = "Only for Rollcall installed on Windows with its installer. Elsewhere it is 404: Rollcall can't tell which address leads to it from outside a container or a server.",
+    responses(
+        (status = 200, body = Phone),
+        (status = 404, description = "This Rollcall isn't an install on Windows.", body = crate::openapi::ApiError),
+    ),
+    security(("session" = ["admin"]), ("token" = ["admin"])),
+)]
+async fn on_a_phone(_: Admin) -> AppResult<Json<Phone>> {
+    phone::phone()
+        .map(Json)
+        .ok_or(AppError::NotFound("the page for phones"))
 }

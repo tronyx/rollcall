@@ -53,7 +53,8 @@ pub struct About {
 /// The server side of About, for admins.
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct AboutDetails {
-    /// `docker` or `native`, as far as Rollcall can tell.
+    /// `docker`, `windows` (the service its installer makes) or `native`,
+    /// as far as Rollcall can tell.
     pub install: String,
     /// The operating system and processor: `linux x86_64`.
     pub platform: String,
@@ -113,10 +114,11 @@ pub async fn about(pool: &Db, admin: bool) -> About {
 }
 
 /// Docker leaves `/.dockerenv` in every container; the image also sets
-/// `ROLLCALL_INSTALL`.
-fn install() -> &'static str {
+/// `ROLLCALL_INSTALL`, as the installer for Windows does in its settings.
+pub fn install() -> &'static str {
     match std::env::var("ROLLCALL_INSTALL").ok().as_deref() {
         Some("docker") => "docker",
+        Some("windows") => "windows",
         Some("native") => "native",
         _ if std::path::Path::new("/.dockerenv").exists() => "docker",
         _ => "native",

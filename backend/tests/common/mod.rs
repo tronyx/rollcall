@@ -1076,8 +1076,13 @@ pub(crate) mod sim_bambu {
         objects: usize,
     ) -> Vec<u8> {
         use std::io::Write;
+        // One number for each of the grams: "40,10" is a print of two.
+        let filaments = (1..=grams.split(',').count())
+            .map(|n| n.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
         let gcode = format!(
-            "; BambuStudio 02.04.00.70\n; filament: 1\n; total filament weight [g] : {grams}\n\
+            "; BambuStudio 02.04.00.70\n; filament: {filaments}\n; total filament weight [g] : {grams}\n\
              ; CONFIG_BLOCK_START\n; filament_settings_id = \"{profile}\"\n; filament_type = {filament_type}\n\
              ; filament_colour = {color}\n; printer_settings_id = \"Bambu Lab X1 Carbon 0.4 nozzle\"\n; CONFIG_BLOCK_END\n"
         );

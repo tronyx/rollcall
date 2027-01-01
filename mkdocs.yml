@@ -82,6 +82,7 @@ nav:
   - features.md
   - Installing:
       - installation.md
+      - windows.md
       - native-install.md
       - docker.md
       - configuration.md

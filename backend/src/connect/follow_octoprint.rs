@@ -353,6 +353,7 @@ async fn log_job(
             printer_slot: Some(tool),
             label: Some(tool_label(tools, tool)),
             estimated_grams: grams.map(|g| (g * share).round_dp(2)),
+            ran_out: None,
         })
         .collect();
     let name = if name.is_empty() {
@@ -374,6 +375,7 @@ async fn log_job(
         &trays,
         done,
         (&[], 100),
+        &|_| Default::default(),
     )
     .await
     .map_err(|e| e.to_string())?;

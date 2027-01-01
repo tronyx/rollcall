@@ -182,6 +182,23 @@ pub struct PrintSlot {
     /// known: the percent an AMS says the spool lost over the print. An
     /// estimate to show and confirm; nothing is taken off a spool by it.
     pub estimated_grams: Option<Decimal>,
+    /// For the part of a filament that a second spool gave after the first
+    /// ran out partway: the slot it was split from. Its grams and that
+    /// slot's add up to what the filament used. The parts of one filament
+    /// are listed together, in the order they were printed.
+    pub split_from: Option<i16>,
+    /// For a waiting filament whose spool the printer showed running out:
+    /// the percent of the print it was at. An estimate to confirm with
+    /// `POST /api/prints/{id}/slots/{slot}/split`, or to turn down with
+    /// `DELETE /api/prints/{id}/slots/{slot}/ran-out`; nothing is taken off
+    /// a spool by it. `spool_id` is then the spool that finished the print,
+    /// when that is known.
+    pub ran_out_at: Option<i16>,
+    /// The percent the spool put in then ran out at too, when it did. After
+    /// the split it is on the new part, which can be split again there.
+    pub ran_out_again_at: Option<i16>,
+    /// With `ran_out_at`, the spool that ran out, when that is known.
+    pub ran_out_spool_id: Option<Uuid>,
     /// The Rollcall filament this slicer preset is known to be, if any.
     pub profile_filament_id: Option<Uuid>,
     /// The spool, for showing it without another request. None once the
@@ -265,6 +282,31 @@ pub struct AssignSlot {
     /// less than the slot's grams. Left out or `true`: take what's there.
     #[serde(default)]
     pub allow_empty: Option<bool>,
+}
+
+/// `POST /api/prints/{id}/slots/{slot}/split`: a spool ran out partway and
+/// another finished the print. What the filament took is given back, then
+/// each spool gives its own part.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct SplitSlot {
+    /// The spool that ran out. Left out, the one the filament was taken
+    /// from; needed for a filament that waits for its spool.
+    pub ran_out_spool_id: Option<Uuid>,
+    /// The spool that finished the print.
+    pub finished_spool_id: Uuid,
+    /// The grams the spool that finished it gave: more than 0 and less than
+    /// the filament's grams. The one that ran out gave the rest.
+    pub finished_grams: Decimal,
+    /// The grams the filament used in all, for one that doesn't have them
+    /// yet.
+    pub grams: Option<Decimal>,
+    /// Whether the spool that ran out is empty now: what Rollcall still had
+    /// on it goes, as a correction and not as filament the print used. Of an
+    /// entry of several spools, only the one in use. Defaults to true.
+    pub emptied: Option<bool>,
+    /// For a filament that waits for its spool: remember its slicer preset
+    /// as the filament of the spool that ran out. Defaults to true.
+    pub remember: Option<bool>,
 }
 
 /// `POST /api/prints/by-hand`: a print logged without a slicer's file, of

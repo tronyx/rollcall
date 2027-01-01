@@ -1,12 +1,12 @@
 //! Prints from the slicer: uploads, slices that wait until they are printed,
 //! and logging a print again.
 
-use super::{PRINTED_AT, Taking, get, log_slot, match_spool, price_power};
+use super::{PRINTED_AT, RanOuts, Taking, get, log_slot, match_spool, price_power, split};
 use crate::{
     db::{Db, OptDec, Tx, new_id, now, q},
     error::{AppError, AppResult},
     gcode::SlicedPrint,
-    models::{Print, PrintOutcome, PrintSlot, PrintSlotStatus},
+    models::{Print, PrintOutcome, PrintSlotStatus},
 };
 use rust_decimal::Decimal;
 use std::collections::HashMap;
@@ -45,6 +45,7 @@ pub async fn create(
         "Logged from the slicer",
         !printed,
         None,
+        &RanOuts::new(),
     )
     .await?;
     if created.1 && !printed {
@@ -608,6 +609,7 @@ async fn take_off_skipped(tx: &mut Tx, print: &Print, skipped: &[u8], end: u8) -
 /// reported it, with its job (so that job isn't logged twice). `skips` is
 /// the percent each object skipped while it printed was skipped at, and
 /// where it ended (100 when it finished): see [`take_off_skipped`].
+#[allow(clippy::too_many_arguments)]
 pub async fn printed(
     pool: &Db,
     me: Uuid,
@@ -616,6 +618,8 @@ pub async fn printed(
     spools: &HashMap<i16, Uuid>,
     finished: bool,
     (skipped, end): (&[u8], u8),
+    // The filaments a spool ran out on partway.
+    ran_out: &RanOuts,
 ) -> AppResult<Print> {
     let print = get(pool, me, id).await?;
     if !print.awaiting_print {
@@ -666,6 +670,7 @@ pub async fn printed(
         )));
     }
     take_off_skipped(&mut tx, &print, skipped, end).await?;
+    offer_splits(&mut tx, id, ran_out).await?;
     tx.commit().await?;
     let note = if printer.is_some() {
         "Logged from the printer"
@@ -687,7 +692,9 @@ pub async fn printed(
 }
 
 /// Takes each pending slot's grams from the spool `spools` gives for it,
-/// or the one its slicer preset is known to be.
+/// or the one its slicer preset is known to be. Not from one whose spool
+/// may have run out partway: that waits to be split, or to be told it
+/// didn't.
 async fn log_known_slots(
     pool: &Db,
     me: Uuid,
@@ -698,7 +705,8 @@ async fn log_known_slots(
     let slots: Vec<(i16, Option<String>, Option<String>)> = pool
         .all(
             q("SELECT slot, profile_name, color_hex FROM print_slots \
-               WHERE print_id = $1 AND status = 'pending' AND grams IS NOT NULL ORDER BY slot")
+               WHERE print_id = $1 AND status = 'pending' AND grams IS NOT NULL \
+                 AND ran_out_at IS NULL ORDER BY slot")
             .bind(id),
         )
         .await?;
@@ -727,6 +735,29 @@ async fn log_known_slots(
     Ok(())
 }
 
+/// Notes on a print's waiting filaments where their spool ran out, so they
+/// wait for that to be confirmed. In the transaction that makes them
+/// printed, before any of them is taken from a spool.
+async fn offer_splits(tx: &mut Tx, id: Uuid, ran_out: &RanOuts) -> AppResult<()> {
+    for (slot, r) in ran_out {
+        tx.run(
+            q(
+                "UPDATE print_slots SET ran_out_at = $3, ran_out_again_at = $4, \
+                      ran_out_spool_id = $5, spool_id = $6 \
+               WHERE print_id = $1 AND slot = $2 AND status = 'pending'",
+            )
+            .bind(id)
+            .bind(*slot)
+            .bind(r.percent)
+            .bind(r.again)
+            .bind(r.spool_id)
+            .bind(r.finished_spool_id),
+        )
+        .await?;
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn insert(
     pool: &Db,
@@ -741,6 +772,8 @@ pub(super) async fn insert(
     awaiting: bool,
     // How long a printer was seen running it, when it was.
     ran_s: Option<i64>,
+    // The filaments a spool ran out on partway.
+    ran_out: &RanOuts,
 ) -> AppResult<(Print, bool)> {
     if sliced.slots.is_empty() {
         return Err(AppError::BadRequest(
@@ -825,6 +858,7 @@ pub(super) async fn insert(
         )
         .await?;
     }
+    offer_splits(&mut tx, id, ran_out).await?;
     tx.commit().await?;
 
     if !awaiting {
@@ -837,15 +871,14 @@ pub(super) async fn insert(
 
 /// Logs a print again: the same filament from the same spools, for a part
 /// printed over and over. Filaments that were skipped stay out; one whose
-/// spool wasn't picked waits for one again. It keeps the project and
+/// spool wasn't picked waits for one again, and one split because a spool
+/// ran out is whole again, from the spool that finished it. It keeps the project and
 /// printer, and counts as a success.
 pub async fn again(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Print> {
     let old = get(pool, me, id).await?;
-    let slots: Vec<&PrintSlot> = old
-        .slots
-        .iter()
-        .filter(|s| s.status != PrintSlotStatus::Skipped && s.grams.is_some())
-        .collect();
+    let slots = split::whole(&old.slots, |s| {
+        s.status != PrintSlotStatus::Skipped && s.grams.is_some()
+    });
     let sliced = SlicedPrint {
         slicer: old.slicer.clone(),
         printer: old.printer_preset.clone(),
@@ -866,8 +899,10 @@ pub async fn again(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Print> {
         skipped_grams: old.skipped_grams,
         skipped_at: old.skipped_at.and_then(|p| u8::try_from(p).ok()),
     };
+    // One that waits to be split never had its spool picked.
     let spools: HashMap<i16, Uuid> = slots
         .iter()
+        .filter(|s| s.ran_out_at.is_none())
         .filter_map(|s| Some((s.slot, s.spool_id?)))
         .collect();
     let (new, _) = insert(
@@ -882,6 +917,7 @@ pub async fn again(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Print> {
         "Printed again",
         false,
         None,
+        &RanOuts::new(),
     )
     .await?;
     pool.run(

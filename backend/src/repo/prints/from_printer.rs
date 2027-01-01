@@ -1,6 +1,8 @@
 //! Prints a connected printer reports: with their grams, or waiting for them.
 
-use super::{PRINTED_AT, get, insert, price_power, printed, same_job, slices::Hint, waiting_slice};
+use super::{
+    PRINTED_AT, get, insert, price_power, printed, same_job, slices::Hint, split, waiting_slice,
+};
 use crate::{
     db::{Db, OptDec, new_id, now, q},
     error::AppResult,
@@ -8,8 +10,26 @@ use crate::{
     models::{Print, PrintOutcome},
 };
 use rust_decimal::Decimal;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use uuid::Uuid;
+
+/// Where a spool ran out during a print, as a printer's reports show it: to
+/// be confirmed on the Prints page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RanOut {
+    /// The percent of the print it was at, 1 to 99.
+    pub percent: i16,
+    /// The percent the spool put in then ran out at too, when it did.
+    pub again: Option<i16>,
+    /// The spool that ran out and the one that finished the print. None
+    /// when that isn't known, and then it is asked for.
+    pub spool_id: Option<Uuid>,
+    pub finished_spool_id: Option<Uuid>,
+}
+
+/// By the print's filament. These take nothing from a spool until the
+/// split is confirmed.
+pub type RanOuts = BTreeMap<i16, RanOut>;
 
 /// Records a print a connected printer finished (or stopped). `spools` has
 /// the spool for each slot the printer said it fed from; the other slots
@@ -28,6 +48,7 @@ pub async fn create_from_printer(
     plate: &SlicedPrint,
     spools: &HashMap<i16, Uuid>,
     finished: bool,
+    ran_out: &RanOuts,
 ) -> AppResult<(Print, bool)> {
     let fingerprint = format!("printer:{printer_id}:{job}");
     let outcome = if finished {
@@ -65,6 +86,7 @@ pub async fn create_from_printer(
         "Logged from the printer",
         false,
         ran,
+        ran_out,
     )
     .await?;
     if created.1 {
@@ -195,8 +217,9 @@ pub async fn reprint_of(
         {
             continue;
         }
-        let slots: Option<Vec<_>> = print
-            .slots
+        // The file has one filament where a spool ran out and another
+        // finished it.
+        let slots: Option<Vec<_>> = split::whole(&print.slots, |_| true)
             .iter()
             .map(|s| {
                 Some(crate::gcode::SlotUsage {
@@ -235,6 +258,8 @@ pub struct UsedTray {
     /// The grams the printer's own count suggests (an AMS's percent left),
     /// shown for the person to confirm; never taken off a spool by itself.
     pub estimated_grams: Option<Decimal>,
+    /// The spool in it ran out partway.
+    pub ran_out: Option<RanOut>,
 }
 
 /// Logs a print a connected printer finished whose file couldn't be read:
@@ -242,7 +267,8 @@ pub struct UsedTray {
 /// spool that was in it picked. Returns None when the slicer script already
 /// logged a print of that name in the last day, so it isn't counted twice.
 /// `skips` is the percent each object skipped while it printed was skipped
-/// at, and where it ended (100 when it finished).
+/// at, and where it ended (100 when it finished). `ran_out` says which
+/// filaments of a slice waiting for this print a spool ran out on.
 #[allow(clippy::too_many_arguments)]
 pub async fn create_needing_grams(
     pool: &Db,
@@ -253,6 +279,7 @@ pub async fn create_needing_grams(
     trays: &[UsedTray],
     finished: bool,
     (skipped, end): (&[u8], u8),
+    ran_out: &(dyn Fn(&SlicedPrint) -> RanOuts + Sync),
 ) -> AppResult<Option<Print>> {
     let fingerprint = format!("printer:{printer_id}:{job}");
     let existing: Option<Uuid> = pool
@@ -290,6 +317,20 @@ pub async fn create_needing_grams(
         {
             spools.insert(slot.slot, spool);
         }
+        let sliced = SlicedPrint {
+            slots: print
+                .slots
+                .iter()
+                .map(|s| crate::gcode::SlotUsage {
+                    slot: s.slot,
+                    grams: s.grams.unwrap_or_default(),
+                    profile: s.profile_name.clone(),
+                    filament_type: s.filament_type.clone(),
+                    color_hex: s.color_hex.clone(),
+                })
+                .collect(),
+            ..Default::default()
+        };
         return Ok(Some(
             printed(
                 pool,
@@ -299,6 +340,7 @@ pub async fn create_needing_grams(
                 &spools,
                 finished,
                 (skipped, end),
+                &ran_out(&sliced),
             )
             .await?,
         ));
@@ -356,17 +398,28 @@ pub async fn create_needing_grams(
         tx.run(
             q(r#"
             INSERT INTO print_slots (print_id, slot, grams, filament_type, color_hex, spool_id,
-                                     printer_slot, printer_slot_label, estimated_grams)
-            VALUES ($1, $2, NULL, $3, $4, $5, $6, $7, $8)
+                                     printer_slot, printer_slot_label, estimated_grams,
+                                     ran_out_at, ran_out_again_at, ran_out_spool_id)
+            VALUES ($1, $2, NULL, $3, $4, $5, $6, $7, $8, $9, $10, $11)
             "#)
             .bind(id)
             .bind(i as i16 + 1)
             .bind(&t.filament_type)
             .bind(&t.color_hex)
-            .bind(t.spool_id)
+            .bind(match &t.ran_out {
+                Some(r) => r.finished_spool_id,
+                None => t.spool_id,
+            })
             .bind(t.printer_slot)
             .bind(&t.label)
-            .bind(t.estimated_grams.filter(|g| *g > Decimal::ZERO)),
+            // The count went from one spool to another, so it says nothing.
+            .bind(
+                t.estimated_grams
+                    .filter(|g| *g > Decimal::ZERO && t.ran_out.is_none()),
+            )
+            .bind(t.ran_out.as_ref().map(|r| r.percent))
+            .bind(t.ran_out.as_ref().and_then(|r| r.again))
+            .bind(t.ran_out.as_ref().and_then(|r| r.spool_id)),
         )
         .await?;
     }
@@ -403,7 +456,8 @@ pub async fn estimate(
     let waiting: Vec<(i16, OptDec)> = pool
         .all(
             q("SELECT printer_slot, estimated_grams FROM print_slots \
-               WHERE print_id = $1 AND printer_slot IS NOT NULL AND grams IS NULL")
+               WHERE print_id = $1 AND printer_slot IS NOT NULL AND grams IS NULL \
+                 AND ran_out_at IS NULL")
             .bind(print),
         )
         .await?;

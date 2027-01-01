@@ -4,7 +4,10 @@ use crate::{
     auth::CurrentUser,
     error::{AppError, AppResult},
     gcode,
-    models::{AssignSlot, ByHandPrint, PhotoOwner, Print, PrintFilter, SlicerProfile, UpdatePrint},
+    models::{
+        AssignSlot, ByHandPrint, PhotoOwner, Print, PrintFilter, SlicerProfile, SplitSlot,
+        UpdatePrint,
+    },
     repo::{activity, photos, prints, projects},
 };
 use axum::{
@@ -44,7 +47,9 @@ pub fn routes() -> OpenApiRouter<AppState> {
                 .routes(routes!(assign, remove_slot))
                 .routes(routes!(again))
                 .routes(routes!(printed))
-                .routes(routes!(undo)),
+                .routes(routes!(undo))
+                .routes(routes!(split, unsplit))
+                .routes(routes!(not_ran_out)),
         ))
         .merge(area(
             "Slicer profiles",
@@ -278,6 +283,7 @@ async fn printed(
             &Default::default(),
             true,
             (&[], 100),
+            &Default::default(),
         )
         .await?,
     ))
@@ -414,6 +420,82 @@ async fn undo(
     Path((id, slot)): Path<(Uuid, i16)>,
 ) -> AppResult<Json<Print>> {
     Ok(Json(prints::undo(&s.pool, me.id, id, slot).await?))
+}
+
+/// A spool ran out partway through a print and another finished it: the
+/// filament is split between them, whole or not at all. The part from the
+/// spool that finished it is a new filament of the print, with `split_from`.
+#[utoipa::path(
+    post,
+    path = "/prints/{id}/slots/{slot}/split",
+    summary = "Split a filament between the spool that ran out and the one that finished the print",
+    responses((status = 200, body = Print)),
+)]
+async fn split(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path((id, slot)): Path<(Uuid, i16)>,
+    Json(body): Json<SplitSlot>,
+) -> AppResult<Json<Print>> {
+    let print = prints::split(&s.pool, me.id, id, slot, &body).await?;
+    // The two parts: the one that ran out, and the one split from it.
+    for part in &print.slots {
+        let what = if part.slot == slot {
+            "printed, then it ran out, for"
+        } else if part.split_from == Some(slot) {
+            "printed, after another ran out, for"
+        } else {
+            continue;
+        };
+        if let Some(spool_id) = part.spool_id
+            && let Ok(spool) = crate::repo::spools::get_spool(&s.pool, me.id, spool_id).await
+        {
+            let grams = part.grams.unwrap_or_default().round_dp(2).normalize();
+            activity::spool(
+                &s.pool,
+                Some(me.id),
+                &spool,
+                activity::Action::Weight,
+                Some(format!("−{grams} g {what} {}", print.name)),
+            )
+            .await;
+        }
+    }
+    Ok(Json(print))
+}
+
+/// `slot` is the part from the spool that finished the print, the one with
+/// `split_from`. Both spools get back what the split took, and the filament
+/// is as it was before it.
+#[utoipa::path(
+    delete,
+    path = "/prints/{id}/slots/{slot}/split",
+    summary = "Undo a split: both spools and the filament are as they were",
+    responses((status = 200, body = Print)),
+)]
+async fn unsplit(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path((id, slot)): Path<(Uuid, i16)>,
+) -> AppResult<Json<Print>> {
+    Ok(Json(prints::unsplit(&s.pool, me.id, id, slot).await?))
+}
+
+/// The printer's reports showed a spool running out partway (`ran_out_at`),
+/// but it didn't. The filament goes on waiting for its spool, and nothing
+/// is taken from one.
+#[utoipa::path(
+    delete,
+    path = "/prints/{id}/slots/{slot}/ran-out",
+    summary = "Say that a filament's spool didn't run out",
+    responses((status = 200, body = Print)),
+)]
+async fn not_ran_out(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path((id, slot)): Path<(Uuid, i16)>,
+) -> AppResult<Json<Print>> {
+    Ok(Json(prints::not_ran_out(&s.pool, me.id, id, slot).await?))
 }
 
 #[derive(Deserialize, utoipa::IntoParams)]

@@ -1,12 +1,12 @@
 //! A print's filament slots: finding the spool, taking the grams, undoing,
 //! and adding or removing a filament.
 
-use super::{BY_HAND, get, same_color};
+use super::{BY_HAND, get, same_color, split};
 use crate::{
-    db::{Db, Dec, OptDec, Query, now, q, upsert},
+    db::{Db, Dec, OptDec, Query, Tx, now, q, upsert},
     error::{AppError, AppResult},
     models::{
-        AssignSlot, Measured, Print, PrintSlotStatus, SpoolStatus, WeightAdjustment,
+        AssignSlot, Measured, Print, PrintSlotStatus, SpoolStatus, WeightAdjustment, WeightEvent,
         WeightEventKind,
     },
     repo::spools,
@@ -130,12 +130,12 @@ async fn slot_row(pool: &Db, print_id: Uuid, slot: i16) -> AppResult<SlotRow> {
 }
 
 /// A slot that isn't waiting for a spool any more.
-fn taken() -> AppError {
+pub(super) fn taken() -> AppError {
     AppError::Conflict("this filament is already logged or skipped; undo it first".into())
 }
 
 /// A slot that changed between a request reading it and changing it.
-fn changed() -> AppError {
+pub(super) fn changed() -> AppError {
     AppError::Conflict(
         "this filament was just changed from somewhere else; reload and try again".into(),
     )
@@ -160,6 +160,69 @@ impl<'a> Taking<'a> {
             allow_empty: None,
         }
     }
+}
+
+/// Takes a slot's grams off a spool, and writes down with the slot what the
+/// filament is and costs now. Inside the transaction that claimed the slot.
+pub(super) async fn take_in(
+    tx: &mut Tx,
+    print_id: Uuid,
+    slot: i16,
+    spool_id: Uuid,
+    grams: Decimal,
+    print_name: &str,
+    taking: Taking<'_>,
+) -> AppResult<WeightEvent> {
+    // Weights are kept to 0.01 g; never round a real use down to nothing.
+    let grams = grams.round_dp(2).max(Decimal::new(1, 2));
+    let event = spools::adjust_weight_in(
+        tx,
+        spool_id,
+        WeightAdjustment {
+            kind: WeightEventKind::Print,
+            delta_g: Some(-grams),
+            gross_reading_g: None,
+            print_name: Some(print_name.into()),
+            note: Some(taking.note.into()),
+            undoes: None,
+            allow_empty: taking.allow_empty,
+            measured: taking.measured,
+        },
+    )
+    .await?;
+    crate::repo::snapshots::slot_taken(tx, print_id, slot, spool_id, grams, event.id).await?;
+    Ok(event)
+}
+
+/// Gives back what a print's weight event took from a spool. None when it
+/// took nothing (its spool was empty). Inside the transaction that released
+/// the slot.
+pub(super) async fn give_back_in(
+    tx: &mut Tx,
+    spool_id: Uuid,
+    delta: Decimal,
+    event_id: i64,
+    print_name: &str,
+) -> AppResult<Option<WeightEvent>> {
+    if delta.is_zero() {
+        return Ok(None);
+    }
+    let back = spools::adjust_weight_in(
+        tx,
+        spool_id,
+        WeightAdjustment {
+            kind: WeightEventKind::Correction,
+            delta_g: Some(-delta),
+            gross_reading_g: None,
+            print_name: None,
+            note: Some(format!("Undo print: {print_name}")),
+            undoes: Some(event_id),
+            allow_empty: None,
+            measured: Measured::BySlicer,
+        },
+    )
+    .await?;
+    Ok(Some(back))
 }
 
 /// Deducts a pending slot's grams from the spool. The slot is claimed and
@@ -192,7 +255,9 @@ pub(super) async fn log_slot(
     let claimed = tx
         .run(
             q(r#"
-            UPDATE print_slots SET status = 'logged', spool_id = $3
+            UPDATE print_slots SET status = 'logged', spool_id = $3,
+                   ran_out_again_at = CASE WHEN ran_out_at IS NULL THEN ran_out_again_at END,
+                   ran_out_spool_id = NULL, ran_out_at = NULL
             WHERE print_id = $1 AND slot = $2 AND status = 'pending' AND grams IS NOT NULL
             "#)
             .bind(print_id)
@@ -205,29 +270,16 @@ pub(super) async fn log_slot(
     }
     // Read again now that the slot can't change under us.
     let row: SlotRow = tx.one(slot_query(print_id, slot)).await?;
-    // Weights are kept to 0.01 g; never round a real use down to nothing.
-    let grams = row
-        .grams
-        .unwrap_or_default()
-        .round_dp(2)
-        .max(Decimal::new(1, 2));
-    let event = spools::adjust_weight_in(
+    let event = take_in(
         &mut tx,
+        print_id,
+        slot,
         spool_id,
-        WeightAdjustment {
-            kind: WeightEventKind::Print,
-            delta_g: Some(-grams),
-            gross_reading_g: None,
-            print_name: Some(row.print_name),
-            note: Some(taking.note.into()),
-            undoes: None,
-            allow_empty: taking.allow_empty,
-            measured: taking.measured,
-        },
+        row.grams.unwrap_or_default(),
+        &row.print_name,
+        taking,
     )
     .await?;
-    // What the filament is and costs now stays with the slot.
-    crate::repo::snapshots::slot_taken(&mut tx, print_id, slot, spool_id, grams, event.id).await?;
     tx.commit().await?;
     Ok(spools::WeightChange {
         spool: spools::get_spool(pool, me, spool_id).await?,
@@ -288,7 +340,7 @@ pub async fn assign(
 
 /// Remembers that the slot's slicer preset, in the slot's color, is the
 /// filament of `spool_id`, so the next print with it is logged by itself.
-async fn remember_preset(
+pub(super) async fn remember_preset(
     pool: &Db,
     me: Uuid,
     print_id: Uuid,
@@ -339,7 +391,10 @@ async fn set_grams(pool: &Db, print_id: Uuid, slot: i16, grams: Decimal) -> AppR
             "grams must be more than 0 and at most 100000".into(),
         ));
     }
-    slot_row(pool, print_id, slot).await?;
+    let row = slot_row(pool, print_id, slot).await?;
+    if row.grams != Some(grams.round_dp(2)) && pool.scalar(split::is_part(print_id, slot)).await? {
+        return Err(split::part_of_split());
+    }
     // Never under a slot that was logged at the same moment: its grams are
     // what its spool gave.
     let set = pool
@@ -355,6 +410,27 @@ async fn set_grams(pool: &Db, print_id: Uuid, slot: i16, grams: Decimal) -> AppR
         return Err(taken());
     }
     Ok(())
+}
+
+/// Turns down what the printer's reports suggested: no spool ran out (or,
+/// for the part after a split, not once more). The filament goes on waiting
+/// for its spool, with the one that was in the printer picked. Nothing is
+/// taken from it.
+pub async fn not_ran_out(pool: &Db, me: Uuid, print_id: Uuid, slot: i16) -> AppResult<Print> {
+    get(pool, me, print_id).await?;
+    slot_row(pool, print_id, slot).await?;
+    // The spool first: MySQL reads columns set earlier in the statement.
+    pool.run(
+        q("UPDATE print_slots \
+           SET spool_id = CASE WHEN status = 'pending' AND ran_out_at IS NOT NULL \
+                               THEN coalesce(spool_id, ran_out_spool_id) ELSE spool_id END, \
+               ran_out_at = NULL, ran_out_again_at = NULL, ran_out_spool_id = NULL \
+           WHERE print_id = $1 AND slot = $2")
+        .bind(print_id)
+        .bind(slot),
+    )
+    .await?;
+    get(pool, me, print_id).await
 }
 
 /// Puts a slot back to pending, adding its grams back to the spool if they
@@ -418,27 +494,13 @@ pub(super) async fn undo_slot(
     if released == 0 {
         return Err(changed());
     }
+    // Its spool isn't the one a split found sealed any more.
+    split::forget_sealed(&mut tx, print_id, slot).await?;
     let mut undone = None;
-    // A print that took nothing (its spool was empty) has nothing to give back.
-    if let Some((spool_id, delta)) = event
-        && !delta.0.is_zero()
-    {
-        let back = spools::adjust_weight_in(
-            &mut tx,
-            spool_id,
-            WeightAdjustment {
-                kind: WeightEventKind::Correction,
-                delta_g: Some(-delta.0),
-                gross_reading_g: None,
-                print_name: None,
-                note: Some(format!("Undo print: {}", row.print_name)),
-                undoes: row.weight_event_id,
-                allow_empty: None,
-                measured: Measured::BySlicer,
-            },
-        )
-        .await?;
-        undone = Some((spool_id, back));
+    if let (Some((spool_id, delta)), Some(event_id)) = (event, row.weight_event_id) {
+        undone = give_back_in(&mut tx, spool_id, delta.0, event_id, &row.print_name)
+            .await?
+            .map(|back| (spool_id, back));
     }
     if remove_print {
         tx.run(q("DELETE FROM prints WHERE id = $1").bind(print_id))
@@ -483,6 +545,10 @@ pub async fn undo_event(
         )
         .await?;
     let Some((print_id, slot, fingerprint)) = found else {
+        // What was left on a spool that ran out during a print.
+        if let Some(change) = split::undo_emptied(pool, me, spool_id, event_id).await? {
+            return Ok(Some(change));
+        }
         // A print's event that no print holds any more was undone already
         // (its filament is back), so it isn't a plain correction to make.
         let undone: bool = pool
@@ -575,6 +641,9 @@ pub async fn remove_slot(pool: &Db, me: Uuid, print_id: Uuid, slot: i16) -> AppR
         return Err(AppError::Conflict(
             "this filament is already logged; undo it first".into(),
         ));
+    }
+    if tx.scalar(split::is_part(print_id, slot)).await? {
+        return Err(split::part_of_split());
     }
     if slots.len() <= 1 {
         return Err(AppError::Conflict(
