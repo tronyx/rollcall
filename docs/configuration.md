@@ -46,6 +46,8 @@ Any variable can instead be read from a file: set `NAME_FILE` to the file's path
 | `SPOOLMANDB_CACHE` | `spoolmandb.json`, next to `CATALOG_CACHE` | Where the last copy of SpoolmanDB is kept |
 | `ROLLCALLDB_URLS` | the Rollcall Filament Database's site | Where the Rollcall Filament Database, the catalog's third source, is downloaded from, or `off`. See [the filament catalog](#-the-filament-catalog) |
 | `ROLLCALLDB_CACHE` | `rollcalldb.json`, next to `CATALOG_CACHE` | Where the last copy of the Rollcall Filament Database is kept |
+| `ROLLCALLDB_LINKS_URLS` | the Rollcall Filament Database's site; `off` when `ROLLCALLDB_URLS` is | Where the makers' product pages for [Find it](spools.md#-find-it) are downloaded from, or `off`. See [the Rollcall Filament Database](#the-rollcall-filament-database) |
+| `ROLLCALLDB_LINKS_CACHE` | `rollcalldb-links.json`, next to `CATALOG_CACHE` | Where the last copy of those is kept |
 | `OCR_MODELS_URL` | the Rollcall Filament Database's site | Where the two files Rollcall reads label text with are downloaded from, the first time a label is read: an address ending in a folder, or a folder on the server. Rollcall checks each file against the copy it was built for, and refuses one that doesn't match. See [reading a label](spools.md#-reading-a-label) |
 | `OCR_MODELS_DIR` | `ocr-models`, next to `CATALOG_CACHE` | Where those files are kept. On a server without internet access, copy `text-detection.onnx` and `text-recognition.onnx` from the address above into this folder |
 | `ROLLCALLDB_SHARE_REPO` | `tronyx/rollcalldb` | The GitHub repository, as `owner/name`, whose forms **Share this filament** and **Suggest a correction** open, or `off` to hide them. See [the filament catalog](#-the-filament-catalog) |
@@ -232,6 +234,8 @@ It holds two kinds of entry:
 Fields Rollcall's catalog doesn't use yet, such as spool dimensions, are left out. A size's box barcodes are kept, for [barcode scanning](labels-and-tags.md#-barcode-scanning).
 
 A filament's page can send a new filament, or a fix to one, to the database through its GitHub forms (see [Sharing a filament](spools.md#-sharing-a-filament)). `ROLLCALLDB_SHARE_REPO` names the repository those forms are in, such as a fork; `off` hides the links for everyone.
+
+It also has a second file, `https://tronyx.github.io/rollcalldb/links.json`, with each filament's page on its maker's own site. [Find it](spools.md#-find-it) uses it for **Maker's page**. Rollcall loads and refreshes it like the others. `ROLLCALLDB_LINKS_URLS` says where it comes from, in the same way; `off` leaves it out, and so does `ROLLCALLDB_URLS=off` unless you set this too.
 
 The search works as long as one source loads. With all three set to `off`, the search box doesn't appear.
 

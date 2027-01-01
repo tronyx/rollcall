@@ -107,12 +107,13 @@ Several spools stay one entry with a count. If you already have a sealed entry o
 **Find it**, at the top of a spool's page and next to each filament under **Time to reorder**, is where to shop for more. It opens a short list, each in a new tab:
 
 - **The product page**, when the filament was added from a link.
+- **Maker's page**, the filament's page on its maker's own site, when Rollcall knows it. **this color** means it opens on your color; **choose the color there** means it opens the product. The pages come from the [Rollcall Filament Database](configuration.md#the-rollcall-filament-database), and go by the brand, material, product line and color, so a filament named differently from the catalog may have none.
 - **Amazon**, searching for the brand, product line, material and color. Pick your country's Amazon under **Settings › General** (kept in this browser).
 - **The maker's own store**, for makers with one Rollcall knows (Bambu Lab, Polymaker, eSun, Sunlu, Elegoo, Creality, Anycubic, Overture, Hatchbox, Prusa, Inland at Micro Center, and others).
 - **The store you bought it from**, when it's one with a search page (Micro Center, Best Buy, Walmart, Target, Costco, Newegg, eBay, AliExpress, MatterHackers, 3DJake).
 - **Compare prices**, on Google Shopping.
 
-These are plain links to each store's search: Rollcall doesn't look anything up, and adds no affiliate tags.
+These are plain links: Rollcall sends nothing to the stores, and adds no affiliate tags.
 
 ![Find it on a spool's page: Amazon, the Bambu Lab store and Compare prices](images/find-it.png)
 
