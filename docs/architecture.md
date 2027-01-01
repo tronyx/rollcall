@@ -49,7 +49,7 @@ rollcall/
 │   │   ├── docs.yml             # builds the docs site (MkDocs) and publishes it on GitHub Pages
 │   │   ├── preview-cleanup.yml  # removes a preview-<name> image tag when its preview/ branch is deleted
 │   │   └── dockerhub-description.yml
-│   ├── scripts/                 # test-native-install.sh, test-windows-installer.ps1
+│   ├── scripts/                 # test-native-install.sh, test-windows-installer.ps1, test-rollcall-service.ps1, test-rollcall-installer.ps1
 │   ├── mkdocs/                  # the docs site's hooks (GitHub-style anchors) and requirements
 │   ├── ISSUE_TEMPLATE/          # bug report and feature request forms
 │   └── CONTRIBUTING.md, SECURITY.md, SPONSORS.md, CODE_OF_CONDUCT.md, FUNDING.yml, dependabot.yml
