@@ -1,6 +1,6 @@
 [package]
 name = "rollcall-windows-app"
-version = "0.10.0"
+version = "0.11.0"
 edition = "2024"
 rust-version = "1.94"
 description = "What Rollcall's programs with an icon near the Windows clock share"
