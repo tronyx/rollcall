@@ -14160,7 +14160,7 @@
         "description": "`PUT /api/slicer-profiles`: this slicer preset is this filament.",
         "properties": {
           "color_hex": {
-            "description": "The color, as `#RRGGBB`, this preset is the filament in; empty for\nany color. Set when you pick a spool for a print; a preset exported\nfrom Rollcall is for any color.",
+            "description": "The color, as `#RRGGBB`, this preset is the filament in; empty for\nany color. A preset for any color only takes from a spool of the\nprint's color.",
             "type": "string"
           },
           "filament_id": {

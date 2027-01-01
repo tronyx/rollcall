@@ -61,25 +61,38 @@ pub async fn delete(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
     Ok(())
 }
 
-/// Records that a slicer preset is this filament (on export from Rollcall).
+/// Records that a slicer preset is this filament, in its color or in any (on
+/// export from Rollcall).
 pub async fn save_profile(pool: &Db, me: Uuid, p: &SlicerProfile) -> AppResult<SlicerProfile> {
     let name = p.name.trim();
     if name.is_empty() {
         return Err(AppError::BadRequest("name must not be empty".into()));
     }
+    let color = match p.color_hex.trim() {
+        "" => String::new(),
+        c => crate::gcode::hex_color(c)
+            .ok_or_else(|| AppError::BadRequest("color_hex must be a color as #RRGGBB".into()))?,
+    };
     super::filaments::access(pool, me, p.filament_id).await?;
     let sql = upsert(
         pool.backend(),
         "INSERT INTO slicer_profiles (name, color_hex, filament_id, owner_id, updated_at) \
-         VALUES ($1, '', $2, $3, $4)",
+         VALUES ($1, $2, $3, $4, $5)",
         "owner_id, name, color_hex",
         &["filament_id", "updated_at"],
     );
-    pool.run(q(sql).bind(name).bind(p.filament_id).bind(me).bind(now()))
-        .await?;
+    pool.run(
+        q(sql)
+            .bind(name)
+            .bind(color.as_str())
+            .bind(p.filament_id)
+            .bind(me)
+            .bind(now()),
+    )
+    .await?;
     Ok(SlicerProfile {
         name: name.to_string(),
-        color_hex: String::new(),
+        color_hex: color,
         filament_id: p.filament_id,
     })
 }
