@@ -20,7 +20,8 @@ const RUNNING: u16 = 1;
 const STOPPED: u16 = 2;
 /// Where the newest version is, and how to install it.
 const LATEST: &str = "https://docs.rollcallapp.dev/windows/";
-/// How often the service is looked at, and how often while it starts.
+/// How often the service is looked at, and how often while it starts or isn't
+/// there yet.
 const LOOK: Duration = Duration::from_secs(5);
 const LOOK_SOON: Duration = Duration::from_secs(1);
 /// How long after Windows started the icon a page waits for the service.
@@ -151,21 +152,28 @@ fn show(now: &Now, work: &Work) {
     if let Some(place) = &now.place {
         return open_page(&place.page("/"));
     }
-    let state = now.state;
-    work.start(move || match state {
-        State::Stopped => {
-            if shell::ask(
-                &APP,
-                "Rollcall is stopped. Start it?\n\nWindows asks for an administrator.",
-            ) {
-                elevated(&[SERVICE, "start"]);
-                if let Some(place) = place() {
-                    open_page(&place.page("/"));
+    let last = now.state;
+    work.start(move || {
+        // What the icon knows can be seconds old, and the installer starts it
+        // just before the service is there.
+        if let Some(place) = place() {
+            return open_page(&place.page("/"));
+        }
+        match service::state().unwrap_or(last) {
+            State::Stopped => {
+                if shell::ask(
+                    &APP,
+                    "Rollcall is stopped. Start it?\n\nWindows asks for an administrator.",
+                ) {
+                    elevated(&[SERVICE, "start"]);
+                    if let Some(place) = place() {
+                        open_page(&place.page("/"));
+                    }
                 }
             }
+            State::Missing => shell::message(&APP, &format!("{}.", text::status(State::Missing))),
+            _ => shell::tell(&APP, "Rollcall is still starting. Try again in a moment."),
         }
-        State::Missing => shell::message(&APP, &format!("{}.", text::status(state))),
-        _ => shell::tell(&APP, "Rollcall is still starting. Try again in a moment."),
     });
 }
 
@@ -280,7 +288,7 @@ fn follow(looks: &mpsc::Receiver<()>, tell: &Tell<Now>) {
             }
         }
         let wait = match last.as_ref().map(|now| now.state) {
-            Some(State::Starting) => LOOK_SOON,
+            Some(State::Starting | State::Missing) => LOOK_SOON,
             _ => LOOK,
         };
         if looks.recv_timeout(wait) == Err(mpsc::RecvTimeoutError::Disconnected) {
