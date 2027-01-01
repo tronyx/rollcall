@@ -836,7 +836,7 @@ jobs:
             backend/target
           key: cargo-native-${{ matrix.arch }}-${{ hashFiles('backend/Cargo.lock') }}
           restore-keys: cargo-native-${{ matrix.arch }}-
-      - name: Build the server and the icon
+      - name: Build the server
         working-directory: backend
         env:
           ROLLCALL_COMMIT: ${{ github.sha }}
@@ -1092,7 +1092,7 @@ jobs:
         env:
           TEST_DATABASE_URL: "sqlite:"
         run: cargo test --locked -p rollcall -p rollcall-windows-tray --lib --bins
-      - name: Build the server
+      - name: Build the server and the icon
         working-directory: backend
         env:
           ROLLCALL_COMMIT: ${{ github.sha }}
