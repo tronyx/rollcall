@@ -9,6 +9,7 @@ import {
 	genericName,
 	nearestNozzle,
 	notesValue,
+	profileValues,
 	settingValues,
 	type Slicer
 } from './slicer.ts';
@@ -55,6 +56,14 @@ export function bambuMachine(text: string): string | null {
 		X1C: /\bx1[\s_-]*c/i.test(text) ? 'X1 Carbon' : 'X1'
 	};
 	return `Bambu Lab ${names[code] ?? code}`;
+}
+
+/** The printers a slicer has presets for, by its own names. */
+export function machines(data: PresetData): string[] {
+	const names = data.presets.flatMap(([, printers]) =>
+		printers.map((p) => p.replace(/ [\d.]+ nozzle$/, ''))
+	);
+	return [...new Set(names)].sort();
 }
 
 /** The slicer's generic preset for a material on a printer with this nozzle, if it has one. */
@@ -131,4 +140,53 @@ export function standaloneProfile(input: StandaloneInput): Record<string, string
 		filament_vendor: [filament.brand_name],
 		compatible_printers: [preset.printer]
 	};
+}
+
+/** A profile for every color of a product: "eSUN PLA+ @Bambu Lab P3C 0.4 nozzle". */
+export function productProfileName(filament: Filament, printer: string, nozzleMm: number): string {
+	const product = filament.product_name ?? filament.material_code;
+	return `${filament.brand_name} ${product} @${printer} ${nozzleMm} nozzle`;
+}
+
+export interface ResolvedValue {
+	label: string;
+	value: string;
+	from: 'tuned' | 'filament' | 'slicer';
+}
+
+/**
+ * The profile's main values and where each is from: your tuned settings, then
+ * the filament's own, then the slicer's preset. Without a preset to read, only
+ * the first two.
+ */
+export function resolveValues(
+	filament: Filament,
+	tuned: TunedValues,
+	preset: ResolvedPreset | null
+): ResolvedValue[] {
+	const own = profileValues(filament, tuned);
+	// "nil" leaves a setting to the printer.
+	const first = (key: string) => {
+		const value = preset?.settings[key]?.[0];
+		return value === undefined || value === 'nil' ? null : value;
+	};
+	const low = first('fan_min_speed');
+	const high = first('fan_max_speed');
+	const rows: [key: string, label: string, value: string | null, unit: string][] = [
+		['nozzle', 'Nozzle', first('nozzle_temperature'), '°C'],
+		['first_layer', 'First layer nozzle', first('nozzle_temperature_initial_layer'), '°C'],
+		['bed', 'Bed (textured and smooth PEI)', first('textured_plate_temp'), '°C'],
+		['volumetric', 'Max volumetric speed', first('filament_max_volumetric_speed'), ' mm³/s'],
+		['flow', 'Flow ratio', first('filament_flow_ratio'), ''],
+		['pa', 'Pressure advance', null, ''],
+		['retract_len', 'Retraction length', first('filament_retraction_length'), ' mm'],
+		['retract_speed', 'Retraction speed', first('filament_retraction_speed'), ' mm/s'],
+		['fan', 'Fan', low === high || low === null ? high : `${low} to ${high}`, '%']
+	];
+	return rows.flatMap(([key, label, value, unit]): ResolvedValue[] => {
+		const mine = own[key];
+		if (mine)
+			return [{ label, value: mine.value, from: mine.from === 'tuned' ? 'tuned' : 'filament' }];
+		return value === null ? [] : [{ label, value: `${value}${unit}`, from: 'slicer' }];
+	});
 }

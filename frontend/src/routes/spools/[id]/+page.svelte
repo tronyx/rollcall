@@ -11,6 +11,7 @@
 	import NotFound from '#lib/components/NotFound.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import PhotosSection from '#lib/components/PhotosSection.svelte';
+	import SlicerProfileSection from '#lib/components/SlicerProfileSection.svelte';
 	import TunedSettingsSection from '#lib/components/TunedSettingsSection.svelte';
 	import FilamentPanel from '#lib/components/spool/FilamentPanel.svelte';
 	import PricesPaid from '#lib/components/spool/PricesPaid.svelte';
@@ -171,6 +172,7 @@
 
 				{#if filament}
 					<FilamentPanel {view} {spool} {filament} />
+					<SlicerProfileSection {filament} card="card max-lg:order-1" readonly={!view.isOwner} />
 					<TunedSettingsSection {filament} card="card max-lg:order-1" readonly={!view.isOwner} />
 					<!-- What you paid for it before: your own spools only, so not on someone else's. -->
 					{#if spool.access === 'owner'}

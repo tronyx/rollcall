@@ -1,6 +1,20 @@
-# 💧 Tuned settings, humidity and drying
+# 💧 Slicer profiles, tuned settings, humidity and drying
 
 [← Usage](usage.md) · [All documentation](README.md)
+
+## 📄 Slicer profiles
+
+**Slicer profile**, on the spool page, gives you the filament as a profile for **Bambu Studio** or **OrcaSlicer**, without tuning it first. Select **Make a profile**, pick your printer, and select **Download .json**. Then, in the slicer, choose **File › Import › Import Configs…** and pick the file.
+
+- **Printer** starts on your default printer. If Rollcall can't tell which Bambu Lab model it is from its name or model, pick the **Model**. Set the printer's model on the [equipment page](printers.md#-printers-and-equipment) to skip that next time.
+- **Nozzle** starts on the printer's size.
+- Each value says where it's from. Your [tuned settings](#-tuned-settings) come first: the ones for this printer and nozzle size, then for this printer, then for any printer with this nozzle size, then for any printer. Next come the filament's own values, with the middle of a range. The slicer's own generic preset for the material fills in the rest, such as cooling and start G-code.
+- For a Bambu Lab printer, the profile is complete and builds on nothing else, so Bambu Studio offers it when you pick a filament for an AMS slot. For other printers, OrcaSlicer's generic preset for the material is what it builds on. OrcaSlicer 2.5.5 doesn't have the P3C, so a profile for one works that way too.
+- One profile covers every color of the filament. It's named after the product, printer and nozzle size, such as `eSUN PLA+ @Bambu Lab P3C 0.4 nozzle`. Importing it again replaces the one you had, if you say yes when the slicer asks.
+- When the slicer has no preset for the material on that printer and nozzle, such as silk PLA with a 0.2 mm nozzle, the section says so.
+- People you share the spool with can download it too, for their own printers.
+
+Rollcall includes the generic presets, so this works offline. It also remembers the profile's name for the color you last downloaded it from, so [prints](prints.md#-prints-from-your-slicer) in that color are taken from your spool of it. For another color, pick the spool once on the Prints page.
 
 ## 🎯 Tuned settings
 

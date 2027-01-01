@@ -22,6 +22,8 @@
 		downloadProfile,
 		profileName,
 		profileValues,
+		rememberSlicer,
+		savedSlicer,
 		SLICERS,
 		suggestBase,
 		type Slicer
@@ -199,14 +201,6 @@
 	let presetData = $state.raw<Partial<Record<Slicer, PresetData | null>>>({});
 	let reading = $state(false);
 
-	function savedSlicer(): Slicer {
-		try {
-			return localStorage.getItem('rollcall.slicer') === 'bambu' ? 'bambu' : 'orca';
-		} catch {
-			return 'orca';
-		}
-	}
-
 	const printerOf = (row: TunedSettings) => printers.find((p) => p.id === row.printer_id) ?? null;
 
 	/** The slicer's name for a Bambu Lab printer, whose profile stands alone. */
@@ -246,11 +240,7 @@
 
 	function pickSlicer(s: Slicer, row: TunedSettings) {
 		slicer = s;
-		try {
-			localStorage.setItem('rollcall.slicer', s);
-		} catch {
-			// Remembering the choice is only a convenience.
-		}
+		rememberSlicer(s);
 		base = suggestBase(s, filament.material_code, printerOf(row), row.nozzle_diameter_mm);
 		reading = false;
 		if (machineOf(row)) readPresets(s);

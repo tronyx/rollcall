@@ -11,6 +11,25 @@ export const SLICERS: { id: Slicer; name: string }[] = [
 	{ id: 'bambu', name: 'Bambu Studio' }
 ];
 
+const SAVED = 'rollcall.slicer';
+
+/** The slicer picked last in this browser. */
+export function savedSlicer(): Slicer {
+	try {
+		return localStorage.getItem(SAVED) === 'bambu' ? 'bambu' : 'orca';
+	} catch {
+		return 'orca';
+	}
+}
+
+export function rememberSlicer(slicer: Slicer) {
+	try {
+		localStorage.setItem(SAVED, slicer);
+	} catch {
+		// Remembering the choice is only a convenience.
+	}
+}
+
 interface MaterialInfo {
 	/** The slicer's filament_type. */
 	type: string;
@@ -248,7 +267,7 @@ export function genericName(materialCode: string): string | null {
 	return MATERIALS[materialCode.toUpperCase()]?.bambu ?? null;
 }
 
-const NOZZLE_SIZES = [0.2, 0.4, 0.6, 0.8];
+export const NOZZLE_SIZES = [0.2, 0.4, 0.6, 0.8];
 
 /** The nozzle size the slicers have presets for that's nearest to this one. */
 export function nearestNozzle(size: number): number {
