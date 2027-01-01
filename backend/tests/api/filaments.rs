@@ -717,6 +717,8 @@ async fn filament_catalog() {
             spoolmandb_cache: test_upload_dir().join("spoolmandb.json"),
             rollcalldb_urls: Vec::new(),
             rollcalldb_cache: test_upload_dir().join("rollcalldb.json"),
+            links_urls: Vec::new(),
+            links_cache: test_upload_dir().join("links.json"),
             share_url: None,
         })
         .unwrap(),
@@ -749,6 +751,8 @@ async fn filament_catalog_keeps_a_copy() {
             spoolmandb_cache: cache.with_file_name("spoolmandb.json"),
             rollcalldb_urls: Vec::new(),
             rollcalldb_cache: test_upload_dir().join("rollcalldb.json"),
+            links_urls: Vec::new(),
+            links_cache: test_upload_dir().join("links.json"),
             share_url: None,
         })
         .unwrap(),
@@ -764,6 +768,8 @@ async fn filament_catalog_keeps_a_copy() {
             spoolmandb_cache: cache.with_file_name("spoolmandb.json"),
             rollcalldb_urls: Vec::new(),
             rollcalldb_cache: test_upload_dir().join("rollcalldb.json"),
+            links_urls: Vec::new(),
+            links_cache: test_upload_dir().join("links.json"),
             share_url: None,
         })
         .unwrap(),
@@ -778,6 +784,8 @@ async fn filament_catalog_keeps_a_copy() {
             spoolmandb_cache: test_upload_dir().join("none.json"),
             rollcalldb_urls: Vec::new(),
             rollcalldb_cache: test_upload_dir().join("rollcalldb.json"),
+            links_urls: Vec::new(),
+            links_cache: test_upload_dir().join("links.json"),
             share_url: None,
         })
         .unwrap(),
@@ -799,6 +807,8 @@ async fn filament_catalog_keeps_a_copy() {
             spoolmandb_cache: test_upload_dir().join("spoolmandb.json"),
             rollcalldb_urls: Vec::new(),
             rollcalldb_cache: test_upload_dir().join("rollcalldb.json"),
+            links_urls: Vec::new(),
+            links_cache: test_upload_dir().join("links.json"),
             share_url: None,
         })
         .unwrap(),
@@ -1041,4 +1051,68 @@ async fn prices_paid_fold_a_split_purchase_and_skip_free_spools() {
     assert_eq!(points[0]["lowest"], true, "{r}");
     assert_eq!(points[1]["lowest"], false, "{r}");
     assert_eq!(points[2]["lowest"], true, "{r}");
+}
+
+/// "Find it" asks where a filament is on its maker's own site.
+#[tokio::test]
+async fn a_filaments_page_on_its_makers_site() {
+    let links = test_upload_dir().join("links-in.json");
+    std::fs::write(
+        &links,
+        json!({ "links": { "v-galaxy-black": {
+            "page": "https://www.prusa3d.com/product/galaxy-black/",
+            "color_url": "https://www.prusa3d.com/product/galaxy-black/",
+            "checked": chrono::Utc::now().date_naive().to_string(),
+        }}})
+        .to_string(),
+    )
+    .unwrap();
+    let pool = test_db().await;
+    let mut s = state(pool);
+    s.catalog = Arc::new(
+        rollcall::catalog::Catalog::new(rollcall::config::CatalogConfig {
+            urls: vec![concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/ofd-all.json").into()],
+            cache: test_upload_dir().join("catalog.json.gz"),
+            spoolmandb_urls: Vec::new(),
+            spoolmandb_cache: test_upload_dir().join("spoolmandb.json"),
+            rollcalldb_urls: Vec::new(),
+            rollcalldb_cache: test_upload_dir().join("rollcalldb.json"),
+            links_urls: vec![links.display().to_string()],
+            links_cache: test_upload_dir().join("links.json"),
+            share_url: None,
+        })
+        .unwrap(),
+    );
+    let app = signed_in(s).await;
+    let mut ids = Vec::new();
+    for color in ["Galaxy Black", "Lipstick Red"] {
+        let mut spool = new_spool(color, "#3D3E3D", 1000.0);
+        spool["filament"]["brand_name"] = json!("Prusament");
+        spool["filament"]["material_code"] = json!("PLA");
+        spool["filament"]["product_name"] = json!("PLA");
+        let (status, made) = call(&app, Method::POST, "/spools", Some(spool)).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        ids.push(made["filament_id"].as_str().unwrap().to_string());
+    }
+    let uri = |id: &str| format!("/filaments/{id}/maker-page");
+    // The catalog loads in the background, from the first time it's asked.
+    let mut page = Value::Null;
+    for _ in 0..50 {
+        let (status, r) = call(&app, Method::GET, &uri(&ids[0]), None).await;
+        assert_eq!(status, StatusCode::OK, "{r}");
+        page = r["page"].clone();
+        if !page.is_null() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert_eq!(
+        page,
+        json!({ "url": "https://www.prusa3d.com/product/galaxy-black/", "this_color": true })
+    );
+    let (_, r) = call(&app, Method::GET, &uri(&ids[1]), None).await;
+    assert_eq!(r, json!({ "page": null }));
+    let nobodys = uri(&uuid::Uuid::new_v4().to_string());
+    let (status, _) = call(&app, Method::GET, &nobodys, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }

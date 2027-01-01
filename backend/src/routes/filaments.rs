@@ -2,6 +2,7 @@ use crate::openapi::area;
 use crate::{
     AppState,
     auth::CurrentUser,
+    catalog::{MakerPage, Named},
     error::{AppError, AppResult},
     models::{Filament, NewFilament},
     repo::{filaments, hueforge, lookups, prices, reorder},
@@ -27,6 +28,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
             .routes(routes!(list))
             .routes(routes!(hueforge_csv))
             .routes(routes!(show, update))
+            .routes(routes!(maker_page))
             .routes(routes!(parse_url))
             .routes(routes!(read_label).layer(DefaultBodyLimit::max(label::MAX_BODY_BYTES)))
             .routes(routes!(set_reorder))
@@ -93,6 +95,39 @@ async fn show(
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<Filament>> {
     Ok(Json(filaments::get_filament(&s.pool, me.id, id).await?))
+}
+
+#[derive(serde::Serialize, utoipa::ToSchema)]
+struct MakerPageAnswer {
+    /// Null when the maker's page for it isn't known.
+    page: Option<MakerPage>,
+}
+
+/// Where the filament is on its maker's own site, for "Find it", from the
+/// Rollcall Filament Database. Looked up in the copy this server keeps:
+/// nothing about the filament is sent anywhere.
+#[utoipa::path(
+    get,
+    path = "/filaments/{id}/maker-page",
+    summary = "A filament's page on its maker's site",
+    responses((status = 200, body = MakerPageAnswer)),
+)]
+async fn maker_page(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<MakerPageAnswer>> {
+    let f = filaments::get_filament(&s.pool, me.id, id).await?;
+    let page = s
+        .catalog
+        .maker_page(&Named {
+            brand: &f.brand_name,
+            material: &f.material_code,
+            product: f.product_name.as_deref(),
+            color: &f.color_name,
+        })
+        .await;
+    Ok(Json(MakerPageAnswer { page }))
 }
 
 /// `PUT /api/filaments/{id}`: same body as an inline filament on a new spool.

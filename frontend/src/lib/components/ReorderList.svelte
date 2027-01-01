@@ -79,7 +79,7 @@
 						<span>{r.name}</span>
 					{/if}
 					<span class="ml-auto flex shrink-0 items-center gap-3">
-						<FindItMenu what={{ terms: r.name }} class={action} />
+						<FindItMenu what={{ terms: r.name }} filamentId={r.filament_id} class={action} />
 						{#if onlyByPace(r)}
 							<button
 								type="button"

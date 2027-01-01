@@ -385,6 +385,8 @@ pub(crate) fn test_catalog() -> Arc<rollcall::catalog::Catalog> {
             spoolmandb_cache: test_upload_dir().join("spoolmandb.json"),
             rollcalldb_urls: Vec::new(),
             rollcalldb_cache: test_upload_dir().join("rollcalldb.json"),
+            links_urls: Vec::new(),
+            links_cache: test_upload_dir().join("links.json"),
             share_url: rollcall::config::CatalogConfig::default().share_url,
         })
         .unwrap(),

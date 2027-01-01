@@ -184,6 +184,7 @@ import type {
 	MaintenanceDone,
 	MaintenanceEntry,
 	MaintenanceTask,
+	MakerPage,
 	NewDryer,
 	NewMaintenanceEntry,
 	SaveMaintenanceTask,
@@ -1355,6 +1356,9 @@ export const api = {
 	/** What you paid for a filament before, from your own spools of it. */
 	filamentPrices: (filamentId: string) =>
 		request<FilamentPrices>('GET', `/filaments/${filamentId}/prices`),
+	/** Where a filament is on its maker's own site, when that's known. */
+	makerPage: (filamentId: string) =>
+		request<{ page: MakerPage | null }>('GET', `/filaments/${filamentId}/maker-page`),
 	tuned: (filamentId: string) => request<TunedSettings[]>('GET', `/filaments/${filamentId}/tuned`),
 	saveTuned: (filamentId: string, body: SaveTunedSettings) =>
 		request<TunedSettings>('PUT', `/filaments/${filamentId}/tuned`, body),

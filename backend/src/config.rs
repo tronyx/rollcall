@@ -101,6 +101,12 @@ pub struct CatalogConfig {
     pub rollcalldb_urls: Vec<String>,
     /// Where the last Rollcall Filament Database download is kept.
     pub rollcalldb_cache: PathBuf,
+    /// Addresses (or local files) of the Rollcall Filament Database's
+    /// `links.json`, the makers' product pages, tried in order. Empty leaves
+    /// them out.
+    pub links_urls: Vec<String>,
+    /// Where the last download of those is kept.
+    pub links_cache: PathBuf,
     /// The GitHub repository "Share this filament" and "Suggest a
     /// correction" open their forms in, like
     /// `https://github.com/tronyx/rollcalldb` (`ROLLCALLDB_SHARE_REPO`).
@@ -121,6 +127,9 @@ pub const SPOOLMANDB_URLS: &[&str] = &["https://donkie.github.io/SpoolmanDB/fila
 /// The Rollcall Filament Database's build on GitHub Pages.
 pub const ROLLCALLDB_URLS: &[&str] = &["https://tronyx.github.io/rollcalldb/filaments.json"];
 
+/// The makers' product pages, from the same build.
+pub const ROLLCALLDB_LINKS_URLS: &[&str] = &["https://tronyx.github.io/rollcalldb/links.json"];
+
 /// The Rollcall Filament Database's repository, whose issue forms take new
 /// filaments and corrections.
 pub const ROLLCALLDB_SHARE_REPO: &str = "tronyx/rollcalldb";
@@ -134,9 +143,21 @@ impl Default for CatalogConfig {
             spoolmandb_cache: PathBuf::from("spoolmandb.json"),
             rollcalldb_urls: ROLLCALLDB_URLS.iter().map(|u| u.to_string()).collect(),
             rollcalldb_cache: PathBuf::from("rollcalldb.json"),
+            links_urls: url_list(None, ROLLCALLDB_LINKS_URLS),
+            links_cache: PathBuf::from("rollcalldb-links.json"),
             share_url: Some(format!("https://github.com/{ROLLCALLDB_SHARE_REPO}")),
         }
     }
+}
+
+/// `ROLLCALLDB_LINKS_URLS`: unset, they're left out with the database they
+/// belong to, so turning that off downloads nothing from it.
+fn links_urls(raw: Option<&str>, rollcalldb_urls: &[String]) -> Vec<String> {
+    let set = raw.is_some_and(|r| !r.trim().is_empty());
+    if !set && rollcalldb_urls.is_empty() {
+        return Vec::new();
+    }
+    url_list(raw, ROLLCALLDB_LINKS_URLS)
 }
 
 /// `ROLLCALLDB_SHARE_REPO`: unset for the Rollcall Filament Database, `off`
@@ -316,6 +337,7 @@ impl Config {
             },
             catalog: {
                 let cache = catalog_cache;
+                let rollcalldb_urls = url_list(var("ROLLCALLDB_URLS")?.as_deref(), ROLLCALLDB_URLS);
                 CatalogConfig {
                     urls: catalog_urls(var("CATALOG_URLS")?.as_deref()),
                     spoolmandb_urls: url_list(var("SPOOLMANDB_URLS")?.as_deref(), SPOOLMANDB_URLS),
@@ -323,7 +345,14 @@ impl Config {
                     spoolmandb_cache: var("SPOOLMANDB_CACHE")?
                         .map(PathBuf::from)
                         .unwrap_or_else(|| cache.with_file_name("spoolmandb.json")),
-                    rollcalldb_urls: url_list(var("ROLLCALLDB_URLS")?.as_deref(), ROLLCALLDB_URLS),
+                    links_urls: links_urls(
+                        var("ROLLCALLDB_LINKS_URLS")?.as_deref(),
+                        &rollcalldb_urls,
+                    ),
+                    links_cache: var("ROLLCALLDB_LINKS_CACHE")?
+                        .map(PathBuf::from)
+                        .unwrap_or_else(|| cache.with_file_name("rollcalldb-links.json")),
+                    rollcalldb_urls,
                     rollcalldb_cache: var("ROLLCALLDB_CACHE")?
                         .map(PathBuf::from)
                         .unwrap_or_else(|| cache.with_file_name("rollcalldb.json")),
@@ -577,6 +606,11 @@ mod tests {
         assert!(url_list(Some("off"), SPOOLMANDB_URLS).is_empty());
         assert_eq!(url_list(None, ROLLCALLDB_URLS), ROLLCALLDB_URLS);
         assert!(url_list(Some("off"), ROLLCALLDB_URLS).is_empty());
+        let db = url_list(None, ROLLCALLDB_URLS);
+        assert_eq!(links_urls(None, &db), ROLLCALLDB_LINKS_URLS);
+        assert!(links_urls(Some("off"), &db).is_empty());
+        assert!(links_urls(None, &[]).is_empty());
+        assert_eq!(links_urls(Some("/links.json"), &[]), ["/links.json"]);
         assert_eq!(
             catalog_urls(Some("https://a.example/x.gz, /data/all.json")),
             ["https://a.example/x.gz", "/data/all.json"]
