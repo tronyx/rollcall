@@ -1,6 +1,8 @@
 //! Prints a connected printer reports: with their grams, or waiting for them.
 
-use super::{PRINTED_AT, get, insert, price_power, printed, same_job, slices::Hint, waiting_slice};
+use super::{
+    PRINTED_AT, get, insert, price_power, printed, same_job, slices::Hint, split, waiting_slice,
+};
 use crate::{
     db::{Db, OptDec, new_id, now, q},
     error::AppResult,
@@ -195,8 +197,9 @@ pub async fn reprint_of(
         {
             continue;
         }
-        let slots: Option<Vec<_>> = print
-            .slots
+        // The file has one filament where a spool ran out and another
+        // finished it.
+        let slots: Option<Vec<_>> = split::whole(&print.slots, |_| true)
             .iter()
             .map(|s| {
                 Some(crate::gcode::SlotUsage {

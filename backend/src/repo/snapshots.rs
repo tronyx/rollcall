@@ -105,6 +105,88 @@ pub(crate) async fn slot_taken(
     Ok(())
 }
 
+/// What a slot's filament was and cost when it was taken: see [`slot_taken`].
+#[derive(sqlx::FromRow)]
+pub(crate) struct Kept {
+    #[sqlx(try_from = "OptDec")]
+    grams: Option<Decimal>,
+    filament_id: Option<Uuid>,
+    brand_name: Option<String>,
+    material_code: Option<String>,
+    color_name: Option<String>,
+    spool_color_hex: Option<String>,
+    #[sqlx(try_from = "OptDec")]
+    cost: Option<Decimal>,
+    currency: Option<String>,
+}
+
+/// A slot's [`Kept`], if it was written down.
+pub(crate) async fn kept(tx: &mut Tx, print_id: Uuid, slot: i16) -> AppResult<Option<Kept>> {
+    let kept: Option<Kept> = tx
+        .opt(
+            q(
+                "SELECT grams, filament_id, brand_name, material_code, color_name, \
+                      spool_color_hex, cost, currency \
+               FROM print_slots WHERE print_id = $1 AND slot = $2",
+            )
+            .bind(print_id)
+            .bind(slot),
+        )
+        .await?;
+    Ok(kept.filter(|k| k.brand_name.is_some()))
+}
+
+/// Has a slot that was just taken from `spool_id` again, with other grams,
+/// keep what its filament was and cost the first time: the cost goes with
+/// the grams. A spool whose price hasn't changed is left with the cost
+/// [`slot_taken`] worked out, which is exact.
+pub(crate) async fn keep(
+    tx: &mut Tx,
+    print_id: Uuid,
+    slot: i16,
+    spool_id: Uuid,
+    grams: Decimal,
+    kept: &Kept,
+) -> AppResult<()> {
+    let now: SpoolNow = tx
+        .one(q(format!("{SPOOL_NOW} WHERE s.id = $1")).bind(spool_id))
+        .await?;
+    let first = kept.grams.filter(|g| *g > Decimal::ZERO);
+    let priced = |g: Decimal| cost_of(g, now.purchase_price, Some(now.initial_weight_g));
+    let currency = now.currency.trim();
+    let same_price = first.and_then(priced) == kept.cost
+        && kept
+            .currency
+            .as_deref()
+            .is_none_or(|c| c.trim() == currency);
+    let (cost, currency) = match (kept.cost, first) {
+        (Some(cost), Some(first)) if !same_price => (
+            Some((cost * grams / first).round_dp(COST_DP)),
+            kept.currency.as_deref().unwrap_or(currency),
+        ),
+        _ => (priced(grams), currency),
+    };
+    tx.run(
+        q(r#"
+        UPDATE print_slots
+        SET filament_id = $3, brand_name = $4, material_code = $5, color_name = $6,
+            spool_color_hex = $7, cost = $8, currency = $9
+        WHERE print_id = $1 AND slot = $2
+        "#)
+        .bind(print_id)
+        .bind(slot)
+        .bind(kept.filament_id)
+        .bind(&kept.brand_name)
+        .bind(&kept.material_code)
+        .bind(&kept.color_name)
+        .bind(&kept.spool_color_hex)
+        .bind(cost)
+        .bind(currency),
+    )
+    .await?;
+    Ok(())
+}
+
 /// Counts a change in a spool's weight that no print explains (a weigh-in,
 /// a quick deduct, "set remaining", an undo of one of those) as filament
 /// used some other way. Inside the transaction that changed the weight.

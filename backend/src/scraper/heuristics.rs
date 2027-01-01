@@ -80,6 +80,7 @@ static DIAMETER: LazyLock<Regex> =
     re!(r"(?i)\b(1\.75|2\.85|3\.00?)\s*(?:(?:±|\+/?-?)\s*0?\.\d{1,3}\s*)?mm\b");
 static WEIGHT_KG: LazyLock<Regex> = re!(r"(?i)\b(\d{1,2}(?:\.\d{1,2})?)\s*kg\b");
 static WEIGHT_G: LazyLock<Regex> = re!(r"(?i)\b(\d{3,4})\s*g\b");
+static SIZE: LazyLock<Regex> = re!(r"(?i)\b\d+(?:\.\d+)?\s*(?:kg|g|mm)\b");
 
 /// How far after a label to look for its value.
 const LABEL_WINDOW: usize = 90;
@@ -175,6 +176,20 @@ pub fn detect_weight_g(text: &str) -> Option<Decimal> {
     }
     let g: Decimal = WEIGHT_G.captures(text)?[1].parse().ok()?;
     (g >= Decimal::from(100) && g <= Decimal::from(5000)).then_some(g)
+}
+
+/// `text` without the weights and diameters in it, or the commas and spaces
+/// they leave: "1000g Oak" is "Oak".
+pub fn without_sizes(text: &str) -> String {
+    if !SIZE.is_match(text) {
+        return text.to_owned();
+    }
+    SIZE.replace_all(text, " ")
+        .split(',')
+        .map(|part| part.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|part| part.chars().any(char::is_alphanumeric))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// Runs every regex over `text`. Used for titles, flattened spec tables and page text.
