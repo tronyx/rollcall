@@ -230,10 +230,13 @@ async fn prints_from_a_klipper_printer() {
         "job_id": "000002", "filename": "Gear.gcode", "exists": true, "status": "in_progress",
         "filament_used": 0.0, "metadata": {"slicer": "OrcaSlicer", "slicer_version": "2.3.1",
             "filament_weights": [10.0, 2.5], "filament_type": "PLA;PETG",
-            "filament_colors": ["#FF0000", "#0000FF"], "filament_total": 5000.0}});
+            "filament_colors": ["#FF0000", "#0000FF"], "filament_total": 5000.0,
+            "estimated_time": 1108}});
     sim.jobs.lock().unwrap().insert(0, gear.clone());
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     assert_eq!(live.read().await.progress, Some(50));
+    // Half of the slicer's time is left.
+    assert_eq!(live.read().await.telemetry.remaining_s, Some(554));
     assert_eq!(prints().await, json!([]));
     {
         let mut jobs = sim.jobs.lock().unwrap();
