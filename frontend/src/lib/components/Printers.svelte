@@ -1,12 +1,14 @@
 <script lang="ts">
-	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
+	import { changed, question, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import MachinePictureField from '#lib/components/MachinePictureField.svelte';
+	import Modal from '#lib/components/Modal.svelte';
 	import ToolNozzles from '#lib/components/ToolNozzles.svelte';
 	import PrinterCard from '#lib/components/printer/PrinterCard.svelte';
 	import { suggestions } from '#lib/drawings/catalog.ts';
 	import { clickOff } from '#lib/util/clickOff.ts';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { NewPrinter, Printer, PrinterConnection, ToolNozzle } from '#lib/api/types.ts';
+	import { tick } from 'svelte';
 	import Help from './Help.svelte';
 	const uid = $props.id();
 
@@ -53,7 +55,11 @@
 		build_y_mm: null,
 		build_z_mm: null
 	});
+	// null: no form; 'new': adding; otherwise the id being edited. The form
+	// opens in a pop-up, so the list stays where it was.
 	let editingId = $state<string | null>(null);
+	const editing = $derived(printers.find((x) => x.id === editingId) ?? null);
+	let nameInput = $state<HTMLInputElement>();
 	let form = $state<NewPrinter>(empty());
 	/** The nozzles of the tools after the first, while editing. */
 	let nozzles = $state<ToolNozzle[]>([]);
@@ -64,7 +70,13 @@
 	let error = $state<string | null>(null);
 	// The printer form as it opened, to tell whether anything's changed.
 	let opened: unknown = null;
-	unsaved(() => editingId !== null && changed({ form, nozzles }, opened), 'the printer');
+	const dirty = () => editingId !== null && changed({ form, nozzles }, opened);
+	unsaved(dirty, 'the printer');
+
+	/** Whether to close: yes with nothing to lose, else what the person says. */
+	function okToClose() {
+		return !dirty() || confirm(question(['the printer'])!);
+	}
 
 	function startAdd() {
 		form = empty();
@@ -73,6 +85,7 @@
 		editingId = 'new';
 		error = null;
 		opened = $state.snapshot({ form, nozzles });
+		tick().then(() => nameInput?.focus());
 	}
 
 	function startEdit(p: Printer) {
@@ -176,20 +189,88 @@
 
 <svelte:window onpointerdowncapture={away.pressed} onclick={away.clicked} />
 
-{#snippet editor()}
-	<form onsubmit={save} class="grid grid-cols-2 gap-3 py-3">
+<div class="mb-1 flex flex-wrap items-center justify-between gap-2">
+	<h2 class="text-lg font-semibold">Printers</h2>
+	<button type="button" data-write class="btn-add pointer-coarse:min-h-11" onclick={startAdd}>
+		+ Add printer
+	</button>
+</div>
+<p class="mb-3 text-sm text-slate-500 dark:text-slate-400">
+	Select a printer to see its equipment and to connect it, so Rollcall logs its prints.
+</p>
+
+{#if printers.length === 0}
+	<p class="py-2 text-sm text-slate-500 dark:text-slate-400">No printers yet.</p>
+{/if}
+<ul bind:this={grid} class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+	{#if printers.length > 0}
+		<li class="text-sm">
+			<button
+				type="button"
+				class="flex h-full w-full flex-col justify-center rounded-2xl p-4 text-left transition pointer-coarse:min-h-11 {selected ===
+				''
+					? 'bg-accent-50 ring-2 ring-accent-500 dark:bg-accent-950/40 dark:ring-accent-500'
+					: 'ring-1 ring-line hover:bg-slate-50 dark:hover:bg-slate-800/60'}"
+				aria-pressed={selected === ''}
+				onclick={() => (selected = '')}
+			>
+				<p class="text-base font-semibold">All printers</p>
+				<p class="text-xs text-slate-600 dark:text-slate-400">
+					Every item, for any printer or none
+				</p>
+			</button>
+		</li>
+	{/if}
+	{#each printers as p (p.id)}
+		<li class="min-w-0">
+			<PrinterCard
+				printer={p}
+				live={liveOf(p.id)?.live ?? null}
+				kind={liveOf(p.id)?.kind ?? null}
+				selected={selected === p.id}
+				itemCount={itemCounts[p.id] ?? 0}
+				fitted={fitted[p.id] ?? []}
+				maintenanceDue={maintenanceDue[p.id] ?? 0}
+				confirming={confirmId === p.id}
+				{busy}
+				onselect={() => (selected = selected === p.id ? '' : p.id)}
+				ondetails={ondetails ? () => ondetails(p.id) : undefined}
+				onedit={() => startEdit(p)}
+				ondelete={() => (confirmId = p.id)}
+				onconfirm={() => remove(p.id)}
+				oncancel={() => (confirmId = null)}
+			/>
+		</li>
+	{/each}
+</ul>
+{#if error && editingId === null}<p
+		class="mt-2 text-sm text-red-600 dark:text-red-400"
+		role="alert"
+	>
+		{error}
+	</p>{/if}
+
+<Modal
+	open={editingId !== null}
+	title={editing ? `Edit ${editing.name}` : 'New printer'}
+	width="2xl"
+	canClose={okToClose}
+	onclose={() => (editingId = null)}
+>
+	<form onsubmit={save} class="grid grid-cols-2 gap-3">
 		<MachinePictureField
 			kind="printer"
 			id={editingId === 'new' ? null : editingId}
 			model={form.model}
 			name={form.name}
-			photoUrl={printers.find((p) => p.id === editingId)?.photo_url ?? null}
+			photoUrl={editing?.photo_url ?? null}
 			onchange={reloadPictures}
 		/>
 		<label>
 			<span class="field-label">Name *</span>
 			<input
 				type="text"
+				bind:this={nameInput}
 				bind:value={form.name}
 				placeholder="X1C"
 				class="field w-full mt-1"
@@ -291,7 +372,7 @@
 				A model's page says which printers it fits. Bambu Lab P1S, X1 and A1: 256 each.
 			</span>
 		</fieldset>
-		<label class="mt-6 flex items-center gap-2 text-sm">
+		<label class="col-span-2 flex items-center gap-2 text-sm">
 			<input type="checkbox" bind:checked={form.is_default} class="size-4 accent-accent-600" />
 			Default printer
 		</label>
@@ -314,10 +395,15 @@
 			<span class="field-label">Notes</span>
 			<input type="text" bind:value={form.notes} class="field w-full mt-1" />
 		</label>
+		{#if error}
+			<p class="col-span-2 text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>
+		{/if}
 		<div class="col-span-2 flex justify-end gap-2">
 			<button
 				type="button"
-				onclick={() => (editingId = null)}
+				onclick={() => {
+					if (okToClose()) editingId = null;
+				}}
 				class="rounded-lg px-4 py-2 text-sm font-semibold ring-1 ring-line-strong"
 			>
 				Cancel
@@ -327,68 +413,4 @@
 			</button>
 		</div>
 	</form>
-{/snippet}
-
-<div class="mb-1 flex flex-wrap items-center justify-between gap-2">
-	<h2 class="text-lg font-semibold">Printers</h2>
-	{#if editingId !== 'new'}
-		<button type="button" class="btn-add pointer-coarse:min-h-11" onclick={startAdd}>
-			+ Add printer
-		</button>
-	{/if}
-</div>
-<p class="mb-3 text-sm text-slate-500 dark:text-slate-400">
-	Select a printer to see its equipment and to connect it, so Rollcall logs its prints.
-</p>
-
-{#if editingId === 'new'}{@render editor()}{/if}
-
-{#if printers.length === 0 && editingId !== 'new'}
-	<p class="py-2 text-sm text-slate-500 dark:text-slate-400">No printers yet.</p>
-{/if}
-<ul bind:this={grid} class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-	{#if printers.length > 0}
-		<li class="text-sm">
-			<button
-				type="button"
-				class="flex h-full w-full flex-col justify-center rounded-2xl p-4 text-left transition pointer-coarse:min-h-11 {selected ===
-				''
-					? 'bg-accent-50 ring-2 ring-accent-500 dark:bg-accent-950/40 dark:ring-accent-500'
-					: 'ring-1 ring-line hover:bg-slate-50 dark:hover:bg-slate-800/60'}"
-				aria-pressed={selected === ''}
-				onclick={() => (selected = '')}
-			>
-				<p class="text-base font-semibold">All printers</p>
-				<p class="text-xs text-slate-600 dark:text-slate-400">
-					Every item, for any printer or none
-				</p>
-			</button>
-		</li>
-	{/if}
-	{#each printers as p (p.id)}
-		<li class={editingId === p.id ? 'col-span-full' : 'min-w-0'}>
-			{#if editingId === p.id}
-				{@render editor()}
-			{:else}
-				<PrinterCard
-					printer={p}
-					live={liveOf(p.id)?.live ?? null}
-					kind={liveOf(p.id)?.kind ?? null}
-					selected={selected === p.id}
-					itemCount={itemCounts[p.id] ?? 0}
-					fitted={fitted[p.id] ?? []}
-					maintenanceDue={maintenanceDue[p.id] ?? 0}
-					confirming={confirmId === p.id}
-					{busy}
-					onselect={() => (selected = selected === p.id ? '' : p.id)}
-					ondetails={ondetails ? () => ondetails(p.id) : undefined}
-					onedit={() => startEdit(p)}
-					ondelete={() => (confirmId = p.id)}
-					onconfirm={() => remove(p.id)}
-					oncancel={() => (confirmId = null)}
-				/>
-			{/if}
-		</li>
-	{/each}
-</ul>
-{#if error}<p class="mt-2 text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>{/if}
+</Modal>

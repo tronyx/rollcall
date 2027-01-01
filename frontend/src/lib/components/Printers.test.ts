@@ -5,6 +5,10 @@ import type { Dryer, Printer } from '#lib/api/types.ts';
 import Dryers from './Dryers.svelte';
 import Printers from './Printers.svelte';
 
+HTMLDialogElement.prototype.showModal = function () {
+	this.open = true;
+};
+
 const printer = {
 	id: 'p1',
 	name: 'X1C',
