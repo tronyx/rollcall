@@ -491,17 +491,18 @@ jobs:
           docker exec app grep -Eq '^Uid:[[:space:]]+10001[[:space:]]+10001[[:space:]]' /proc/1/status
           # The image's health check command, started as root like Docker starts it.
           docker exec app rollcall health
-          curl -fsS http://localhost:8080/ | grep -q '<title>Rollcall</title>'
-          curl -fsS http://localhost:8080/some/client/route | grep -q '<title>Rollcall</title>'
+          # grep -c reads to the end. -q stops at a match, and curl then fails.
+          curl -fsS http://localhost:8080/ | grep -c '<title>Rollcall</title>'
+          curl -fsS http://localhost:8080/some/client/route | grep -c '<title>Rollcall</title>'
           test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/api/stats)" = "401"
           curl -fsS -c jar -X POST http://localhost:8080/api/auth/register -H 'content-type: application/json' \
-            -d "{\"username\":\"ci\",\"password\":\"ci password 12\",\"setup_code\":\"$(setup_code app)\"}" | grep -q '"is_admin":true'
-          curl -fsS -b jar http://localhost:8080/api/materials | grep -q '"code":"PETG"'
+            -d "{\"username\":\"ci\",\"password\":\"ci password 12\",\"setup_code\":\"$(setup_code app)\"}" | grep -c '"is_admin":true'
+          curl -fsS -b jar http://localhost:8080/api/materials | grep -c '"code":"PETG"'
           curl -fsS -b jar -X POST http://localhost:8080/api/spools -H 'content-type: application/json' \
             -d '{"filament":{"brand_name":"CI","material_code":"PLA","color_name":"Black"},"initial_weight_g":1000}' \
-            | grep -q '"brand_name":"CI"'
-          curl -fsS -b jar http://localhost:8080/api/stats | grep -q '"spools_in_stock":1'
-          docker exec app rollcall reset-password ci | grep -q 'New password for ci'
+            | grep -c '"brand_name":"CI"'
+          curl -fsS -b jar http://localhost:8080/api/stats | grep -c '"spools_in_stock":1'
+          docker exec app rollcall reset-password ci | grep -c 'New password for ci'
           test "$(curl -s -o /dev/null -w '%{http_code}' -b jar http://localhost:8080/api/stats)" = "401"
       # The same image on SQLite, with no database server: the file goes in
       # the /app/data volume.
@@ -515,23 +516,23 @@ jobs:
           for _ in $(seq 60); do curl -fsS http://localhost:8081/api/health && break; sleep 1; done
           echo
           curl -fsS -c jar-sqlite -X POST http://localhost:8081/api/auth/register -H 'content-type: application/json' \
-            -d "{\"username\":\"ci\",\"password\":\"ci password 12\",\"setup_code\":\"$(setup_code app-sqlite)\"}" | grep -q '"is_admin":true'
+            -d "{\"username\":\"ci\",\"password\":\"ci password 12\",\"setup_code\":\"$(setup_code app-sqlite)\"}" | grep -c '"is_admin":true'
           curl -fsS -b jar-sqlite -X POST http://localhost:8081/api/spools -H 'content-type: application/json' \
             -d '{"filament":{"brand_name":"CI","material_code":"PLA","color_name":"Black"},"initial_weight_g":1000}' \
-            | grep -q '"brand_name":"CI"'
+            | grep -c '"brand_name":"CI"'
           docker restart app-sqlite
           for _ in $(seq 60); do curl -fsS http://localhost:8081/api/health && break; sleep 1; done
           echo
-          curl -fsS -b jar-sqlite http://localhost:8081/api/stats | grep -q '"spools_in_stock":1'
+          curl -fsS -b jar-sqlite http://localhost:8081/api/stats | grep -c '"spools_in_stock":1'
           # A backup from the command line restores over a change.
           backup=$(docker exec app-sqlite rollcall backup)
           [[ "$backup" =~ ^/app/data/backups/rollcall-backup-[0-9-]+\.zip$ ]]
           spool=$(curl -fsS -b jar-sqlite http://localhost:8081/api/spools | jq -r '.[0].id')
           curl -fsS -b jar-sqlite -X DELETE "http://localhost:8081/api/spools/$spool"
-          docker exec app-sqlite rollcall restore "$backup" | grep -q '1 spools'
+          docker exec app-sqlite rollcall restore "$backup" | grep -c '1 spools'
           curl -fsS -c jar-sqlite -X POST http://localhost:8081/api/auth/login -H 'content-type: application/json' \
             -d '{"username":"ci","password":"ci password 12"}' >/dev/null
-          curl -fsS -b jar-sqlite http://localhost:8081/api/stats | grep -q '"spools_in_stock":1'
+          curl -fsS -b jar-sqlite http://localhost:8081/api/stats | grep -c '"spools_in_stock":1'
       # PUID/PGID, BASE_PATH, and a variable read from a file (Docker secrets).
       - name: Run the image under a sub-path as another user
         run: |
@@ -544,15 +545,15 @@ jobs:
             -v "$RUNNER_TEMP/db_url:/run/secrets/db_url:ro" "$IMAGE"
           for _ in $(seq 60); do curl -fsS http://localhost:8082/rollcall/api/health && break; sleep 1; done
           echo
-          curl -fsS -o /dev/null -w '%{http_code} %{redirect_url}\n' http://localhost:8082/ | grep -qx '307 http://localhost:8082/rollcall/'
+          curl -fsS -o /dev/null -w '%{http_code} %{redirect_url}\n' http://localhost:8082/ | grep -cx '307 http://localhost:8082/rollcall/'
           curl -fsS http://localhost:8082/rollcall/spools/x > page.html
           grep -q 'href="/rollcall/favicon.svg"' page.html
           if grep -q __rollcall_base__ page.html; then exit 1; fi
           docker exec app-extras grep -Eq '^Uid:[[:space:]]+1234[[:space:]]' /proc/1/status
           test "$(docker exec app-extras stat -c %u:%g /app/data/rollcall.db)" = 1234:1234
           curl -fsS -X POST http://localhost:8082/rollcall/api/auth/register -H 'content-type: application/json' \
-            -d "{\"username\":\"ci\",\"password\":\"ci password 12\",\"setup_code\":\"$(setup_code app-extras)\"}" | grep -q '"is_admin":true'
-          docker exec app-extras rollcall reset-password ci | grep -q 'New password for ci'
+            -d "{\"username\":\"ci\",\"password\":\"ci password 12\",\"setup_code\":\"$(setup_code app-extras)\"}" | grep -c '"is_admin":true'
+          docker exec app-extras rollcall reset-password ci | grep -c 'New password for ci'
           test "$(docker exec app-extras find /app/data ! -user 1234 | wc -l)" = 0
           docker exec app-extras rollcall health
           # Docker's own runs of the image's HEALTHCHECK pass too. The first
@@ -845,7 +846,7 @@ jobs:
           ROLLCALL_BRANCH: ${{ github.ref_name }}
         run: |
           cargo build --release --locked --target "$TARGET"
-          file "target/$TARGET/release/rollcall" | tee /dev/stderr | grep -q 'static'
+          file "target/$TARGET/release/rollcall" | tee /dev/stderr | grep -c 'static'
       - name: Pack the download
         run: scripts/package-native.sh "backend/target/$TARGET/release/rollcall" frontend/build "$NAME" dist
       - name: Install it as a systemd service
@@ -863,7 +864,7 @@ jobs:
           }
           check
           systemctl is-active rollcall
-          curl -fsS http://127.0.0.1:8080/ | grep -q '<html'
+          curl -fsS http://127.0.0.1:8080/ | grep -c '<html'
           sudo rollcall --version
           sudo rollcall backup
           # An upgrade keeps the settings and restarts the service.
