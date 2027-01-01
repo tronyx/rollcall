@@ -2537,10 +2537,10 @@ name = "rollcall-connector-tray"
 version = "0.10.0"
 dependencies = [
  "rollcall-connector",
+ "rollcall-windows-app",
  "tokio",
  "tokio-util",
  "tracing",
- "tray-icon",
  "windows-sys 0.61.2",
  "winresource",
 ]
@@ -2563,6 +2563,15 @@ dependencies = [
  "tokio-rustls",
  "utoipa",
  "x509-parser",
+]
+
+[[package]]
+name = "rollcall-windows-app"
+version = "0.10.0"
+dependencies = [
+ "tracing",
+ "tray-icon",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

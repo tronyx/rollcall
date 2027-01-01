@@ -1,0 +1,30 @@
+[package]
+name = "rollcall-windows-app"
+version = "0.10.0"
+edition = "2024"
+rust-version = "1.94"
+description = "What Rollcall's programs with an icon near the Windows clock share"
+license = "AGPL-3.0-or-later"
+homepage = "https://rollcallapp.dev"
+repository = "https://github.com/tronyx/rollcall"
+publish = false
+
+[lib]
+name = "rollcall_windows_app"
+
+# It is empty on other systems, where the workspace's checks still build it.
+[target.'cfg(windows)'.dependencies]
+tracing = "0.1"
+# The icon and its menu. Without its default features, which are for Linux.
+tray-icon = { version = "0.29", default-features = false }
+# The registry, one instance at a time, the message loop and starting other
+# programs. The version tray-icon and tokio already bring.
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }

@@ -17,8 +17,8 @@
 #endif
 
 #define Name "Rollcall Connector"
-; The names below are the app's own: see src/text.rs, src/windows/instance.rs
-; and src/windows/startup.rs in backend/connector-tray.
+; The names below are the app's own: see APP in src/windows/mod.rs in
+; backend/connector-tray, whose test keeps them the same.
 #define Exe Name + ".exe"
 #define Running "Local\Rollcall-Connector-running"
 #define RunKey "Software\Microsoft\Windows\CurrentVersion\Run"

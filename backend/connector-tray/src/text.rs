@@ -4,9 +4,6 @@ use rollcall_connector::link::LinkStatus;
 
 /// The app's name, wherever Windows shows one.
 pub const NAME: &str = "Rollcall Connector";
-/// The argument Windows starts the app with when its user signs in: the
-/// icon alone, without opening the page.
-pub const BACKGROUND: &str = "--background";
 /// The argument that has the app that is running quit, for the installer.
 pub const QUIT: &str = "--quit";
 /// The argument that has it quit, then deletes its key, its settings and its
@@ -28,11 +25,6 @@ pub fn status(status: &LinkStatus) -> &'static str {
 /// The icon's tooltip.
 pub fn tooltip(now: &LinkStatus) -> String {
     format!("{NAME}: {}", status(now))
-}
-
-/// What Windows runs when the user signs in, for the program at `exe`.
-pub fn startup_command(exe: &str) -> String {
-    format!("\"{exe}\" {BACKGROUND}")
 }
 
 #[cfg(test)]
@@ -61,13 +53,5 @@ mod tests {
             // Windows keeps 127 characters.
             assert!(tip.encode_utf16().count() < 128, "{tip}");
         }
-    }
-
-    #[test]
-    fn a_path_with_spaces_is_one_argument() {
-        assert_eq!(
-            startup_command(r"C:\Program Files\Rollcall Connector\connector.exe"),
-            r#""C:\Program Files\Rollcall Connector\connector.exe" --background"#
-        );
     }
 }
