@@ -52,11 +52,24 @@ class Rollcall(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         size = int(self.headers["Content-Length"])
         self.server.seen.append((self.path, self.headers, self.rfile.read(size).decode()))
-        said = json.dumps(self.server.says).encode() if self.server.says else b""
+        self.do_answer()
+
+    def do_answer(self):
+        says = self.server.says
+        said = says.encode() if isinstance(says, str) else json.dumps(says).encode()
         self.send_response(self.server.answer)
+        self.send_header("Content-Type", "text/html" if isinstance(says, str) else "application/json")
+        if self.server.answer in (302, 307):
+            self.send_header("Location", "/login")
         self.send_header("Content-Length", str(len(said)))
         self.end_headers()
         self.wfile.write(said)
+
+    def do_GET(self):
+        # Where a sign-in page in front of Rollcall sends everyone.
+        self.server.answer, self.server.says = 200, "<!doctype html>Sign in"
+        self.server.seen.append((self.path, self.headers, ""))
+        self.do_answer()
 
     def log_message(self, *_):
         pass
@@ -177,6 +190,27 @@ class StraightToRollcall(Base):
 
     def test_a_token_in_the_line_is_pointed_out(self):
         self.assertIn("project files", self.run_it("--url", self.url, "--token", "rc_line"))
+
+    def test_says_what_it_is(self):
+        # Cloudflare refuses what Python calls itself (error 1010).
+        self.run_it("--url", self.url)
+        self.assertTrue(self.sent()[2]["User-Agent"].startswith("rollcall-print"))
+
+    def test_a_sign_in_page_isnt_rollcall(self):
+        for answer in (200, 302, 307):
+            with self.subTest(answer):
+                self.rollcall.answer, self.rollcall.says = answer, "<!doctype html>Sign in"
+                said = self.run_it("--url", self.url, "--token", "rc_line")
+                self.assertNotIn("waiting to be printed", said)
+                self.assertIn("isn't Rollcall", said)
+                # The token goes nowhere else.
+                self.assertEqual([path for path, _, _ in self.rollcall.seen if "login" in path], [])
+
+    def test_refused_by_something_in_front(self):
+        self.rollcall.answer, self.rollcall.says = 403, "error code: 1010"
+        said = self.run_it("--url", self.url)
+        self.assertIn("isn't Rollcall", said)
+        self.assertIn("1010", said)
 
     def test_refused_and_unreachable(self):
         self.rollcall.answer = 401

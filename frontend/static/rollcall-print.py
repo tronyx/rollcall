@@ -135,6 +135,14 @@ def read_settings(path):
     return settings
 
 
+class NoRedirects(urllib.request.HTTPRedirectHandler):
+    """Rollcall never sends the script elsewhere. A sign-in page in front of it
+    does, and would get the token."""
+
+    def redirect_request(self, *_):
+        return None
+
+
 def to_connector(settings, body, timeout):
     """Hands the slice to the Rollcall Connector in the settings file, and gives
     its answer: the HTTP status and what it says."""
@@ -315,6 +323,16 @@ def print_name(args):
     return os.path.basename(args.name or os.environ.get("SLIC3R_PP_OUTPUT_NAME") or args.gcode)
 
 
+def not_rollcall(address, status, said):
+    said = said.decode("utf-8", "replace").strip()
+    # A page's code says nothing to anyone.
+    said = "" if said.startswith("<") else f" It said: {said}"
+    return (
+        f"what answered at {address} isn't Rollcall (HTTP {status}). It may be a sign-in page or a proxy in"
+        f" front of it. Use an address that goes straight to Rollcall, or a Rollcall Connector.{said}"
+    )
+
+
 def send():
     parser = Parser(description=__doc__.splitlines()[0])
     parser.add_argument("--url", help="Rollcall's address, like http://rollcall.local:8080")
@@ -369,17 +387,25 @@ def send():
     url = address.rstrip("/") + "/api/prints?" + urllib.parse.urlencode(query)
     try:
         body = summary(args.gcode).encode("utf-8")
-        headers = {"Content-Type": "text/plain; charset=utf-8"}
+        # Under Python's own name, Cloudflare refuses it.
+        headers = {"Content-Type": "text/plain; charset=utf-8", "User-Agent": "rollcall-print"}
         if token:
             headers["Authorization"] = f"Bearer {token}"
         req = urllib.request.Request(url, data=body, method="POST", headers=headers)
-        with urllib.request.urlopen(req, timeout=args.timeout) as resp:
+        with urllib.request.build_opener(NoRedirects).open(req, timeout=args.timeout) as resp:
+            if resp.headers.get_content_type() != "application/json":
+                raise Problem(not_rollcall(address, resp.status, resp.read(300)))
             if args.printed:
                 print(f"Rollcall: logged the print (HTTP {resp.status}).")
             else:
                 print(f"Rollcall: the slice is waiting to be printed (HTTP {resp.status}).")
+    except Problem:
+        raise
     except urllib.error.HTTPError as e:
-        detail = e.read().decode("utf-8", "replace")[:300]
+        detail = e.read(300)
+        if e.headers.get_content_type() != "application/json":
+            raise Problem(not_rollcall(address, e.code, detail)) from e
+        detail = detail.decode("utf-8", "replace")
         if e.code == 401:
             detail = "check the API token. " + detail
         print(f"Rollcall: the print wasn't logged (HTTP {e.code}): {detail}", file=sys.stderr)
