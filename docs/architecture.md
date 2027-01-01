@@ -182,6 +182,7 @@ rollcall/
 │       │   ├── drawings/        # Rollcall's drawings of printer and dryer models, and which model a name means
 │       │   ├── actions/         # small Svelte actions: focus, fading a scrolled edge
 │       │   ├── help.ts          # the short explanations behind each ? beside a field, with their docs links
+│       │   ├── slicer-data/     # Bambu Studio's and OrcaSlicer's generic presets for Bambu Lab printers, made by scripts/slicer-presets.py
 │       │   ├── state/           # live updates, the shared lists (locations, materials, brands), what the spool page, dashboard and prints page show, installing as an app
 │       │   ├── testing/         # a spool and a stand-in server for the component tests
 │       │   ├── theme.ts         # the theme, light or dark, and workshop mode saved in the browser
@@ -199,6 +200,7 @@ rollcall/
 ├── scripts/package-native.sh    # packs a native download (server + web interface + packaging/)
 ├── scripts/changelog.py         # checks the entries in changelog.d/, and moves them into CHANGELOG.md for a release
 ├── scripts/versions.py          # checks that Rollcall, link, the Rollcall Connector and its page carry the same version
+├── scripts/slicer-presets.py    # builds frontend/src/lib/slicer-data from a release of Bambu Studio and OrcaSlicer
 ├── scripts/spoolz.py            # builds backend/data/spoolz.json, the empty spool weights by brand, from spoolz
 ├── changelog.d/                 # one file per change for the next release (see changelog.d/README.md)
 ├── docs/                        # these pages (also published as the docs site), and openapi.json, the API's description

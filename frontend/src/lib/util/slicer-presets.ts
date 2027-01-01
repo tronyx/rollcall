@@ -1,0 +1,134 @@
+// A filament as a stand-alone slicer profile for a Bambu Lab printer: every
+// setting written out, and no preset it builds on. Bambu Studio offers only
+// those for an AMS slot. The settings Rollcall has no value for come from the
+// slicer's own generic preset (slicer-data, made by scripts/slicer-presets.py).
+
+import type { Filament, TunedValues } from '../api/types.ts';
+import {
+	bambuPrinterCode,
+	genericName,
+	nearestNozzle,
+	notesValue,
+	settingValues,
+	type Slicer
+} from './slicer.ts';
+
+export interface PresetData {
+	slicer: Slicer;
+	/** The slicer's release, as a preset's version. */
+	version: string;
+	/** The settings with a value for each type of extruder. */
+	perVariant: string[];
+	/** Each setting and value in use, once. */
+	settings: [key: string, value: string[]][];
+	/** A preset's name, the printers it's for, and where its settings are in `settings`. */
+	presets: [name: string, printers: string[], settings: number[]][];
+}
+
+export interface ResolvedPreset {
+	slicer: Slicer;
+	name: string;
+	/** The printer and nozzle it was found for, such as "Bambu Lab P3C 0.4 nozzle". */
+	printer: string;
+	version: string;
+	perVariant: string[];
+	settings: Record<string, string[]>;
+}
+
+/** A slicer's presets. They're only downloaded when something asks for them. */
+export async function loadPresets(slicer: Slicer): Promise<PresetData> {
+	const data =
+		slicer === 'orca'
+			? await import('../slicer-data/orca.json')
+			: await import('../slicer-data/bambu.json');
+	return data.default as unknown as PresetData;
+}
+
+/** The slicers' name for a Bambu Lab printer, by its name or model: "Bambu Lab A1 mini". */
+export function bambuMachine(text: string): string | null {
+	const code = bambuPrinterCode(text);
+	if (!code) return null;
+	const names: Record<string, string> = {
+		A1M: 'A1 mini',
+		H2DP: 'H2D Pro',
+		// Rollcall treats the X1 as an X1 Carbon, but a profile names its printer.
+		X1C: /\bx1[\s_-]*c/i.test(text) ? 'X1 Carbon' : 'X1'
+	};
+	return `Bambu Lab ${names[code] ?? code}`;
+}
+
+/** The slicer's generic preset for a material on a printer with this nozzle, if it has one. */
+export function findPreset(
+	data: PresetData,
+	materialCode: string,
+	machine: string,
+	nozzleMm: number
+): ResolvedPreset | null {
+	const generic = genericName(materialCode);
+	const printer = `${machine} ${nearestNozzle(nozzleMm)} nozzle`;
+	const found = data.presets.find(
+		([name, printers]) => name.split(' @')[0] === generic && printers.includes(printer)
+	);
+	if (!found) return null;
+	return {
+		slicer: data.slicer,
+		name: found[0],
+		printer,
+		version: data.version,
+		perVariant: data.perVariant,
+		settings: Object.fromEntries(found[2].map((i) => data.settings[i]))
+	};
+}
+
+/**
+ * The name to give a stand-alone profile. The slicers show the part before the
+ * @, and Bambu Studio leaves one without an @ out of the AMS list, so a name
+ * without one gets the printer.
+ */
+export function standaloneName(name: string, printer: string): string {
+	const text = name.trim().replace(/^[@\s]+/, '');
+	return text.includes('@') ? text : `${text} @${printer}`;
+}
+
+/** The same id for the same filament, in the form the slicers give their own: P and 7 digits. */
+function filamentId(name: string): string {
+	// FNV-1a. It only has to differ between the names in someone's slicer.
+	let hash = 0x811c9dc5;
+	for (const byte of new TextEncoder().encode(name.split('@')[0].trim())) {
+		hash = Math.imul(hash ^ byte, 0x01000193) >>> 0;
+	}
+	return `P${hash.toString(16).padStart(8, '0').slice(1)}`;
+}
+
+export interface StandaloneInput {
+	preset: ResolvedPreset;
+	name: string;
+	filament: Filament;
+	/** The tuned values; empty ones fall back to the filament's, then the preset's. */
+	tuned: TunedValues;
+	notes?: string | null;
+}
+
+/** The profile as the slicer's JSON. */
+export function standaloneProfile(input: StandaloneInput): Record<string, string | string[]> {
+	const { preset, name, filament } = input;
+	const variants = preset.settings.filament_extruder_variant.length;
+	const p: Record<string, string | string[]> = { ...preset.settings };
+	for (const [key, value] of Object.entries(settingValues(filament, input.tuned))) {
+		p[key] = Array(preset.perVariant.includes(key) ? variants : 1).fill(value);
+	}
+	if (filament.color_hex) p.filament_colour = [filament.color_hex.toUpperCase()];
+	const notes = input.notes?.trim();
+	if (notes) p.filament_notes = notesValue(preset.slicer, notes);
+	return {
+		...p,
+		name,
+		inherits: '',
+		from: 'User',
+		version: preset.version,
+		filament_id: filamentId(name),
+		filament_settings_id: [name],
+		filament_vendor: [filament.brand_name],
+		compatible_printers: [preset.printer]
+	};
+}

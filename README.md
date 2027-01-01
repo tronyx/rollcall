@@ -97,3 +97,5 @@ Releases up to 0.4.0 came out under the MIT license, and copies of those stay un
 The Rollcall name and logo aren't covered by the license. Forks are welcome, but please give yours a name and logo of its own.
 
 The community filament catalog is the [Open Filament Database](https://openfilamentdatabase.org/), © OpenFilamentCollective, [SpoolmanDB](https://github.com/Donkie/SpoolmanDB), © Donkie, and the [Rollcall Filament Database](https://github.com/tronyx/rollcalldb), © tronyx, all under the MIT license. Rollcall downloads them when it runs and doesn't include a copy.
+
+Slicer profiles for Bambu Lab printers are filled in from the generic filament presets of [Bambu Studio](https://github.com/bambulab/BambuStudio), © Bambu Lab, and [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer), © its contributors, both under the GNU Affero General Public License, version 3. Rollcall includes [a copy of their values](frontend/src/lib/slicer-data/README.md).
