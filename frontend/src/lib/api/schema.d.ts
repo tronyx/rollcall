@@ -3824,6 +3824,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/prints/{id}/slots/{slot}/ran-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Say that a filament's spool didn't run out */
+        delete: operations["prints_not_ran_out"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/prints/{id}/slots/{slot}/split": {
         parameters: {
             query?: never;
@@ -9389,6 +9406,27 @@ export interface components {
              */
             profile_filament_id: string | null;
             profile_name: string | null;
+            /**
+             * Format: int32
+             * @description The percent the spool put in then ran out at too, when it did. After
+             *     the split it is on the new part, which can be split again there.
+             */
+            ran_out_again_at: number | null;
+            /**
+             * Format: int32
+             * @description For a waiting filament whose spool the printer showed running out:
+             *     the percent of the print it was at. An estimate to confirm with
+             *     `POST /api/prints/{id}/slots/{slot}/split`, or to turn down with
+             *     `DELETE /api/prints/{id}/slots/{slot}/ran-out`; nothing is taken off
+             *     a spool by it. `spool_id` is then the spool that finished the print,
+             *     when that is known.
+             */
+            ran_out_at: number | null;
+            /**
+             * Format: uuid
+             * @description With `ran_out_at`, the spool that ran out, when that is known.
+             */
+            ran_out_spool_id: string | null;
             /** Format: int32 */
             slot: number;
             /**
@@ -19159,6 +19197,30 @@ export interface operations {
         };
     };
     prints_remove_slot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                slot: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Print"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    prints_not_ran_out: {
         parameters: {
             query?: never;
             header?: never;

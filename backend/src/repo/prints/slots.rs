@@ -255,7 +255,9 @@ pub(super) async fn log_slot(
     let claimed = tx
         .run(
             q(r#"
-            UPDATE print_slots SET status = 'logged', spool_id = $3
+            UPDATE print_slots SET status = 'logged', spool_id = $3,
+                   ran_out_again_at = CASE WHEN ran_out_at IS NULL THEN ran_out_again_at END,
+                   ran_out_spool_id = NULL, ran_out_at = NULL
             WHERE print_id = $1 AND slot = $2 AND status = 'pending' AND grams IS NOT NULL
             "#)
             .bind(print_id)
@@ -408,6 +410,27 @@ async fn set_grams(pool: &Db, print_id: Uuid, slot: i16, grams: Decimal) -> AppR
         return Err(taken());
     }
     Ok(())
+}
+
+/// Turns down what the printer's reports suggested: no spool ran out (or,
+/// for the part after a split, not once more). The filament goes on waiting
+/// for its spool, with the one that was in the printer picked. Nothing is
+/// taken from it.
+pub async fn not_ran_out(pool: &Db, me: Uuid, print_id: Uuid, slot: i16) -> AppResult<Print> {
+    get(pool, me, print_id).await?;
+    slot_row(pool, print_id, slot).await?;
+    // The spool first: MySQL reads columns set earlier in the statement.
+    pool.run(
+        q("UPDATE print_slots \
+           SET spool_id = CASE WHEN status = 'pending' AND ran_out_at IS NOT NULL \
+                               THEN coalesce(spool_id, ran_out_spool_id) ELSE spool_id END, \
+               ran_out_at = NULL, ran_out_again_at = NULL, ran_out_spool_id = NULL \
+           WHERE print_id = $1 AND slot = $2")
+        .bind(print_id)
+        .bind(slot),
+    )
+    .await?;
+    get(pool, me, print_id).await
 }
 
 /// Puts a slot back to pending, adding its grams back to the spool if they
