@@ -52,8 +52,9 @@ pub struct SlicedPrint {
 
 /// Only the comment lines matter: the header, the config block and the
 /// filament totals. Everything else can be dropped before uploading, which
-/// keeps a 50 MB file down to a few kilobytes. `scripts/rollcall-print.py`
-/// and the browser upload keep the same lines.
+/// keeps a 50 MB file down to a few kilobytes. The browser upload keeps the
+/// same lines; the slicer script (`frontend/static/rollcall-print.py`) only
+/// those that [`reads`] does.
 pub fn keep_line(line: &str, in_block: bool) -> bool {
     in_block
         || [

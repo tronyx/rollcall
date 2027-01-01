@@ -1,12 +1,26 @@
 <script lang="ts">
-	// How to have the slicer log each print: the script to download and the
-	// line that runs it.
+	// How to have the slicer log each print: the script and its settings file
+	// to download, and the line that runs it. The token is in the file: a
+	// slicer saves the line in every G-code and project file.
 	import { asset, resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { copyText } from '#lib/util/clipboard.ts';
 
-	const scriptLine = $derived(
-		`"python3" "/path/to/rollcall-print.py" --url ${page.url.origin} --token YOUR_TOKEN`
+	const scriptLine = '"/usr/bin/python3" "/path/to/rollcall-print.py"';
+	// Rollcall's address, with the sub-path it may be under. The script knows
+	// the token's placeholder, and asks for the real one while it's there.
+	const settingsFile = $derived(
+		'data:application/json,' +
+			encodeURIComponent(
+				JSON.stringify(
+					{
+						url: page.url.origin + resolve('/').replace(/\/$/, ''),
+						token: 'PASTE-YOUR-TOKEN-HERE'
+					},
+					null,
+					2
+				) + '\n'
+			)
 	);
 	let copied = $state<'yes' | 'no' | null>(null);
 
@@ -40,14 +54,20 @@
 				</a> and save it somewhere it can stay.
 			</li>
 			<li>
+				Download <a href={settingsFile} download="rollcall-print.json" class="tap-pad link-action">
+					rollcall-print.json
+				</a> into the same folder. It has this Rollcall's address.
+			</li>
+			<li>
 				Create an API token under <a href={resolve('/settings') + '#account'} class="link-action">
 					Settings › Your account
-				</a>, and copy it.
+				</a>, open <code>rollcall-print.json</code> in a text editor, and put the token in place of
+				<code>PASTE-YOUR-TOKEN-HERE</code>.
 			</li>
 			<li>
 				In the slicer, open the process settings, then <strong>
 					Others › Post-processing Scripts
-				</strong>, and add this line, with the script's real path and your token:
+				</strong>, and add this line, with the real paths:
 				<div class="mt-2 flex gap-2">
 					<code
 						class="min-w-0 flex-1 overflow-x-auto rounded-lg bg-slate-100 px-3 py-2 text-xs whitespace-nowrap select-all dark:bg-slate-800"
@@ -69,6 +89,12 @@
 				the preset after that.
 			</li>
 		</ol>
+		<p>
+			<strong>Is your token in the slicer's line, after <code>--token</code>?</strong> Slicers save
+			that line in your G-code and project files (3MF), so anyone you share one with can read the
+			token. Delete that token in Rollcall, put a new one in <code>rollcall-print.json</code>, and
+			take <code>--url</code> and <code>--token</code> out of the line.
+		</p>
 		<p class="text-xs text-slate-500 dark:text-slate-400">
 			A preset is logged by itself when its filament has one open spool (or one sealed spool).
 			Otherwise the print waits here for you to pick one. If you only export what you print, add
