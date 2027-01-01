@@ -10966,6 +10966,30 @@
               "null"
             ]
           },
+          "ran_out_again_at": {
+            "description": "The percent the spool put in then ran out at too, when it did. After\nthe split it is on the new part, which can be split again there.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "ran_out_at": {
+            "description": "For a waiting filament whose spool the printer showed running out:\nthe percent of the print it was at. An estimate to confirm with\n`POST /api/prints/{id}/slots/{slot}/split`, or to turn down with\n`DELETE /api/prints/{id}/slots/{slot}/ran-out`; nothing is taken off\na spool by it. `spool_id` is then the spool that finished the print,\nwhen that is known.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "ran_out_spool_id": {
+            "description": "With `ran_out_at`, the spool that ran out, when that is known.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "slot": {
             "format": "int32",
             "type": "integer"
@@ -11030,6 +11054,9 @@
           "printer_slot_label",
           "profile_filament_id",
           "profile_name",
+          "ran_out_again_at",
+          "ran_out_at",
+          "ran_out_spool_id",
           "slot",
           "split_from",
           "spool",
@@ -31219,6 +31246,62 @@
           }
         ],
         "summary": "Choose the spool for one of a print's filaments, and log it",
+        "tags": [
+          "Prints"
+        ]
+      }
+    },
+    "/api/prints/{id}/slots/{slot}/ran-out": {
+      "delete": {
+        "operationId": "prints_not_ran_out",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "slot",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Print"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Say that a filament's spool didn't run out",
         "tags": [
           "Prints"
         ]

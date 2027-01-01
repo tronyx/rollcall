@@ -187,6 +187,18 @@ pub struct PrintSlot {
     /// slot's add up to what the filament used. The parts of one filament
     /// are listed together, in the order they were printed.
     pub split_from: Option<i16>,
+    /// For a waiting filament whose spool the printer showed running out:
+    /// the percent of the print it was at. An estimate to confirm with
+    /// `POST /api/prints/{id}/slots/{slot}/split`, or to turn down with
+    /// `DELETE /api/prints/{id}/slots/{slot}/ran-out`; nothing is taken off
+    /// a spool by it. `spool_id` is then the spool that finished the print,
+    /// when that is known.
+    pub ran_out_at: Option<i16>,
+    /// The percent the spool put in then ran out at too, when it did. After
+    /// the split it is on the new part, which can be split again there.
+    pub ran_out_again_at: Option<i16>,
+    /// With `ran_out_at`, the spool that ran out, when that is known.
+    pub ran_out_spool_id: Option<Uuid>,
     /// The Rollcall filament this slicer preset is known to be, if any.
     pub profile_filament_id: Option<Uuid>,
     /// The spool, for showing it without another request. None once the

@@ -15,6 +15,7 @@ pub(crate) use common::*;
 mod auth;
 mod backups;
 mod bambu_pinning;
+mod bambu_ran_out;
 mod care;
 mod connector_connections;
 mod connectors;

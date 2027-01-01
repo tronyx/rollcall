@@ -7,6 +7,7 @@ use super::{
     bambu,
     dial::{self, Dial},
     log::{LOG_WAIT, announce, announce_slots, job_done, part_of, retried, without_skipped},
+    ran_out,
     supervisor::{Link, supervise},
     tls,
 };
@@ -19,7 +20,7 @@ use crate::{
     repo::{connections, connections::Stored, prints},
 };
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     convert::Infallible,
     io,
     sync::Arc,
@@ -177,6 +178,108 @@ async fn start_remains(pool: &Db, printer_id: Uuid, key: &str) -> bambu::Remains
     }
 }
 
+/// The spool in each of the printer's slots now.
+async fn spools_in(pool: &Db, printer_id: Uuid) -> crate::error::AppResult<ran_out::Spools> {
+    let slots = connections::slots(pool, printer_id).await?;
+    Ok(slots.into_iter().map(|s| (s.slot, s.spool_id)).collect())
+}
+
+/// Brings back what was noted about the job before Rollcall restarted.
+/// Returns what was saved, which the tracker may have turned down.
+async fn restore_notes(
+    pool: &Db,
+    printer_id: Uuid,
+    key: &str,
+    tracker: &mut bambu::Tracker,
+) -> ran_out::Notes {
+    let saved: ran_out::Notes = match connections::job_stops(pool, printer_id, key).await {
+        Ok(json) => json
+            .and_then(|j| serde_json::from_str(&j).ok())
+            .unwrap_or_default(),
+        Err(e) => {
+            tracing::warn!("printer {printer_id}: {e}");
+            Default::default()
+        }
+    };
+    tracker.restore_notes(saved.clone());
+    saved
+}
+
+/// Keeps what is noted about the job, when it changed.
+async fn keep_notes(
+    pool: &Db,
+    printer_id: Uuid,
+    tracker: &bambu::Tracker,
+    kept: &mut ran_out::Notes,
+) {
+    let notes = tracker.watch.notes();
+    let (Some(key), false) = (tracker.job(), notes == kept) else {
+        return;
+    };
+    let Ok(json) = serde_json::to_string(notes) else {
+        return;
+    };
+    match connections::set_job_stops(pool, printer_id, key, &json).await {
+        Ok(()) => *kept = notes.clone(),
+        // Tried again with the next report.
+        Err(e) => tracing::warn!("printer {printer_id}: {e}"),
+    }
+}
+
+/// The filaments of a print that just finished whose spool ran out partway.
+/// `now` is the spool in each slot, and `known` the noted spools that are
+/// still there. With several filaments, each must be known to have come from
+/// a tray of its own: two that share one, as when filament is changed by
+/// hand at a color change, can't be told apart.
+fn ran_outs(
+    tracker: &bambu::Tracker,
+    sliced: &SlicedPrint,
+    now: &ran_out::Spools,
+    known: &HashSet<Uuid>,
+) -> prints::RanOuts {
+    let offer = |slot: i16, filament| Some((slot, tracker.watch.offer(&filament, now, known)?));
+    if let [only] = sliced.slots.as_slice() {
+        return offer(only.slot, ran_out::Filament::Only)
+            .into_iter()
+            .collect();
+    }
+    let trays: Option<Vec<i16>> = sliced
+        .slots
+        .iter()
+        .map(|s| tracker.tray_for(sliced, s.slot))
+        .collect();
+    let Some(trays) = trays else {
+        return Default::default();
+    };
+    if trays.iter().collect::<HashSet<_>>().len() < trays.len() {
+        return Default::default();
+    }
+    sliced
+        .slots
+        .iter()
+        .zip(&trays)
+        .filter_map(|(s, t)| offer(s.slot, ran_out::Filament::From(*t, &trays)))
+        .collect()
+}
+
+/// The spool in each slot now, and the noted spools that are still there
+/// and the owner's to change.
+async fn spools_now(
+    pool: &Db,
+    tracker: &bambu::Tracker,
+    printer_id: Uuid,
+    owner: Uuid,
+) -> crate::error::AppResult<(ran_out::Spools, HashSet<Uuid>)> {
+    let now = spools_in(pool, printer_id).await?;
+    let mut all = tracker.watch.spools();
+    if all.is_empty() {
+        return Ok((now, HashSet::new()));
+    }
+    all.extend(now.values().copied());
+    let known = connections::editable_spools(pool, owner, all).await?;
+    Ok((now, known))
+}
+
 /// A print whose file the printer doesn't share: it's logged with the trays
 /// it fed from and the spools in them, and waits for its grams on the Prints
 /// page. Where the AMS counted what its spools lost over the print, that is
@@ -193,7 +296,7 @@ async fn needing_grams(
     finished: bool,
     skips: (&[u8], u8),
 ) -> Result<bool, String> {
-    let slots = connections::slots(pool, printer_id)
+    let (slots, known) = spools_now(pool, tracker, printer_id, owner)
         .await
         .map_err(|e| e.to_string())?;
     let estimates = tracker.used_since(&start_remains(pool, printer_id, key).await);
@@ -201,17 +304,27 @@ async fn needing_grams(
     // that fed while Rollcall was away still counts.
     let mut used = tracker.trays_used.clone();
     used.extend(estimates.keys().copied());
+    let all: Vec<i16> = used.iter().copied().collect();
     let trays: Vec<prints::UsedTray> = used
         .iter()
         .map(|t| {
             let tray = tracker.trays.iter().find(|x| x.slot == *t);
             prints::UsedTray {
-                spool_id: slots.iter().find(|p| p.slot == *t).map(|p| p.spool_id),
+                spool_id: slots.get(t).copied(),
                 filament_type: tray.and_then(|x| x.filament_type.clone()),
                 color_hex: tray.and_then(|x| x.color_hex.clone()),
                 printer_slot: Some(*t),
                 label: Some(bambu::slot_label(*t)),
                 estimated_grams: estimates.get(t).copied(),
+                // Without the file, a tray is a filament, unless the printer
+                // says it fed several. Nor can a move to another tray be
+                // told from a change of color.
+                ran_out: (finished && tracker.mapping.iter().filter(|m| *m == t).count() < 2)
+                    .then(|| {
+                        let filament = ran_out::Filament::From(*t, &all);
+                        tracker.watch.offer(&filament, &slots, &known)
+                    })
+                    .flatten(),
             }
         })
         .collect();
@@ -220,10 +333,26 @@ async fn needing_grams(
     } else {
         name
     };
-    match prints::create_needing_grams(pool, owner, printer_id, run, title, &trays, finished, skips)
-        .await
-        .map_err(|e| e.to_string())?
-    {
+    let made = prints::create_needing_grams(
+        pool,
+        owner,
+        printer_id,
+        run,
+        title,
+        &trays,
+        finished,
+        skips,
+        &|sliced| {
+            if finished {
+                ran_outs(tracker, sliced, &slots, &known)
+            } else {
+                Default::default()
+            }
+        },
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+    match made {
         // Not a problem with the connection: the print waits on the Prints
         // page, which says why, so the card doesn't keep a message for it.
         Some(_) => {
@@ -283,6 +412,8 @@ pub async fn follow(
         tags_checked: Instant::now(),
         air_noted: BTreeMap::new(),
         settling: None,
+        notes_kept: Default::default(),
+        notes_of: None,
     };
     supervise(printer_id, live, link).await
 }
@@ -304,6 +435,10 @@ struct Bambu {
     air_noted: BTreeMap<i16, AirNoted>,
     /// The print that just ended, while the AMS's count may still settle.
     settling: Option<Settling>,
+    /// What is noted about the job's pauses, as last saved, and the job it
+    /// was brought back for.
+    notes_kept: ran_out::Notes,
+    notes_of: Option<String>,
 }
 
 /// A print that ended a moment ago: its job, what the trays held when it
@@ -381,6 +516,7 @@ impl Bambu {
         tracker.forget_telemetry();
         let (tags_seen, tags_checked) = (&mut self.tags_seen, &mut self.tags_checked);
         let (air_noted, settling) = (&mut self.air_noted, &mut self.settling);
+        let (notes_kept, notes_of) = (&mut self.notes_kept, &mut self.notes_of);
         let pinned = pin.expected().is_some();
         let mut session = bambu::Session::open(config.clone(), target).await?;
         if pinned {
@@ -425,6 +561,34 @@ impl Bambu {
                 let mut l = live.write().await;
                 tracker.live(&mut l);
                 l.last_seen_at = Some(chrono::Utc::now());
+            }
+            // Where the print paused, with the spools in the slots: read
+            // before the tags below are matched, which may already be of the
+            // spool just put in.
+            let started = jobs
+                .iter()
+                .any(|j| matches!(j, bambu::JobEvent::Started { .. }));
+            for job in &jobs {
+                let (bambu::JobEvent::Started { key, .. } | bambu::JobEvent::Ended { key, .. }) =
+                    job;
+                if started || notes_of.as_ref() != Some(key) {
+                    *notes_kept = restore_notes(pool, printer_id, key, tracker).await;
+                    *notes_of = Some(key.clone());
+                }
+            }
+            if tracker.watch.wants_spools() {
+                match spools_in(pool, printer_id).await {
+                    Ok(spools) => tracker.watch.note_spools(&spools),
+                    Err(e) => {
+                        // Not read later, when they may have been changed.
+                        tracker.watch.note_spools(&Default::default());
+                        tracing::warn!("printer {printer_id}: {e}");
+                    }
+                }
+            }
+            // For a job that just started, once it's kept as the printer's.
+            if !started {
+                keep_notes(pool, printer_id, tracker, notes_kept).await;
             }
             // Checked when a tag comes or goes, and every half minute
             // for a spool picked by hand.
@@ -485,6 +649,7 @@ impl Bambu {
                         if let Err(e) = connections::start_job(pool, printer_id, &key).await {
                             tracing::warn!("printer {printer_id}: {e}");
                         }
+                        keep_notes(pool, printer_id, tracker, notes_kept).await;
                         // The slice it prints, kept from a new slice of the
                         // same name until the job ends.
                         if let Err(e) =
@@ -812,7 +977,7 @@ async fn log_bambu_job(
         format!("{name} (stopped at {percent}%)")
     };
     retried(printer_id, LOG_WAIT, || async {
-        let slots = connections::slots(pool, printer_id)
+        let (slots, known) = spools_now(pool, tracker, printer_id, owner)
             .await
             .map_err(|e| e.to_string())?;
         let spools: HashMap<i16, Uuid> = used
@@ -820,12 +985,19 @@ async fn log_bambu_job(
             .iter()
             .filter_map(|s| {
                 let tray = tracker.tray_for(&sliced, s.slot)?;
-                let spool = slots.iter().find(|p| p.slot == tray)?.spool_id;
-                Some((s.slot, spool))
+                Some((s.slot, *slots.get(&tray)?))
             })
             .collect();
+        // A print that stopped took only part of its filament, and how much
+        // of that was before its spool ran out isn't a share of the whole:
+        // it's logged as ever.
+        let ran_out = if finished {
+            ran_outs(tracker, &sliced, &slots, &known)
+        } else {
+            Default::default()
+        };
         prints::create_from_printer(
-            pool, owner, printer_id, run, &title, &used, &sliced, &spools, finished,
+            pool, owner, printer_id, run, &title, &used, &sliced, &spools, finished, &ran_out,
         )
         .await
         .map_err(|e| e.to_string())?;

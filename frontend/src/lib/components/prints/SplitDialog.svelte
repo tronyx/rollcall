@@ -52,14 +52,33 @@
 	// spool that finished it. Then the other one is asked for, never guessed,
 	// as it's the one marked empty.
 	const start = untrack(() => s.spool_id ?? spoolId);
+	// Where the printer's reports show that it ran out, and the spools as far
+	// as they are known: of the two, one that isn't is asked for, not guessed.
+	const offered = untrack(() => s.ran_out_at ?? s.ran_out_again_at ?? null);
 	const startFinished = untrack(() => {
 		const x = start ? byId.get(start) : undefined;
 		return !!x && x.remaining_weight_g > (0.2 * x.initial_weight_g) / Math.max(1, x.spool_count);
 	});
-	let ranOut = $state<string | null>(startFinished ? null : start);
+	const there = (id: string | null) => (id && byId.has(id) ? id : null);
+	let ranOut = $state<string | null>(
+		untrack(() =>
+			s.ran_out_at != null
+				? there(s.ran_out_spool_id)
+				: offered != null
+					? start
+					: startFinished
+						? null
+						: start
+		)
+	);
 	// Until one is picked: the likeliest other spool of the same filament.
-	let finishedPick = $state<string | null>(startFinished ? start : null);
+	let finishedPick = $state<string | null>(
+		untrack(() =>
+			s.ran_out_at != null ? there(s.spool_id) : offered == null && startFinished ? start : null
+		)
+	);
 	const guess = $derived.by(() => {
+		if (offered != null) return null;
 		const filament = (ranOut && byId.get(ranOut)?.filament_id) || null;
 		return finishers.find((x) => x.id !== ranOut && x.filament_id === filament)?.id ?? null;
 	});
@@ -111,11 +130,13 @@
 		fromPercent(percent);
 	}
 
+	untrack(() => offered != null && fromPercent(offered));
+
 	function pickRanOut(id: string | null) {
 		if (!id) return;
 		// The two change places; and with only one named so far, that one
 		// finished it.
-		if (id === finished || finishedPick == null) finishedPick = ranOut;
+		if (id === finished || (finishedPick == null && offered == null)) finishedPick = ranOut;
 		ranOut = id;
 	}
 	function pickFinished(id: string | null) {
@@ -134,7 +155,7 @@
 	const wrong = $derived(newGrams != null && !apart);
 	const ready = $derived(apart && !!ranOut && !!finished && ranOut !== finished);
 
-	unsaved(() => open && percent != null, 'the split');
+	unsaved(() => open && percent != null && percent !== offered, 'the split');
 
 	async function submit(e: SubmitEvent) {
 		e.preventDefault();
@@ -205,7 +226,11 @@
 				% of the print
 			</div>
 			<p id="{uid}-hint" class="mt-1 text-xs text-slate-600 dark:text-slate-400">
-				The percent the printer showed when it stopped for filament. Or enter the grams below.
+				{#if offered != null}
+					An estimate from what the printer showed while it printed. Check it, and the spools.
+				{:else}
+					The percent the printer showed when it stopped for filament. Or enter the grams below.
+				{/if}
 				{#if before > 0}
 					This spool started at about {Math.round(startsAt)}%.
 				{/if}
