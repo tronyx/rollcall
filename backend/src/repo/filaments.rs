@@ -70,9 +70,10 @@ pub async fn require_owner(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
     }
 }
 
-/// Reuses an existing filament when the same product page or the same
-/// brand/material/product/color/diameter/finish already exists; otherwise
-/// inserts it. No finish is Standard, a finish of its own.
+/// Reuses an existing filament when the same brand/material/product/color/
+/// diameter/finish already exists, or the same but the brand and product from
+/// the same product page; otherwise inserts it. No finish is Standard, a
+/// finish of its own.
 pub async fn find_or_create(tx: &mut Tx, owner: Uuid, mut input: NewFilament) -> AppResult<Uuid> {
     input.normalize();
     if input.color_name.is_empty() {
@@ -84,19 +85,21 @@ pub async fn find_or_create(tx: &mut Tx, owner: Uuid, mut input: NewFilament) ->
     // Left out, it's worked out from the names, for matching too.
     let finish = input.finish_or(None);
 
-    // The same product first: a product page is often shared by several
-    // colours and finishes, so it joins one only when nothing matches.
-    let same = "brand_id = $2 AND material_id = $3
-                AND lower(coalesce(product_name, '')) = lower(coalesce($4, ''))
-                AND lower(color_name) = lower($5)
-                AND diameter_mm = $6
-                AND coalesce(finish, '') = coalesce($8, '')";
+    // A page can read differently from one time to the next, so a brand or
+    // product name that changed doesn't make another filament. A color does:
+    // some stores have every color on one page.
+    let named = "brand_id = $2
+                 AND lower(coalesce(product_name, '')) = lower(coalesce($4, ''))";
     let existing: Option<Uuid> = tx
         .scalar_opt(
             q(format!(
                 "SELECT id FROM filaments
-                 WHERE owner_id = $7 AND (($1 IS NOT NULL AND source_url = $1) OR ({same}))
-                 ORDER BY CASE WHEN {same} THEN 0 ELSE 1 END
+                 WHERE owner_id = $7 AND material_id = $3
+                   AND lower(color_name) = lower($5)
+                   AND diameter_mm = $6
+                   AND coalesce(finish, '') = coalesce($8, '')
+                   AND (($1 IS NOT NULL AND source_url = $1) OR ({named}))
+                 ORDER BY CASE WHEN {named} THEN 0 ELSE 1 END, created_at, id
                  LIMIT 1"
             ))
             .bind(&input.source_url)
@@ -110,20 +113,8 @@ pub async fn find_or_create(tx: &mut Tx, owner: Uuid, mut input: NewFilament) ->
         )
         .await?;
     if let Some(existing) = existing {
-        // A product page given now is kept when the filament has none yet,
-        // and no other filament of the owner has it.
-        let taken = match &input.source_url {
-            Some(url) => tx
-                .scalar_opt::<Uuid>(
-                    q("SELECT id FROM filaments WHERE owner_id = $1 AND source_url = $2")
-                        .bind(owner)
-                        .bind(url),
-                )
-                .await?
-                .is_some(),
-            None => true,
-        };
-        if let Some(url) = input.source_url.as_ref().filter(|_| !taken) {
+        // A product page given now is kept when the filament has none yet.
+        if let Some(url) = &input.source_url {
             tx.run(
                 q("UPDATE filaments SET source_url = $1 WHERE id = $2 AND source_url IS NULL")
                     .bind(url)

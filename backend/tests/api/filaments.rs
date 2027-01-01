@@ -849,6 +849,68 @@ async fn a_product_page_is_kept_on_a_filament_that_had_none() {
     assert_eq!(f["source_url"], "https://example.com/petg-hf-teal");
 }
 
+/// Some stores sell every color on one page. Each color is a filament of its
+/// own, and keeps the page; the same color joins the one you have, even when
+/// the page's product name reads differently now.
+#[tokio::test]
+async fn colors_that_share_a_product_page_stay_apart() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let page = "https://example.com/hyper-pla-every-color";
+    let add = |color: &str, hex: &str, product: &str| {
+        let mut body = new_spool(color, hex, 1000.0);
+        body["filament"]["product_name"] = json!(product);
+        body["filament"]["source_url"] = json!(page);
+        body
+    };
+    let mut ids = Vec::new();
+    for (color, hex, product) in [
+        ("White", "#ffffff", "Hyper PLA"),
+        ("Black", "#000000", "Hyper PLA"),
+        ("Black", "#000000", "Hyper PLA"),
+        ("white", "#ffffff", "Hyper Series PLA"),
+    ] {
+        let (status, s) = call(
+            &app,
+            Method::POST,
+            "/spools",
+            Some(add(color, hex, product)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{s}");
+        ids.push(s["filament_id"].as_str().unwrap().to_string());
+    }
+    assert_ne!(ids[0], ids[1], "black joined white");
+    assert_eq!(ids[1], ids[2]);
+    assert_eq!(ids[0], ids[3]);
+    for (id, color) in [(&ids[0], "White"), (&ids[1], "Black")] {
+        let (_, f) = call(&app, Method::GET, &format!("/filaments/{id}"), None).await;
+        assert_eq!(f["color_name"], color, "{f}");
+        assert_eq!(f["source_url"], page, "{f}");
+    }
+
+    // A filament added by hand can be given the page too.
+    let (_, red) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Red", "#ff0000", 1000.0)),
+    )
+    .await;
+    let id = red["filament_id"].as_str().unwrap();
+    let mut with_page = new_spool("Red", "#ff0000", 1000.0)["filament"].clone();
+    with_page["source_url"] = json!(page);
+    let (status, f) = call(
+        &app,
+        Method::PUT,
+        &format!("/filaments/{id}"),
+        Some(with_page),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{f}");
+    assert_eq!(f["source_url"], page, "{f}");
+}
+
 /// What you paid for a filament before: a kilo's price from each of your own
 /// spools of it, newest first, with the lowest, average and latest kept apart
 /// per currency.
