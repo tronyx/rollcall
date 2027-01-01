@@ -69,6 +69,13 @@ function Test-Place {
 # The installer's window, as someone sees and clicks it.
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
 $ui = [Windows.Automation.AutomationElement]
+# PowerShell 7 finds the buttons but can't press them.
+Add-Type -Namespace Windows -Name Messages -MemberDefinition @'
+[DllImport("user32.dll", CharSet = CharSet.Unicode)]
+public static extern bool PostMessageW(IntPtr window, uint message, IntPtr a, IntPtr b);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)]
+public static extern IntPtr SendMessageW(IntPtr window, uint message, IntPtr length, System.Text.StringBuilder text);
+'@
 function Get-Wizard {
     $ui::RootElement.FindFirst('Children', [Windows.Automation.PropertyCondition]::new($ui::ClassNameProperty, 'TWizardForm'))
 }
@@ -91,7 +98,14 @@ function Save-Picture([string]$Name) {
     $bitmap.Save("$Pictures\$Name.png")
 }
 function Push-Button([string]$Name) {
-    (Get-Button $Name).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    # BM_CLICK
+    [Windows.Messages]::PostMessageW((Get-Button $Name).Current.NativeWindowHandle, 0xF5, 0, 0) | Out-Null
+}
+function Get-Text($Element) {
+    $text = [Text.StringBuilder]::new(200)
+    # WM_GETTEXT
+    [Windows.Messages]::SendMessageW($Element.Current.NativeWindowHandle, 0xD, 200, $text) | Out-Null
+    $text.ToString()
 }
 
 $held = $null
@@ -119,10 +133,10 @@ try {
     Save-Picture 2-finished
     $given = (Get-Content $code -Raw).Trim()
     $box = Get-Shown (Get-Wizard) | Where-Object { $_.Current.ClassName -eq 'TNewEdit' }
-    Assert ($box -and $box.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -eq $given) 'its last page has the setup code'
+    Assert ($box -and (Get-Text $box) -eq $given) 'its last page has the setup code'
     Set-Clipboard 'something else'
     Push-Button Copy
-    Assert ((Get-Clipboard) -eq $given) 'which its button copies'
+    Wait-Until { (Get-Clipboard) -eq $given } 'which its button copies'
     Assert (-not (Select-String -SimpleMatch $given "$logs\first.log" -Quiet)) 'and which is not in its log'
     Push-Button Finish
     Assert ($wizard.WaitForExit(60000) -and $wizard.ExitCode -eq 0) 'it ends well'
