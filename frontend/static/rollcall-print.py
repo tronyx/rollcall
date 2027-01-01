@@ -22,6 +22,15 @@ in every G-code and project file, for anyone you share one with to read.
 --url and --token still work, and win over the file, as does the
 ROLLCALL_TOKEN environment variable for the token.
 
+When Rollcall reaches your printers through a Rollcall Connector, the script can
+hand it the slices instead, with no API token on this computer. The Rollcall
+Connector passes them on, and keeps them for a day while Rollcall can't be reached:
+
+- In Docker: add this computer under Slices on the Rollcall Connector's page, and
+  download its rollcall-print.json. It takes the place of the one above.
+- The app for Windows, on this PC: add --connector to the line. It needs no
+  settings file.
+
 The slicer adds the G-code file's path at the end. The script sends Rollcall
 only the comment lines it reads (the grams of each filament, the print time
 and the names of the presets) and never changes the G-code. It needs only Python 3.
@@ -36,18 +45,26 @@ until a connected printer reports that print or you tap Printed it there.
 Sending the same model again replaces the waiting one. Add --printed to take
 the filament straight away instead, if you print everything you export. Not
 with a Bambu Lab printer: the slicer runs the script on every slice there.
+A slice handed to a Rollcall Connector always waits.
 
 If anything goes wrong, the script says so and exits without an error, so the
 slicer still exports the file.
 """
 
 import argparse
+import datetime
+import hashlib
+import http.client
 import json
 import os
+import ssl
 import sys
+import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 
 # The lines Rollcall reads; the same as reads in backend/src/gcode.rs.
 PREFIXES = (
@@ -73,6 +90,9 @@ PREFIXES = (
 SETTINGS_FILE = "rollcall-print.json"
 # What the Prints page puts where the token goes.
 NO_TOKEN_YET = "PASTE-YOUR-TOKEN-HERE"
+# Where the app for Windows takes slices, before the user's Windows id. It is
+# also in backend/connector-tray/src/windows/pipe.rs.
+PIPE = r"\\.\pipe\Rollcall-Connector-slice-"
 
 
 class Problem(Exception):
@@ -104,15 +124,195 @@ def read_settings(path):
     except (OSError, ValueError) as e:
         raise Problem(f"couldn't read {path}: {e}") from e
     if not isinstance(settings, dict) or not all(
-        isinstance(settings.get(key, ""), str) for key in ("url", "token")
+        isinstance(settings.get(key, ""), str) for key in ("url", "token", "connector", "fingerprint", "code")
     ):
-        raise Problem(f"{path} isn't a settings file for this script. Download it again from the Prints page.")
+        raise Problem(f"{path} isn't a settings file for this script. Download it again.")
     if os.name != "nt" and mode & 0o077:
         print(
-            f'Rollcall: others on this computer can read your token. Run: chmod 600 "{path}"',
+            f'Rollcall: others on this computer can read your settings file. Run: chmod 600 "{path}"',
             file=sys.stderr,
         )
     return settings
+
+
+def to_connector(settings, body, timeout):
+    """Hands the slice to the Rollcall Connector in the settings file, and gives
+    its answer: the HTTP status and what it says."""
+    address = settings["connector"]
+    again = f"Add this computer again on the Rollcall Connector's page, and download its {SETTINGS_FILE}."
+    try:
+        url = urllib.parse.urlsplit(address)
+        host, port = url.hostname, url.port or 443
+    except ValueError:
+        url = host = None
+    expected = settings.get("fingerprint", "").replace(":", "").lower()
+    code = settings.get("code")
+    if not host or url.scheme != "https" or not expected or not code:
+        raise Problem(f"{SETTINGS_FILE} isn't complete. {again}")
+    if not ssl.HAS_TLSv1_3:
+        raise Problem("this Python is too old for the Rollcall Connector (no TLS 1.3). Install one from python.org.")
+    # Nobody vouches for the certificate: it is the Rollcall Connector's own. It is
+    # known by its fingerprint, checked before anything is sent.
+    context = ssl.create_default_context()
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    connection = http.client.HTTPSConnection(host, port, timeout=timeout, context=context)
+    try:
+        connection.connect()
+        if hashlib.sha256(connection.sock.getpeercert(True)).hexdigest() != expected:
+            raise Problem(f"the certificate at {address} isn't the one in {SETTINGS_FILE}. {again}")
+        headers = {"Content-Type": "application/json", "Authorization": f"Bearer {code}"}
+        connection.request("POST", "/api/slice", body, headers)
+        answer = connection.getresponse()
+        said = answer.read(10_000).decode("utf-8", "replace")
+    except (OSError, http.client.HTTPException) as e:
+        raise Problem(f"couldn't reach the Rollcall Connector at {address}: {e}") from e
+    finally:
+        connection.close()
+    try:
+        said = json.loads(said)["error"]["message"]
+    except (ValueError, KeyError, TypeError):
+        said = said[:300]
+    return answer.status, said
+
+
+def windows_user_id():
+    """The id Windows knows this user by, such as S-1-5-21-...-1001."""
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+    advapi32.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
+    advapi32.GetTokenInformation.argtypes = [
+        wintypes.HANDLE,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    advapi32.ConvertSidToStringSidW.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)]
+
+    token = wintypes.HANDLE()
+    # TOKEN_QUERY
+    if not advapi32.OpenProcessToken(kernel32.GetCurrentProcess(), 0x0008, ctypes.byref(token)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        # TokenUser: a pointer to the id comes first.
+        room = (ctypes.c_void_p * 32)()
+        size = wintypes.DWORD()
+        if not advapi32.GetTokenInformation(token, 1, room, ctypes.sizeof(room), ctypes.byref(size)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        text = ctypes.c_void_p()
+        if not advapi32.ConvertSidToStringSidW(room[0], ctypes.byref(text)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            return ctypes.wstring_at(text.value)
+        finally:
+            kernel32.LocalFree(text)
+    finally:
+        kernel32.CloseHandle(token)
+
+
+def open_pipe(name, until):
+    """The Windows app's pipe, as a file. Tries again while others have it."""
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    kernel32.CreateFileW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
+    while True:
+        # Reading and writing, a pipe that exists, and SECURITY_SQOS_PRESENT
+        # alone: whatever answers can't act as this user.
+        handle = kernel32.CreateFileW(name, 0xC0000000, 0, None, 3, 0x00100000, None)
+        if handle != wintypes.HANDLE(-1).value:
+            return os.fdopen(msvcrt.open_osfhandle(handle, os.O_RDWR | os.O_BINARY), "r+b", buffering=0)
+        error = ctypes.get_last_error()
+        if error == 2:  # ERROR_FILE_NOT_FOUND
+            raise Problem("the Rollcall Connector isn't running on this PC. Start it, and slice again.")
+        if error != 231 or time.monotonic() > until:  # ERROR_PIPE_BUSY
+            raise ctypes.WinError(error)
+        time.sleep(0.05)
+
+
+def to_windows_app(body, timeout):
+    """Hands the slice to the Rollcall Connector on this PC, and gives its
+    answer as to_connector does."""
+    got = []
+
+    def ask():
+        try:
+            with open_pipe(PIPE + windows_user_id(), time.monotonic() + timeout) as pipe:
+                line = body + b"\n"
+                while line:
+                    line = line[pipe.write(line) :]
+                said = b""
+                while not said.endswith(b"\n"):
+                    more = pipe.read(4096)
+                    if not more:
+                        raise OSError("it didn't answer")
+                    said += more
+            said = json.loads(said)
+            got.append((said["status"], said.get("message", "")))
+        except Exception as e:  # noqa: BLE001 - told below
+            got.append(e)
+
+    # Windows lets a pipe keep this waiting for good, so not in this thread.
+    asking = threading.Thread(target=ask, daemon=True)
+    asking.start()
+    asking.join(timeout)
+    answer = got[0] if got else OSError("it didn't answer in time")
+    if isinstance(answer, Problem):
+        raise answer
+    if isinstance(answer, Exception):
+        raise Problem(f"couldn't hand it to the Rollcall Connector on this PC: {answer}") from answer
+    return answer
+
+
+def hand_over(args, settings):
+    """Gives the slice to a Rollcall Connector, which passes it on."""
+    try:
+        gcode = summary(args.gcode)
+    except OSError as e:
+        raise Problem(f"couldn't read the G-code: {e}") from e
+    now = datetime.datetime.now(datetime.timezone.utc)
+    slice_ = {
+        "id": str(uuid.uuid4()),
+        "name": print_name(args),
+        "sliced_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "gcode": gcode,
+    }
+    body = json.dumps(slice_).encode("utf-8")
+    if args.connector:
+        status, said = to_windows_app(body, args.timeout)
+    else:
+        status, said = to_connector(settings, body, args.timeout)
+    if status != 202:
+        raise Problem(f"the Rollcall Connector refused it ({status}): {said}")
+    print("Rollcall: the Rollcall Connector has the slice and passes it on.")
+    if args.printed:
+        print(
+            "Rollcall: --printed does nothing through a Rollcall Connector. The slice waits on the Prints page.",
+            file=sys.stderr,
+        )
+
+
+def print_name(args):
+    # The slicer works on a temporary file; this variable has the real name.
+    return os.path.basename(args.name or os.environ.get("SLIC3R_PP_OUTPUT_NAME") or args.gcode)
 
 
 def send():
@@ -126,11 +326,30 @@ def send():
         action="store_true",
         help="Take the filament now, rather than waiting until the print is reported or marked printed",
     )
+    parser.add_argument(
+        "--connector",
+        action="store_true",
+        help="Hand the slice to the Rollcall Connector for Windows on this PC",
+    )
     parser.add_argument("gcode", help="The G-code file (the slicer passes it)")
     args = parser.parse_args()
 
+    if args.connector:
+        if os.name != "nt":
+            raise Problem(
+                "--connector is for the Rollcall Connector for Windows. For one in Docker, take it out and"
+                f" download {SETTINGS_FILE} from its page."
+            )
+        if args.url or args.token:
+            raise Problem("the line has --connector, so take --url and --token out of it")
+        hand_over(args, {})
+        return
+
     file = os.path.join(os.path.dirname(os.path.abspath(__file__)), SETTINGS_FILE)
     settings = read_settings(file)
+    if settings.get("connector") and not args.url:
+        hand_over(args, settings)
+        return
     address = args.url or settings.get("url")
     if not address:
         raise Problem(f"there is no address to send to. Download {SETTINGS_FILE} from the Prints page to {file}")
@@ -144,9 +363,7 @@ def send():
             file=sys.stderr,
         )
 
-    # The slicer works on a temporary file; this variable has the real name.
-    name = args.name or os.environ.get("SLIC3R_PP_OUTPUT_NAME") or args.gcode
-    query = {"name": os.path.basename(name)}
+    query = {"name": print_name(args)}
     if args.printed:
         query["printed"] = "true"
     url = address.rstrip("/") + "/api/prints?" + urllib.parse.urlencode(query)

@@ -1,21 +1,28 @@
 #!/usr/bin/env python3
 """Tests of the slicer script (frontend/static/rollcall-print.py), run the way
-a slicer runs it, against a pretend Rollcall on this computer.
+a slicer runs it, against a pretend Rollcall and a pretend Rollcall Connector on
+this computer. The real Rollcall Connector's tests run the script too: in Docker's
+(backend/connector/src/web/slices/tests.rs) and the Windows app's
+(backend/connector-tray/src/windows/pipe.rs).
 
 Run it from anywhere: python3 scripts/test_rollcall_print.py. CI runs it
 (tests.yml).
 """
 
+import datetime
+import hashlib
 import http.server
 import json
 import os
 import shutil
+import ssl
 import subprocess
 import sys
 import tempfile
 import threading
 import unittest
 import urllib.parse
+import uuid
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parent.parent / "frontend/static/rollcall-print.py"
@@ -45,19 +52,22 @@ class Rollcall(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         size = int(self.headers["Content-Length"])
         self.server.seen.append((self.path, self.headers, self.rfile.read(size).decode()))
+        said = json.dumps(self.server.says).encode() if self.server.says else b""
         self.send_response(self.server.answer)
-        self.send_header("Content-Length", "0")
+        self.send_header("Content-Length", str(len(said)))
         self.end_headers()
+        self.wfile.write(said)
 
     def log_message(self, *_):
         pass
 
 
-class SlicerScript(unittest.TestCase):
+class Base(unittest.TestCase):
     def setUp(self):
         self.rollcall = http.server.HTTPServer(("127.0.0.1", 0), Rollcall)
         self.rollcall.seen = []
         self.rollcall.answer = 201
+        self.rollcall.says = None
         threading.Thread(target=self.rollcall.serve_forever, daemon=True).start()
         self.addCleanup(self.rollcall.server_close)
         self.addCleanup(self.rollcall.shutdown)
@@ -96,6 +106,8 @@ class SlicerScript(unittest.TestCase):
         url = urllib.parse.urlsplit(path)
         return url.path, dict(urllib.parse.parse_qsl(url.query)), headers, body
 
+
+class StraightToRollcall(Base):
     def test_settings_file(self):
         self.settings({"url": self.url + "/", "token": "rc_file"})
         self.assertIn("waiting to be printed", self.run_it())
@@ -177,6 +189,101 @@ class SlicerScript(unittest.TestCase):
         self.assertNotIn("chmod", self.run_it())
         path.chmod(0o644)
         self.assertIn("chmod 600", self.run_it())
+
+    @unittest.skipIf(os.name == "nt", "the app for Windows is tested with the app")
+    def test_the_app_for_windows_is_only_there(self):
+        self.assertIn("Windows", self.run_it("--connector"))
+
+
+@unittest.skipUnless(shutil.which("openssl"), "needs openssl to make a certificate")
+class ThroughTheConnector(Base):
+    """The same script with a settings file from the Rollcall Connector's page."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.certs = Path(tempfile.mkdtemp())
+        cls.addClassCleanup(shutil.rmtree, cls.certs, ignore_errors=True)
+        cls.cert, cls.key = str(cls.certs / "cert.pem"), str(cls.certs / "key.pem")
+        subprocess.run(
+            ["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes"]
+            + ["-subj", "//CN=test" if os.name == "nt" else "/CN=test", "-days", "2"]
+            + ["-keyout", cls.key, "-out", cls.cert],
+            check=True,
+            capture_output=True,
+        )
+        der = ssl.PEM_cert_to_DER_cert(Path(cls.cert).read_text())
+        cls.fingerprint = ":".join(f"{b:02X}" for b in hashlib.sha256(der).digest())
+
+    def setUp(self):
+        super().setUp()
+        self.connector = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Rollcall)
+        self.connector.seen, self.connector.answer, self.connector.says = [], 202, None
+        tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        tls.minimum_version = ssl.TLSVersion.TLSv1_3
+        tls.load_cert_chain(self.cert, self.key)
+        self.connector.socket = tls.wrap_socket(self.connector.socket, server_side=True)
+        threading.Thread(target=self.connector.serve_forever, daemon=True).start()
+        self.addCleanup(self.connector.server_close)
+        self.addCleanup(self.connector.shutdown)
+        self.address = f"https://127.0.0.1:{self.connector.server_port}"
+
+    def connector_file(self, **over):
+        file = {"connector": self.address, "fingerprint": self.fingerprint, "code": "rcs_x"}
+        self.settings({**file, **over})
+
+    def test_hands_over_the_slice(self):
+        self.connector_file()
+        before = datetime.datetime.now(datetime.timezone.utc)
+        self.assertIn("passes it on", self.run_it(SLIC3R_PP_OUTPUT_NAME="/prints/Füchse.gcode"))
+        self.run_it()
+        (path, headers, body), (_, _, again) = self.connector.seen
+        self.assertEqual(path, "/api/slice")
+        self.assertEqual(headers["Authorization"], "Bearer rcs_x")
+        body, again = json.loads(body), json.loads(again)
+        self.assertEqual(set(body), {"id", "name", "sliced_at", "gcode"})
+        self.assertEqual(body["name"], "Füchse.gcode")
+        self.assertIn("; filament used [g] = 7.5\n", body["gcode"])
+        self.assertNotIn("rc_secret", body["gcode"])
+        self.assertNotEqual(uuid.UUID(body["id"]), uuid.UUID(again["id"]))
+        sliced = datetime.datetime.fromisoformat(body["sliced_at"].replace("Z", "+00:00"))
+        self.assertLess(abs(sliced - before), datetime.timedelta(seconds=30))
+        self.assertEqual(self.rollcall.seen, [])
+
+    def test_another_certificate_gets_nothing(self):
+        self.connector_file(fingerprint="AB:" * 31 + "AB")
+        self.assertIn("certificate", self.run_it())
+        self.assertEqual(self.connector.seen, [])
+
+    def test_never_without_https(self):
+        self.connector_file(connector=self.url)
+        self.assertIn("rollcall-print.json", self.run_it())
+        self.assertEqual(self.rollcall.seen, [])
+
+    def test_printed_waits_all_the_same(self):
+        self.connector_file()
+        said = self.run_it("--printed")
+        self.assertIn("--printed", said)
+        self.assertEqual(len(self.connector.seen), 1)
+
+    def test_says_what_the_connector_says(self):
+        self.connector_file()
+        self.connector.answer = 401
+        self.connector.says = {"error": {"code": "wrong_code", "message": "Add this computer."}}
+        self.assertIn("Add this computer.", self.run_it())
+        self.connector_file(connector="https://127.0.0.1:1")
+        self.assertIn("couldn't reach", self.run_it())
+
+    def test_an_address_in_the_line_goes_straight_to_rollcall(self):
+        self.connector_file()
+        self.run_it("--url", self.url, "--token", "rc_line")
+        self.assertEqual(self.sent()[2]["Authorization"], "Bearer rc_line")
+        self.assertEqual(self.connector.seen, [])
+
+    def test_a_file_with_something_missing(self):
+        for gone in ("fingerprint", "code"):
+            self.connector_file(**{gone: ""})
+            self.assertIn("rollcall-print.json", self.run_it())
+        self.assertEqual(self.connector.seen, [])
 
 
 if __name__ == "__main__":

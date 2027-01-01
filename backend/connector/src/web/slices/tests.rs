@@ -269,3 +269,79 @@ async fn an_app_on_this_computer_answers_in_a_line() {
             .contains("isn't paired")
     );
 }
+
+/// The slicer script itself, with the settings file the page makes, over the
+/// network to this connector.
+#[tokio::test]
+async fn the_slicer_script_hands_over_a_slice() {
+    let Some(python) = python() else { return };
+    let dir = Dir::new();
+    let store = paired(&dir, "http://127.0.0.1:1");
+    let slices = Slices::plain_for_tests(store.clone()).unwrap();
+    let (tls, fingerprint) = crate::web::tls(&dir.0).unwrap();
+    let taking = Taking::new(store.clone(), slices.clone(), fingerprint);
+    let page = page_with(Some(store), |store, status| {
+        Api::new(store, status).taking_slices(taking)
+    });
+    let cookie = page.set_up().await;
+    let asked = request(
+        "POST",
+        "/api/computers",
+        Some(json!({ "name": "PC" })),
+        Some(&cookie),
+    );
+    let made = json_of(send(&page.app, asked).await).await;
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("https://{}", listener.local_addr().unwrap());
+    let stop = tokio_util::sync::CancellationToken::new();
+    let _stop = stop.clone().drop_guard();
+    tokio::spawn(crate::web::serve(listener, tls, page.app.clone(), stop));
+
+    let at = Dir::new();
+    std::fs::create_dir_all(&at.0).unwrap();
+    let script = at.0.join("rollcall-print.py");
+    std::fs::copy(SCRIPT, &script).unwrap();
+    let gcode = at.0.join("Dragon.gcode");
+    std::fs::write(&gcode, "G1 X1\n; filament used [g] = 1.5\n").unwrap();
+    let mut settings = json!({
+        "connector": origin,
+        "fingerprint": made["fingerprint"],
+        "code": made["code"],
+    });
+    let run = async |settings: &Value| {
+        std::fs::write(at.0.join("rollcall-print.json"), settings.to_string()).unwrap();
+        let mut line = std::process::Command::new(python);
+        line.arg(&script).arg(&gcode);
+        let done = tokio::task::spawn_blocking(move || line.output().unwrap());
+        let done = done.await.unwrap();
+        assert!(done.status.success());
+        String::from_utf8_lossy(&[done.stdout, done.stderr].concat()).into_owned()
+    };
+    let said = run(&settings).await;
+    assert!(said.contains("passes it on"), "{said}");
+    assert_eq!(slices.status().waiting, 1);
+    settings["code"] = json!(format!("rcs_{}", "0".repeat(64)));
+    let said = run(&settings).await;
+    assert!(said.contains("(401)"), "{said}");
+    assert_eq!(slices.status().waiting, 1);
+}
+
+const SCRIPT: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../frontend/static/rollcall-print.py"
+);
+
+/// Python 3, where there is one. CI always has it.
+fn python() -> Option<&'static str> {
+    let found = ["python3", "python"].into_iter().find(|name| {
+        let asked = std::process::Command::new(name).arg("--version").output();
+        // Windows has a python3 that only opens the Store.
+        asked.is_ok_and(|a| a.status.success() && a.stdout.starts_with(b"Python 3"))
+    });
+    assert!(
+        found.is_some() || std::env::var_os("CI").is_none(),
+        "no Python 3 to run the slicer script with"
+    );
+    found
+}
