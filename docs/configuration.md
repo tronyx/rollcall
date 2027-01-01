@@ -169,7 +169,7 @@ location /rollcall/ {
 
 Set `TRUSTED_PROXIES` to the proxy's address as well, so Rollcall believes those headers (see [reverse proxy](reverse-proxy.md#-tell-rollcall-about-the-proxy)). The sign-in cookie is kept to the sub-path, so it isn't sent to whatever else `example.com` serves.
 
-QR labels, API tokens and the slicer script use the full address, such as `--url https://example.com/rollcall`. The image works with any `BASE_PATH`. A frontend you build yourself needs `ROLLCALL_BUILD_BASE=/__rollcall_base__` set for `npm run build`, or its links point at `/`.
+QR labels, API tokens and the slicer script use the full address, such as `https://example.com/rollcall` in the script's `rollcall-print.json`. The image works with any `BASE_PATH`. A frontend you build yourself needs `ROLLCALL_BUILD_BASE=/__rollcall_base__` set for `npm run build`, or its links point at `/`.
 
 ## 🔐 Docker secrets
 
