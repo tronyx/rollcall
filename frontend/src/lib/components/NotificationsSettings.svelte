@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { secretField } from '#lib/autofill.ts';
 	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import Notice from '#lib/components/Notice.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
@@ -326,7 +327,7 @@
 					<input
 						class="field mt-1 w-full"
 						type="password"
-						autocomplete="off"
+						{...secretField}
 						bind:value={token}
 						disabled={removeToken}
 						placeholder={editing?.token_set ? 'Saved; type to replace' : ''}

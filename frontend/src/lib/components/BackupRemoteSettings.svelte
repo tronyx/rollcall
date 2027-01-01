@@ -1,5 +1,6 @@
 <script lang="ts">
 	// The S3-compatible storage each backup is copied to after it is made.
+	import { notSignIn, secretField } from '#lib/autofill.ts';
 	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import Notice from '#lib/components/Notice.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
@@ -192,7 +193,7 @@
 			<input
 				id="{uid}-remote-accessKey"
 				class={input}
-				autocomplete="off"
+				{...notSignIn}
 				autocapitalize="off"
 				spellcheck="false"
 				required={form.enabled}
@@ -204,7 +205,7 @@
 			<input
 				class={input}
 				type="password"
-				autocomplete="new-password"
+				{...secretField}
 				placeholder={remote.secret_key_set ? 'Saved; type to replace' : ''}
 				required={form.enabled && !remote.secret_key_set}
 				bind:value={secretKey}

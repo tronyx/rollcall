@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { notSignIn, secretField } from '#lib/autofill.ts';
 	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import MenuIcon from '#lib/components/MenuIcon.svelte';
 	import Notice from '#lib/components/Notice.svelte';
@@ -690,7 +691,7 @@
 					type="password"
 					data-secret
 					aria-describedby={forgetsSecret ? `${uid}-secret-again` : undefined}
-					autocomplete="off"
+					{...secretField}
 					bind:value={form.secret}
 					placeholder={keepsSecret ? 'Saved; leave empty to keep it' : '12345678'}
 					class="field w-full mt-1"
@@ -723,7 +724,7 @@
 				<input
 					id="{uid}-conn-prusa-user"
 					type="text"
-					autocomplete="off"
+					{...notSignIn}
 					bind:value={form.username}
 					placeholder="maker"
 					class="field w-full mt-1"
@@ -741,7 +742,7 @@
 					type="password"
 					data-secret
 					aria-describedby={forgetsSecret ? `${uid}-secret-again` : undefined}
-					autocomplete="off"
+					{...secretField}
 					bind:value={form.secret}
 					placeholder={keepsSecret ? 'Saved; leave empty to keep it' : ''}
 					class="field w-full mt-1"
@@ -783,7 +784,7 @@
 					type="password"
 					data-secret
 					aria-describedby={forgetsSecret ? `${uid}-secret-again` : undefined}
-					autocomplete="off"
+					{...secretField}
 					bind:value={form.secret}
 					placeholder={keepsSecret ? 'Saved; leave empty to keep it' : ''}
 					class="field w-full mt-1"
@@ -823,7 +824,7 @@
 					type="password"
 					data-secret
 					aria-describedby={forgetsSecret ? `${uid}-secret-again` : undefined}
-					autocomplete="off"
+					{...secretField}
 					bind:value={form.secret}
 					placeholder={keepsSecret ? 'Saved; leave empty to keep it' : 'Optional'}
 					class="field w-full mt-1"
