@@ -18,6 +18,7 @@ import {
 	fromLocalInput,
 	grams,
 	kwh,
+	levelColor,
 	range,
 	signedGrams,
 	toLocalInput
@@ -25,6 +26,15 @@ import {
 import { toQuery } from '../api/client';
 
 describe('format', () => {
+	it('colors how much filament is left', () => {
+		const at = (pct: number) => levelColor(pct, false).match(/level-(\w+)/)?.[1];
+		expect([100, 60].map(at)).toEqual(['green', 'green']);
+		expect([59.9, 40].map(at)).toEqual(['yellow', 'yellow']);
+		expect([39.9, 20].map(at)).toEqual(['orange', 'orange']);
+		expect([19.9, 0].map(at)).toEqual(['red', 'red']);
+		expect(levelColor(80, true)).toBe(levelColor(0, false));
+	});
+
 	it('formats grams', () => {
 		expect(grams(1234.5)).toBe('1,235 g');
 		expect(grams(12.3)).toBe('12.3 g');

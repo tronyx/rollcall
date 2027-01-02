@@ -345,14 +345,16 @@ html[data-width='full'] {
 /* How much filament is left: fills that stand out from the bar's track (3:1)
    on light and dark pages. */
 :root {
-	--level-ok: var(--color-emerald-600);
-	--level-mid: color-mix(in oklab, var(--color-amber-600) 60%, var(--color-amber-700));
-	--level-low: var(--color-red-600);
+	--level-green: var(--color-emerald-600);
+	--level-yellow: oklch(64% 0.133 93);
+	--level-orange: oklch(65% 0.175 52);
+	--level-red: var(--color-red-600);
 }
 .dark {
-	--level-ok: var(--color-emerald-500);
-	--level-mid: var(--color-amber-500);
-	--level-low: var(--color-red-500);
+	--level-green: var(--color-emerald-500);
+	--level-yellow: var(--color-yellow-400);
+	--level-orange: oklch(70% 0.19 52);
+	--level-red: var(--color-red-500);
 }
 
 /* Failed filament in the stats chart: striped, so it isn't told apart from
@@ -835,10 +837,11 @@ html[data-contrast='high'] {
 }
 
 html[data-contrast='high']:not(.dark) {
-	/* How much is left, at 4.9:1 or better against the bar's track. */
-	--level-ok: var(--color-emerald-700);
-	--level-mid: var(--color-amber-700);
-	--level-low: var(--color-red-700);
+	/* How much is left, at 4.6:1 or better against the bar's track. */
+	--level-green: var(--color-emerald-700);
+	--level-yellow: oklch(52% 0.108 93);
+	--level-orange: oklch(53% 0.145 50);
+	--level-red: var(--color-red-700);
 	--color-slate-50: #fff;
 	--color-slate-100: oklch(95% 0.005 var(--h));
 	--color-slate-200: oklch(90% 0.008 var(--h));
