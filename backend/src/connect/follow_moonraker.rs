@@ -177,20 +177,21 @@ impl Moonraker {
     async fn look(
         &mut self,
         klipper: moonraker::Klipper,
-        watched: Option<&moonraker::Watched>,
+        watched: Option<&mut moonraker::Watched>,
         live: &Arc<RwLock<Live>>,
     ) -> Result<(), moonraker::Error> {
         let (pool, client) = (&self.pool, &self.client);
-        let asked;
+        let mut asked;
         let watched = match watched {
             Some(w) => w,
             None => {
                 asked = client.watch(&klipper).await?;
-                &asked
+                &mut asked
             }
         };
         let status = watched.status();
         let jobs = client.history(5).await?;
+        watched.take_estimate(&jobs);
         // A Snapmaker U1 says what is in each toolhead, and which toolhead
         // each slicer filament prints on; other printers show the last
         // print's filaments.
@@ -276,7 +277,7 @@ impl Moonraker {
             self.printer_id,
             if feed.agent { ", as an agent" } else { "" }
         );
-        self.look(klipper, Some(&watched), live).await?;
+        self.look(klipper, Some(&mut watched), live).await?;
         let mut looked = Instant::now();
         let mut quiet = 0u8;
         loop {
@@ -304,7 +305,7 @@ impl Moonraker {
                         || changes.get("filament_detect").is_some()
                     {
                         watched.merge(&changes);
-                        self.look(klipper, Some(&watched), live).await?;
+                        self.look(klipper, Some(&mut watched), live).await?;
                         looked = Instant::now();
                         continue;
                     }
@@ -322,7 +323,7 @@ impl Moonraker {
                     l.last_seen_at = Some(chrono::Utc::now());
                 }
                 Notice::History => {
-                    self.look(klipper, Some(&watched), live).await?;
+                    self.look(klipper, Some(&mut watched), live).await?;
                     looked = Instant::now();
                 }
                 Notice::KlippyReady => {
@@ -330,7 +331,7 @@ impl Moonraker {
                         Ok(status) => watched.merge(&status),
                         Err(e) => return Ok(e),
                     }
-                    self.look(klipper, Some(&watched), live).await?;
+                    self.look(klipper, Some(&mut watched), live).await?;
                     looked = Instant::now();
                 }
                 Notice::KlippyDown(what) => {
@@ -348,7 +349,7 @@ impl Moonraker {
                 Notice::Nothing => {}
             }
             if looked.elapsed() > LOOK_EVERY {
-                self.look(klipper, Some(&watched), live).await?;
+                self.look(klipper, Some(&mut watched), live).await?;
                 looked = Instant::now();
             }
         }

@@ -83,6 +83,9 @@ pub struct Watched {
     speed_factor: Option<f64>,
     /// Seconds spent printing, without the time paused.
     print_duration: Option<f64>,
+    /// How long the slicer said a file takes, in seconds. See
+    /// [`Watched::take_estimate`].
+    estimate: Option<(String, f64)>,
     layer: Option<i32>,
     layers: Option<i32>,
 }
@@ -165,6 +168,32 @@ impl Watched {
         }
     }
 
+    /// Takes the slicer's time for the print under way from the history.
+    pub fn take_estimate(&mut self, jobs: &[Job]) {
+        self.estimate = jobs.first().filter(|j| !j.ended()).and_then(|j| {
+            let time = number(&j.metadata["estimated_time"]).filter(|t| *t > 0.0)?;
+            Some((j.filename.clone(), time))
+        });
+    }
+
+    /// Seconds until the print is done: the slicer's time for what is left
+    /// of the file, at the speed set now. Without the slicer's time, it's a
+    /// guess from the time so far, which counts the heating and priming
+    /// before the first layer and so says far too much at first.
+    fn remaining(&self) -> Option<f64> {
+        let sliced = self
+            .estimate
+            .as_ref()
+            .filter(|(file, _)| Some(file) == self.filename.as_ref());
+        if let Some((_, time)) = sliced {
+            let speed = self.speed_factor.filter(|f| *f > 0.0).unwrap_or(1.0);
+            return Some(time * (1.0 - self.progress.clamp(0.0, 1.0)) / speed);
+        }
+        self.print_duration
+            .filter(|d| *d > 0.0 && self.progress > 0.0 && self.progress < 1.0)
+            .map(|d| d / self.progress - d)
+    }
+
     /// Takes in the heaters, the speed and the layers of a `status` object.
     fn merge_telemetry(&mut self, status: &Value) {
         for (name, report) in status.as_object().into_iter().flatten() {
@@ -238,11 +267,7 @@ impl Watched {
                 .print_duration
                 .filter(|d| *d >= 0.0)
                 .map(|d| d.round() as i64);
-            // The time so far over how far it is, less the time so far.
-            t.remaining_s = self
-                .print_duration
-                .filter(|d| *d > 0.0 && self.progress > 0.0 && self.progress < 1.0)
-                .map(|d| (d / self.progress - d).round() as i64);
+            t.remaining_s = self.remaining().map(|s| s.round() as i64);
         }
         t
     }
@@ -1028,6 +1053,51 @@ mod tests {
         // A layer count of null is unknown.
         w.merge(&json!({"print_stats": {"info": {"current_layer": null}}}));
         assert_eq!(w.telemetry().layer, None);
+    }
+
+    /// A Snapmaker U1 spent 10 minutes priming before an 18-minute print:
+    /// the time left is the slicer's, not 10 hours.
+    #[test]
+    fn the_time_left_is_the_slicers() {
+        let history = |file: &str, status: &str, time: Value| -> Vec<Job> {
+            serde_json::from_value(json!([{
+                "job_id": "000001", "filename": file, "status": status,
+                "metadata": {"estimated_time": time}
+            }]))
+            .unwrap()
+        };
+        let at = |progress: f64, spent: i64, speed: f64| {
+            let mut w = Watched::default();
+            w.merge(&json!({
+                "print_stats": {"state": "printing", "filename": "parts/Pente.gcode",
+                                "print_duration": spent},
+                "virtual_sdcard": {"progress": progress},
+                "gcode_move": {"speed_factor": speed}
+            }));
+            w
+        };
+        let jobs = history("parts/Pente.gcode", "in_progress", json!(1108));
+        let left = |mut w: Watched, jobs: &[Job]| {
+            w.take_estimate(jobs);
+            w.telemetry().remaining_s
+        };
+        assert_eq!(left(at(0.0, 0, 1.0), &jobs), Some(1108));
+        assert_eq!(left(at(0.0155, 606, 1.0), &jobs), Some(1091));
+        assert_eq!(left(at(0.49, 1143, 1.0), &jobs), Some(565));
+        assert_eq!(left(at(1.0, 1700, 1.0), &jobs), Some(0));
+        // Set to twice the speed, it takes half as long.
+        assert_eq!(left(at(0.5, 1143, 2.0), &jobs), Some(277));
+        // No slicer's time, another file's, or a print that ended: a guess
+        // from the time so far.
+        for other in [
+            history("parts/Pente.gcode", "in_progress", Value::Null),
+            history("parts/Pente.gcode", "in_progress", json!(0)),
+            history("Gear.gcode", "in_progress", json!(1108)),
+            history("parts/Pente.gcode", "completed", json!(1108)),
+            Vec::new(),
+        ] {
+            assert_eq!(left(at(0.5, 600, 1.0), &other), Some(600), "{other:?}");
+        }
     }
 
     #[test]
