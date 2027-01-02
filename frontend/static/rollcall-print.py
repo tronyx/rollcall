@@ -327,9 +327,13 @@ def not_rollcall(address, status, said):
     said = said.decode("utf-8", "replace").strip()
     # A page's code says nothing to anyone.
     said = "" if said.startswith("<") else f" It said: {said}"
+    use = "Use"
+    if status == 401 or 300 <= status < 400:
+        # Some proxies put their sign-in page in place of Rollcall's own 401.
+        use = "Check the API token first: some proxies answer like this when Rollcall refuses it. Otherwise, use"
     return (
         f"what answered at {address} isn't Rollcall (HTTP {status}). It may be a sign-in page or a proxy in"
-        f" front of it. Use an address that goes straight to Rollcall, or a Rollcall Connector.{said}"
+        f" front of it. {use} an address that goes straight to Rollcall, or a Rollcall Connector.{said}"
     )
 
 

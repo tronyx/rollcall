@@ -206,11 +206,19 @@ class StraightToRollcall(Base):
                 # The token goes nowhere else.
                 self.assertEqual([path for path, _, _ in self.rollcall.seen if "login" in path], [])
 
+    def test_a_proxy_that_hides_a_refused_token(self):
+        # nginx can turn Rollcall's own 401 into its sign-in page.
+        for answer in (302, 307, 401):
+            with self.subTest(answer):
+                self.rollcall.answer, self.rollcall.says = answer, "<!doctype html>Sign in"
+                self.assertIn("API token", self.run_it("--url", self.url, ROLLCALL_TOKEN="rc_old"))
+
     def test_refused_by_something_in_front(self):
         self.rollcall.answer, self.rollcall.says = 403, "error code: 1010"
         said = self.run_it("--url", self.url)
         self.assertIn("isn't Rollcall", said)
         self.assertIn("1010", said)
+        self.assertNotIn("API token", said)
 
     def test_refused_and_unreachable(self):
         self.rollcall.answer = 401
