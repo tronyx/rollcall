@@ -56,9 +56,10 @@ export function contrastText(hex: string | null): 'black' | 'white' {
  * darker on light pages so the fill stands out from the bar's track.
  */
 export function levelColor(pct: number, lowStock: boolean): string {
-	if (lowStock || pct < 20) return 'bg-(--level-low)';
-	if (pct < 50) return 'bg-(--level-mid)';
-	return 'bg-(--level-ok)';
+	if (lowStock || pct < 20) return 'bg-(--level-red)';
+	if (pct < 40) return 'bg-(--level-orange)';
+	if (pct < 60) return 'bg-(--level-yellow)';
+	return 'bg-(--level-green)';
 }
 
 /** "2026-11-27T17:55:00Z" → "Nov 27, 2026, 12:55 PM" in the viewer's time zone. */
