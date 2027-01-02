@@ -1753,8 +1753,8 @@ async fn a_filament_changed_for_one_spool_only() {
 }
 
 /// A filament of its own for one spool keeps the reorder level and tuned
-/// settings it had. Its product page stays with the original, and a new
-/// spool of either finish given that page joins the one of its finish.
+/// settings it had. Its product page stays with the original, until a new
+/// spool of it comes with that page. One of either finish joins its own.
 #[tokio::test]
 async fn a_filament_of_its_own_keeps_its_settings() {
     let pool = test_db().await;
@@ -1807,7 +1807,7 @@ async fn a_filament_of_its_own_keeps_its_settings() {
         assert_eq!(tuned[0]["notes"], "dialled in");
     }
 
-    // Both match the page; the finish decides, and the page stays put.
+    // Both are on the page; the finish decides.
     for _ in 0..3 {
         let (status, m) = call(&app, Method::POST, "/spools", Some(spool(json!("matte")))).await;
         assert_eq!(status, StatusCode::CREATED, "{m}");
@@ -1817,10 +1817,11 @@ async fn a_filament_of_its_own_keeps_its_settings() {
         assert_eq!(p["filament_id"], plain.as_str());
     }
     let (_, f) = call(&app, Method::GET, &format!("/filaments/{matte}"), None).await;
-    assert_eq!(f["source_url"], Value::Null, "{f}");
-    // A finish of neither still joins the page's filament, as before.
+    assert_eq!(f["source_url"], page, "{f}");
+    // A finish of neither is a filament of its own.
     let (_, g) = call(&app, Method::POST, "/spools", Some(spool(json!("glossy")))).await;
-    assert_eq!(g["filament_id"], plain.as_str(), "{g}");
+    assert_ne!(g["filament_id"], plain.as_str(), "{g}");
+    assert_ne!(g["filament_id"], matte.as_str(), "{g}");
 }
 
 /// The brand filter lists the brands you have a spool of: one whose last

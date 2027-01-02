@@ -4,6 +4,14 @@ The notable changes to Rollcall, newest first.
 
 Rollcall uses [semantic versioning](https://semver.org). Each release is a merge of `develop` into `main`, with its own [GitHub release](https://github.com/tronyx/rollcall/releases) and Docker image tag (such as `:0.1.0`). Versions before 1.0 are betas: things can still change between them. Changes waiting on `develop` are in [changelog.d/](changelog.d/), one file each, until the next release lists them here.
 
+## 0.12.2 (beta), 2027-01-01
+
+### Fixed
+
+- **Settings**: the browser no longer fills your Rollcall username and password into other fields, such as Etsy's or a notification channel's, which then counted as changes you hadn't saved. The same goes for a printer's access code, password or API key.
+- **Add spools**: a filament added from a link no longer joins another color that has the same link. Some stores, such as Creality's, have every color on one page, so black spools went into the white ones. Each color is now a filament of its own and keeps the link.
+- **Klipper printers and the Snapmaker U1**: the time left on a print is now the slicer's own time for what's left of the file. Before, it was worked out from the time so far, which counts the heating and priming at the start: an 18-minute print could say 10 hours at 1%, and twice the real time halfway.
+
 ## 0.12.1 (beta), 2027-01-01
 
 ### Changed

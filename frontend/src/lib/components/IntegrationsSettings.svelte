@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { notSignIn, secretField } from '#lib/autofill.ts';
 	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import Notice from '#lib/components/Notice.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
@@ -223,14 +224,14 @@
 				</div>
 				<label>
 					<span class="field-label">Username</span>
-					<input class="field mt-1 w-full" bind:value={form.smtp_username} autocomplete="off" />
+					<input class="field mt-1 w-full" bind:value={form.smtp_username} {...notSignIn} />
 				</label>
 				<label>
 					<span class="field-label">Password</span>
 					<input
 						class="field mt-1 w-full"
 						type="password"
-						autocomplete="new-password"
+						{...secretField}
 						bind:value={smtpPassword}
 						placeholder={saved.smtp_password_set ? 'Saved; type to replace' : ''}
 					/>
@@ -329,14 +330,14 @@
 					{/if}
 					<label>
 						<span class="field-label">Username</span>
-						<input class="field mt-1 w-full" bind:value={form.mqtt_username} autocomplete="off" />
+						<input class="field mt-1 w-full" bind:value={form.mqtt_username} {...notSignIn} />
 					</label>
 					<label>
 						<span class="field-label">Password</span>
 						<input
 							class="field mt-1 w-full"
 							type="password"
-							autocomplete="new-password"
+							{...secretField}
 							bind:value={mqttPassword}
 							placeholder={saved.mqtt_password_set ? 'Saved; type to replace' : ''}
 						/>

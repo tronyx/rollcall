@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { secretField } from '#lib/autofill.ts';
 	import { unsaved } from '#lib/state/unsaved.svelte.ts';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { AiProvider, AiSettings } from '#lib/api/types.ts';
@@ -217,7 +218,7 @@
 					<input
 						id="{uid}-ai-key"
 						type="password"
-						autocomplete="off"
+						{...secretField}
 						bind:value={key}
 						disabled={removeKey}
 						placeholder={keySaved
